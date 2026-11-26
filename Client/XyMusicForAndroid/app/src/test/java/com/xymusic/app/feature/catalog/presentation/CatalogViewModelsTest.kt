@@ -2,7 +2,9 @@ package com.xymusic.app.feature.catalog.presentation
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.paging.PagingData
+import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.R
 import com.xymusic.app.core.model.media.Album
 import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.Track
@@ -182,6 +184,67 @@ class CatalogViewModelsTest {
                 .id,
         ).isEqualTo("track-1")
         assertThat(viewModel.randomUiState.value.recommendedFailed).isFalse()
+    }
+
+    @Test
+    fun refreshRandomAlbumsAndTracksReloadEvenAfterInitialSuccess() = runTest {
+        val repository =
+            RecordingCatalogRepository(
+                randomAlbumResults =
+                mutableListOf(
+                    CatalogResult.Success(listOf(album("album-1"))),
+                    CatalogResult.Success(listOf(album("album-2"))),
+                ),
+                randomTrackResults =
+                mutableListOf(
+                    CatalogResult.Success(listOf(track("track-1"))),
+                    CatalogResult.Success(listOf(track("track-2"))),
+                ),
+            )
+        val viewModel = CatalogViewModel(useCases = CatalogUseCases(repository))
+        advanceUntilIdle()
+
+        viewModel.refreshRandomAlbums()
+        viewModel.refreshRandomTracks()
+        advanceUntilIdle()
+
+        assertThat(repository.randomAlbumRequestLimits).containsExactly(10, 10).inOrder()
+        assertThat(repository.randomTrackRequestLimits).containsExactly(16, 16).inOrder()
+        assertThat(viewModel.randomUiState.value.featuredAlbums.map { it.id }).containsExactly("album-2")
+        assertThat(viewModel.randomUiState.value.recommendedTracks.map { it.id }).containsExactly("track-2")
+    }
+
+    @Test
+    fun refreshFailurePreservesExistingItemsAndEmitsMessageEffect() = runTest {
+        val repository =
+            RecordingCatalogRepository(
+                randomAlbumResults =
+                mutableListOf(
+                    CatalogResult.Success(listOf(album("album-1"))),
+                    CatalogResult.Failure(DomainError.Network("offline")),
+                ),
+                randomTrackResults =
+                mutableListOf(
+                    CatalogResult.Success(listOf(track("track-1"))),
+                    CatalogResult.Failure(DomainError.Network("offline")),
+                ),
+            )
+        val viewModel = CatalogViewModel(useCases = CatalogUseCases(repository))
+        advanceUntilIdle()
+
+        viewModel.effects.test {
+            viewModel.refreshRandomAlbums()
+            viewModel.refreshRandomTracks()
+            advanceUntilIdle()
+
+            assertThat(viewModel.randomUiState.value.featuredAlbums.map { it.id }).containsExactly("album-1")
+            assertThat(viewModel.randomUiState.value.recommendedTracks.map { it.id }).containsExactly("track-1")
+            assertThat(viewModel.randomUiState.value.featuredFailed).isFalse()
+            assertThat(viewModel.randomUiState.value.recommendedFailed).isFalse()
+            assertThat(awaitItem()).isEqualTo(CatalogRandomUiEffect.ShowMessage(R.string.home_refresh_failed))
+            assertThat(awaitItem()).isEqualTo(CatalogRandomUiEffect.ShowMessage(R.string.home_refresh_failed))
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

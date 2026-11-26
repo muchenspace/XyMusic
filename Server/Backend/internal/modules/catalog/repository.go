@@ -18,14 +18,14 @@ var ErrNotFound = errors.New("catalog record not found")
 // from PostgreSQL.
 type Store interface {
 	ListTracks(ctx context.Context, query ListTracksQuery) ([]TrackRecord, error)
-	RandomTracks(ctx context.Context, userID string, anchor float64, atOrAfter bool, limit int) ([]TrackRecord, error)
+	RandomTracks(ctx context.Context, userID string, limit int) ([]TrackRecord, error)
 	FindTracks(ctx context.Context, userID string, trackIDs []string) ([]TrackRecord, error)
 	FindTrack(ctx context.Context, userID, trackID string) (TrackRecord, error)
 	FindLyric(ctx context.Context, trackID string) (*LyricRecord, error)
 	ListArtists(ctx context.Context, query ListArtistsQuery) ([]ArtistRecord, error)
 	FindArtist(ctx context.Context, artistID string) (ArtistRecord, error)
 	ListAlbums(ctx context.Context, query ListAlbumsQuery) ([]AlbumRecord, error)
-	RandomAlbums(ctx context.Context, anchor float64, atOrAfter bool, limit int) ([]AlbumRecord, error)
+	RandomAlbums(ctx context.Context, limit int) ([]AlbumRecord, error)
 	FindAlbum(ctx context.Context, albumID string) (AlbumRecord, error)
 	SearchTracks(ctx context.Context, query SearchQuery) ([]TrackRecord, error)
 	SearchArtists(ctx context.Context, query SearchQuery) ([]ArtistRecord, error)
@@ -79,21 +79,24 @@ func (r *Repository) ListTracks(ctx context.Context, input ListTracksQuery) ([]T
 func (r *Repository) RandomTracks(
 	ctx context.Context,
 	userID string,
-	anchor float64,
-	atOrAfter bool,
 	limit int,
 ) ([]TrackRecord, error) {
-	operator := "<"
-	if atOrAfter {
-		operator = ">="
-	}
-	statement := trackSelectSQL + fmt.Sprintf(`
-		WHERE t.status = 'READY'
-		  AND t.published_at IS NOT NULL
-		  AND t.random_key %s $2
-		ORDER BY t.random_key ASC, t.id ASC
-		LIMIT $3`, operator)
-	return r.queryTracks(ctx, statement, userID, anchor, limit)
+	statement := `
+		WITH sampled AS MATERIALIZED (
+			SELECT picked.id, row_number() OVER () AS sample_order
+			FROM (
+				SELECT t.id
+				FROM tracks t
+				WHERE t.status = 'READY'
+				  AND t.published_at IS NOT NULL
+				ORDER BY random()
+				LIMIT $2
+			) picked
+		)
+	` + trackSelectSQL + `
+		JOIN sampled s ON s.id = t.id
+		ORDER BY s.sample_order ASC`
+	return r.queryTracks(ctx, statement, userID, limit)
 }
 
 func (r *Repository) FindTracks(ctx context.Context, userID string, trackIDs []string) ([]TrackRecord, error) {
@@ -213,19 +216,23 @@ func (r *Repository) ListAlbums(ctx context.Context, input ListAlbumsQuery) ([]A
 
 func (r *Repository) RandomAlbums(
 	ctx context.Context,
-	anchor float64,
-	atOrAfter bool,
 	limit int,
 ) ([]AlbumRecord, error) {
-	operator := "<"
-	if atOrAfter {
-		operator = ">="
-	}
-	statement := albumSelectSQL + fmt.Sprintf(`
-		WHERE %s AND al.random_key %s $1
-		ORDER BY al.random_key ASC, al.id ASC
-		LIMIT $2`, visibleAlbumSQL, operator)
-	return r.queryAlbums(ctx, statement, anchor, limit)
+	statement := fmt.Sprintf(`
+		WITH sampled AS MATERIALIZED (
+			SELECT picked.id, row_number() OVER () AS sample_order
+			FROM (
+				SELECT al.id
+				FROM albums al
+				WHERE %s
+				ORDER BY random()
+				LIMIT $1
+			) picked
+		)
+	`, visibleAlbumSQL) + albumSelectSQL + `
+		JOIN sampled s ON s.id = al.id
+		ORDER BY s.sample_order ASC`
+	return r.queryAlbums(ctx, statement, limit)
 }
 
 func (r *Repository) FindAlbum(ctx context.Context, albumID string) (AlbumRecord, error) {

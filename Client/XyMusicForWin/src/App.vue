@@ -162,6 +162,16 @@ function retryCurrentPage(): void {
   if (library.retryAvailable) void library.retry();
 }
 
+async function refreshRandomAlbums(): Promise<void> {
+  const message = await home.loadRandomAlbums();
+  if (message) toast.show(message, "error", 4800);
+}
+
+async function refreshRandomTracks(): Promise<void> {
+  const message = await home.loadRandomTracks();
+  if (message) toast.show(message, "error", 4800);
+}
+
 function playCurrentCollection(): void {
   const firstTrack = library.tracks[0];
   if (!firstTrack) return;
@@ -280,6 +290,8 @@ function playCurrentCollection(): void {
             @open-playlist="openPlaylist"
             @retry-random-albums="home.loadRandomAlbums"
             @retry-random-tracks="home.loadRandomTracks"
+            @refresh-random-albums="refreshRandomAlbums"
+            @refresh-random-tracks="refreshRandomTracks"
           />
 
           <SettingsView

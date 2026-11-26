@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -241,6 +242,58 @@ class HomeScreenComposeTest {
         composeRule.onNodeWithText("Track One").assertIsDisplayed()
     }
 
+    @Test
+    fun refreshButtonsDispatchInPortraitHome() {
+        var featuredClicks = 0
+        var recommendedClicks = 0
+        composeRule.setHomeContent(
+            onRefreshFeatured = { featuredClicks += 1 },
+            onRefreshRecommended = { recommendedClicks += 1 },
+        )
+
+        composeRule.onNodeWithTag(HomeTestTags.RefreshFeatured).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(HomeTestTags.DiscoverList).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HomeTestTags.RefreshRecommended).assertIsDisplayed().performClick()
+
+        composeRule.runOnIdle {
+            assertThat(featuredClicks).isEqualTo(1)
+            assertThat(recommendedClicks).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun refreshButtonsDisableWhileLoadingAndKeepItemsVisible() {
+        composeRule.setHomeContent(
+            featuredLoading = true,
+            recommendedLoading = true,
+        )
+
+        composeRule.onNodeWithTag(HomeTestTags.RefreshFeatured).assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag(HomeTestTags.featuredAlbum("album-1")).assertIsDisplayed()
+        composeRule.onNodeWithTag(HomeTestTags.DiscoverList).performScrollToIndex(3)
+        composeRule.onNodeWithTag(HomeTestTags.RefreshRecommended).assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Track One").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h420dp-land")
+    fun refreshButtonsDispatchInLandscapeHome() {
+        var featuredClicks = 0
+        var recommendedClicks = 0
+        composeRule.setHomeContent(
+            onRefreshFeatured = { featuredClicks += 1 },
+            onRefreshRecommended = { recommendedClicks += 1 },
+        )
+
+        composeRule.onNodeWithTag(HomeTestTags.RefreshFeatured).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(HomeTestTags.RefreshRecommended).assertIsDisplayed().performClick()
+
+        composeRule.runOnIdle {
+            assertThat(featuredClicks).isEqualTo(1)
+            assertThat(recommendedClicks).isEqualTo(1)
+        }
+    }
+
     private fun ComposeContentTestRule.setHomeContent(
         tracks: List<CatalogTrackUi> =
             listOf(
@@ -265,6 +318,8 @@ class HomeScreenComposeTest {
         onTrackPlay: (CatalogTrackUi) -> Unit = {},
         onRetryFeatured: () -> Unit = {},
         onRetryRecommended: () -> Unit = {},
+        onRefreshFeatured: () -> Unit = {},
+        onRefreshRecommended: () -> Unit = {},
     ) {
         setContent {
             XyMusicTheme(darkTheme = false) {
@@ -286,6 +341,8 @@ class HomeScreenComposeTest {
                     onTrackMore = {},
                     onRetryFeatured = onRetryFeatured,
                     onRetryRecommended = onRetryRecommended,
+                    onRefreshFeatured = onRefreshFeatured,
+                    onRefreshRecommended = onRefreshRecommended,
                 )
             }
         }

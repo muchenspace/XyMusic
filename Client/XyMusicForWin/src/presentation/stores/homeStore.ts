@@ -1,7 +1,7 @@
-import { computed, onScopeDispose, ref } from "vue";
+import { computed, onScopeDispose, ref, type Ref } from "vue";
 import { defineStore } from "pinia";
 import type { Album, HomeFeed, Playlist, SearchResults, SearchScope, Track } from "../../domain/music";
-import type { SearchProjection } from "../../application/services/HomeFeedService";
+import type { FeedRequestOutcome, SearchProjection } from "../../application/services/HomeFeedService";
 import { useApplicationServices } from "../services";
 import { errorMessage } from "../utils/errorMessage";
 
@@ -65,33 +65,50 @@ export const useHomeStore = defineStore("home", () => {
     loading.value = false;
   }
 
-  async function loadRandomAlbums(): Promise<void> {
-    randomAlbumsLoading.value = true;
-    randomAlbumsError.value = "";
-    const outcome = await homeFeed.loadRandomAlbums();
-    if (outcome.kind === "stale") return;
+  async function loadRandomSection<T>(
+    target: Ref<T[]>,
+    loadingRef: Ref<boolean>,
+    errorRef: Ref<string>,
+    fallbackError: string,
+    fetchItems: () => Promise<FeedRequestOutcome<T[]>>,
+    afterLoad?: (items: T[]) => void,
+  ): Promise<string> {
+    const hadItems = target.value.length > 0;
+    loadingRef.value = true;
+    errorRef.value = "";
+    const outcome = await fetchItems();
+    if (outcome.kind === "stale") return "";
     if (outcome.kind === "error") {
-      randomAlbumsError.value = errorMessage(outcome.cause, "随机专辑加载失败");
-      randomAlbumsLoading.value = false;
-      return;
+      const message = errorMessage(outcome.cause, fallbackError);
+      if (!hadItems) errorRef.value = message;
+      loadingRef.value = false;
+      return hadItems ? message : "";
     }
-    randomAlbums.value = outcome.value;
-    randomAlbumsLoading.value = false;
+    afterLoad?.(outcome.value);
+    target.value = outcome.value;
+    loadingRef.value = false;
+    return "";
   }
 
-  async function loadRandomTracks(): Promise<void> {
-    randomTracksLoading.value = true;
-    randomTracksError.value = "";
-    const outcome = await homeFeed.loadRandomTracks();
-    if (outcome.kind === "stale") return;
-    if (outcome.kind === "error") {
-      randomTracksError.value = errorMessage(outcome.cause, "随机歌曲加载失败");
-      randomTracksLoading.value = false;
-      return;
-    }
-    applyFavoriteOverrides(outcome.value);
-    randomTracks.value = outcome.value;
-    randomTracksLoading.value = false;
+  function loadRandomAlbums(): Promise<string> {
+    return loadRandomSection(
+      randomAlbums,
+      randomAlbumsLoading,
+      randomAlbumsError,
+      "随机专辑加载失败",
+      () => homeFeed.loadRandomAlbums(),
+    );
+  }
+
+  function loadRandomTracks(): Promise<string> {
+    return loadRandomSection(
+      randomTracks,
+      randomTracksLoading,
+      randomTracksError,
+      "随机歌曲加载失败",
+      () => homeFeed.loadRandomTracks(),
+      applyFavoriteOverrides,
+    );
   }
 
   function updateSearch(value: string) {

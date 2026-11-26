@@ -52,12 +52,11 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTracks: %v", err)
 	}
-	if _, err := repository.RandomTracks(ctx, userID, 0.5, true, 2); err != nil {
-		t.Fatalf("RandomTracks upper range: %v", err)
+	randomTracks, err := repository.RandomTracks(ctx, userID, 2)
+	if err != nil {
+		t.Fatalf("RandomTracks: %v", err)
 	}
-	if _, err := repository.RandomTracks(ctx, userID, 0.5, false, 2); err != nil {
-		t.Fatalf("RandomTracks wrapped range: %v", err)
-	}
+	assertUniqueRandomIDs(t, "track", randomTracks, 2, func(item TrackRecord) string { return item.ID })
 	if len(tracks) > 0 {
 		if _, err := repository.FindTrack(ctx, userID, tracks[0].ID); err != nil {
 			t.Fatalf("FindTrack: %v", err)
@@ -100,12 +99,11 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListAlbums: %v", err)
 	}
-	if _, err := repository.RandomAlbums(ctx, 0.5, true, 2); err != nil {
-		t.Fatalf("RandomAlbums upper range: %v", err)
+	randomAlbums, err := repository.RandomAlbums(ctx, 2)
+	if err != nil {
+		t.Fatalf("RandomAlbums: %v", err)
 	}
-	if _, err := repository.RandomAlbums(ctx, 0.5, false, 2); err != nil {
-		t.Fatalf("RandomAlbums wrapped range: %v", err)
-	}
+	assertUniqueRandomIDs(t, "album", randomAlbums, 2, func(item AlbumRecord) string { return item.ID })
 	if len(albums) > 0 {
 		if _, err := repository.FindAlbum(ctx, albums[0].ID); err != nil {
 			t.Fatalf("FindAlbum: %v", err)
@@ -146,5 +144,20 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	}
 	if _, err := repository.SearchAlbums(ctx, trigramSearch); err != nil {
 		t.Fatalf("SearchAlbums trigram cursor: %v", err)
+	}
+}
+
+func assertUniqueRandomIDs[T any](t *testing.T, label string, items []T, limit int, idOf func(T) string) {
+	t.Helper()
+	if len(items) > limit {
+		t.Fatalf("random %s count = %d, want <= %d", label, len(items), limit)
+	}
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		id := idOf(item)
+		if _, duplicate := seen[id]; duplicate {
+			t.Fatalf("duplicate random %s id %q", label, id)
+		}
+		seen[id] = struct{}{}
 	}
 }

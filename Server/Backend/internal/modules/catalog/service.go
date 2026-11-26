@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"strings"
 	"time"
 
@@ -31,17 +30,15 @@ type ArtworkURLProvider interface {
 }
 
 type ServiceDependencies struct {
-	Repository    Store
-	Cursors       *pagination.CursorCodec
-	ArtworkURLs   ArtworkURLProvider
-	RandomFloat64 func() float64
+	Repository  Store
+	Cursors     *pagination.CursorCodec
+	ArtworkURLs ArtworkURLProvider
 }
 
 type Service struct {
 	repository  Store
 	cursors     *pagination.CursorCodec
 	artworkURLs ArtworkURLProvider
-	random      func() float64
 }
 
 func NewService(dependencies ServiceDependencies) (*Service, error) {
@@ -54,14 +51,10 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 	if dependencies.ArtworkURLs == nil {
 		return nil, errors.New("catalog artwork URL provider is required")
 	}
-	if dependencies.RandomFloat64 == nil {
-		dependencies.RandomFloat64 = rand.Float64
-	}
 	return &Service{
 		repository:  dependencies.Repository,
 		cursors:     dependencies.Cursors,
 		artworkURLs: dependencies.ArtworkURLs,
-		random:      dependencies.RandomFloat64,
 	}, nil
 }
 
@@ -113,18 +106,9 @@ func (s *Service) RandomTracks(ctx context.Context, userID string, requestedLimi
 	if err != nil {
 		return RandomTracksDTO{}, err
 	}
-	anchor := s.random()
-	first, err := s.repository.RandomTracks(ctx, userID, anchor, true, limit)
+	rows, err := s.repository.RandomTracks(ctx, userID, limit)
 	if err != nil {
 		return RandomTracksDTO{}, err
-	}
-	rows := append(make([]TrackRecord, 0, limit), first...)
-	if len(rows) < limit {
-		wrapped, err := s.repository.RandomTracks(ctx, userID, anchor, false, limit-len(rows))
-		if err != nil {
-			return RandomTracksDTO{}, err
-		}
-		rows = append(rows, wrapped...)
 	}
 	items, err := s.presentTracks(ctx, rows)
 	if err != nil {
@@ -308,18 +292,9 @@ func (s *Service) RandomAlbums(ctx context.Context, requestedLimit int) (RandomA
 	if err != nil {
 		return RandomAlbumsDTO{}, err
 	}
-	anchor := s.random()
-	first, err := s.repository.RandomAlbums(ctx, anchor, true, limit)
+	rows, err := s.repository.RandomAlbums(ctx, limit)
 	if err != nil {
 		return RandomAlbumsDTO{}, err
-	}
-	rows := append(make([]AlbumRecord, 0, limit), first...)
-	if len(rows) < limit {
-		wrapped, err := s.repository.RandomAlbums(ctx, anchor, false, limit-len(rows))
-		if err != nil {
-			return RandomAlbumsDTO{}, err
-		}
-		rows = append(rows, wrapped...)
 	}
 	items, err := s.presentAlbums(ctx, rows)
 	if err != nil {

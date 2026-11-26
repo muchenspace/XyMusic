@@ -30,7 +30,7 @@ function formatTime(seconds: number): string {
 
 <template>
   <section class="content-section random-tracks-section" aria-label="猜你喜欢">
-    <div class="section-heading"><div><h2>猜你喜欢</h2></div></div>
+    <div class="section-heading"><div><h2>猜你喜欢</h2></div><slot name="actions" /></div>
     <div class="random-track-grid">
       <article v-for="track in tracks" :key="track.id" v-memo="[track, track.liked, currentId === track.id, currentId === track.id ? isPlaying : false]" class="random-track-card" :class="{ current: currentId === track.id }">
         <button type="button" class="random-track-main" :aria-label="currentId === track.id && isPlaying ? `暂停《${track.title}》` : `播放《${track.title}》`" @click="toggleTrack(track)">

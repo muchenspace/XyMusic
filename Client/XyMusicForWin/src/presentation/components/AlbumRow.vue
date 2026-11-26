@@ -14,6 +14,7 @@ defineEmits<{ play: [album: Album]; open: [album: Album] }>();
   <section v-if="albums.length" class="content-section" :aria-label="title">
     <div class="section-heading">
       <div><h2>{{ title }}</h2><p v-if="description">{{ description }}</p></div>
+      <slot name="actions" />
     </div>
     <div class="album-grid">
       <article v-for="album in albums" :key="album.id" class="album-card">
