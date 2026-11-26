@@ -31,6 +31,10 @@ data class CatalogRandomUiState(
     val recommendedFailed: Boolean = false,
 )
 
+sealed interface CatalogRandomUiEffect {
+    data class ShowMessage(val messageRes: Int) : CatalogRandomUiEffect
+}
+
 @Immutable
 data class CatalogDetailUiState<T>(
     val item: T? = null,

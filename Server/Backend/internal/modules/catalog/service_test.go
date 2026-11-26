@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -164,36 +163,82 @@ func TestListArtistsCursorUsesLegacyNameField(t *testing.T) {
 	}
 }
 
-func TestRandomTracksWrapsAtAnchorWithRemainingLimit(t *testing.T) {
-	queries := make([]struct {
-		atOrAfter bool
-		limit     int
-	}, 0, 2)
+func TestRandomTracksQueriesRepositoryOnceWithValidatedLimitAndPreservesOrder(t *testing.T) {
+	calls := 0
+	published := time.Date(2026, 7, 15, 12, 34, 56, 789_000_000, time.UTC)
 	store := &storeStub{
-		randomTracks: func(_ context.Context, userID string, anchor float64, atOrAfter bool, limit int) ([]TrackRecord, error) {
-			if userID != "user-1" || anchor != 0.75 {
-				t.Fatalf("random query user/anchor = %q/%v", userID, anchor)
+		randomTracks: func(_ context.Context, userID string, limit int) ([]TrackRecord, error) {
+			calls++
+			if userID != "user-1" || limit != 3 {
+				t.Fatalf("random tracks user/limit = %q/%d", userID, limit)
 			}
-			queries = append(queries, struct {
-				atOrAfter bool
-				limit     int
-			}{atOrAfter, limit})
-			if atOrAfter {
-				return []TrackRecord{{ID: "high", PublishedAt: time.Now()}}, nil
-			}
-			return []TrackRecord{{ID: "low-1", PublishedAt: time.Now()}, {ID: "low-2", PublishedAt: time.Now()}}, nil
+			return []TrackRecord{
+				{ID: "track-b", Title: "B", PublishedAt: published, Favorite: true},
+				{ID: "track-a", Title: "A", PublishedAt: published},
+				{ID: "track-c", Title: "C", PublishedAt: published},
+			}, nil
 		},
 	}
-	service := newTestServiceWithRandom(t, store, &signerStub{}, func() float64 { return 0.75 })
+	service := newTestService(t, store, &signerStub{})
 	result, err := service.RandomTracks(context.Background(), "user-1", 3)
 	if err != nil {
 		t.Fatalf("RandomTracks() error = %v", err)
 	}
-	if len(result.Items) != 3 || !reflect.DeepEqual(queries, []struct {
-		atOrAfter bool
-		limit     int
-	}{{true, 3}, {false, 2}}) {
-		t.Fatalf("RandomTracks() = %#v, queries = %#v", result, queries)
+	if calls != 1 || len(result.Items) != 3 ||
+		result.Items[0].ID != "track-b" || !result.Items[0].IsFavorite ||
+		result.Items[1].ID != "track-a" || result.Items[2].ID != "track-c" {
+		t.Fatalf("RandomTracks() = %#v, calls = %d", result, calls)
+	}
+	for _, invalid := range []int{0, -1, 51} {
+		if _, err := service.RandomTracks(context.Background(), "user-1", invalid); !apperror.IsCode(err, apperror.CodeValidationError) {
+			t.Fatalf("RandomTracks(%d) error = %v", invalid, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("invalid limits should not hit repository, calls = %d", calls)
+	}
+}
+
+func TestRandomAlbumsQueriesRepositoryOnceWithValidatedLimitAndPreservesOrder(t *testing.T) {
+	calls := 0
+	updated := time.Date(2026, 7, 1, 1, 2, 3, 456_000_000, time.UTC)
+	store := &storeStub{
+		randomAlbums: func(_ context.Context, limit int) ([]AlbumRecord, error) {
+			calls++
+			if limit != 2 {
+				t.Fatalf("random albums limit = %d", limit)
+			}
+			return []AlbumRecord{
+				{
+					ID:         "album-2",
+					Title:      "Two",
+					TrackCount: 4,
+					Cover:      &ArtworkAsset{ID: "asset-2", MimeType: "image/png", UpdatedAt: updated},
+				},
+				{ID: "album-1", Title: "One", TrackCount: 8},
+			}, nil
+		},
+	}
+	signer := &signerStub{}
+	service := newTestService(t, store, signer)
+	result, err := service.RandomAlbums(context.Background(), 2)
+	if err != nil {
+		t.Fatalf("RandomAlbums() error = %v", err)
+	}
+	if calls != 1 || len(result.Items) != 2 ||
+		result.Items[0].ID != "album-2" || result.Items[0].Cover == nil || result.Items[1].ID != "album-1" {
+		t.Fatalf("RandomAlbums() = %#v, calls = %d", result, calls)
+	}
+	if signer.calls != 1 {
+		t.Fatalf("artwork signer calls = %d", signer.calls)
+	}
+	for _, invalid := range []int{0, 51} {
+		if _, err := service.RandomAlbums(context.Background(), invalid); !apperror.IsCode(err, apperror.CodeValidationError) {
+			t.Fatalf("RandomAlbums(%d) error = %v", invalid, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("invalid limits should not hit repository, calls = %d", calls)
 	}
 }
 
@@ -302,16 +347,11 @@ func TestGetCatalogDetailsMapMissingRowsToNotFound(t *testing.T) {
 }
 
 func newTestService(t *testing.T, store Store, signer ArtworkURLProvider) *Service {
-	return newTestServiceWithRandom(t, store, signer, func() float64 { return 0.5 })
-}
-
-func newTestServiceWithRandom(t *testing.T, store Store, signer ArtworkURLProvider, random func() float64) *Service {
 	t.Helper()
 	service, err := NewService(ServiceDependencies{
-		Repository:    store,
-		Cursors:       pagination.NewCursorCodec("catalog-test-secret"),
-		ArtworkURLs:   signer,
-		RandomFloat64: random,
+		Repository:  store,
+		Cursors:     pagination.NewCursorCodec("catalog-test-secret"),
+		ArtworkURLs: signer,
 	})
 	if err != nil {
 		t.Fatalf("NewService() error = %v", err)
@@ -342,14 +382,14 @@ func (signer *signerStub) PresentArtwork(
 
 type storeStub struct {
 	listTracks    func(context.Context, ListTracksQuery) ([]TrackRecord, error)
-	randomTracks  func(context.Context, string, float64, bool, int) ([]TrackRecord, error)
+	randomTracks  func(context.Context, string, int) ([]TrackRecord, error)
 	findTracks    func(context.Context, string, []string) ([]TrackRecord, error)
 	findTrack     func(context.Context, string, string) (TrackRecord, error)
 	findLyric     func(context.Context, string) (*LyricRecord, error)
 	listArtists   func(context.Context, ListArtistsQuery) ([]ArtistRecord, error)
 	findArtist    func(context.Context, string) (ArtistRecord, error)
 	listAlbums    func(context.Context, ListAlbumsQuery) ([]AlbumRecord, error)
-	randomAlbums  func(context.Context, float64, bool, int) ([]AlbumRecord, error)
+	randomAlbums  func(context.Context, int) ([]AlbumRecord, error)
 	findAlbum     func(context.Context, string) (AlbumRecord, error)
 	searchTracks  func(context.Context, SearchQuery) ([]TrackRecord, error)
 	searchArtists func(context.Context, SearchQuery) ([]ArtistRecord, error)
@@ -363,11 +403,11 @@ func (store *storeStub) ListTracks(ctx context.Context, query ListTracksQuery) (
 	return store.listTracks(ctx, query)
 }
 
-func (store *storeStub) RandomTracks(ctx context.Context, userID string, anchor float64, atOrAfter bool, limit int) ([]TrackRecord, error) {
+func (store *storeStub) RandomTracks(ctx context.Context, userID string, limit int) ([]TrackRecord, error) {
 	if store.randomTracks == nil {
 		return nil, errors.New("unexpected RandomTracks call")
 	}
-	return store.randomTracks(ctx, userID, anchor, atOrAfter, limit)
+	return store.randomTracks(ctx, userID, limit)
 }
 
 func (store *storeStub) FindTracks(ctx context.Context, userID string, trackIDs []string) ([]TrackRecord, error) {
@@ -412,11 +452,11 @@ func (store *storeStub) ListAlbums(ctx context.Context, query ListAlbumsQuery) (
 	return store.listAlbums(ctx, query)
 }
 
-func (store *storeStub) RandomAlbums(ctx context.Context, anchor float64, atOrAfter bool, limit int) ([]AlbumRecord, error) {
+func (store *storeStub) RandomAlbums(ctx context.Context, limit int) ([]AlbumRecord, error) {
 	if store.randomAlbums == nil {
 		return nil, errors.New("unexpected RandomAlbums call")
 	}
-	return store.randomAlbums(ctx, anchor, atOrAfter, limit)
+	return store.randomAlbums(ctx, limit)
 }
 
 func (store *storeStub) FindAlbum(ctx context.Context, albumID string) (AlbumRecord, error) {

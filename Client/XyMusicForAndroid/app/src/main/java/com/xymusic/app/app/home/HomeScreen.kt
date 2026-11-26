@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,18 +24,25 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +64,7 @@ import com.xymusic.app.core.ui.media.CatalogAlbumShelfCard
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiEffect
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.feature.catalog.presentation.CatalogViewModel
 
@@ -69,6 +78,8 @@ internal object HomeTestTags {
     const val RecommendationsPager = "home_recommendations_pager"
     const val LandscapeFeaturedPane = "home_landscape_featured_pane"
     const val LandscapeRecommendedPane = "home_landscape_recommended_pane"
+    const val RefreshFeatured = "home_refresh_featured"
+    const val RefreshRecommended = "home_refresh_recommended"
 
     fun featuredAlbum(albumId: String): String = "home_featured_album_$albumId"
 }
@@ -86,13 +97,25 @@ fun HomeScreen(
 ) {
     val randomUiState by viewModel.randomUiState.collectAsStateWithLifecycle()
     val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
     val recommendationQueue =
         remember(randomUiState.recommendedTracks) {
             randomUiState.recommendedTracks.take(RECOMMENDED_TRACK_LIMIT)
         }
+    LaunchedEffect(viewModel, snackbarHostState, resources) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is CatalogRandomUiEffect.ShowMessage -> {
+                    snackbarHostState.showSnackbar(resources.getString(effect.messageRes))
+                }
+            }
+        }
+    }
     HomeContent(
         randomUiState = randomUiState,
         profileUiState = profileUiState,
+        snackbarHostState = snackbarHostState,
         onSearchClick = onSearchClick,
         onProfileClick = onProfileClick,
         onAlbumClick = onAlbumClick,
@@ -102,6 +125,8 @@ fun HomeScreen(
         onTrackMore = onTrackMore,
         onRetryFeatured = viewModel::retryRandomAlbums,
         onRetryRecommended = viewModel::retryRandomTracks,
+        onRefreshFeatured = viewModel::refreshRandomAlbums,
+        onRefreshRecommended = viewModel::refreshRandomTracks,
         modifier = modifier,
     )
 }
@@ -117,7 +142,10 @@ internal fun HomeContent(
     onRetryFeatured: () -> Unit,
     onRetryRecommended: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onProfileClick: () -> Unit = {},
+    onRefreshFeatured: () -> Unit = {},
+    onRefreshRecommended: () -> Unit = {},
 ) {
     Box(
         modifier =
@@ -135,7 +163,16 @@ internal fun HomeContent(
             onTrackMore = onTrackMore,
             onRetryFeatured = onRetryFeatured,
             onRetryRecommended = onRetryRecommended,
+            onRefreshFeatured = onRefreshFeatured,
+            onRefreshRecommended = onRefreshRecommended,
             modifier = Modifier.fillMaxSize(),
+        )
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier =
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
 }
@@ -151,6 +188,8 @@ private fun DiscoverContent(
     onTrackMore: (String) -> Unit,
     onRetryFeatured: () -> Unit,
     onRetryRecommended: () -> Unit,
+    onRefreshFeatured: () -> Unit,
+    onRefreshRecommended: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val featuredAlbums =
@@ -174,6 +213,8 @@ private fun DiscoverContent(
             onTrackMore = onTrackMore,
             onRetryFeatured = onRetryFeatured,
             onRetryRecommended = onRetryRecommended,
+            onRefreshFeatured = onRefreshFeatured,
+            onRefreshRecommended = onRefreshRecommended,
         )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -233,6 +274,11 @@ private fun PortraitDiscoverContent(
             HomeSectionHeader(
                 title = stringResource(R.string.home_featured),
                 horizontalPadding = horizontalPadding,
+                refreshButtonVisible = featuredAlbums.isNotEmpty(),
+                refreshing = randomUiState.featuredLoading,
+                onRefresh = actions.onRefreshFeatured,
+                refreshContentDescription = stringResource(R.string.home_refresh_albums),
+                refreshTestTag = HomeTestTags.RefreshFeatured,
             )
         }
         when {
@@ -273,6 +319,11 @@ private fun PortraitDiscoverContent(
             HomeSectionHeader(
                 title = stringResource(R.string.home_new_tracks),
                 horizontalPadding = horizontalPadding,
+                refreshButtonVisible = recommendedTracks.isNotEmpty(),
+                refreshing = randomUiState.recommendedLoading,
+                onRefresh = actions.onRefreshRecommended,
+                refreshContentDescription = stringResource(R.string.home_refresh_tracks),
+                refreshTestTag = HomeTestTags.RefreshRecommended,
             )
         }
         when {
@@ -383,6 +434,11 @@ private fun LandscapeDiscoverContent(
                     title = stringResource(R.string.home_featured),
                     compact = compact,
                     horizontalPadding = if (compact) 8.dp else 12.dp,
+                    refreshButtonVisible = featuredAlbums.isNotEmpty(),
+                    refreshing = randomUiState.featuredLoading,
+                    onRefresh = actions.onRefreshFeatured,
+                    refreshContentDescription = stringResource(R.string.home_refresh_albums),
+                    refreshTestTag = HomeTestTags.RefreshFeatured,
                 )
             }
             when {
@@ -463,6 +519,11 @@ private fun LandscapeDiscoverContent(
                     title = stringResource(R.string.home_new_tracks),
                     compact = compact,
                     horizontalPadding = if (compact) 8.dp else 12.dp,
+                    refreshButtonVisible = recommendedTracks.isNotEmpty(),
+                    refreshing = randomUiState.recommendedLoading,
+                    onRefresh = actions.onRefreshRecommended,
+                    refreshContentDescription = stringResource(R.string.home_refresh_tracks),
+                    refreshTestTag = HomeTestTags.RefreshRecommended,
                 )
             }
             when {
@@ -578,6 +639,11 @@ private fun HomeSectionHeader(
     title: String,
     compact: Boolean = false,
     horizontalPadding: Dp = if (compact) 8.dp else 20.dp,
+    refreshButtonVisible: Boolean = false,
+    refreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
+    refreshContentDescription: String? = null,
+    refreshTestTag: String? = null,
 ) {
     Row(
         modifier =
@@ -597,6 +663,43 @@ private fun HomeSectionHeader(
             style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
+        if (refreshButtonVisible && onRefresh != null) {
+            TextButton(
+                onClick = onRefresh,
+                enabled = !refreshing,
+                modifier =
+                Modifier
+                    .heightIn(min = 36.dp)
+                    .let { base ->
+                        if (refreshTestTag != null) base.testTag(refreshTestTag) else base
+                    }.let { base ->
+                        if (refreshContentDescription != null) {
+                            base.semantics { contentDescription = refreshContentDescription }
+                        } else {
+                            base
+                        }
+                    },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.home_refresh_batch),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
     }
 }
 
@@ -624,4 +727,6 @@ private data class HomeActions(
     val onTrackMore: (String) -> Unit,
     val onRetryFeatured: () -> Unit,
     val onRetryRecommended: () -> Unit,
+    val onRefreshFeatured: () -> Unit,
+    val onRefreshRecommended: () -> Unit,
 )

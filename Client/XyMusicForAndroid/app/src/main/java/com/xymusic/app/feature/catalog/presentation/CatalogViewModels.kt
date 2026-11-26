@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
+import com.xymusic.app.R
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.core.ui.paging.mapPagedItems
 import com.xymusic.app.core.ui.paging.pagingDataFlow
@@ -17,12 +18,14 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,98 +35,119 @@ class CatalogViewModel
 @Inject
 constructor(private val useCases: CatalogUseCases) : ViewModel() {
     private val mutableRandomUiState = MutableStateFlow(CatalogRandomUiState())
+    private val mutableEffects = Channel<CatalogRandomUiEffect>(Channel.BUFFERED)
     private var randomAlbumsJob: Job? = null
     private var randomTracksJob: Job? = null
     private var randomAlbumsLoaded = false
     private var randomTracksLoaded = false
 
     val randomUiState: StateFlow<CatalogRandomUiState> = mutableRandomUiState.asStateFlow()
+    val effects = mutableEffects.receiveAsFlow()
 
     init {
-        requestRandomAlbums()
-        requestRandomTracks()
+        requestRandomAlbums(forceRefresh = false)
+        requestRandomTracks(forceRefresh = false)
     }
 
     fun retryRandomAlbums() {
         if (!mutableRandomUiState.value.featuredFailed) return
-        requestRandomAlbums()
+        requestRandomAlbums(forceRefresh = false)
     }
 
     fun retryRandomTracks() {
         if (!mutableRandomUiState.value.recommendedFailed) return
-        requestRandomTracks()
+        requestRandomTracks(forceRefresh = false)
     }
 
-    private fun requestRandomAlbums() {
-        if (randomAlbumsLoaded || randomAlbumsJob?.isActive == true) return
-        mutableRandomUiState.update {
-            it.copy(
-                featuredLoading = true,
-                featuredFailed = false,
-            )
-        }
-        randomAlbumsJob =
+    fun refreshRandomAlbums() {
+        requestRandomAlbums(forceRefresh = true)
+    }
+
+    fun refreshRandomTracks() {
+        requestRandomTracks(forceRefresh = true)
+    }
+
+    private fun requestRandomAlbums(forceRefresh: Boolean) {
+        launchRandomSection(
+            forceRefresh = forceRefresh,
+            alreadyLoaded = { randomAlbumsLoaded },
+            currentJob = { randomAlbumsJob },
+            assignJob = { randomAlbumsJob = it },
+            hasItems = { it.featuredAlbums.isNotEmpty() },
+            setLoading = { state, loading -> state.copy(featuredLoading = loading) },
+            setFailed = { state, failed -> state.copy(featuredFailed = failed) },
+            applySuccess = { state, albums ->
+                state.copy(featuredAlbums = albums.map { album -> album.toUi() })
+            },
+            markLoaded = { randomAlbumsLoaded = true },
+            fetch = { useCases.randomAlbums(RANDOM_ALBUM_LIMIT) },
+        )
+    }
+
+    private fun requestRandomTracks(forceRefresh: Boolean) {
+        launchRandomSection(
+            forceRefresh = forceRefresh,
+            alreadyLoaded = { randomTracksLoaded },
+            currentJob = { randomTracksJob },
+            assignJob = { randomTracksJob = it },
+            hasItems = { it.recommendedTracks.isNotEmpty() },
+            setLoading = { state, loading -> state.copy(recommendedLoading = loading) },
+            setFailed = { state, failed -> state.copy(recommendedFailed = failed) },
+            applySuccess = { state, tracks ->
+                state.copy(recommendedTracks = tracks.map { track -> track.toUi() })
+            },
+            markLoaded = { randomTracksLoaded = true },
+            fetch = { useCases.randomTracks(RANDOM_TRACK_LIMIT) },
+        )
+    }
+
+    private fun <T> launchRandomSection(
+        forceRefresh: Boolean,
+        alreadyLoaded: () -> Boolean,
+        currentJob: () -> Job?,
+        assignJob: (Job) -> Unit,
+        hasItems: (CatalogRandomUiState) -> Boolean,
+        setLoading: (CatalogRandomUiState, Boolean) -> CatalogRandomUiState,
+        setFailed: (CatalogRandomUiState, Boolean) -> CatalogRandomUiState,
+        applySuccess: (CatalogRandomUiState, T) -> CatalogRandomUiState,
+        markLoaded: () -> Unit,
+        fetch: suspend () -> CatalogResult<T>,
+    ) {
+        if ((!forceRefresh && alreadyLoaded()) || currentJob()?.isActive == true) return
+        mutableRandomUiState.update { state -> setFailed(setLoading(state, true), false) }
+        val job =
             viewModelScope.launch {
                 try {
-                    when (val result = useCases.randomAlbums(RANDOM_ALBUM_LIMIT)) {
+                    when (val result = fetch()) {
                         is CatalogResult.Success -> {
-                            randomAlbumsLoaded = true
-                            mutableRandomUiState.update {
-                                it.copy(
-                                    featuredAlbums = result.value.map { album -> album.toUi() },
-                                    featuredFailed = false,
-                                )
+                            markLoaded()
+                            mutableRandomUiState.update { state ->
+                                setFailed(applySuccess(state, result.value), false)
                             }
                         }
 
-                        is CatalogResult.Failure -> {
-                            mutableRandomUiState.update { it.copy(featuredFailed = true) }
-                        }
+                        is CatalogResult.Failure -> handleRandomFailure(hasItems, setFailed)
                     }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Exception) {
-                    mutableRandomUiState.update { it.copy(featuredFailed = true) }
+                    handleRandomFailure(hasItems, setFailed)
                 } finally {
-                    mutableRandomUiState.update { it.copy(featuredLoading = false) }
+                    mutableRandomUiState.update { state -> setLoading(state, false) }
                 }
             }
+        assignJob(job)
     }
 
-    private fun requestRandomTracks() {
-        if (randomTracksLoaded || randomTracksJob?.isActive == true) return
-        mutableRandomUiState.update {
-            it.copy(
-                recommendedLoading = true,
-                recommendedFailed = false,
-            )
+    private fun handleRandomFailure(
+        hasItems: (CatalogRandomUiState) -> Boolean,
+        setFailed: (CatalogRandomUiState, Boolean) -> CatalogRandomUiState,
+    ) {
+        if (hasItems(mutableRandomUiState.value)) {
+            mutableEffects.trySend(CatalogRandomUiEffect.ShowMessage(R.string.home_refresh_failed))
+        } else {
+            mutableRandomUiState.update { state -> setFailed(state, true) }
         }
-        randomTracksJob =
-            viewModelScope.launch {
-                try {
-                    when (val result = useCases.randomTracks(RANDOM_TRACK_LIMIT)) {
-                        is CatalogResult.Success -> {
-                            randomTracksLoaded = true
-                            mutableRandomUiState.update {
-                                it.copy(
-                                    recommendedTracks = result.value.map { track -> track.toUi() },
-                                    recommendedFailed = false,
-                                )
-                            }
-                        }
-
-                        is CatalogResult.Failure -> {
-                            mutableRandomUiState.update { it.copy(recommendedFailed = true) }
-                        }
-                    }
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    mutableRandomUiState.update { it.copy(recommendedFailed = true) }
-                } finally {
-                    mutableRandomUiState.update { it.copy(recommendedLoading = false) }
-                }
-            }
     }
 
     private companion object {

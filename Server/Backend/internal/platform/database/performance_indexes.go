@@ -64,6 +64,14 @@ var largeLibraryIndexes = []managedPerformanceIndex{
 		statement: `CREATE INDEX CONCURRENTLY IF NOT EXISTS tracks_status_updated_at_id_index ON tracks (status, updated_at, id)`,
 	},
 	{
+		name:      "tracks_random_eligible_id_index",
+		statement: `CREATE INDEX CONCURRENTLY IF NOT EXISTS tracks_random_eligible_id_index ON tracks (id) WHERE status = 'READY' AND published_at IS NOT NULL`,
+	},
+	{
+		name:      "tracks_visible_album_id_index",
+		statement: `CREATE INDEX CONCURRENTLY IF NOT EXISTS tracks_visible_album_id_index ON tracks (album_id) WHERE status = 'READY' AND published_at IS NOT NULL`,
+	},
+	{
 		name:      "tracks_raw_title_trgm_index",
 		statement: `CREATE INDEX CONCURRENTLY IF NOT EXISTS tracks_raw_title_trgm_index ON tracks USING gin (title gin_trgm_ops)`,
 	},
