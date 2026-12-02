@@ -3,6 +3,7 @@ import type { DesktopTheme } from "./DesktopWindow";
 export interface DesktopWindowControllerState {
   readonly maximized: boolean;
   readonly fullscreen: boolean;
+  readonly miniMode: boolean;
 }
 
 /** Application-facing control boundary for main-window state and commands.
@@ -21,5 +22,7 @@ export interface DesktopWindowController {
   toggleFullscreen(): Promise<void>;
   close(): Promise<void>;
   setTheme(theme: DesktopTheme): Promise<void>;
+  setMiniMode(enabled: boolean, canEnable?: () => boolean): Promise<void>;
+  resetMiniMode(): Promise<void>;
   dispose(): void;
 }

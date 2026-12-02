@@ -14,23 +14,23 @@ const queueList = ref<HTMLElement | null>(null);
 const queueRows = ref<HTMLElement | null>(null);
 const queueCount = computed(() => player.queue.length);
 const virtualRows = useVirtualRows(queueCount, queueRows, { rowHeight: QUEUE_ROW_HEIGHT });
-const stableTrackKeys = new WeakMap<Track, string>();
+const stableTrackKeys = new WeakMap<Track, number>();
 let nextTrackKey = 0;
 const renderedQueue = computed(() => player.queue
   .slice(virtualRows.start.value, virtualRows.end.value)
   .map((track, offset) => {
     const index = virtualRows.start.value + offset;
-    return { track, index, key: queueRowKey(track, index) };
+    return { track, index, key: queueRowKey(track) };
   }));
 let previouslyFocused: HTMLElement | null = null;
 
-function queueRowKey(track: Track, index: number): string {
+function queueRowKey(track: Track): number {
   let trackKey = stableTrackKeys.get(track);
-  if (!trackKey) {
-    trackKey = `queue-track-${nextTrackKey++}`;
+  if (trackKey === undefined) {
+    trackKey = nextTrackKey++;
     stableTrackKeys.set(track, trackKey);
   }
-  return `${trackKey}-${index}`;
+  return trackKey;
 }
 
 watch(() => player.queueOpen, async (open) => {

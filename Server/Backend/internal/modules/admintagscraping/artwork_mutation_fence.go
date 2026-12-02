@@ -2,16 +2,16 @@ package admintagscraping
 
 import (
 	"context"
+
+	"xymusic/server/internal/shared/artworkcompletion"
 )
 
-type artworkMutationFence interface {
-	Lock(context.Context, MediaTx) error
-}
+type artworkMutationFence = artworkcompletion.Fence
 
 // artistArtworkSuccessFence lets an artist batch persist its successful item
 // inside the same transaction that makes the artwork visible.
 type artistArtworkSuccessFence interface {
-	CommitSuccess(context.Context, MediaTx, ArtistCandidate) error
+	CommitSuccess(context.Context, artworkcompletion.Transaction, ArtistCandidate) error
 }
 
 type artworkMutationFenceContextKey struct{}

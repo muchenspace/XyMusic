@@ -90,6 +90,34 @@ func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
 	}
 }
 
+func TestScanRouteBindsEmptyCleanupConfirmationToIdempotencyPayload(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	api := &sourceAPIStub{calls: make(map[string]int)}
+	identityService := &sourceIdentityStub{actor: identity.AuthenticatedActor{UserID: testRootID, Role: identity.RoleAdmin}}
+	idempotency := &sourceIdempotencyStub{}
+	events := sse.MustNew(sse.Options{})
+	defer events.Close()
+	routes, err := NewRoutes(api, identityService, idempotency, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gin.New()
+	routes.Register(engine)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/sources/"+testRootID+"/scans",
+		strings.NewReader(`{"confirmEmptyCleanupRunId":"`+testRunID+`"}`))
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "confirm-cleanup")
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted || api.scanInput.ConfirmEmptyCleanupRunID != testRunID {
+		t.Fatalf("status=%d body=%s input=%+v", response.Code, response.Body.String(), api.scanInput)
+	}
+	if !strings.Contains(idempotency.lastPayload, `"confirmEmptyCleanupRunId":"`+testRunID+`"`) {
+		t.Fatalf("confirmation missing from idempotency payload: %s", idempotency.lastPayload)
+	}
+}
+
 func TestRouteValidationPrecedesAuthenticationAndKeepsTypeBoxBounds(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &sourceAPIStub{calls: make(map[string]int)}
@@ -103,7 +131,9 @@ func TestRouteValidationPrecedesAuthenticationAndKeepsTypeBoxBounds(t *testing.T
 	requests := []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/admin/sources/browse?path=" + strings.Repeat("a", 4001), ""},
 		{http.MethodGet, "/api/v1/admin/sources/browse?page=0", ""},
-		{http.MethodGet, "/api/v1/admin/sources?pageSize=100001", ""},
+		{http.MethodGet, "/api/v1/admin/sources?pageSize=1001", ""},
+		{http.MethodPost, "/api/v1/admin/sources/" + testRootID + "/scans", `{"confirmEmptyCleanupRunId":null}`},
+		{http.MethodPost, "/api/v1/admin/sources/" + testRootID + "/scans", `{"confirmEmptyCleanupRunId":"not-a-uuid"}`},
 		{http.MethodGet, "/api/v1/admin/sources/not-a-uuid", ""},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/files?page=0", ""},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/files?status=INVALID", ""},
@@ -130,6 +160,7 @@ type sourceAPIStub struct {
 	browsePage PageQuery
 	rootPage   PageQuery
 	filePage   int
+	scanInput  EnqueueScanInput
 }
 
 func (stub *sourceAPIStub) Browse(_ context.Context, path string, page PageQuery) (BrowseDTO, error) {
@@ -172,7 +203,8 @@ func (stub *sourceAPIStub) ListRuns(context.Context, string, PageQuery) (ScanRun
 	stub.calls["runs"]++
 	return ScanRunPageDTO{Items: []ScanRunDTO{}}, nil
 }
-func (stub *sourceAPIStub) EnqueueScan(context.Context, string, string) (ScanRunDTO, error) {
+func (stub *sourceAPIStub) EnqueueScan(_ context.Context, _, _ string, input EnqueueScanInput) (ScanRunDTO, error) {
+	stub.scanInput = input
 	stub.calls["enqueue"]++
 	return ScanRunDTO{ID: testRunID, RootID: testRootID, Status: ScanStatusPending}, nil
 }
@@ -211,6 +243,7 @@ func (*sourceIdentityStub) GetAuthenticatedUser(context.Context, identity.Authen
 type sourceIdempotencyStub struct {
 	calls             int
 	payloadHadUnknown bool
+	lastPayload       string
 }
 
 func (stub *sourceIdempotencyStub) Execute(
@@ -220,7 +253,8 @@ func (stub *sourceIdempotencyStub) Execute(
 ) (IdempotencyResult, error) {
 	stub.calls++
 	encoded, _ := json.Marshal(input.Payload)
-	stub.payloadHadUnknown = stub.payloadHadUnknown || strings.Contains(string(encoded), "ignored")
+	stub.lastPayload = string(encoded)
+	stub.payloadHadUnknown = stub.payloadHadUnknown || strings.Contains(stub.lastPayload, "ignored")
 	response, err := operation()
 	return IdempotencyResult{Status: response.Status, Body: response.Body}, err
 }

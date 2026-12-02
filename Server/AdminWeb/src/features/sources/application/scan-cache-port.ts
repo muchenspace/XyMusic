@@ -12,6 +12,4 @@ export interface ScanCachePort {
   refresh(): Promise<void>;
   /** Marks catalog queries stale after a scan completes. */
   refreshCatalog(): Promise<void>;
-  /** Marks the scan history of one source stale. */
-  invalidateScans(sourceId: string): Promise<void>;
 }

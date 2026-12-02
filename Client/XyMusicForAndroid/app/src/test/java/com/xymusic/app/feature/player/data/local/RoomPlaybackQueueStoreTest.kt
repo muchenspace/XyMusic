@@ -94,6 +94,10 @@ private class RecordingPlaybackQueueDao : PlaybackQueueDao() {
 
     override suspend fun insertItems(items: List<PlaybackQueueEntity>) = Unit
 
+    override suspend fun deleteItems(items: List<PlaybackQueueEntity>) = Unit
+
+    override suspend fun updateItems(items: List<PlaybackQueueEntity>) = Unit
+
     override suspend fun clear(ownerUserId: String): Int {
         clearedOwners += ownerUserId
         return 0
@@ -111,7 +115,9 @@ private class RecordingPlaybackQueueDao : PlaybackQueueDao() {
         resumePositionMs: Long,
     ): Int = 1
 
-    override suspend fun clearCurrent(ownerUserId: String): Int = 0
+    override suspend fun hasItem(ownerUserId: String, itemId: String): Boolean = false
+
+    override suspend fun clearOtherCurrent(ownerUserId: String, itemId: String): Int = 0
 
     override suspend fun setCurrentIfPresent(ownerUserId: String, itemId: String, resumePositionMs: Long): Int {
         currentUpdates += CurrentUpdate(ownerUserId, itemId, resumePositionMs)

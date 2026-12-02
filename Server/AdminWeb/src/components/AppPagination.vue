@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight } from "lucide-vue-next";
 import { computed, watch } from "vue";
-import { PAGE_SIZE_OPTIONS } from "@/shared/presentation/pagination";
+import { isPageSizeOption, PAGE_SIZE_OPTIONS } from "@/shared/presentation/pagination";
 
 const props = defineProps<{
   page: number;
@@ -19,7 +19,7 @@ const pages = computed(() => Math.max(1, reportedPages.value, actualPages.value)
 
 function changePageSize(event: Event): void {
   const value = Number((event.target as HTMLSelectElement).value);
-  if (value === props.pageSize || !PAGE_SIZE_OPTIONS.some((option) => option === value)) return;
+  if (value === props.pageSize || !isPageSizeOption(value)) return;
   emit("pageSizeChange", value);
 }
 

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AudioPlayer, AudioSnapshot } from "../src/application/ports/AudioPlayer";
-import type { DesktopWindow } from "../src/application/ports/DesktopWindow";
 import type { Diagnostics } from "../src/application/ports/Diagnostics";
 import type { Notifier } from "../src/application/ports/Notifier";
 import type { PageLifecycle } from "../src/application/ports/PageLifecycle";
@@ -64,6 +63,28 @@ describe("playback session", () => {
     expect(harness.session.appendToQueue(1, [track("three")])).toBe(true);
     expect(harness.session.state().queue.map((item) => item.id)).toEqual(["one", "two", "three"]);
 
+    harness.session.dispose();
+  });
+
+  it("autoplays the next page when the current track finishes during pagination", async () => {
+    const harness = createHarness();
+    const started = harness.session.startQueue([track("first")], 0)!;
+    harness.session.setQueueExtending(started.revision, true);
+    await started.playback;
+    const first = harness.session.state().queue[0];
+
+    harness.audio.emitEnded();
+    expect(harness.session.state()).toMatchObject({ isPlaying: false, currentIndex: 0, progress: 100 });
+    expect(harness.audio.play).toHaveBeenCalledOnce();
+    expect(harness.session.appendToQueue(started.revision, [track("next")])).toBe(true);
+    harness.session.setQueueExtending(started.revision, false);
+
+    await vi.waitFor(() => expect(harness.session.state()).toMatchObject({ isPlaying: true, currentIndex: 1, loading: false }));
+    expect(harness.session.state().queue[0]).toBe(first);
+    expect(harness.audio.load).toHaveBeenLastCalledWith("https://example.test/next.mp3", expect.any(AbortSignal));
+    expect(harness.audio.play).toHaveBeenCalledTimes(2);
+    expect(harness.persistence.scheduleSnapshot).toHaveBeenCalledWith(expect.any(Function), "background");
+    expect(harness.persistence.prioritizePendingSnapshot).toHaveBeenCalledOnce();
     harness.session.dispose();
   });
 
@@ -214,10 +235,84 @@ describe("playback session", () => {
     expectOwnedQueue(harness.session.state().queue, startedTracks);
     await started?.playback;
 
-    const appended = [track("two")];
+    const previous = harness.session.state();
+    const appended = [startedTracks[0]!, track("two")];
+    Object.freeze(appended[1]);
     expect(harness.session.appendToQueue(started!.revision, appended)).toBe(true);
-    expect(Object.isFrozen(harness.session.state().queue)).toBe(true);
-    expectOwnedTrack(harness.session.state().queue[1], appended[0]);
+    const grown = harness.session.state();
+    expect(Object.isFrozen(grown.queue)).toBe(true);
+    expect(grown.queue[0]).toBe(previous.queue[0]);
+    expect(grown.queue[1]).not.toBe(grown.queue[0]);
+    expectOwnedTrack(grown.queue[1], appended[0]);
+    expectOwnedTrack(grown.queue[2], appended[1]);
+    appended[1]!.artistIds.push("outside");
+    expect(grown.queue[2]?.artistIds).toEqual(["artist-1"]);
+    expect(previous.queue).toHaveLength(1);
+    harness.session.dispose();
+  });
+
+  it("preserves a pending resume across queue append and removal before the current track", async () => {
+    const harness = createHarness();
+    const started = harness.session.startQueue([track("before"), track("current"), track("after")], 1);
+    await started?.playback;
+    harness.audio.setPlaybackPosition(42);
+    await harness.session.toggle();
+    let resolveResume!: (value: { grant: PlaybackGrant; refreshed: boolean }) => void;
+    harness.grants.getForResume.mockReturnValueOnce(new Promise((resolve) => { resolveResume = resolve; }));
+
+    const resuming = harness.session.toggle();
+    harness.session.seekTo(61);
+    const previous = harness.session.state();
+    expect(harness.session.appendToQueue(started!.revision, [track("added")])).toBe(true);
+    harness.session.removeFromQueueAt(0);
+    expect(harness.session.state().queue[0]).toBe(previous.queue[1]);
+    expect(harness.session.state().queue[1]).toBe(previous.queue[2]);
+    expect(previous.currentIndex).toBe(1);
+    expect(harness.session.state().currentIndex).toBe(0);
+    resolveResume({ grant: { streamUrl: "https://example.test/current-fresh.mp3", expiresAt: "" }, refreshed: true });
+    await resuming;
+
+    expect(harness.audio.load).toHaveBeenLastCalledWith("https://example.test/current-fresh.mp3", expect.any(AbortSignal));
+    expect(harness.audio.seek).toHaveBeenLastCalledWith(61);
+    expect(harness.session.state()).toMatchObject({ currentTime: 61, isPlaying: true, loading: false });
+    expect(harness.session.getActiveGrant()?.streamUrl).toBe("https://example.test/current-fresh.mp3");
+    harness.session.dispose();
+  });
+
+  it("removes a repeated ID by queue position and keeps the selected occurrence", async () => {
+    const harness = createHarness();
+    const repeated = track("repeated");
+    await harness.session.startQueue([repeated, track("middle"), repeated], 0)?.playback;
+    const previous = harness.session.state();
+
+    harness.session.removeFromQueueAt(0);
+    expect(harness.session.state()).toBe(previous);
+    harness.session.removeFromQueueAt(2);
+    expect(harness.session.state().queue.map((track) => track.id)).toEqual(["repeated", "middle"]);
+    expect(harness.session.state().queue[0]).toBe(previous.queue[0]);
+    expect(harness.session.state().queue[1]).toBe(previous.queue[1]);
+    expect(previous.queue[0]).not.toBe(previous.queue[2]);
+    expect(harness.session.state().isPlaying).toBe(true);
+    harness.session.dispose();
+  });
+
+  it("reuses the internal queue when replaying a track without an external queue", async () => {
+    const harness = createHarness();
+    const chosen = track("chosen");
+    await harness.session.startQueue([track("first"), chosen], 0)?.playback;
+    const initial = harness.session.state();
+
+    await harness.session.play(chosen);
+    const replayed = harness.session.state();
+    expect(replayed.queue).toBe(initial.queue);
+    expect(replayed.queueVersion).toBe(initial.queueVersion + 1);
+    expect(replayed.currentIndex).toBe(1);
+
+    const external = track("new");
+    await harness.session.play(external);
+    expectOwnedTrack(harness.session.state().queue[0], external);
+    expect(harness.session.state().queue[1]).toBe(initial.queue[0]);
+    expect(harness.session.state().queue[2]).toBe(initial.queue[1]);
     harness.session.dispose();
   });
 
@@ -484,28 +579,6 @@ describe("playback session", () => {
     harness.session.dispose();
   });
 
-  it("ignores a mini-mode enable that resolves after reset", async () => {
-    let resolveEnable!: () => void;
-    const desktopWindow = {
-      setMiniMode: vi.fn((enabled: boolean) => enabled
-        ? new Promise<void>((resolve) => { resolveEnable = resolve; })
-        : Promise.resolve()),
-    } as unknown as DesktopWindow;
-    const harness = createHarness({ desktopWindow });
-    await harness.session.startQueue([track("one")], 0)?.playback;
-
-    const enabling = harness.session.setMiniMode(true);
-    harness.session.reset();
-    resolveEnable();
-    await enabling;
-
-    expect(harness.session.state()).toMatchObject({ miniMode: false, queue: [], currentIndex: -1 });
-    expect(desktopWindow.setMiniMode).toHaveBeenNthCalledWith(1, true);
-    expect(desktopWindow.setMiniMode).toHaveBeenNthCalledWith(2, false);
-
-    harness.session.dispose();
-  });
-
   it("owns page-hide flushing and removes the lifecycle listener on disposal", () => {
     const harness = createHarness();
 
@@ -528,6 +601,7 @@ describe("playback session", () => {
     const tracks = [track("first"), track("second"), track("third")];
     const started = harness.session.startQueue(tracks, 1);
     await started?.playback;
+    const selected = harness.session.state().queue[1];
 
     harness.audio.setPlaybackPosition(42);
     harness.session.setPlayMode("shuffle");
@@ -550,11 +624,15 @@ describe("playback session", () => {
     });
     expect(harness.session.state().queue.map((item) => item.id)).toEqual(["second"]);
     expectOwnedQueue(harness.session.state().queue, [tracks[1]!]);
+    const snapshotQueue = harness.session.state().queue;
+    expect(snapshotQueue[0]).toBe(selected);
     expect(harness.session.appendToQueue(started!.revision, [track("stale")])).toBe(false);
 
     expect(harness.persistence.scheduleSnapshot).toHaveBeenCalledOnce();
-    const createSnapshot = harness.persistence.scheduleSnapshot.mock.calls[0]?.[0] as (() => unknown) | undefined;
-    expect(createSnapshot?.()).toMatchObject({
+    const createSnapshot = harness.persistence.scheduleSnapshot.mock.calls[0]?.[0] as (() => { queue: unknown }) | undefined;
+    const persisted = createSnapshot?.();
+    expect(persisted?.queue).toBe(snapshotQueue);
+    expect(persisted).toMatchObject({
       ownerKey: "owner-1",
       currentIndex: 0,
       position: 42,
@@ -592,7 +670,6 @@ describe("playback session", () => {
 
 function createHarness(options: {
   restore?: () => unknown;
-  desktopWindow?: DesktopWindow;
 } = {}) {
   const audio = new FakeAudioPlayer();
   const lifecycle = new FakePageLifecycle();
@@ -612,6 +689,7 @@ function createHarness(options: {
     setRestoredPosition: vi.fn(),
     detach: vi.fn(),
     clear: vi.fn(),
+    prioritizePendingSnapshot: vi.fn(),
     scheduleSnapshot: vi.fn(),
     scheduleCheckpoint: vi.fn(),
     flush: vi.fn(),
@@ -641,7 +719,6 @@ function createHarness(options: {
     clear: vi.fn(),
     dispose: vi.fn(),
   } as unknown as PlaybackDesktopIntegration;
-  const desktopWindow = options.desktopWindow ?? { setMiniMode: vi.fn(async () => undefined) } as unknown as DesktopWindow;
   let identifier = 0;
   const session = new PlaybackSession(
     audio,
@@ -650,14 +727,13 @@ function createHarness(options: {
     persistence,
     preferences,
     desktop,
-    desktopWindow,
     diagnostics(),
     { notify: vi.fn(async () => undefined) } as unknown as Notifier,
     scheduler(),
     lifecycle,
     { next: () => `session-${++identifier}` } as SessionIdGenerator,
   );
-  return { session, audio, lifecycle, preferences, persistence, grants, desktop, desktopWindow };
+  return { session, audio, lifecycle, preferences, persistence, grants, desktop };
 }
 
 class FakeAudioPlayer implements AudioPlayer {
@@ -710,6 +786,11 @@ class FakeAudioPlayer implements AudioPlayer {
 
   setLoadResult(result: Promise<void>): void {
     this.loadResult = result;
+  }
+
+  emitEnded(): void {
+    this.snapshotValue = { ...this.snapshotValue, currentTime: this.snapshotValue.duration, paused: true };
+    for (const listener of this.endedListeners) listener();
   }
 
   emitError(message: string): void {

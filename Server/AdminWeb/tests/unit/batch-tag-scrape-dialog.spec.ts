@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/shared/application/api-error";
+import { NoScrapingNeededError } from "@/features/scraping/application/no-scraping-needed";
 import BatchTagScrapeDialog from "@/components/BatchTagScrapeDialog.vue";
 import type { TrackSummary } from "@/features/music/domain/models";
 import type { TagScrapingBatch } from "@/features/scraping/domain/models";
@@ -144,12 +144,7 @@ describe("BatchTagScrapeDialog", () => {
   });
 
   it("shows an all-excluded validation response as a neutral no-op", async () => {
-    scraping.createBatch.mockRejectedValue(new ApiError({
-      title: "无需刮削",
-      status: 422,
-      code: "VALIDATION_ERROR",
-      detail: "所选曲目均已包含指定字段，无需刮削",
-    }));
+    scraping.createBatch.mockRejectedValue(new NoScrapingNeededError());
     const wrapper = mountDialog([track("1"), track("2")]);
     await wrapper.get<HTMLInputElement>('input[value="lyrics"]').setValue(true);
 

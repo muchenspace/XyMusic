@@ -3,9 +3,8 @@ package admintagscraping
 import (
 	"context"
 	"errors"
-	"fmt"
 
-	"github.com/jackc/pgx/v5"
+	"xymusic/server/internal/shared/artworkcompletion"
 )
 
 var (
@@ -13,12 +12,7 @@ var (
 	ErrBatchLeaseLost             = errors.New("tag scraping batch item lease was lost")
 )
 
-type BatchMutationFence struct {
-	JobID     string
-	ItemID    string
-	AttemptID string
-	WorkerID  string
-}
+type BatchMutationFence artworkcompletion.BatchAttempt
 
 type batchMutationContextKey struct{}
 
@@ -40,53 +34,45 @@ func batchMutationFenceFromContext(ctx context.Context) *BatchMutationFence {
 // Lock serializes a batch mutation with cancellation, lease renewal, reclaim,
 // and completion. Every caller locks the job before the item to keep the
 // transaction order stable across workers.
-func (fence *BatchMutationFence) Lock(ctx context.Context, tx MediaTx) error {
+func (fence *BatchMutationFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {
 	if fence == nil {
 		return nil
 	}
-	if fence.JobID == "" || fence.ItemID == "" || fence.AttemptID == "" || fence.WorkerID == "" {
+	attempt := artworkcompletion.BatchAttempt(*fence)
+	if !attempt.Valid() {
 		return ErrBatchLeaseLost
 	}
-	var jobStatus string
-	var cancelRequested bool
-	err := tx.QueryRow(ctx, `
-		SELECT status::text, cancel_requested
-		FROM tag_scraping_jobs
-		WHERE id = $1
-		FOR UPDATE`, fence.JobID).Scan(&jobStatus, &cancelRequested)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrBatchLeaseLost
-	}
-	if err != nil {
-		return fmt.Errorf("lock tag scraping batch mutation job: %w", err)
-	}
-	if cancelRequested {
-		return errBatchCancellationRequested
-	}
-	if jobStatus != string(JobPending) && jobStatus != string(JobRunning) {
-		return ErrBatchLeaseLost
-	}
+	return lockBatchAttempt(ctx, attempt, tx.LockTagScrapingJob, tx.LockTagScrapingItem,
+		errBatchCancellationRequested, ErrBatchLeaseLost)
+}
 
-	var itemStatus string
-	var attemptID, workerID *string
-	var leaseActive bool
-	err = tx.QueryRow(ctx, `
-		SELECT status::text, attempt_id::text, locked_by,
-		       COALESCE(locked_until > clock_timestamp(), false)
-		FROM tag_scraping_job_items
-		WHERE id = $1 AND job_id = $2
-		FOR UPDATE`, fence.ItemID, fence.JobID).Scan(
-		&itemStatus, &attemptID, &workerID, &leaseActive,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrBatchLeaseLost
-	}
+func lockBatchAttempt(
+	ctx context.Context,
+	attempt artworkcompletion.BatchAttempt,
+	lockJob func(context.Context, string) (*artworkcompletion.BatchJobState, error),
+	lockItem func(context.Context, string, string) (*artworkcompletion.BatchItemState, error),
+	cancelled, leaseLost error,
+) error {
+	job, err := lockJob(ctx, attempt.JobID)
 	if err != nil {
-		return fmt.Errorf("lock tag scraping batch mutation item: %w", err)
+		return err
 	}
-	if itemStatus != string(ItemRunning) || attemptID == nil || *attemptID != fence.AttemptID ||
-		workerID == nil || *workerID != fence.WorkerID || !leaseActive {
-		return ErrBatchLeaseLost
+	if job == nil {
+		return leaseLost
+	}
+	if job.CancelRequested {
+		return cancelled
+	}
+	if status := JobStatus(job.Status); status != JobPending && status != JobRunning {
+		return leaseLost
+	}
+	item, err := lockItem(ctx, attempt.JobID, attempt.ItemID)
+	if err != nil {
+		return err
+	}
+	if item == nil || ItemStatus(item.Status) != ItemRunning || item.AttemptID == nil || *item.AttemptID != attempt.AttemptID ||
+		item.WorkerID == nil || *item.WorkerID != attempt.WorkerID || !item.LeaseActive {
+		return leaseLost
 	}
 	return nil
 }

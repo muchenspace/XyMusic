@@ -157,12 +157,14 @@ type importRule struct {
 
 var importDirectionRules = []importRule{
 	{
-		name:   "shared must not depend on platform, modules, app or cmd",
+		name:   "shared must not depend on application or infrastructure implementations",
 		reason: "shared is the bottom layer; every other layer may import it",
 		applies: func(file *sourceFile) bool {
 			return file.area == "shared"
 		},
 		banned: []string{
+			"github.com/jackc/pgx",
+			"github.com/gin-gonic/gin",
 			"xymusic/server/internal/platform/",
 			"xymusic/server/internal/modules/",
 			"xymusic/server/internal/app",

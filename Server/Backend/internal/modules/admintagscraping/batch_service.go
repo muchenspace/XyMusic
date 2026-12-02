@@ -297,7 +297,7 @@ func (service *BatchService) Create(ctx context.Context, actorID string, input C
 	}
 	if filterMissingFields {
 		if len(eligible) == 0 {
-			return BatchJobDTO{}, apperror.Validation("所选曲目均已包含指定字段，无需刮削")
+			return BatchJobDTO{}, apperror.New(apperror.CodeScrapingNotNeeded, "所选曲目均已包含指定字段，无需刮削")
 		}
 		input.Items = eligible
 	}

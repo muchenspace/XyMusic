@@ -19,10 +19,10 @@ describe("AppPagination", () => {
       props: { page: 1, pageSize: 100, total: 1_000 },
     });
 
-    expect(wrapper.findAll("option").map((option) => option.text())).toEqual(["50", "100", "200", "500", "1000", "5000", "10000", "100000"]);
+    expect(wrapper.findAll("option").map((option) => option.text())).toEqual(["50", "100", "200", "500", "1000"]);
 
-    await wrapper.get("select").setValue("100000");
-    expect(wrapper.emitted("pageSizeChange")).toEqual([[100_000]]);
+    await wrapper.get("select").setValue("1000");
+    expect(wrapper.emitted("pageSizeChange")).toEqual([[1_000]]);
   });
 
   it("keeps the full logical range without a total-row cap", async () => {

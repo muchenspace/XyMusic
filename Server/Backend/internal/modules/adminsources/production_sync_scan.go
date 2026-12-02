@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"xymusic/server/internal/platform/mediafile"
 )
 
@@ -43,19 +45,38 @@ func (synchronizer *ProductionSynchronizer) FlushScan(
 	return nil
 }
 
-// DeleteMissing removes database records for files that were not seen in a
-// successfully completed scan. It intentionally does not touch any source file.
-func (synchronizer *ProductionSynchronizer) DeleteMissing(
-	ctx context.Context,
-	rootID string,
-	seenCutoff time.Time,
-	deletedAt time.Time,
-) (int, error) {
+// DeleteMissing removes records for files missed by a completed discovery.
+// An empty directory can be an offline mount, so a populated source requires
+// an explicit confirmation before its records can be removed.
+func (synchronizer *ProductionSynchronizer) DeleteMissing(ctx context.Context, cleanup MissingSourceCleanup) (int, error) {
+	if cleanup.VerifyRoot != nil {
+		if err := cleanup.VerifyRoot(); err != nil {
+			return 0, err
+		}
+	}
 	transaction, err := synchronizer.database.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("begin delete missing sources: %w", err)
 	}
 	defer transaction.Rollback(context.WithoutCancel(ctx))
+
+	if cleanup.ConfirmEmptyCleanup && cleanup.Lease == nil {
+		return 0, ErrScanLeaseLost
+	}
+	if cleanup.DiscoveredFiles == 0 && !cleanup.ConfirmEmptyCleanup {
+		var hasSources bool
+		if err := transaction.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM local_music_sources WHERE root_id = $1
+		)`, cleanup.RootID).Scan(&hasSources); err != nil {
+			return 0, fmt.Errorf("check whether the empty source has catalog records: %w", err)
+		}
+		if hasSources {
+			return 0, ErrEmptyScanCleanupRequiresConfirmation
+		}
+		// Nothing should be deleted by an unconfirmed empty scan, even if
+		// a source row appears after the existence check.
+		return 0, nil
+	}
 
 	// Never materialize every missing source from a large root. Deleting in
 	// bounded chunks keeps both the Go heap and PostgreSQL array parameters
@@ -69,7 +90,7 @@ func (synchronizer *ProductionSynchronizer) DeleteMissing(
 			WHERE root_id = $1 AND last_seen_at < $2
 			ORDER BY id
 			LIMIT $3
-			FOR UPDATE SKIP LOCKED`, rootID, seenCutoff, batchSize)
+			FOR UPDATE SKIP LOCKED`, cleanup.RootID, cleanup.SeenCutoff, batchSize)
 		if err != nil {
 			return 0, fmt.Errorf("list missing sources for deletion: %w", err)
 		}
@@ -105,23 +126,50 @@ func (synchronizer *ProductionSynchronizer) DeleteMissing(
 		deletedTracks += deleted
 	}
 
+	if cleanup.Lease != nil {
+		if err := lockScanCleanupLease(ctx, transaction, cleanup); err != nil {
+			return 0, err
+		}
+	}
+	if cleanup.VerifyRoot != nil {
+		if err := cleanup.VerifyRoot(); err != nil {
+			return 0, err
+		}
+	}
 	if err := transaction.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit missing source deletion: %w", err)
 	}
-	_ = deletedAt // retained in the method contract for timestamp-compatible callers
 	return deletedTracks, nil
 }
 
-// ArchiveMissing is kept as a source-compatible adapter for older scanner
-// implementations. Missing records are no longer archived; they are deleted
-// from the database by DeleteMissing.
-func (synchronizer *ProductionSynchronizer) ArchiveMissing(
-	ctx context.Context,
-	rootID string,
-	seenCutoff time.Time,
-	deletedAt time.Time,
-) (int, error) {
-	return synchronizer.DeleteMissing(ctx, rootID, seenCutoff, deletedAt)
+// Lock the run at the end of the transaction so cancellation and reclaim are
+// serialized with the destructive commit, without blocking scan heartbeats
+// while a large batch of source records is being removed.
+func lockScanCleanupLease(ctx context.Context, transaction pgx.Tx, cleanup MissingSourceCleanup) error {
+	lease := cleanup.Lease
+	var cancelled, confirmed, active bool
+	err := transaction.QueryRow(ctx, `
+		SELECT run.cancel_requested, run.confirm_empty_cleanup,
+		       COALESCE(run.locked_until > clock_timestamp(), false) AND root.enabled AND root.version = run.root_version
+		FROM library_scan_runs run
+		JOIN library_roots root ON root.id = run.root_id
+		WHERE run.root_id = $1 AND run.id = $2 AND run.attempt_id = $3
+		  AND run.locked_by = $4 AND run.root_version = $5 AND run.status = 'RUNNING'
+		FOR UPDATE OF run`, cleanup.RootID, lease.RunID, lease.AttemptID, lease.WorkerID, lease.RootVersion,
+	).Scan(&cancelled, &confirmed, &active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrScanLeaseLost
+	}
+	if err != nil {
+		return fmt.Errorf("lock scan cleanup lease: %w", err)
+	}
+	if cancelled {
+		return ErrScanCancelled
+	}
+	if !active || confirmed != cleanup.ConfirmEmptyCleanup {
+		return ErrScanLeaseLost
+	}
+	return nil
 }
 
 func (synchronizer *ProductionSynchronizer) ProcessFile(

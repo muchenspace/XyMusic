@@ -29,6 +29,45 @@ describe("playback state persistence", () => {
     expect(persistence.persistedPosition).toBe(48);
   });
 
+  it("batches background appends with a bounded wait and promotes the final snapshot", () => {
+    const scheduler = new ManualTaskScheduler();
+    const state = createPlaybackState();
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    persistence.restore("owner-1");
+
+    persistence.scheduleSnapshot(() => snapshot(12), "background");
+    persistence.scheduleSnapshot(() => ({ ...snapshot(18), queue: [track("track-1"), track("track-2")] }), "background");
+    expect(scheduler.delay).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 5_000);
+    scheduler.runDelayed();
+    scheduler.runIdle();
+    expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ position: 18, queue: [track("track-1"), track("track-2")] }));
+
+    persistence.scheduleSnapshot(() => snapshot(30), "background");
+    scheduler.runDelayed();
+    persistence.prioritizePendingSnapshot();
+    expect(scheduler.delay).toHaveBeenLastCalledWith(expect.any(Function), 500);
+    scheduler.runIdle();
+    expect(state.save).toHaveBeenCalledOnce();
+    scheduler.runDelayed();
+    scheduler.runIdle();
+    expect(state.save).toHaveBeenCalledTimes(2);
+    expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ position: 30 }));
+  });
+
+  it("flushes a pending background queue immediately and cancels the scheduled write", () => {
+    const scheduler = new ManualTaskScheduler();
+    const state = createPlaybackState();
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    persistence.restore("owner-1");
+    persistence.scheduleSnapshot(() => snapshot(15), "background");
+
+    persistence.flush(() => snapshot(16), () => null);
+    scheduler.runDelayed();
+    scheduler.runIdle();
+
+    expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ position: 16 }));
+  });
+
   it("writes a checkpoint after a persisted snapshot and flushes pending state synchronously", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();
@@ -127,10 +166,10 @@ class ManualTaskScheduler implements TaskScheduler {
   private readonly delayed = new Set<() => void>();
   private readonly idle = new Set<() => void>();
 
-  delay(callback: () => void): () => void {
+  readonly delay = vi.fn((callback: () => void, _milliseconds: number): (() => void) => {
     this.delayed.add(callback);
     return () => this.delayed.delete(callback);
-  }
+  });
 
   whenIdle(callback: () => void): () => void {
     this.idle.add(callback);

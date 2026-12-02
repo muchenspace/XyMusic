@@ -12,20 +12,6 @@ type Repository struct {
 	pool *pgxpool.Pool
 }
 
-// mediaTxAdapter narrows the concrete pgx transaction to the module MediaTx
-// contract passed to batch mutation fences.
-type mediaTxAdapter struct {
-	tx pgx.Tx
-}
-
-func (adapter mediaTxAdapter) QueryRow(ctx context.Context, sql string, args ...any) MediaRow {
-	return adapter.tx.QueryRow(ctx, sql, args...)
-}
-
-func (adapter mediaTxAdapter) Exec(ctx context.Context, sql string, args ...any) (MediaCommandTag, error) {
-	return adapter.tx.Exec(ctx, sql, args...)
-}
-
 type metadataDatabase interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Query(context.Context, string, ...any) (pgx.Rows, error)

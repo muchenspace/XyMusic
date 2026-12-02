@@ -361,12 +361,16 @@ func (repository *Repository) ListFiles(
 	arguments = append(arguments, limit)
 	statement := `
 		SELECT source.id,source.source_path,source.status,source.last_error,
-			source.size_bytes,source.modified_at,track.id,track.title,track.status::text,
+			source.size_bytes,source.modified_at,COALESCE(track.id::text, ''),
+			COALESCE(track.title, ''),COALESCE(track.status::text, ''),
 			(SELECT count(*)::int FROM local_music_source_tracks count_mapping
 			 WHERE count_mapping.source_id=source.id) AS track_count
 		FROM local_music_sources source
-		JOIN local_music_source_tracks mapping ON mapping.source_id=source.id
-		JOIN tracks track ON track.id=mapping.track_id
+		LEFT JOIN LATERAL (
+			SELECT mapping.track_id FROM local_music_source_tracks mapping
+			WHERE mapping.source_id=source.id ORDER BY mapping.track_id LIMIT 1
+		) mapping ON true
+		LEFT JOIN tracks track ON track.id=mapping.track_id
 		WHERE ` + where + `
 		ORDER BY source.source_path ASC, source.id ASC LIMIT $` + fmt.Sprint(limitPosition)
 	if !query.CursorMode {
@@ -500,8 +504,27 @@ func (repository *Repository) EnqueueScan(ctx context.Context, command EnqueueSc
 	if !root.Enabled {
 		return ScanRun{}, apperror.Conflict(apperror.CodeInvalidStateTransition, "Disabled sources cannot be scanned", nil)
 	}
-	run, err := scanRun(transaction.QueryRow(ctx, `INSERT INTO library_scan_runs(root_id,root_version,triggered_by)
-		VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING `+scanRunColumns, command.RootID, root.Version, command.ActorID))
+	confirmEmpty := command.ConfirmEmptyCleanupRunID != ""
+	if confirmEmpty {
+		if command.ActorID == nil || command.Deduplicate {
+			return ScanRun{}, apperror.Validation("需要管理员明确确认清理缺失曲目。")
+		}
+		var valid bool
+		if err := transaction.QueryRow(ctx, `SELECT COALESCE((
+			SELECT id = $2 AND root_version = $3 AND status = 'FAILED' AND last_error_code = $4
+			FROM library_scan_runs WHERE root_id = $1
+			ORDER BY created_at DESC, id DESC LIMIT 1
+		), false)`, command.RootID, command.ConfirmEmptyCleanupRunID, root.Version, scanEmptyCleanupRequiredCode).Scan(&valid); err != nil {
+			return ScanRun{}, fmt.Errorf("check empty scan cleanup confirmation: %w", err)
+		}
+		if !valid {
+			return ScanRun{}, apperror.Conflict(apperror.CodeResourceConflict, "扫描记录或音源配置已变化，请刷新后重新确认清理。", nil)
+		}
+	}
+	run, err := scanRun(transaction.QueryRow(ctx, `INSERT INTO library_scan_runs(root_id,root_version,triggered_by,confirm_empty_cleanup,created_at,updated_at)
+		SELECT $1,$2,$3,$4,stamp.at,stamp.at FROM (SELECT clock_timestamp() AS at) stamp
+		ON CONFLICT DO NOTHING RETURNING `+scanRunColumns,
+		command.RootID, root.Version, command.ActorID, confirmEmpty))
 	if errors.Is(err, pgx.ErrNoRows) {
 		if command.Deduplicate {
 			active, lookupErr := scanRun(transaction.QueryRow(ctx, `SELECT `+scanRunColumns+`
@@ -859,7 +882,7 @@ func (repository *Repository) ClaimNextScan(
 	lockedUntil := now.Add(lease)
 	run, err = scanRun(transaction.QueryRow(ctx, `UPDATE library_scan_runs SET
 		status='RUNNING',attempt_id=$2,locked_by=$3,locked_until=$4,heartbeat_at=$5,
-		started_at=COALESCE(started_at,$5),completed_at=NULL,last_error=NULL,updated_at=$5
+		started_at=COALESCE(started_at,$5),completed_at=NULL,last_error=NULL,last_error_code=NULL,updated_at=$5
 		WHERE id=$1 RETURNING `+scanRunColumns, run.ID, attemptID, workerID, lockedUntil, now))
 	if err != nil {
 		return nil, fmt.Errorf("claim music source scan: %w", err)
@@ -964,9 +987,13 @@ func (repository *Repository) FinalizeScanFailure(
 	claim ClaimedScan,
 	attemptID, workerID string,
 	status ScanStatus,
-	lastError *string,
+	failure *ScanFailure,
 	now time.Time,
 ) (bool, error) {
+	var lastError, lastErrorCode *string
+	if failure != nil {
+		lastError, lastErrorCode = &failure.Detail, &failure.Code
+	}
 	if status != ScanStatusPending && status != ScanStatusCancelled && status != ScanStatusFailed {
 		return false, errors.New("music source scan final status is invalid")
 	}
@@ -977,9 +1004,9 @@ func (repository *Repository) FinalizeScanFailure(
 	defer transaction.Rollback(ctx)
 	command, err := transaction.Exec(ctx, `UPDATE library_scan_runs SET
 		status=$4::library_scan_status,completed_at=CASE WHEN $4::text='PENDING' THEN NULL ELSE $5::timestamptz END,
-		locked_by=NULL,locked_until=NULL,heartbeat_at=NULL,last_error=$6,updated_at=$5::timestamptz
+		locked_by=NULL,locked_until=NULL,heartbeat_at=NULL,last_error=$6,last_error_code=$7,updated_at=$5::timestamptz
 		WHERE id=$1 AND status='RUNNING' AND attempt_id=$2 AND locked_by=$3`,
-		claim.Run.ID, attemptID, workerID, status, now, lastError)
+		claim.Run.ID, attemptID, workerID, status, now, lastError, lastErrorCode)
 	if err != nil {
 		return false, fmt.Errorf("finalize music source scan failure: %w", err)
 	}
@@ -1239,7 +1266,7 @@ func scanRun(scanner rowScanner) (ScanRun, error) {
 		&run.DiscoveredFiles, &run.ProcessedFiles, &run.FailedFiles,
 		&run.CancelRequested, &run.AttemptID, &run.LockedBy, &run.LockedUntil,
 		&run.HeartbeatAt, &run.StartedAt, &run.CompletedAt, &run.LastError,
-		&run.CreatedAt, &run.UpdatedAt,
+		&run.CreatedAt, &run.UpdatedAt, &run.ConfirmEmptyCleanup, &run.LastErrorCode,
 	)
 	return run, err
 }
@@ -1294,4 +1321,4 @@ const rootColumns = `
 const scanRunColumns = `
 	id,root_id,root_version,triggered_by,status,discovered_files,processed_files,failed_files,
 	cancel_requested,attempt_id,locked_by,locked_until,heartbeat_at,started_at,completed_at,
-	last_error,created_at,updated_at`
+	last_error,created_at,updated_at,confirm_empty_cleanup,last_error_code`

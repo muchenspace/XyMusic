@@ -219,7 +219,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatalf("progress owned=%v err=%v", owned, err)
 	}
 	completed, err := repository.CompleteScan(ctx, *claim, attemptID, "integration-worker",
-		ScanResult{DiscoveredFiles: 5, ProcessedFiles: 5, FailedFiles: 1, ArchivedFiles: 0}, now.Add(2*time.Second))
+		ScanResult{DiscoveredFiles: 5, ProcessedFiles: 5, FailedFiles: 1}, now.Add(2*time.Second))
 	if err != nil || !completed {
 		t.Fatalf("completed=%v err=%v", completed, err)
 	}
@@ -390,12 +390,12 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	if _, err := repository.FindRoot(ctx, rootID); !apperror.IsCode(err, apperror.CodeResourceNotFound) {
 		t.Fatalf("deleted root err=%v", err)
 	}
-	var trackStatus string
-	if err := transaction.QueryRow(ctx, `SELECT status::text FROM tracks WHERE id=$1`, trackID).Scan(&trackStatus); err != nil {
+	var trackExists bool
+	if err := transaction.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tracks WHERE id=$1)`, trackID).Scan(&trackExists); err != nil {
 		t.Fatal(err)
 	}
-	if trackStatus != "ARCHIVED" {
-		t.Fatalf("track status=%s", trackStatus)
+	if trackExists {
+		t.Fatal("removing the source and its catalog left an orphaned track")
 	}
 
 }
@@ -755,50 +755,19 @@ func TestProductionSynchronizerPersistsFilesMetadataInConfiguredDatabase(t *test
 		t.Fatalf("renamed source=%s want=%s", renamedSourceID, sourceID)
 	}
 
-	if _, err := transaction.Exec(ctx, `UPDATE local_music_sources SET last_seen_at=$2,status='READY'
-		WHERE id=$1`, sourceID, seenAt.Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	archived, err := synchronizer.ArchiveMissing(ctx, rootID, seenAt, seenAt.Add(6*time.Second))
-	if err != nil || archived != 1 {
-		t.Fatalf("archived=%d err=%v", archived, err)
-	}
-	var archivedStatus string
-	if err := transaction.QueryRow(ctx, `SELECT status FROM local_music_sources WHERE id=$1`, sourceID).Scan(&archivedStatus); err != nil {
-		t.Fatal(err)
-	}
-	if archivedStatus != "MISSING" {
-		t.Fatalf("archived source status=%s", archivedStatus)
-	}
-
 	probeFailure := errors.New("metadata probe failed")
 	synchronizer.probe = metadataProbeFailureStub{err: probeFailure}
 	historicalArchiveAt := time.Now().UTC().Truncate(time.Microsecond)
+	// Simulate the historical archive behavior without invoking the current
+	// cleanup, which permanently removes missing catalog records.
 	if _, err := transaction.Exec(ctx, `UPDATE local_music_sources SET
-		status='READY',last_seen_at=$2,updated_at=$3 WHERE id=$1`,
-		sourceID, historicalArchiveAt.Add(-time.Hour), historicalArchiveAt.Add(-2*time.Hour)); err != nil {
+		status='MISSING',last_seen_at=$2,updated_at=$3 WHERE id=$1`,
+		sourceID, historicalArchiveAt.Add(-time.Hour), historicalArchiveAt); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := transaction.Exec(ctx, `UPDATE tracks SET
-		status='READY',updated_at=$2 WHERE id=$1`, trackID, historicalArchiveAt.Add(-2*time.Hour)); err != nil {
+		status='ARCHIVED',updated_at=$2,archived_manually=false WHERE id=$1`, trackID, historicalArchiveAt); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := transaction.Exec(ctx, `UPDATE local_music_sources SET last_seen_at=$2
-		WHERE root_id=$1 AND id<>$3`, rootID, historicalArchiveAt, sourceID); err != nil {
-		t.Fatal(err)
-	}
-	archived, err = synchronizer.ArchiveMissing(ctx, rootID, historicalArchiveAt, historicalArchiveAt)
-	if err != nil || archived != 1 {
-		t.Fatalf("historical archived=%d err=%v", archived, err)
-	}
-	var sourceArchivedAt, trackArchivedAt time.Time
-	if err := transaction.QueryRow(ctx, `SELECT source.updated_at,track.updated_at
-		FROM local_music_sources source JOIN tracks track ON track.id=$2
-		WHERE source.id=$1`, sourceID, trackID).Scan(&sourceArchivedAt, &trackArchivedAt); err != nil {
-		t.Fatal(err)
-	}
-	if !sourceArchivedAt.Equal(trackArchivedAt) {
-		t.Fatalf("automatic archive timestamps differ: source=%s track=%s", sourceArchivedAt, trackArchivedAt)
 	}
 	failureSeenAt := historicalArchiveAt.Add(time.Second)
 	err = synchronizer.ProcessFile(ctx, rootID, "", DiscoveredFile{
@@ -830,9 +799,11 @@ func TestProductionSynchronizerPersistsFilesMetadataInConfiguredDatabase(t *test
 		WHERE root_id=$1 AND id<>$3`, rootID, failureSeenAt, sourceID); err != nil {
 		t.Fatal(err)
 	}
-	archived, err = synchronizer.ArchiveMissing(ctx, rootID, failureSeenAt, failureSeenAt.Add(time.Second))
-	if err != nil || archived != 0 {
-		t.Fatalf("failed-but-seen archived=%d err=%v", archived, err)
+	deleted, err := synchronizer.DeleteMissing(ctx, MissingSourceCleanup{
+		RootID: rootID, SeenCutoff: failureSeenAt, DiscoveredFiles: 2,
+	})
+	if err != nil || deleted != 0 {
+		t.Fatalf("failed-but-seen deleted=%d err=%v", deleted, err)
 	}
 	if err := transaction.QueryRow(ctx, `SELECT status FROM local_music_sources WHERE id=$1`, sourceID).Scan(&failedSourceStatus); err != nil {
 		t.Fatal(err)
@@ -994,9 +965,11 @@ func TestProductionSynchronizerScannerPersistsDiscoveryAndPreparedFailurePaths(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if total != 1 || len(files) != 1 || files[0].Path != analysisRelativePath ||
+	if total != 2 || len(files) != 2 || files[0].Path != analysisRelativePath ||
 		files[0].Status != SourceFileFailed || files[0].LastError == nil ||
-		!strings.Contains(*files[0].LastError, analysisRelativePath) {
+		!strings.Contains(*files[0].LastError, analysisRelativePath) ||
+		files[1].Path != discoveryRelativePath || files[1].Status != SourceFileFailed ||
+		files[1].TrackCount != 0 || files[1].TrackID != "" {
 		t.Fatalf("rendered source file=%+v total=%d", files, total)
 	}
 	var discoveryStatus string

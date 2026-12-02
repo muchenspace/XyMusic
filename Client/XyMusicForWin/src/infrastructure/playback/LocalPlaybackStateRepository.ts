@@ -185,7 +185,7 @@ const SNAPSHOT_STORAGE_KEY = "xymusic.desktop.playback-state.snapshot.v2";
 const CHECKPOINT_STORAGE_KEY = "xymusic.desktop.playback-state.checkpoint.v2";
 const COMPACT_SNAPSHOT_VERSION = 3;
 
-type CompactTrack = [string, string, string, string[], string, string | null, string, number, boolean, string];
+type CompactTrack = [string, string, string, readonly string[], string, string | null, string, number, boolean, string];
 
 interface CompactPlaybackState {
   v: typeof COMPACT_SNAPSHOT_VERSION;

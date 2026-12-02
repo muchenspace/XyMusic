@@ -11,8 +11,8 @@ func TestMigrationsCanBeRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 4 {
-		t.Fatalf("expected baseline plus three migrations, got %d", len(migrations))
+	if len(migrations) != 6 {
+		t.Fatalf("expected baseline plus five migrations, got %d", len(migrations))
 	}
 	if migrations[0].Tag != "0000_initial" {
 		t.Fatalf("unexpected migration tag: %s", migrations[0].Tag)

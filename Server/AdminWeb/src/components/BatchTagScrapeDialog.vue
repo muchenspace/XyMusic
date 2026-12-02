@@ -22,7 +22,7 @@ import {
   batchItemStatusPresentation,
   batchJobStatusPresentation,
 } from "@/features/scraping/presentation/batch-status";
-import { isNoScrapingNeededError, noScrapingNeededDetail } from "@/features/scraping/application/no-scraping-needed";
+import { NoScrapingNeededError } from "@/features/scraping/application/no-scraping-needed";
 import { useBatchPolling } from "@/features/scraping/presentation/use-batch-polling";
 import { useTagScraping } from "@/app/services/scraping";
 
@@ -145,9 +145,9 @@ async function start() {
     if (!polling.finishIfTerminal(created)) polling.begin(created.id);
   } catch (cause) {
     if (action === actionGeneration && open.value) {
-      if (isNoScrapingNeededError(cause)) {
+      if (cause instanceof NoScrapingNeededError) {
         conditionExcluded.value = selectedCount;
-        notice.value = noScrapingNeededDetail(cause);
+        notice.value = cause.message;
       } else error.value = cause instanceof Error ? cause.message : "创建任务失败";
     }
   } finally {

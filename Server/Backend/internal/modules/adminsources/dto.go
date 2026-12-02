@@ -150,6 +150,10 @@ type BrowseDTO struct {
 	NextCursor  *string        `json:"nextCursor,omitempty"`
 }
 
+type EnqueueScanInput struct {
+	ConfirmEmptyCleanupRunID string `json:"confirmEmptyCleanupRunId"`
+}
+
 type ScanRunDTO struct {
 	ID              string     `json:"id"`
 	RootID          string     `json:"rootId"`
@@ -161,6 +165,7 @@ type ScanRunDTO struct {
 	StartedAt       *string    `json:"startedAt"`
 	CompletedAt     *string    `json:"completedAt"`
 	LastError       *string    `json:"lastError"`
+	LastErrorCode   *string    `json:"lastErrorCode,omitempty"`
 	CreatedAt       string     `json:"createdAt"`
 	UpdatedAt       string     `json:"updatedAt"`
 }

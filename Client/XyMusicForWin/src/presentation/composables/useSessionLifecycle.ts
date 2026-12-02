@@ -92,6 +92,7 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
   }
 
   function resetApplicationState(clearPersistentLyrics: boolean): void {
+    void services.desktopWindowController.resetMiniMode();
     player.reset();
     clearPersistentLyrics ? lyrics.clearServerCache() : lyrics.reset();
     home.reset();

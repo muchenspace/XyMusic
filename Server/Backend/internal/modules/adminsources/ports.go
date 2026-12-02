@@ -50,7 +50,7 @@ type WorkerStore interface {
 	ScanControl(context.Context, string, string, string) (cancelled bool, owned bool, err error)
 	UpdateScanProgress(context.Context, string, string, string, ScanProgress, time.Time) (bool, error)
 	CompleteScan(context.Context, ClaimedScan, string, string, ScanResult, time.Time) (bool, error)
-	FinalizeScanFailure(context.Context, ClaimedScan, string, string, ScanStatus, *string, time.Time) (bool, error)
+	FinalizeScanFailure(context.Context, ClaimedScan, string, string, ScanStatus, *ScanFailure, time.Time) (bool, error)
 }
 
 type Scanner interface {
@@ -58,13 +58,15 @@ type Scanner interface {
 }
 
 type ScanInput struct {
-	ScanRunID       string
-	RootID          string
-	Directory       string
-	IncludePatterns []string
-	ExcludePatterns []string
-	IsCancelled     func(context.Context) (bool, error)
-	OnProgress      func(context.Context, ScanProgress) error
+	ScanRunID           string
+	Lease               *ScanLease
+	RootID              string
+	Directory           string
+	IncludePatterns     []string
+	ExcludePatterns     []string
+	ConfirmEmptyCleanup bool
+	IsCancelled         func(context.Context) (bool, error)
+	OnProgress          func(context.Context, ScanProgress) error
 }
 
 type WorkerAvailability func(context.Context) (bool, error)

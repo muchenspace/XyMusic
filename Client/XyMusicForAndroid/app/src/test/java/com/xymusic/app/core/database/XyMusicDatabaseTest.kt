@@ -278,6 +278,36 @@ class XyMusicDatabaseTest {
             .inOrder()
     }
 
+    @Test
+    fun queueDeltaPreservesOrderingAndRollsBackFailedReplacement() = runTest {
+        database.seedTrack("track-1")
+        database.seedTrack("track-2")
+        val dao = database.playbackQueueDao()
+        val first = queueItem("alice", "item-1", "track-1", 0, isCurrent = true)
+        val second = queueItem("alice", "item-2", "track-2", 1, isCurrent = false)
+        val third = queueItem("alice", "item-3", "track-1", 2, isCurrent = false)
+        dao.replace("alice", listOf(first, second))
+        dao.setCurrent("alice", first.itemId, first.resumePositionMs)
+        dao.updateResumePosition("alice", second.itemId, second.resumePositionMs)
+        dao.replace("alice", listOf(first, second, third))
+
+        val reordered = listOf(
+            second.copy(position = 0),
+            first.copy(position = 1),
+            third,
+        )
+        dao.replace("alice", reordered)
+        dao.replace("alice", reordered)
+        assertThat(dao.snapshot("alice")).containsExactlyElementsIn(reordered).inOrder()
+
+        val failure = runCatching {
+            dao.replace("alice", listOf(third.copy(position = 0, isCurrent = true, trackId = "missing-track")))
+        }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(SQLiteConstraintException::class.java)
+        assertThat(dao.snapshot("alice")).containsExactlyElementsIn(reordered).inOrder()
+        assertThat(dao.current("alice")).isEqualTo(reordered[1])
+    }
+
     private fun artist(id: String) = ArtistEntity(
         id = id,
         name = id,

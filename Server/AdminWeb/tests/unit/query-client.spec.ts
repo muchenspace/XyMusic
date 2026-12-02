@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { invalidateAdminMusicQueries, queryClient, shouldNotifyQueryError } from "@/app/query-client";
+import { QueryObserver } from "@tanstack/vue-query";
+import { applyTrackMetadataVersion, invalidateAdminMusicQueries, queryClient, shouldNotifyQueryError } from "@/app/query-client";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -35,5 +36,36 @@ describe("query error notifications", () => {
       [["admin", "dashboard"], "active"],
     ]));
     expect(calls).toHaveLength(6);
+  });
+
+  it("refetches the visible album once and marks the removed album stale", async () => {
+    const removed = ["admin", "album", "removed", { page: 1 }];
+    const survivor = ["admin", "album", "survivor", { page: 1 }];
+    const removedFetch = vi.fn(async () => "removed");
+    const survivorFetch = vi.fn(async () => "survivor");
+    queryClient.setQueryData(removed, "removed");
+    queryClient.setQueryData(survivor, "survivor");
+    const unsubscribeRemoved = new QueryObserver(queryClient, { queryKey: removed, queryFn: removedFetch }).subscribe(() => {});
+    const unsubscribeSurvivor = new QueryObserver(queryClient, { queryKey: survivor, queryFn: survivorFetch }).subscribe(() => {});
+    try {
+      await invalidateAdminMusicQueries({ removedAlbumId: "removed" });
+      expect(survivorFetch).toHaveBeenCalledTimes(1);
+      expect(removedFetch).not.toHaveBeenCalled();
+      expect(queryClient.getQueryState(removed)?.isInvalidated).toBe(true);
+    } finally {
+      unsubscribeRemoved();
+      unsubscribeSurvivor();
+    }
+  });
+
+  it("advances a metadata version without rewriting unrelated cached pages", () => {
+    const pageOne = ["admin", "tracks", { page: 1 }];
+    const pageTwo = ["admin", "tracks", { page: 2 }];
+    queryClient.setQueryData(pageOne, { items: [{ id: "track-1", metadataVersion: 2 }] });
+    queryClient.setQueryData(pageTwo, { items: [{ id: "track-2", metadataVersion: 4 }] });
+    const setQueryData = vi.spyOn(queryClient, "setQueryData");
+    applyTrackMetadataVersion("track-1", 3);
+    expect(queryClient.getQueryData(pageOne)).toEqual({ items: [{ id: "track-1", metadataVersion: 3 }] });
+    expect(setQueryData).not.toHaveBeenCalledWith(pageTwo, expect.anything());
   });
 });

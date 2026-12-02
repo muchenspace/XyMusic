@@ -3,10 +3,12 @@ import type { RepeatMode } from "../../domain/playbackState";
 import type { PlayMode } from "../playbackMode";
 
 export type PlaybackTerminalEvent = "PAUSED" | "COMPLETED";
+/** Each occurrence owns a distinct immutable track, shared by snapshots that retain it. */
 export type PlaybackQueue = readonly ReadonlyTrack[];
 
 export interface PlaybackSessionState {
   readonly queue: PlaybackQueue;
+  /** Changes on replacement and removal. A different queue at the same version is an append. */
   readonly queueVersion: number;
   readonly playbackIntentVersion: number;
   /** Changes on explicit seeks and playback-item discontinuities. */
@@ -22,7 +24,6 @@ export interface PlaybackSessionState {
   readonly repeatMode: RepeatMode;
   readonly crossfadeSeconds: number;
   readonly notificationsEnabled: boolean;
-  readonly miniMode: boolean;
   readonly error: string;
 }
 
@@ -60,7 +61,6 @@ export interface PlaybackSession {
   clearQueue(): void;
   stopPlayback(terminalEvent?: PlaybackTerminalEvent | null): void;
   reset(): void;
-  setMiniMode(enabled: boolean): Promise<void>;
   setPlayMode(mode: PlayMode): void;
   cyclePlayMode(): void;
   setVolume(value: number): void;

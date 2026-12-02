@@ -46,7 +46,6 @@ export class FakePlaybackSession implements PlaybackSession {
       repeatMode: "off",
       crossfadeSeconds: 0,
       notificationsEnabled: false,
-      miniMode: false,
       error: "",
       ...options.state,
     };
@@ -165,8 +164,6 @@ export class FakePlaybackSession implements PlaybackSession {
       duration: 0,
     });
   }
-
-  async setMiniMode(enabled: boolean): Promise<void> { this.update({ miniMode: enabled }); }
 
   setPlayMode(mode: PlayMode): void {
     const { repeatMode, shuffled } = splitPlayMode(mode);

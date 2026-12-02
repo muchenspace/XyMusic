@@ -41,35 +41,6 @@ describe("player preference updates", () => {
     element.remove();
   });
 
-  it("closes transient overlays after mini mode is enabled", async () => {
-    const playbackSession = new FakePlaybackSession({
-      state: { queue: [track()], currentIndex: 0 },
-    });
-    const app = createApp(defineComponent({
-      setup() {
-        usePlayerStore();
-        return () => h("div");
-      },
-    }));
-    app.use(createPinia());
-    app.provide(applicationServicesKey, { playbackSession } as unknown as ApplicationServices);
-    const element = document.createElement("div");
-    document.body.appendChild(element);
-    app.mount(element);
-    const player = usePlayerStore();
-    player.queueOpen = true;
-    player.lyricsOpen = true;
-
-    await player.setMiniMode(true);
-
-    expect(player.miniMode).toBe(true);
-    expect(player.queueOpen).toBe(false);
-    expect(player.lyricsOpen).toBe(false);
-
-    app.unmount();
-    element.remove();
-  });
-
   it("projects favorite overrides without mutating the playback snapshot", async () => {
     const sourceTrack = track();
     const playbackSession = new FakePlaybackSession({
@@ -105,6 +76,49 @@ describe("player preference updates", () => {
 
     app.unmount();
     element.remove();
+  });
+
+  it("reuses projected occurrences across appends and index changes, with favorites shared by ID", async () => {
+    const first = track();
+    const duplicate = { ...track(), title: "Second occurrence" };
+    const playbackSession = new FakePlaybackSession({
+      state: { queue: [first, duplicate], currentIndex: 1 },
+    });
+    let renders = 0;
+    const app = createApp(defineComponent({
+      setup() {
+        const player = usePlayerStore();
+        return () => {
+          renders += 1;
+          return h("span", player.currentTrack?.title);
+        };
+      },
+    }));
+    app.use(createPinia());
+    app.provide(applicationServicesKey, { playbackSession } as unknown as ApplicationServices);
+    const element = document.createElement("div");
+    app.mount(element);
+    const player = usePlayerStore();
+    const [firstRow, secondRow] = player.queue;
+    expect(firstRow).not.toBe(secondRow);
+    expect(secondRow?.title).toBe("Second occurrence");
+    player.setFavorite(first.id, true);
+
+    playbackSession.appendToQueue(0, [{ ...track(), title: "Third occurrence" }]);
+    await nextTick();
+    expect(player.queue[0]).toBe(firstRow);
+    expect(player.queue[1]).toBe(secondRow);
+    expect(player.queue[2]).not.toBe(secondRow);
+    expect(player.queue.map((item) => item.liked)).toEqual([true, true, true]);
+    expect(renders).toBe(1);
+
+    playbackSession.update({ queue: [duplicate, playbackSession.state().queue[2]!], currentIndex: 0, queueVersion: 1 });
+    await nextTick();
+    expect(player.currentTrack).toBe(secondRow);
+    expect(player.currentTrack?.liked).toBe(true);
+    expect(playbackSession.state().queue.every((item) => !item.liked)).toBe(true);
+    expect(renders).toBe(1);
+    app.unmount();
   });
 
   it("does not rerender track consumers for time-only playback snapshots", async () => {

@@ -42,7 +42,7 @@ export interface ArtistListQueryKeyParams {
 export const musicQueryKeys = {
   tracks: (params: TrackListQueryKeyParams) => ["admin", "tracks", params] as const,
   tracksPrefix: ["admin", "tracks"] as const,
-  permanentDeleteJob: (jobId: string) => ["admin", "tracks", "permanent-delete", jobId] as const,
+  permanentDeleteJob: (jobId: string) => ["admin", "permanent-delete", jobId] as const,
   trackMetadata: (trackId: string | undefined) => ["admin", "track", trackId, "metadata"] as const,
   trackPrefix: ["admin", "track"] as const,
   albums: (params: AlbumListQueryKeyParams) => ["admin", "albums", params] as const,

@@ -14,6 +14,7 @@ export type PlaybackProgressCheckpointInput = Omit<PlaybackProgressCheckpoint, "
 export class PlaybackStatePersistence {
   private activeOwnerKey = "";
   private snapshotDirty = false;
+  private snapshotPriority: "normal" | "background" | undefined;
   private lastSnapshotSavedAt = "";
   private lastPersistedPosition = -1;
   private cancelSnapshotDelay: (() => void) | undefined;
@@ -71,21 +72,30 @@ export class PlaybackStatePersistence {
     this.lastPersistedPosition = -1;
   }
 
-  scheduleSnapshot(createSnapshot: () => PlaybackStateSnapshotInput | null): void {
+  scheduleSnapshot(createSnapshot: () => PlaybackStateSnapshotInput | null, priority: "normal" | "background" = "normal"): void {
     if (!this.activeOwnerKey) return;
     this.createPendingSnapshot = createSnapshot;
     this.snapshotDirty = true;
     this.cancelScheduledCheckpoint();
-    if (this.cancelSnapshotDelay || this.cancelSnapshotIdle) return;
+    if (this.snapshotPriority === "normal" || this.snapshotPriority === priority) return;
+    this.cancelScheduledSnapshot();
+    this.snapshotPriority = priority;
     this.cancelSnapshotDelay = this.scheduler.delay(() => {
       this.cancelSnapshotDelay = undefined;
       this.cancelSnapshotIdle = this.scheduler.whenIdle(() => {
         this.cancelSnapshotIdle = undefined;
+        this.snapshotPriority = undefined;
         const snapshot = this.createPendingSnapshot?.();
         this.createPendingSnapshot = undefined;
         if (snapshot) this.persistSnapshot(snapshot);
       }, PERSIST_IDLE_TIMEOUT_MS);
-    }, PERSIST_DEBOUNCE_MS);
+    }, priority === "background" ? BACKGROUND_SNAPSHOT_DELAY_MS : PERSIST_DEBOUNCE_MS);
+  }
+
+  prioritizePendingSnapshot(): void {
+    if (this.snapshotPriority === "background" && this.createPendingSnapshot) {
+      this.scheduleSnapshot(this.createPendingSnapshot);
+    }
   }
 
   scheduleCheckpoint(createCheckpoint: () => PlaybackProgressCheckpointInput | null): void {
@@ -168,12 +178,17 @@ export class PlaybackStatePersistence {
   }
 
   private cancelScheduledWork(): void {
+    this.cancelScheduledSnapshot();
+    this.createPendingSnapshot = undefined;
+    this.cancelScheduledCheckpoint();
+  }
+
+  private cancelScheduledSnapshot(): void {
     this.cancelSnapshotDelay?.();
     this.cancelSnapshotDelay = undefined;
     this.cancelSnapshotIdle?.();
     this.cancelSnapshotIdle = undefined;
-    this.createPendingSnapshot = undefined;
-    this.cancelScheduledCheckpoint();
+    this.snapshotPriority = undefined;
   }
 
   private cancelScheduledCheckpoint(): void {
@@ -190,4 +205,6 @@ function describeError(cause: unknown): string {
 }
 
 const PERSIST_DEBOUNCE_MS = 500;
+// Periodically save the loaded prefix during a long collection request without rewriting it for each page.
+const BACKGROUND_SNAPSHOT_DELAY_MS = 5_000;
 const PERSIST_IDLE_TIMEOUT_MS = 1_000;

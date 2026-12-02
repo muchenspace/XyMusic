@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	artworkpostgres "xymusic/server/internal/platform/artworkcompletionpg"
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/tagwriteback"
 )
@@ -39,7 +40,7 @@ func (repository *Repository) EnqueueWriteback(
 	}
 	defer tx.Rollback(ctx)
 	if fence := batchMutationFenceFromContext(ctx); fence != nil {
-		if err := fence.Lock(ctx, mediaTxAdapter{tx: tx}); err != nil {
+		if err := fence.Lock(ctx, artworkpostgres.Bind(tx)); err != nil {
 			return WritebackJob{}, err
 		}
 	}

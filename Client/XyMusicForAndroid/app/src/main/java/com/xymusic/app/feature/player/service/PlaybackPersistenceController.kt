@@ -54,6 +54,7 @@ internal class PlaybackPersistenceController(
     private var structuralPersistenceJob: Job? = null
     private var finalFlushJob: Job? = null
     private var activeUserId: String? = null
+    private var persistedMediaItems: List<MediaItem>? = null
     private var suppressPersistence = true
     private var activePlaybackSessionId: String? = null
     private var activePlaybackQueueItemId: String? = null
@@ -78,18 +79,25 @@ internal class PlaybackPersistenceController(
         player.clearMediaItems()
         clearPlaybackGrants()
         enqueuedAtByQueueItemId.clear()
+        persistedMediaItems = null
         resetPlaybackSession()
         activeUserId = nextUserId
     }
 
     suspend fun restoreQueue() {
+        val generation = persistenceGeneration
         val mode = modeStore.read()
+        val storedItems = queueStore.observe().first()
+        if (generation != persistenceGeneration) return
         player.repeatMode = mode.repeatMode.toMedia3RepeatMode()
         player.shuffleModeEnabled = mode.shuffleEnabled
-        val storedItems = queueStore.observe().first()
         queueRestorer.restore(storedItems) { stored ->
             enqueuedAtByQueueItemId[stored.queueItemId] = stored.enqueuedAtEpochMillis
         }
+        val restored = List(player.mediaItemCount, player::getMediaItemAt)
+        // Invalid stored entries are skipped by the restorer. Do not treat a
+        // filtered queue as persisted until it has been saved successfully.
+        persistedMediaItems = restored.takeIf { it.size == storedItems.size }
         suppressPersistence = false
     }
 
@@ -244,14 +252,25 @@ internal class PlaybackPersistenceController(
         val currentQueueItemId = player.currentMediaItem?.mediaId
         val currentPosition =
             player.currentMediaItem?.globalPlaybackPositionMs(player.currentPosition) ?: 0
+        val queue = List(player.mediaItemCount, player::getMediaItemAt)
+        val persisted = persistedMediaItems
+        if (persisted != null && queue.size == persisted.size && queue.indices.all { queue[it] === persisted[it] }) {
+            if (queue.isEmpty()) return
+            val itemId = currentQueueItemId ?: queue.first().mediaId
+            val positionMs = if (currentQueueItemId != null) currentPosition else 0L
+            if (queueStore.setCurrent(target.ownerUserId, itemId, positionMs) is PlayerResult.Success) {
+                if (isCurrentPersistenceTarget(target)) checkpoint?.let { eventSink.record(target.ownerUserId, it) }
+                return
+            }
+            if (!isCurrentPersistenceTarget(target)) return
+        }
         // Player access is main-thread only, but parsing media ids, titles and artist
         // lists for a long queue is not. Snapshot the items and resolve the enqueue
         // timestamps here (the map is main-thread owned), then map them on the IO
         // dispatcher so a timeline change cannot drop frames.
         val now = clock.millis()
         val mediaItems =
-            List(player.mediaItemCount, player::getMediaItemAt)
-                .filter { mediaItem -> mediaItem.mediaId.isNotBlank() }
+            queue.filter { mediaItem -> mediaItem.mediaId.isNotBlank() }
                 .map { mediaItem ->
                     mediaItem to enqueuedAtByQueueItemId.getOrPut(mediaItem.mediaId) { now }
                 }
@@ -302,9 +321,10 @@ internal class PlaybackPersistenceController(
                     if (index == 0) item.copy(isCurrent = true, resumePositionMs = 0) else item
                 }
         }
-        enqueuedAtByQueueItemId.keys.retainAll(items.mapTo(mutableSetOf()) { it.queueItemId })
         if (!isCurrentPersistenceTarget(target)) return
-        if (queueStore.replace(target.ownerUserId, items) is PlayerResult.Success) {
+        if (queueStore.replace(target.ownerUserId, items) is PlayerResult.Success && isCurrentPersistenceTarget(target)) {
+            persistedMediaItems = queue.takeIf { it.size == items.size }
+            enqueuedAtByQueueItemId.keys.retainAll(items.mapTo(HashSet()) { it.queueItemId })
             checkpoint?.let { eventSink.record(target.ownerUserId, it) }
         }
     }
@@ -383,7 +403,9 @@ internal class PlaybackPersistenceController(
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                scheduleStructuralPersistence()
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                    scheduleStructuralPersistence()
+                }
             }
 
             override fun onPositionDiscontinuity(

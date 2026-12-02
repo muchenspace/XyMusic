@@ -16,6 +16,7 @@ import { useSessionLifecycle } from "./presentation/composables/useSessionLifecy
 import { useWindowFullscreen } from "./presentation/composables/useWindowFullscreen";
 import { useHomeStore } from "./presentation/stores/homeStore";
 import { useDesktopLyricsStore } from "./presentation/stores/desktopLyricsStore";
+import { useDesktopWindowStore } from "./presentation/stores/desktopWindowStore";
 import { useLibraryStore } from "./presentation/stores/libraryStore";
 import { useLyricsStore } from "./presentation/stores/lyricsStore";
 import { useNavigationStore } from "./presentation/stores/navigationStore";
@@ -38,6 +39,7 @@ const LyricsView = defineAsyncComponent(() => import("./presentation/components/
 
 const home = useHomeStore();
 const desktopLyrics = useDesktopLyricsStore();
+const desktopWindow = useDesktopWindowStore();
 const library = useLibraryStore();
 const lyrics = useLyricsStore();
 const navigation = useNavigationStore();
@@ -189,7 +191,7 @@ function playCurrentCollection(): void {
 </script>
 
 <template>
-  <MiniPlayer v-if="player.miniMode && session.session" :fullscreen="windowFullscreen" @favorite="toggleFavorite" />
+  <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" @favorite="toggleFavorite" />
   <div v-else class="window-shell">
     <TopBar
       v-if="!player.lyricsOpen"

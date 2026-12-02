@@ -100,7 +100,7 @@ describe("source architecture boundaries", () => {
         const owner = featureLayerOf(module.path)?.feature;
         return module.imports
           .filter((item) => {
-            if (item.resolved === null) return item.specifier.startsWith("@tanstack/");
+            if (item.resolved === null) return /^(?:vue|pinia|@vue\/|@tanstack\/)/u.test(item.specifier);
             if (/^(?:api|app|stores|utils|pages|components|layouts)(?:\/|$)/u.test(item.resolved)) return true;
             const target = featureLayerOf(item.resolved);
             return target !== null && (target.layer === "infrastructure"

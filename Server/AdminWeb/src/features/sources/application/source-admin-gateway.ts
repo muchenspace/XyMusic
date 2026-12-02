@@ -7,6 +7,7 @@ import type {
   SourceScanPage,
   SourcePage,
   SourcePageQuery,
+  StartSourceScanInput,
 } from "@/features/sources/domain/models";
 
 export interface SourceScanSubscription {
@@ -19,7 +20,7 @@ export interface SourceAdminGateway {
   update(sourceId: string, input: LibrarySourceInput & { expectedVersion: number }): Promise<LibrarySource>;
   delete(sourceId: string, expectedVersion: number, archiveCatalog: boolean): Promise<void>;
   browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing>;
-  startScan(sourceId: string): Promise<SourceScan>;
+  startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan>;
   processing(sourceId: string, signal?: AbortSignal): Promise<SourceProcessingSummary>;
   listScans(sourceId: string, query: SourcePageQuery, signal?: AbortSignal): Promise<SourceScanPage>;
   cancelScan(sourceId: string, scanId: string): Promise<void>;

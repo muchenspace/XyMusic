@@ -1,4 +1,5 @@
 import { ref, type Ref } from "vue";
+import { isPageSizeOption } from "./pagination";
 
 /**
  * Shared cursor-pagination state machine used by every list page.
@@ -57,6 +58,7 @@ export function useCursorPagination(options: CursorPaginationOptions): CursorPag
   }
 
   function changePageSize(value: number): void {
+    if (!isPageSizeOption(value) || value === pageSize.value) return;
     pageSize.value = value;
     reset();
   }

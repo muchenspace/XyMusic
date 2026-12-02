@@ -11,7 +11,7 @@ const (
 	// cap on the number of records that can be browsed; cursor pagination can
 	// continue through every matching record.
 	MaxPage     = 1_000_000_000
-	MaxPageSize = 100_000
+	MaxPageSize = 1_000
 
 	// These names are kept for source compatibility with older callers. They no
 	// longer impose a total-row boundary; MaxPageSize is the only pagination

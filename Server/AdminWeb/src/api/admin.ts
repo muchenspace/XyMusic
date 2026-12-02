@@ -35,7 +35,7 @@ import type {
   UserDetail,
   UserSummary,
 } from "@/api/types";
-import type { DirectoryListing } from "@/features/sources/domain/models";
+import type { DirectoryListing, StartSourceScanInput } from "@/features/sources/domain/models";
 import type {
   BatchUpdateTrackMetadataResult,
   MergeAlbumsCommand,
@@ -65,7 +65,9 @@ export const adminApi = {
   updateSource: (id: string, input: Partial<LibrarySourceInput> & { expectedVersion: number }) => apiRequest<LibrarySource>(`/api/v1/admin/sources/${id}`, { method: "PATCH", body: input }),
   deleteSource: (id: string, expectedVersion: number, archiveCatalog: boolean) => apiRequest<void>(`/api/v1/admin/sources/${id}`, { method: "DELETE", body: { expectedVersion, archiveCatalog } }),
   browseSourceDirectories: (path: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor" | "cursorMode">, signal?: AbortSignal) => apiRequest<DirectoryListing>("/api/v1/admin/sources/browse", { query: query({ path, ...params }), signal }),
-  scanSource: (id: string) => apiRequest<SourceScan>(`/api/v1/admin/sources/${id}/scans`, { method: "POST" }),
+  scanSource: (id: string, input?: StartSourceScanInput) => apiRequest<SourceScan>(`/api/v1/admin/sources/${id}/scans`, input
+    ? { method: "POST", body: input }
+    : { method: "POST" }),
   sourceProcessing: (id: string, signal?: AbortSignal) => apiRequest<SourceProcessingSummary>(`/api/v1/admin/sources/${id}/processing`, { signal }),
   scans: (sourceId: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor" | "cursorMode">, signal?: AbortSignal) => apiRequest<PageResult<SourceScan>>(`/api/v1/admin/sources/${sourceId}/scans`, { query: query(params), signal }),
   cancelScan: (sourceId: string, scanId: string) => apiRequest<void>(`/api/v1/admin/sources/${sourceId}/scans/${scanId}/cancel`, { method: "POST" }),

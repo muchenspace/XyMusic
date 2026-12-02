@@ -27,8 +27,8 @@ import com.xymusic.app.feature.player.domain.model.PlayerFailure
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
-import com.xymusic.app.feature.player.domain.resolveResumePositionMs
-import java.util.UUID
+import com.xymusic.app.feature.player.domain.isValidPlayerQueue
+import com.xymusic.app.feature.player.domain.resolveQueueStartPositionMs
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -869,26 +869,3 @@ internal fun shouldMarkPositionDiscontinuity(commandSucceeded: Boolean, didChang
 internal fun disconnectedPlayerState(): PlayerState = PlayerState(
     failure = PlayerFailure.ConnectionUnavailable,
 )
-
-internal fun isValidPlayerQueue(
-    items: List<PlayerQueueItem>,
-    startQueueItemId: String?,
-    startPositionMs: Long,
-): Boolean = runCatching {
-    require(startPositionMs >= 0)
-    require(items.map { it.queueItemId }.all(String::isNotBlank))
-    require(items.map { it.queueItemId }.distinct().size == items.size)
-    items.forEach {
-        UUID.fromString(it.trackId)
-        require(it.durationMs > 0)
-    }
-    require(startQueueItemId == null || items.any { it.queueItemId == startQueueItemId })
-}.isSuccess
-
-internal fun resolveQueueStartPositionMs(items: List<PlayerQueueItem>, startIndex: Int, startPositionMs: Long): Long {
-    val startItem = items.getOrNull(startIndex) ?: return startPositionMs.coerceAtLeast(0L)
-    return resolveResumePositionMs(
-        positionMs = startPositionMs,
-        durationMs = startItem.durationMs,
-    )
-}

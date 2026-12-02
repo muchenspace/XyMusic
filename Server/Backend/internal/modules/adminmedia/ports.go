@@ -6,31 +6,13 @@ import (
 	"time"
 
 	"xymusic/server/internal/modules/adminauth"
+	"xymusic/server/internal/shared/artworkcompletion"
 	"xymusic/server/internal/shared/idempotencyport"
 )
 
 type Identity = adminauth.Identity
 
-// Row and CommandTag mirror the subset of the pgx result contracts that
-// completion fences depend on, keeping pgx out of this module's ports.
-type Row interface {
-	Scan(dest ...any) error
-}
-
-type CommandTag interface {
-	RowsAffected() int64
-}
-
-// Tx is the narrow transaction contract passed to CompletionFence.Lock.
-// Persistence adapters wrap their concrete transaction before calling fences.
-type Tx interface {
-	QueryRow(ctx context.Context, sql string, args ...any) Row
-	Exec(ctx context.Context, sql string, args ...any) (CommandTag, error)
-}
-
-type CompletionFence interface {
-	Lock(context.Context, Tx) error
-}
+type CompletionFence = artworkcompletion.Fence
 
 type AssetStore interface {
 	ResolveAssetPath(string) (string, error)

@@ -29,6 +29,7 @@ const (
 	CodeTrackAlreadyInPlaylist       Code = "TRACK_ALREADY_IN_PLAYLIST"
 	CodeSourceFileDeleteFailed       Code = "SOURCE_FILE_DELETE_FAILED"
 	CodeSourceFileRestoreFailed      Code = "SOURCE_FILE_RESTORE_FAILED"
+	CodeScrapingNotNeeded            Code = "SCRAPING_NOT_NEEDED"
 	CodeMediaUploadMismatch          Code = "MEDIA_UPLOAD_MISMATCH"
 	CodePayloadTooLarge              Code = "PAYLOAD_TOO_LARGE"
 	CodeRateLimited                  Code = "RATE_LIMITED"

@@ -29,6 +29,20 @@
       "when": 1794930000000,
       "tag": "0003_asset_reference_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796130000000,
+      "tag": "0004_scan_cleanup_confirmation",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796130600000,
+      "tag": "0005_catalog_random_slots",
+      "breakpoints": true
     }
   ]
 }

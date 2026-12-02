@@ -3,192 +3,160 @@ package admintagscraping
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"xymusic/server/internal/shared/artworkcompletion"
 )
 
 func TestBatchMutationFenceLockUsesJobThenItemOrder(t *testing.T) {
-	tx := &batchFenceTxStub{
-		t: t,
-		rows: []batchFenceRowStub{
-			{
-				queryContains: "FROM tag_scraping_jobs",
-				arguments:     []any{"job-1"},
-				scan: func(destinations ...any) error {
-					setBatchFenceJobRow(t, destinations, string(JobRunning), false)
-					return nil
-				},
-			},
-			{
-				queryContains: "FROM tag_scraping_job_items",
-				arguments:     []any{"item-1", "job-1"},
-				scan: func(destinations ...any) error {
-					setBatchFenceItemRow(t, destinations, string(ItemRunning), "attempt-1", "worker-1", true)
-					return nil
-				},
-			},
-		},
-	}
-
-	err := (&BatchMutationFence{
+	fence := &BatchMutationFence{
 		JobID: "job-1", ItemID: "item-1", AttemptID: "attempt-1", WorkerID: "worker-1",
-	}).Lock(context.Background(), tx)
-	if err != nil {
-		t.Fatalf("Lock() error = %v", err)
 	}
-	tx.assertComplete()
+	tx := &fenceTxStub{
+		t: t, job: batchJobState(JobRunning, false), item: activeBatchItemState(),
+	}
+	if err := fence.Lock(context.Background(), tx); err != nil {
+		t.Fatal(err)
+	}
+	tx.assertCalls("tag job job-1", "tag item job-1 item-1")
 }
 
 func TestBatchMutationFenceLockRejectsCancellationBeforeItemLock(t *testing.T) {
-	tx := &batchFenceTxStub{
-		t: t,
-		rows: []batchFenceRowStub{{
-			queryContains: "FROM tag_scraping_jobs",
-			arguments:     []any{"job-1"},
-			scan: func(destinations ...any) error {
-				setBatchFenceJobRow(t, destinations, string(JobRunning), true)
-				return nil
-			},
-		}},
-	}
-
-	err := (&BatchMutationFence{
+	fence := &BatchMutationFence{
 		JobID: "job-1", ItemID: "item-1", AttemptID: "attempt-1", WorkerID: "worker-1",
-	}).Lock(context.Background(), tx)
-	if !errors.Is(err, errBatchCancellationRequested) {
+	}
+	// Cancellation takes precedence over the terminal job status.
+	tx := &fenceTxStub{t: t, job: batchJobState(JobCancelled, true)}
+	if err := fence.Lock(context.Background(), tx); !errors.Is(err, errBatchCancellationRequested) {
 		t.Fatalf("Lock() error = %v, want cancellation", err)
 	}
-	tx.assertComplete()
+	tx.assertCalls("tag job job-1")
 }
 
 func TestBatchMutationFenceLockRejectsLostLease(t *testing.T) {
 	tests := []struct {
-		name           string
-		jobStatus      JobStatus
-		itemStatus     ItemStatus
-		attemptID      string
-		workerID       string
-		leaseActive    bool
-		expectItemLock bool
+		name      string
+		job       *artworkcompletion.BatchJobState
+		item      *artworkcompletion.BatchItemState
+		locksItem bool
 	}{
-		{name: "inactive job", jobStatus: JobCompleted, expectItemLock: false},
-		{name: "stale attempt", jobStatus: JobRunning, itemStatus: ItemRunning, attemptID: "attempt-2", workerID: "worker-1", leaseActive: true, expectItemLock: true},
-		{name: "worker mismatch", jobStatus: JobRunning, itemStatus: ItemRunning, attemptID: "attempt-1", workerID: "worker-2", leaseActive: true, expectItemLock: true},
-		{name: "expired lease", jobStatus: JobRunning, itemStatus: ItemRunning, attemptID: "attempt-1", workerID: "worker-1", leaseActive: false, expectItemLock: true},
-		{name: "inactive item", jobStatus: JobRunning, itemStatus: ItemPending, attemptID: "attempt-1", workerID: "worker-1", leaseActive: true, expectItemLock: true},
+		{name: "missing job"},
+		{name: "inactive job", job: batchJobState(JobCompleted, false)},
+		{name: "missing item", job: batchJobState(JobRunning, false), locksItem: true},
+		{
+			name: "stale attempt", job: batchJobState(JobRunning, false), locksItem: true,
+			item: batchItemState(ItemRunning, "attempt-2", "worker-1", true),
+		},
+		{
+			name: "different worker", job: batchJobState(JobRunning, false), locksItem: true,
+			item: batchItemState(ItemRunning, "attempt-1", "worker-2", true),
+		},
+		{
+			name: "expired lease", job: batchJobState(JobRunning, false), locksItem: true,
+			item: batchItemState(ItemRunning, "attempt-1", "worker-1", false),
+		},
+		{
+			name: "inactive item", job: batchJobState(JobRunning, false), locksItem: true,
+			item: batchItemState(ItemPending, "attempt-1", "worker-1", true),
+		},
+		{
+			name: "cleared ownership", job: batchJobState(JobRunning, false), locksItem: true,
+			item: &artworkcompletion.BatchItemState{Status: string(ItemRunning), LeaseActive: true},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			rows := []batchFenceRowStub{{
-				queryContains: "FROM tag_scraping_jobs",
-				arguments:     []any{"job-1"},
-				scan: func(destinations ...any) error {
-					setBatchFenceJobRow(t, destinations, string(test.jobStatus), false)
-					return nil
-				},
-			}}
-			if test.expectItemLock {
-				rows = append(rows, batchFenceRowStub{
-					queryContains: "FROM tag_scraping_job_items",
-					arguments:     []any{"item-1", "job-1"},
-					scan: func(destinations ...any) error {
-						setBatchFenceItemRow(t, destinations, string(test.itemStatus), test.attemptID, test.workerID, test.leaseActive)
-						return nil
-					},
-				})
-			}
-			tx := &batchFenceTxStub{t: t, rows: rows}
-
-			err := (&BatchMutationFence{
+			fence := &BatchMutationFence{
 				JobID: "job-1", ItemID: "item-1", AttemptID: "attempt-1", WorkerID: "worker-1",
-			}).Lock(context.Background(), tx)
-			if !errors.Is(err, ErrBatchLeaseLost) {
+			}
+			tx := &fenceTxStub{t: t, job: test.job, item: test.item}
+			if err := fence.Lock(context.Background(), tx); !errors.Is(err, ErrBatchLeaseLost) {
 				t.Fatalf("Lock() error = %v, want ErrBatchLeaseLost", err)
 			}
-			tx.assertComplete()
+			wantCalls := []string{"tag job job-1"}
+			if test.locksItem {
+				wantCalls = append(wantCalls, "tag item job-1 item-1")
+			}
+			tx.assertCalls(wantCalls...)
 		})
 	}
 }
 
 func TestBatchMutationFenceLockRejectsMissingOwnershipFields(t *testing.T) {
-	tx := &batchFenceTxStub{t: t}
-	err := (&BatchMutationFence{JobID: "job-1"}).Lock(context.Background(), tx)
-	if !errors.Is(err, ErrBatchLeaseLost) {
+	if err := (&BatchMutationFence{JobID: "job-1"}).Lock(context.Background(), nil); !errors.Is(err, ErrBatchLeaseLost) {
 		t.Fatalf("Lock() error = %v, want ErrBatchLeaseLost", err)
 	}
-	tx.assertComplete()
 }
 
-type batchFenceTxStub struct {
-	t     *testing.T
-	rows  []batchFenceRowStub
-	index int
+func batchJobState(status JobStatus, cancelled bool) *artworkcompletion.BatchJobState {
+	return &artworkcompletion.BatchJobState{Status: string(status), CancelRequested: cancelled}
 }
 
-type batchFenceRowStub struct {
-	queryContains string
-	arguments     []any
-	scan          func(...any) error
+func batchItemState(status ItemStatus, attemptID, workerID string, leaseActive bool) *artworkcompletion.BatchItemState {
+	return &artworkcompletion.BatchItemState{
+		Status: string(status), AttemptID: &attemptID, WorkerID: &workerID, LeaseActive: leaseActive,
+	}
 }
 
-func (tx *batchFenceTxStub) QueryRow(_ context.Context, query string, arguments ...any) MediaRow {
+func activeBatchItemState() *artworkcompletion.BatchItemState {
+	return batchItemState(ItemRunning, "attempt-1", "worker-1", true)
+}
+
+type fenceTxStub struct {
+	t        *testing.T
+	calls    []string
+	job      *artworkcompletion.BatchJobState
+	item     *artworkcompletion.BatchItemState
+	artist   *artworkcompletion.ArtistArtworkState
+	complete func(artworkcompletion.BatchAttempt, artworkcompletion.ArtistCandidate) (bool, error)
+}
+
+func (tx *fenceTxStub) record(parts ...string) {
+	tx.calls = append(tx.calls, strings.Join(parts, " "))
+}
+
+func (tx *fenceTxStub) assertCalls(want ...string) {
 	tx.t.Helper()
-	if tx.index >= len(tx.rows) {
-		tx.t.Fatalf("unexpected QueryRow(%q, %#v)", compactBatchFenceSQL(query), arguments)
-	}
-	expected := tx.rows[tx.index]
-	tx.index++
-	if !strings.Contains(query, expected.queryContains) {
-		tx.t.Fatalf("QueryRow[%d] query = %q, want containing %q", tx.index-1, compactBatchFenceSQL(query), expected.queryContains)
-	}
-	if !reflect.DeepEqual(arguments, expected.arguments) {
-		tx.t.Fatalf("QueryRow[%d] arguments = %#v, want %#v", tx.index-1, arguments, expected.arguments)
-	}
-	return expected
-}
-
-func (tx *batchFenceTxStub) assertComplete() {
-	tx.t.Helper()
-	if tx.index != len(tx.rows) {
-		tx.t.Fatalf("consumed %d QueryRow calls, want %d", tx.index, len(tx.rows))
+	if !slices.Equal(tx.calls, want) {
+		tx.t.Fatalf("fence calls = %q, want %q", tx.calls, want)
 	}
 }
 
-func (row batchFenceRowStub) Scan(destinations ...any) error {
-	return row.scan(destinations...)
+func (tx *fenceTxStub) LockTagScrapingJob(_ context.Context, jobID string) (*artworkcompletion.BatchJobState, error) {
+	tx.record("tag job", jobID)
+	return tx.job, nil
 }
 
-func setBatchFenceJobRow(t *testing.T, destinations []any, status string, cancelled bool) {
-	t.Helper()
-	if len(destinations) != 2 {
-		t.Fatalf("job Scan destinations = %d, want 2", len(destinations))
+func (tx *fenceTxStub) LockTagScrapingItem(_ context.Context, jobID, itemID string) (*artworkcompletion.BatchItemState, error) {
+	tx.record("tag item", jobID, itemID)
+	return tx.item, nil
+}
+
+func (tx *fenceTxStub) LockArtistArtworkBatchJob(_ context.Context, jobID string) (*artworkcompletion.BatchJobState, error) {
+	tx.record("artist job", jobID)
+	return tx.job, nil
+}
+
+func (tx *fenceTxStub) LockArtistArtworkBatchItem(_ context.Context, jobID, itemID string) (*artworkcompletion.BatchItemState, error) {
+	tx.record("artist item", jobID, itemID)
+	return tx.item, nil
+}
+
+func (tx *fenceTxStub) LockArtistArtworkTarget(_ context.Context, artistID string) (*artworkcompletion.ArtistArtworkState, error) {
+	tx.record("artist target", artistID)
+	return tx.artist, nil
+}
+
+func (tx *fenceTxStub) CompleteArtistArtworkBatchItem(
+	_ context.Context,
+	attempt artworkcompletion.BatchAttempt,
+	candidate artworkcompletion.ArtistCandidate,
+) (bool, error) {
+	tx.record("artist completion", attempt.JobID, attempt.ItemID)
+	if tx.complete == nil {
+		tx.t.Fatal("unexpected artist batch completion")
 	}
-	*(destinations[0].(*string)) = status
-	*(destinations[1].(*bool)) = cancelled
+	return tx.complete(attempt, candidate)
 }
-
-func setBatchFenceItemRow(t *testing.T, destinations []any, status, attemptID, workerID string, leaseActive bool) {
-	t.Helper()
-	if len(destinations) != 4 {
-		t.Fatalf("item Scan destinations = %d, want 4", len(destinations))
-	}
-	*(destinations[0].(*string)) = status
-	*(destinations[1].(**string)) = &attemptID
-	*(destinations[2].(**string)) = &workerID
-	*(destinations[3].(*bool)) = leaseActive
-}
-
-func compactBatchFenceSQL(query string) string {
-	return strings.Join(strings.Fields(query), " ")
-}
-
-func (*batchFenceTxStub) Exec(context.Context, string, ...any) (MediaCommandTag, error) {
-	panic("unexpected Exec")
-}
-
-type mediaCommandTag struct {
-	rowsAffected int64
-}
-
-func (tag mediaCommandTag) RowsAffected() int64 { return tag.rowsAffected }

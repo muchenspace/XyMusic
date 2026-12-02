@@ -123,7 +123,7 @@ async function openGroupMerge(group: AlbumDuplicateGroup): Promise<void> {
 async function merged(): Promise<void> {
   duplicatesOpen.value = false;
   if (mergeFromEditor.value) { allowEditorClose = true; editorOpen.value = false; }
-  await refresh();
+  await invalidateAdminMusicQueries();
 }
 watch(editorOpen, (value) => { if (!value && saveMutation.isPending.value && !allowEditorClose) editorOpen.value = true; allowEditorClose = false; });
 </script>

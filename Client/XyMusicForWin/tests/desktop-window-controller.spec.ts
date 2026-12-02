@@ -59,13 +59,101 @@ describe("desktop window controller", () => {
     await settle();
 
     await controller.toggleFullscreen();
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: true });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false });
 
     staleMaximized.resolve(false);
     staleFullscreen.resolve(false);
     await settle();
 
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: true });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false });
+  });
+
+  it("serializes mini-mode reversal and publishes only the latest request", async () => {
+    const first = deferred<void>();
+    const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    const observed: boolean[] = [];
+    controller.subscribe((state) => observed.push(state.miniMode));
+
+    const entering = controller.setMiniMode(true);
+    await settle();
+    expect(setMiniMode).toHaveBeenCalledExactlyOnceWith(true);
+    const exiting = controller.setMiniMode(false);
+    expect(setMiniMode).toHaveBeenCalledOnce();
+    first.resolve();
+    await Promise.all([entering, exiting]);
+
+    expect(setMiniMode.mock.calls).toEqual([[true], [false]]);
+    expect(observed).toEqual([false]);
+    controller.dispose();
+  });
+
+  it("keeps an earlier native success when a newer mini-mode request fails", async () => {
+    const setMiniMode = vi.fn(async (enabled: boolean) => {
+      if (!enabled) throw new Error("native error");
+    });
+    const error = vi.fn();
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), { ...diagnostics(), error }, new ManualTaskScheduler());
+
+    const entering = controller.setMiniMode(true);
+    const exiting = controller.setMiniMode(false);
+    await Promise.all([entering, exiting]);
+
+    expect(setMiniMode.mock.calls).toEqual([[true], [false]]);
+    expect(controller.state().miniMode).toBe(true);
+    expect(error).toHaveBeenCalledExactlyOnceWith("window", "切换迷你播放器模式失败");
+    controller.dispose();
+  });
+
+  it("resets immediately and undoes an in-flight mini-mode enable", async () => {
+    const first = deferred<void>();
+    const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    const entering = controller.setMiniMode(true);
+    await settle();
+    const resetting = controller.resetMiniMode();
+    expect(controller.state().miniMode).toBe(false);
+    first.resolve();
+    await Promise.all([entering, resetting]);
+
+    expect(setMiniMode.mock.calls).toEqual([[true], [false]]);
+    expect(controller.state().miniMode).toBe(false);
+    controller.dispose();
+  });
+
+  it("reverts native mini mode when the selected track disappears during the transition", async () => {
+    const first = deferred<void>();
+    const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    let trackAvailable = false;
+    await controller.setMiniMode(true, () => trackAvailable);
+    expect(setMiniMode).not.toHaveBeenCalled();
+
+    trackAvailable = true;
+    const entering = controller.setMiniMode(true, () => trackAvailable);
+    await settle();
+    trackAvailable = false;
+    first.resolve();
+    await entering;
+
+    expect(setMiniMode.mock.calls).toEqual([[true], [false]]);
+    expect(controller.state().miniMode).toBe(false);
+    controller.dispose();
+  });
+
+  it("ignores in-flight and queued mini-mode changes after disposal", async () => {
+    const first = deferred<void>();
+    const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    const entering = controller.setMiniMode(true);
+    await settle();
+    const exiting = controller.setMiniMode(false);
+    controller.dispose();
+    first.resolve();
+    await Promise.all([entering, exiting]);
+
+    expect(setMiniMode).toHaveBeenCalledExactlyOnceWith(true);
+    expect(controller.state().miniMode).toBe(false);
   });
 
   it("removes a resize listener that resolves after disposal", async () => {
@@ -92,7 +180,7 @@ describe("desktop window controller", () => {
     await controller.initialize();
     await expect(controller.toggleFullscreen()).rejects.toThrow("native failure");
 
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: false });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: false, miniMode: false });
     expect(warn).toHaveBeenCalledWith("window", "Could not toggle window fullscreen mode: native failure");
   });
 
@@ -105,7 +193,7 @@ describe("desktop window controller", () => {
 
     await controller.initialize();
 
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: true });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false });
   });
 });
 
