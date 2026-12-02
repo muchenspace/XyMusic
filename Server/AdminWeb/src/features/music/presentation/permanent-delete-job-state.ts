@@ -33,7 +33,7 @@ export interface PermanentDeleteJobState {
 }
 
 /**
- * Application-level state machine for the permanent-delete job poller. The
+ * Vue state for the permanent-delete job poller. The
  * page binds `job`/`active`/`counts` and applies the finalization event to its
  * own selection and editor state.
  */

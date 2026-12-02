@@ -91,6 +91,16 @@ describe("source architecture boundaries", () => {
     expect(musicActions).not.toMatch(/\btrack\.liked\s*=/u);
   });
 
+  it("keeps mini mode commands and state outside the playback session", () => {
+    const session = readFileSync(path.join(sourceRoot, "application/services/PlaybackSession.ts"), "utf8");
+    const playbackPort = readFileSync(path.join(sourceRoot, "application/ports/PlaybackSession.ts"), "utf8");
+    const app = readFileSync(path.join(sourceRoot, "App.vue"), "utf8");
+
+    expect(session).not.toMatch(/\b(?:DesktopWindow|DesktopWindowController|miniMode|setMiniMode)\b/u);
+    expect(playbackPort).not.toMatch(/\b(?:miniMode|setMiniMode)\b/u);
+    expect(app).toContain("desktopWindow.miniMode && session.session");
+  });
+
   it("keeps desktop-lyrics orchestration out of the Pinia store", () => {
     const desktopLyricsStore = readFileSync(path.join(sourceRoot, "presentation/stores/desktopLyricsStore.ts"), "utf8");
 

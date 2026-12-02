@@ -194,6 +194,6 @@ func (*scannerLoadPipeline) ProcessFile(context.Context, string, string, Discove
 	return nil
 }
 
-func (*scannerLoadPipeline) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*scannerLoadPipeline) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }

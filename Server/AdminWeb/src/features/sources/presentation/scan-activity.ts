@@ -31,7 +31,7 @@ export interface ScanActivityOptions {
 }
 
 /**
- * Application-level scan activity controller for SourcesPage: it owns the SSE
+ * Scan activity for SourcesPage. It owns the SSE
  * subscription lifecycle, the optimistic submission snapshot and completion
  * bookkeeping, while the page keeps its own queries, notifications and dialogs.
  */

@@ -6,6 +6,7 @@ import type { TrackCachePort } from "@/features/music/application/track-cache-po
 import type { ScanCachePort } from "@/features/sources/application/scan-cache-port";
 import type { PermanentDeleteTracksJob, TrackMetadataRecord, TrackSummary } from "@/features/music/domain/models";
 import type { SourceScan, SourceScanPage } from "@/features/sources/domain/models";
+import { musicQueryKeys } from "@/features/music/presentation/query-keys";
 
 export const ADMIN_QUERY_ERROR_EVENT = "xymusic:query-error";
 
@@ -31,9 +32,7 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 60_000,
-      // Large cursor pages are intentionally discarded quickly when no page
-      // is visible; retaining many 10k/100k-row responses for five minutes
-      // can otherwise consume hundreds of MB in the browser.
+      // Release inactive pages promptly while preserving quick back navigation.
       gcTime: 60_000,
       refetchOnWindowFocus: false,
       retry: shouldRetryQuery,
@@ -62,7 +61,8 @@ const ADMIN_MUSIC_ACTIVE_QUERY_PREFIXES = [
   ["admin", "dashboard"],
 ] as const;
 
-export async function invalidateAdminMusicQueries(): Promise<void> {
+export async function invalidateAdminMusicQueries(options: { removedAlbumId?: string } = {}): Promise<void> {
+  const removedAlbumId = options.removedAlbumId;
   await Promise.all([
     // Mark inactive cursor pages stale without refetching every page the
     // operator has visited. Only the visible page needs an immediate refresh.
@@ -71,8 +71,15 @@ export async function invalidateAdminMusicQueries(): Promise<void> {
     ),
     // A detail can legitimately disappear after archiving its last track; mark inactive details stale without fetching them.
     ...ADMIN_MUSIC_ACTIVE_QUERY_PREFIXES.map((queryKey) =>
-      queryClient.invalidateQueries({ queryKey, refetchType: "active" }),
+      queryClient.invalidateQueries({
+        queryKey,
+        refetchType: "active",
+        predicate: (query) => !removedAlbumId || query.queryKey[1] !== "album" || query.queryKey[2] !== removedAlbumId,
+      }),
     ),
+    ...(removedAlbumId ? [queryClient.invalidateQueries({
+      queryKey: ["admin", "album", removedAlbumId], refetchType: "none",
+    })] : []),
   ]);
 }
 
@@ -97,17 +104,19 @@ export function applyTrackMetadataVersion(trackId: string, version: number): voi
     const isTrackList = queryKey[0] === "admin" && queryKey[1] === "tracks"
       && typeof queryKey[2] === "object" && queryKey[2] !== null && !Array.isArray(queryKey[2]);
     if (!isTrackList || !current || !Array.isArray(current.items)) continue;
-    queryClient.setQueryData(queryKey, {
-      ...current,
-      items: current.items.map((track) => track.id === trackId && (track.metadataVersion === null || track.metadataVersion < version)
-        ? { ...track, metadataVersion: version }
-        : track),
-    });
+    const index = current.items.findIndex((track) => track.id === trackId);
+    const track = current.items[index];
+    if (!track || (track.metadataVersion !== null && track.metadataVersion >= version)) continue;
+    const items = current.items.slice();
+    items[index] = { ...track, metadataVersion: version };
+    queryClient.setQueryData(queryKey, { ...current, items });
   }
 }
 
 /** Query-cache implementation of the music application cache port. */
-export const trackCachePort: TrackCachePort = {
+export const trackCachePort: TrackCachePort & {
+  setPermanentDeleteJob(job: PermanentDeleteTracksJob): void;
+} = {
   getMetadataRecord(trackId: string): TrackMetadataRecord | undefined {
     return queryClient.getQueryData<TrackMetadataRecord>(["admin", "track", trackId, "metadata"]);
   },
@@ -118,7 +127,7 @@ export const trackCachePort: TrackCachePort = {
     applyTrackMetadataVersion(trackId, version);
   },
   setPermanentDeleteJob(job: PermanentDeleteTracksJob): void {
-    queryClient.setQueryData(["admin", "tracks", "permanent-delete", job.id], job);
+    queryClient.setQueryData(musicQueryKeys.permanentDeleteJob(job.id), job);
   },
   invalidateMusicLists(): Promise<void> {
     return invalidateAdminMusicQueries();
@@ -210,8 +219,5 @@ export const scanCachePort: ScanCachePort = {
   },
   refreshCatalog(): Promise<void> {
     return invalidateAdminCatalogQueries();
-  },
-  invalidateScans(sourceId: string): Promise<void> {
-    return queryClient.invalidateQueries({ queryKey: ["admin", "sources", sourceId, "scans"] });
   },
 };

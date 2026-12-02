@@ -1,4 +1,6 @@
 import { apiRequest } from "@/api/client";
+import { ApiError } from "@/shared/application/api-error";
+import { NoScrapingNeededError } from "../application/no-scraping-needed";
 import type { TagScrapingGateway } from "../application/tag-scraping-gateway";
 import type {
   ApplyArtistArtworkInput,
@@ -23,7 +25,20 @@ export class HttpTagScrapingGateway implements TagScrapingGateway {
   search(input: TagSearchInput, signal?: AbortSignal) { return apiRequest<TagCandidate[]>(`${ROOT}/search`, { method: "POST", body: input, signal }); }
   candidateDetail(input: TagCandidateDetailInput, signal?: AbortSignal) { return apiRequest<TagCandidateDetail>(`${ROOT}/candidates/details`, { method: "POST", body: input, signal }); }
   apply(trackId: string, input: ApplyTagInput) { return apiRequest<ApplyTagResult>(`${ROOT}/tracks/${trackId}/apply`, { method: "POST", body: input }); }
-  createBatch(input: CreateBatchInput) { return apiRequest<TagScrapingBatch>(`${ROOT}/batches`, { method: "POST", body: input }); }
+  async createBatch(input: CreateBatchInput): Promise<TagScrapingBatch> {
+    try {
+      return await apiRequest<TagScrapingBatch>(`${ROOT}/batches`, { method: "POST", body: input });
+    } catch (error) {
+      if (error instanceof ApiError && (
+        error.problem.code === "SCRAPING_NOT_NEEDED" ||
+        // Compatibility with servers that predate the dedicated code.
+        (error.problem.code === "VALIDATION_ERROR" && error.problem.detail?.includes("无需刮削"))
+      )) {
+        throw new NoScrapingNeededError();
+      }
+      throw error;
+    }
+  }
   batch(id: string, updatedAfter?: string, signal?: AbortSignal) {
     return apiRequest<TagScrapingBatch>(`${ROOT}/batches/${id}`, { query: { updatedAfter }, signal });
   }

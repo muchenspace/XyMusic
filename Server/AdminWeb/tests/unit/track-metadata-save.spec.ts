@@ -29,7 +29,6 @@ function cache(): TrackCachePort & { saved: TrackMetadataRecord[]; refreshes: nu
     getMetadataRecord: () => undefined,
     setMetadataRecord(value) { saved.push(value); },
     applyMetadataVersion: vi.fn(),
-    setPermanentDeleteJob: vi.fn(),
     invalidateMusicLists() { this.refreshes += 1; return Promise.resolve(); },
   };
 }

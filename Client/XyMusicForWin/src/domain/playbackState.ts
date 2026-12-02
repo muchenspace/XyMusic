@@ -1,10 +1,10 @@
-import type { Track } from "./music";
+import type { ReadonlyTrack } from "./music";
 
 export type RepeatMode = "off" | "all" | "one";
 
 export interface PersistedPlaybackState {
   ownerKey: string;
-  queue: Track[];
+  queue: readonly ReadonlyTrack[];
   currentIndex: number;
   position: number;
   shuffled: boolean;

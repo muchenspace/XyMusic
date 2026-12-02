@@ -423,6 +423,7 @@ func (service *Service) ListRuns(ctx context.Context, rootID string, query PageQ
 func (service *Service) EnqueueScan(
 	ctx context.Context,
 	rootID, actorID string,
+	input EnqueueScanInput,
 ) (ScanRunDTO, error) {
 	if service.workerAvailability != nil {
 		available, err := service.workerAvailability(ctx)
@@ -433,7 +434,9 @@ func (service *Service) EnqueueScan(
 			return ScanRunDTO{}, apperror.DependencyUnavailable("The background worker is unavailable or has not synchronized the active configuration")
 		}
 	}
-	run, err := service.store.EnqueueScan(ctx, EnqueueScanCommand{RootID: rootID, ActorID: &actorID})
+	run, err := service.store.EnqueueScan(ctx, EnqueueScanCommand{
+		RootID: rootID, ActorID: &actorID, ConfirmEmptyCleanupRunID: input.ConfirmEmptyCleanupRunID,
+	})
 	if err != nil {
 		return ScanRunDTO{}, err
 	}
@@ -467,13 +470,17 @@ func presentRoot(view RootView) RootDTO {
 		value := presentRun(*view.LatestRun)
 		latest = &value
 	}
+	lastError := userFacingOperationalError(root.LastError, nil)
+	if root.Status == RootStatusError && root.LastError != nil && latest != nil && view.LatestRun.RootVersion == root.Version && latest.Status == ScanStatusFailed {
+		lastError = latest.LastError
+	}
 	return RootDTO{
 		ID: root.ID, Name: root.Name, Path: root.Path, Mode: root.Mode,
 		Enabled: root.Enabled, ScanOnStartup: root.ScanOnStartup,
 		ScanIntervalMinutes: cloneInt(root.ScanIntervalMinutes),
 		IncludePatterns:     nonNilStrings(root.IncludePatterns), ExcludePatterns: nonNilStrings(root.ExcludePatterns),
 		Status: root.Status, LastScanAt: formatOptionalTimestamp(root.LastScanAt),
-		LastError: userFacingOperationalError(root.LastError, nil),
+		LastError: lastError,
 		FileCount: view.Counts.FileCount, FailedFileCount: view.Counts.FailedFileCount,
 		TrackCount: view.Counts.TrackCount,
 		LatestRun:  latest, Version: root.Version,
@@ -534,9 +541,9 @@ func effectiveRootState(root Root, latest *ScanRun, scanActive bool) (RootStatus
 }
 
 func presentRun(run ScanRun) ScanRunDTO {
-	var code *string
-	if run.LastError != nil {
-		value := "LIBRARY_SCAN_FAILED"
+	code := run.LastErrorCode
+	if code == nil && run.Status == ScanStatusFailed && run.LastError != nil {
+		value := scanFailedCode
 		code = &value
 	}
 	return ScanRunDTO{
@@ -544,7 +551,7 @@ func presentRun(run ScanRun) ScanRunDTO {
 		DiscoveredFiles: run.DiscoveredFiles, ProcessedFiles: run.ProcessedFiles,
 		FailedFiles: run.FailedFiles, CancelRequested: run.CancelRequested,
 		StartedAt: formatOptionalTimestamp(run.StartedAt), CompletedAt: formatOptionalTimestamp(run.CompletedAt),
-		LastError: userFacingOperationalError(run.LastError, code),
+		LastError: userFacingOperationalError(run.LastError, code), LastErrorCode: code,
 		CreatedAt: formatTimestamp(run.CreatedAt), UpdatedAt: formatTimestamp(run.UpdatedAt),
 	}
 }
@@ -611,9 +618,19 @@ func userFacingOperationalError(message, code *string) *string {
 	if value, exists := known[normalized]; exists {
 		return &value
 	}
-	if code != nil && *code == "LIBRARY_SCAN_FAILED" {
-		value := "\u97f3\u4e50\u6e90\u626b\u63cf\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u8bbf\u95ee\u6743\u9650\u540e\u91cd\u8bd5\u3002"
-		return &value
+	if code != nil {
+		var value string
+		switch *code {
+		case scanRootUnavailableCode:
+			value = "扫描期间无法访问音源，或音源目录已变更。请检查挂载和访问权限后重试。"
+		case scanEmptyCleanupRequiredCode:
+			value = "此次未发现音频，已保留原有曲目。请检查音源挂载和扫描规则，确实清空后再确认清理。"
+		case scanFailedCode:
+			value = "音乐源扫描失败，请检查目录访问权限后重试。"
+		}
+		if value != "" {
+			return &value
+		}
 	}
 	hasHan := false
 	for _, character := range normalized {

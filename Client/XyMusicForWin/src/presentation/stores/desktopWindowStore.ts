@@ -13,6 +13,8 @@ export const useDesktopWindowStore = defineStore("desktop-window", () => {
   return {
     maximized: computed(() => state.value.maximized),
     fullscreen: computed(() => state.value.fullscreen),
+    miniMode: computed(() => state.value.miniMode),
+    setMiniMode: (enabled: boolean, canEnable?: () => boolean) => controller.setMiniMode(enabled, canEnable),
     minimize: () => controller.minimize(),
     toggleMaximize: () => controller.toggleMaximize(),
     toggleFullscreen: () => controller.toggleFullscreen(),

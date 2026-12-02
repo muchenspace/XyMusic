@@ -188,7 +188,7 @@ func TestCreateBatchRejectsWhenEveryTrackAlreadyContainsMissingFields(t *testing
 		},
 	})
 	applicationError, ok := apperror.As(err)
-	if !ok || applicationError.Code != apperror.CodeValidationError ||
+	if !ok || applicationError.Code != apperror.CodeScrapingNotNeeded ||
 		applicationError.Detail != "所选曲目均已包含指定字段，无需刮削" {
 		t.Fatalf("error = %#v", err)
 	}

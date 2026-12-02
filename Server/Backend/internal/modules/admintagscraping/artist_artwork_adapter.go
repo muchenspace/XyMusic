@@ -5,13 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/artworkcompletion"
 )
 
 func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
@@ -81,7 +79,7 @@ type artistArtworkCompletionFence struct {
 	candidate        ArtistCandidate
 }
 
-func (fence *artistArtworkCompletionFence) Lock(ctx context.Context, tx MediaTx) error {
+func (fence *artistArtworkCompletionFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {
 	if fence == nil {
 		return nil
 	}
@@ -98,26 +96,20 @@ func (fence *artistArtworkCompletionFence) Lock(ctx context.Context, tx MediaTx)
 	if fence.artistID == "" || fence.expectedVersion < 1 {
 		return apperror.Validation("Artist artwork completion fence is invalid")
 	}
-	var version int
-	var artworkAssetID *string
-	err := tx.QueryRow(ctx, `
-		SELECT version, artwork_asset_id::text
-		FROM artists
-		WHERE id = $1
-		FOR UPDATE`, fence.artistID).Scan(&version, &artworkAssetID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	target, err := tx.LockArtistArtworkTarget(ctx, fence.artistID)
+	if err != nil {
+		return err
+	}
+	if target == nil {
 		return apperror.NotFound("Artist was not found")
 	}
-	if err != nil {
-		return fmt.Errorf("lock artist artwork target: %w", err)
-	}
-	if version != fence.expectedVersion {
+	if target.Version != fence.expectedVersion {
 		return apperror.Conflict(apperror.CodeVersionConflict, "Artist version is stale", map[string]any{
 			"expectedVersion": fence.expectedVersion,
-			"currentVersion":  version,
+			"currentVersion":  target.Version,
 		})
 	}
-	if artworkAssetID != nil && !fence.overwrite {
+	if target.HasArtwork && !fence.overwrite {
 		return apperror.Conflict(
 			apperror.CodeResourceConflict,
 			"Artist already has artwork; enable overwrite to replace it",

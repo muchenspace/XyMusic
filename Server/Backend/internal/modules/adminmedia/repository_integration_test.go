@@ -49,6 +49,7 @@ func TestRepositoryProductionLifecycle(t *testing.T) {
 	trackID := uuid.NewString()
 	artworkUploadID := uuid.NewString()
 	artworkAssetID := uuid.NewString()
+	previousArtworkAssetID := uuid.NewString()
 	trackUploadID := uuid.NewString()
 	trackAssetID := uuid.NewString()
 
@@ -60,7 +61,7 @@ func TestRepositoryProductionLifecycle(t *testing.T) {
 		_, _ = pool.Exec(cleanupCtx, `delete from tracks where id = $1`, trackID)
 		_, _ = pool.Exec(cleanupCtx, `delete from albums where id = $1`, albumID)
 		_, _ = pool.Exec(cleanupCtx, `delete from artists where id = $1`, artistID)
-		_, _ = pool.Exec(cleanupCtx, `delete from media_assets where id in ($1, $2)`, artworkAssetID, trackAssetID)
+		_, _ = pool.Exec(cleanupCtx, `delete from media_assets where id in ($1, $2, $3)`, artworkAssetID, trackAssetID, previousArtworkAssetID)
 		_, _ = pool.Exec(cleanupCtx, `delete from users where id = $1`, userID)
 	}
 	t.Cleanup(cleanup)
@@ -75,7 +76,15 @@ func TestRepositoryProductionLifecycle(t *testing.T) {
 		values ($1, $2, $2, $3, 'ADMIN', 'ACTIVE')`, userID, username, passwordHash); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into artists (id, name, normalized_name) values ($1, 'Admin Media Artist', $2)`, artistID, "admin media artist "+artistID); err != nil {
+	if _, err := pool.Exec(ctx, `
+		insert into media_assets (id, uploader_id, storage_path, kind, mime_type, size_bytes, status)
+		values ($1, $2, $3, 'ARTWORK', 'image/jpeg', 96, 'READY')`,
+		previousArtworkAssetID, userID, "artworks/"+previousArtworkAssetID+".jpg"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		insert into artists (id, name, normalized_name, artwork_asset_id)
+		values ($1, 'Admin Media Artist', $2, $3)`, artistID, "admin media artist "+artistID, previousArtworkAssetID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `insert into albums (id, title, normalized_title) values ($1, 'Admin Media Album', $2)`, albumID, "admin media album "+albumID); err != nil {
@@ -141,8 +150,13 @@ func TestRepositoryProductionLifecycle(t *testing.T) {
 	}
 
 	var attachedArtwork string
-	if err := pool.QueryRow(ctx, `select artwork_asset_id from artists where id = $1`, artistID).Scan(&attachedArtwork); err != nil || attachedArtwork != artworkAssetID {
-		t.Fatalf("artist artwork = %q error=%v", attachedArtwork, err)
+	var artistVersion int
+	if err := pool.QueryRow(ctx, `select artwork_asset_id, version from artists where id = $1`, artistID).Scan(&attachedArtwork, &artistVersion); err != nil || attachedArtwork != artworkAssetID || artistVersion != 2 {
+		t.Fatalf("direct artist artwork = %q version = %d error = %v", attachedArtwork, artistVersion, err)
+	}
+	var previousArtworkStatus string
+	if err := pool.QueryRow(ctx, `select status::text from media_assets where id = $1`, previousArtworkAssetID).Scan(&previousArtworkStatus); err != nil || previousArtworkStatus != "DELETE_PENDING" {
+		t.Fatalf("replaced artwork status = %q error = %v", previousArtworkStatus, err)
 	}
 
 	// Test Track upload

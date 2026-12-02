@@ -38,19 +38,22 @@ type DiscoveredFile struct {
 	ScanError    error
 }
 
+var ErrEmptyScanCleanupRequiresConfirmation = errors.New("an empty scan requires confirmation before removing existing catalog records")
+
 type FileSynchronizer interface {
 	ProcessFile(context.Context, string, string, DiscoveredFile, time.Time) error
-	// ArchiveMissing is retained for lightweight/legacy synchronizers. The
-	// production synchronizer also implements MissingSourceDeleter, which is
-	// preferred and permanently removes only database records.
-	ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error)
+	DeleteMissing(context.Context, MissingSourceCleanup) (int, error)
 }
 
-// MissingSourceDeleter is the destructive-on-database-only replacement for the
-// old archive flow. It is called only after discovery and file processing have
-// completed successfully.
-type MissingSourceDeleter interface {
-	DeleteMissing(context.Context, string, time.Time, time.Time) (int, error)
+// MissingSourceCleanup describes the completed discovery. VerifyRoot is an
+// additional filesystem check the synchronizer can run before committing.
+type MissingSourceCleanup struct {
+	RootID              string
+	Lease               *ScanLease
+	SeenCutoff          time.Time
+	DiscoveredFiles     int
+	ConfirmEmptyCleanup bool
+	VerifyRoot          func() error
 }
 
 // ScanPipeline separates read-heavy preparation from the bounded database and
@@ -85,7 +88,7 @@ type ScanPreparer interface {
 }
 
 // ScanFinalizer lets a synchronizer persist scan-scoped bookkeeping after all
-// file workers finish and before missing sources are archived.
+// file workers finish and before missing source records are deleted.
 type ScanFinalizer interface {
 	FlushScan(context.Context, string, time.Time) error
 }
@@ -181,11 +184,8 @@ func startLibraryFileDiscovery(
 }
 
 func (scanner *FilesystemScanner) Scan(ctx context.Context, input ScanInput) (ScanResult, error) {
-	metadata, err := os.Stat(input.Directory)
-	if err != nil || !metadata.IsDir() {
-		if err == nil {
-			err = errors.New("configured path is not a directory")
-		}
+	root, err := openScanRoot(input.Directory)
+	if err != nil {
 		return ScanResult{}, err
 	}
 	include, err := compilePatterns(input.IncludePatterns)
@@ -218,7 +218,7 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input ScanInput) (Sc
 	}
 
 	discovered, discoveryDone := startLibraryFileDiscovery(
-		scanContext, input.Directory, include, exclude,
+		scanContext, root.resolvedPath, include, exclude,
 	)
 	firstFile, hasFile := <-discovered
 	if !hasFile {
@@ -237,7 +237,7 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input ScanInput) (Sc
 		} else if cancelled {
 			return ScanResult{}, ErrScanCancelled
 		}
-		return scanner.finalizeScan(ctx, input, startedAt, progress, nil)
+		return scanner.finalizeScan(ctx, input, startedAt, progress, nil, root.verify)
 	}
 
 	if cancelled, err := checkCancelled(scanContext); err != nil {
@@ -284,7 +284,7 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input ScanInput) (Sc
 		if interrupted || ctx.Err() != nil {
 			return ScanResult{}, ErrScanCancelled
 		}
-		return scanner.finalizeScan(ctx, input, startedAt, progress, scanSnapshot)
+		return scanner.finalizeScan(ctx, input, startedAt, progress, scanSnapshot, root.verify)
 	}
 	progress, interrupted, err := scanner.runFileStream(
 		scanContext, cancel, ctx, input, firstFile, discovered, discoveryDone,
@@ -296,7 +296,7 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input ScanInput) (Sc
 	if interrupted || ctx.Err() != nil {
 		return ScanResult{}, ErrScanCancelled
 	}
-	return scanner.finalizeScan(ctx, input, startedAt, progress, scanSnapshot)
+	return scanner.finalizeScan(ctx, input, startedAt, progress, scanSnapshot, root.verify)
 }
 
 func (scanner *FilesystemScanner) runFileStream(
@@ -749,6 +749,7 @@ func (scanner *FilesystemScanner) finalizeScan(
 	startedAt time.Time,
 	progress ScanProgress,
 	scanSnapshot *sourceScanSnapshot,
+	verifyRoot func() error,
 ) (ScanResult, error) {
 	finalizeContext := ctx
 	cancel := func() {}
@@ -761,6 +762,9 @@ func (scanner *FilesystemScanner) finalizeScan(
 	} else if cancelled {
 		return ScanResult{}, ErrScanCancelled
 	}
+	if err := verifyRoot(); err != nil {
+		return ScanResult{}, err
+	}
 	if finalizer, ok := scanner.synchronizer.(ScanFinalizer); ok {
 		finalizerContext := finalizeContext
 		if scanSnapshot != nil {
@@ -770,22 +774,16 @@ func (scanner *FilesystemScanner) finalizeScan(
 			return ScanResult{}, err
 		}
 	}
-	deleted := 0
-	legacyArchived := 0
-	var err error
-	if deleter, ok := scanner.synchronizer.(MissingSourceDeleter); ok {
-		deleted, err = deleter.DeleteMissing(finalizeContext, input.RootID, startedAt, scanner.now())
-	} else {
-		// Keep compatibility with test/lightweight synchronizers while the
-		// production path uses DeleteMissing and never archives absent music.
-		legacyArchived, err = scanner.synchronizer.ArchiveMissing(finalizeContext, input.RootID, startedAt, scanner.now())
-	}
+	deleted, err := scanner.synchronizer.DeleteMissing(finalizeContext, MissingSourceCleanup{
+		RootID: input.RootID, Lease: input.Lease, SeenCutoff: startedAt, DiscoveredFiles: progress.DiscoveredFiles,
+		ConfirmEmptyCleanup: input.ConfirmEmptyCleanup, VerifyRoot: verifyRoot,
+	})
 	if err != nil {
 		return ScanResult{}, err
 	}
 	return ScanResult{
 		DiscoveredFiles: progress.DiscoveredFiles, ProcessedFiles: progress.ProcessedFiles,
-		FailedFiles: progress.FailedFiles, DeletedFiles: deleted, ArchivedFiles: legacyArchived,
+		FailedFiles: progress.FailedFiles, DeletedFiles: deleted,
 	}, nil
 }
 

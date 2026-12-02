@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"time"
+
+	"xymusic/server/internal/shared/artworkcompletion"
 )
 
 type MusicPlatform interface {
@@ -26,25 +28,7 @@ const (
 	MediaPurposeAlbumArtwork  MediaUploadPurpose = "ALBUM_ARTWORK"
 )
 
-// MediaRow and MediaCommandTag mirror the subset of the admin media
-// persistence result contracts this module depends on.
-type MediaRow interface {
-	Scan(dest ...any) error
-}
-
-type MediaCommandTag interface {
-	RowsAffected() int64
-}
-
-// MediaTx is the narrow transaction contract completion fences use.
-type MediaTx interface {
-	QueryRow(ctx context.Context, sql string, args ...any) MediaRow
-	Exec(ctx context.Context, sql string, args ...any) (MediaCommandTag, error)
-}
-
-type MediaCompletionFence interface {
-	Lock(context.Context, MediaTx) error
-}
+type MediaCompletionFence = artworkcompletion.Fence
 
 type MediaCreateUploadInput struct {
 	Purpose        MediaUploadPurpose

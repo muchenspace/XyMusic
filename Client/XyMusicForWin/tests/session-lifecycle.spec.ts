@@ -4,6 +4,7 @@ import { flushPromises } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import { HomeFeedService } from "../src/application/services/HomeFeedService";
+import { LibraryBrowserService } from "../src/application/services/LibraryBrowserService";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
 import type { Track } from "../src/domain/music";
 import { useSessionLifecycle } from "../src/presentation/composables/useSessionLifecycle";
@@ -69,6 +70,12 @@ describe("session workspace restoration", () => {
     expect(home.feed).toBeNull();
     expect(home.feedError).toBe("加载失败");
 
+    session.session = null;
+    await nextTick();
+    expect(services.desktopWindowController.resetMiniMode).toHaveBeenCalledOnce();
+    expect(player.queue).toEqual([]);
+    expect(player.currentTrack).toBeUndefined();
+
     app.unmount();
     element.remove();
   });
@@ -93,6 +100,7 @@ function createServices(restorePlayback: (ownerKey: string) => unknown): Applica
       },
     }),
     library: {},
+    libraryBrowser: new LibraryBrowserService({} as never),
     playlists: {},
     playbackSession: new FakePlaybackSession({
       restore: (ownerKey) => {
@@ -147,16 +155,8 @@ function createServices(restorePlayback: (ownerKey: string) => unknown): Applica
       async updateMediaPlayback() { return undefined; },
       async clearMediaSession() { return undefined; },
     },
-    desktopWindow: {
-      async minimize() {},
-      async toggleMaximize() {},
-      async toggleFullscreen() {},
-      async isMaximized() { return false; },
-      async isFullscreen() { return false; },
-      async close() {},
-      async onResized() { return () => undefined; },
-      async setTheme() {},
-      async setMiniMode() {},
+    desktopWindowController: {
+      resetMiniMode: vi.fn(async () => undefined),
     },
     diagnostics: {
       info() {},

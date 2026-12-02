@@ -22,8 +22,13 @@ export interface SourceScan {
   startedAt?: string | null;
   completedAt?: string | null;
   lastError?: string | null;
+  lastErrorCode?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface StartSourceScanInput {
+  confirmEmptyCleanupRunId: string;
 }
 
 export interface LibrarySource {

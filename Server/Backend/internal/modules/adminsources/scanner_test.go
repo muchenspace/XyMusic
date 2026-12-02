@@ -46,7 +46,7 @@ func TestFilesystemScannerDiscoversSupportedAudioFilesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.DiscoveredFiles != 2 || result.ProcessedFiles != 2 || result.FailedFiles != 0 || result.ArchivedFiles != 2 {
+	if result.DiscoveredFiles != 2 || result.ProcessedFiles != 2 || result.FailedFiles != 0 || result.DeletedFiles != 2 {
 		t.Fatalf("result=%+v", result)
 	}
 	if len(progress) != 3 || progress[0] != (ScanProgress{}) || progress[len(progress)-1].ProcessedFiles != 2 {
@@ -362,7 +362,7 @@ func TestFilesystemScannerCancelsBlockedPreparation(t *testing.T) {
 	}
 }
 
-func TestFilesystemScannerFlushesBeforeArchivingMissingSources(t *testing.T) {
+func TestFilesystemScannerFlushesBeforeDeletingMissingSources(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "song.flac"), []byte("flac"), 0o600); err != nil {
 		t.Fatal(err)
@@ -379,6 +379,31 @@ func TestFilesystemScannerFlushesBeforeArchivingMissingSources(t *testing.T) {
 	}
 	if !synchronizer.flushed || !synchronizer.archivedAfterFlush {
 		t.Fatalf("flush/archive order: flushed=%v archivedAfterFlush=%v", synchronizer.flushed, synchronizer.archivedAfterFlush)
+	}
+}
+
+func TestFilesystemScannerPreservesCatalogWhenRootIsReplacedDuringScan(t *testing.T) {
+	parent := t.TempDir()
+	root, backup := filepath.Join(parent, "music"), filepath.Join(parent, "previous")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	synchronizer := &finalizingFileSynchronizer{}
+	scanner, err := NewFilesystemScanner(synchronizer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = scanner.Scan(context.Background(), ScanInput{
+		RootID: testRootID, Directory: root, ConfirmEmptyCleanup: true,
+		OnProgress: func(context.Context, ScanProgress) error {
+			if err := os.Rename(root, backup); err != nil {
+				return err
+			}
+			return os.Mkdir(root, 0o700)
+		},
+	})
+	if !errors.Is(err, ErrScanRootUnavailable) || synchronizer.flushed || synchronizer.archivedAfterFlush {
+		t.Fatalf("changed root reached finalization: error=%v synchronizer=%+v", err, synchronizer)
 	}
 }
 
@@ -500,7 +525,7 @@ func (*preparingFileSynchronizer) ProcessFile(context.Context, string, string, D
 	return nil
 }
 
-func (*preparingFileSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*preparingFileSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }
 
@@ -531,7 +556,7 @@ func (*preparedFailureSynchronizer) ProcessFile(context.Context, string, string,
 	return errors.New("unexpected fallback process")
 }
 
-func (*preparedFailureSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*preparedFailureSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }
 
@@ -564,7 +589,7 @@ func (*blockingPrepareSynchronizer) ProcessFile(context.Context, string, string,
 	return nil
 }
 
-func (*blockingPrepareSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*blockingPrepareSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }
 
@@ -625,7 +650,7 @@ func (synchronizer *preparedBatchSynchronizer) ProcessFile(
 	return nil
 }
 
-func (*preparedBatchSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*preparedBatchSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }
 
@@ -665,7 +690,7 @@ func (*pipelineSynchronizer) ProcessFile(context.Context, string, string, Discov
 	return errors.New("unexpected unprepared file")
 }
 
-func (*pipelineSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*pipelineSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }
 
@@ -696,7 +721,7 @@ func (synchronizer *filesystemWorkloadSynchronizer) ProcessFile(
 	return nil
 }
 
-func (*filesystemWorkloadSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*filesystemWorkloadSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }
 
@@ -713,7 +738,7 @@ func (*blockingFinalizationSynchronizer) ProcessFile(context.Context, string, st
 	return nil
 }
 
-func (*blockingFinalizationSynchronizer) ArchiveMissing(ctx context.Context, _ string, _, _ time.Time) (int, error) {
+func (*blockingFinalizationSynchronizer) DeleteMissing(ctx context.Context, _ MissingSourceCleanup) (int, error) {
 	<-ctx.Done()
 	return 0, ctx.Err()
 }
@@ -732,7 +757,7 @@ func (synchronizer *finalizingFileSynchronizer) FlushScan(context.Context, strin
 	return nil
 }
 
-func (synchronizer *finalizingFileSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (synchronizer *finalizingFileSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	synchronizer.archivedAfterFlush = synchronizer.flushed
 	return 0, nil
 }
@@ -749,7 +774,7 @@ func (stub *fileSynchronizerStub) ProcessFile(
 	stub.scanRunIDs = append(stub.scanRunIDs, scanRunID)
 	return nil
 }
-func (stub *fileSynchronizerStub) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (stub *fileSynchronizerStub) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return stub.archived, nil
 }
 
@@ -775,7 +800,7 @@ func (synchronizer *blockingFileSynchronizer) ProcessFile(
 	return ctx.Err()
 }
 
-func (*blockingFileSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (*blockingFileSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }
 
@@ -799,6 +824,6 @@ func (synchronizer *concurrentFileSynchronizer) ProcessFile(
 	return nil
 }
 
-func (synchronizer *concurrentFileSynchronizer) ArchiveMissing(context.Context, string, time.Time, time.Time) (int, error) {
+func (synchronizer *concurrentFileSynchronizer) DeleteMissing(context.Context, MissingSourceCleanup) (int, error) {
 	return 0, nil
 }

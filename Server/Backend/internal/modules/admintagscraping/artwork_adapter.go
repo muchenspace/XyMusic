@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"xymusic/server/internal/shared/artworkcompletion"
 )
 
 const artworkCompletionTimeout = 2 * time.Minute
@@ -90,7 +92,7 @@ type artworkCompletionFence struct {
 	mutationFence    artworkMutationFence
 }
 
-func (fence *artworkCompletionFence) Lock(ctx context.Context, tx MediaTx) error {
+func (fence *artworkCompletionFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {
 	if fence == nil {
 		return nil
 	}

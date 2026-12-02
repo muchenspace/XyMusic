@@ -81,19 +81,7 @@ func (r *Repository) RandomTracks(
 	userID string,
 	limit int,
 ) ([]TrackRecord, error) {
-	statement := `
-		WITH sampled AS MATERIALIZED (
-			SELECT picked.id, row_number() OVER () AS sample_order
-			FROM (
-				SELECT t.id
-				FROM tracks t
-				WHERE t.status = 'READY'
-				  AND t.published_at IS NOT NULL
-				ORDER BY random()
-				LIMIT $2
-			) picked
-		)
-	` + trackSelectSQL + `
+	statement := randomTrackSampleSQL + trackSelectSQL + `
 		JOIN sampled s ON s.id = t.id
 		ORDER BY s.sample_order ASC`
 	return r.queryTracks(ctx, statement, userID, limit)
@@ -218,18 +206,7 @@ func (r *Repository) RandomAlbums(
 	ctx context.Context,
 	limit int,
 ) ([]AlbumRecord, error) {
-	statement := fmt.Sprintf(`
-		WITH sampled AS MATERIALIZED (
-			SELECT picked.id, row_number() OVER () AS sample_order
-			FROM (
-				SELECT al.id
-				FROM albums al
-				WHERE %s
-				ORDER BY random()
-				LIMIT $1
-			) picked
-		)
-	`, visibleAlbumSQL) + albumSelectSQL + `
+	statement := randomAlbumSampleSQL + albumSelectSQL + `
 		JOIN sampled s ON s.id = al.id
 		ORDER BY s.sample_order ASC`
 	return r.queryAlbums(ctx, statement, limit)

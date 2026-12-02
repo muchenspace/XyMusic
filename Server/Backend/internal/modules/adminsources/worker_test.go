@@ -104,7 +104,7 @@ func TestWorkerExecutesClaimWithProgressAndFencing(t *testing.T) {
 		if err := input.OnProgress(ctx, ScanProgress{DiscoveredFiles: 3, ProcessedFiles: 2, FailedFiles: 1}); err != nil {
 			return ScanResult{}, err
 		}
-		return ScanResult{DiscoveredFiles: 3, ProcessedFiles: 3, FailedFiles: 1, ArchivedFiles: 2}, nil
+		return ScanResult{DiscoveredFiles: 3, ProcessedFiles: 3, FailedFiles: 1, DeletedFiles: 2}, nil
 	})
 	worker, err := NewWorker(WorkerOptions{
 		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: OSRootProbe{},
@@ -247,7 +247,7 @@ type workerStoreStub struct {
 	progress         ScanProgress
 	completed        ScanResult
 	finalStatus      ScanStatus
-	finalError       *string
+	finalError       *ScanFailure
 	heartbeatErr     error
 }
 
@@ -306,7 +306,7 @@ func (stub *workerStoreStub) CompleteScan(_ context.Context, _ ClaimedScan, _, _
 	stub.completed = result
 	return stub.owned, nil
 }
-func (stub *workerStoreStub) FinalizeScanFailure(_ context.Context, _ ClaimedScan, _, _ string, status ScanStatus, lastError *string, _ time.Time) (bool, error) {
-	stub.finalStatus, stub.finalError = status, lastError
+func (stub *workerStoreStub) FinalizeScanFailure(_ context.Context, _ ClaimedScan, _, _ string, status ScanStatus, failure *ScanFailure, _ time.Time) (bool, error) {
+	stub.finalStatus, stub.finalError = status, failure
 	return stub.owned, nil
 }

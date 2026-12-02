@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	artworkpostgres "xymusic/server/internal/platform/artworkcompletionpg"
 	"xymusic/server/internal/shared/apperror"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
 )
@@ -29,7 +30,7 @@ func (repository *Repository) Metadata(ctx context.Context, trackID string) (Tra
 		return TrackMetadata{}, fmt.Errorf("begin fenced metadata load: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if err := fence.Lock(ctx, mediaTxAdapter{tx: tx}); err != nil {
+	if err := fence.Lock(ctx, artworkpostgres.Bind(tx)); err != nil {
 		return TrackMetadata{}, err
 	}
 	if err := repository.ensureMetadataWith(ctx, tx, trackID); err != nil {
@@ -59,7 +60,7 @@ func (repository *Repository) UpdateMetadata(
 	}
 	defer tx.Rollback(ctx)
 	if fence := batchMutationFenceFromContext(ctx); fence != nil {
-		if err := fence.Lock(ctx, mediaTxAdapter{tx: tx}); err != nil {
+		if err := fence.Lock(ctx, artworkpostgres.Bind(tx)); err != nil {
 			return TrackMetadata{}, err
 		}
 	}

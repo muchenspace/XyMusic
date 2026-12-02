@@ -12,6 +12,7 @@ import type {
   SourceScanPage,
   SourcePage,
   SourcePageQuery,
+  StartSourceScanInput,
 } from "@/features/sources/domain/models";
 
 export class HttpSourceAdminGateway implements SourceAdminGateway {
@@ -35,8 +36,8 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
     return adminApi.browseSourceDirectories(path, query, signal);
   }
 
-  startScan(sourceId: string): Promise<SourceScan> {
-    return adminApi.scanSource(sourceId);
+  startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan> {
+    return adminApi.scanSource(sourceId, input);
   }
 
   processing(sourceId: string, signal?: AbortSignal): Promise<SourceProcessingSummary> {

@@ -80,6 +80,7 @@ var applicationProblemSpecs = map[apperror.Code]problemSpec{
 	apperror.CodeTrackAlreadyInPlaylist:       {http.StatusConflict, "曲目已在歌单中", "该曲目已经存在于当前歌单。"},
 	apperror.CodeSourceFileDeleteFailed:       {http.StatusUnprocessableEntity, "源文件处理失败", "源文件未能安全移入待删除区，请检查文件权限后重试。"},
 	apperror.CodeSourceFileRestoreFailed:      {http.StatusUnprocessableEntity, "源文件恢复失败", "删除操作已回滚，但部分源文件未能恢复，请立即检查服务端日志。"},
+	apperror.CodeScrapingNotNeeded:            {http.StatusBadRequest, "无需刮削", "所选曲目均已包含指定字段，无需刮削"},
 	apperror.CodeMediaUploadMismatch:          {http.StatusUnprocessableEntity, "上传校验失败", "上传文件与提交信息不一致，请重新选择文件后重试。"},
 	apperror.CodePayloadTooLarge:              {http.StatusRequestEntityTooLarge, "提交内容过大", "提交内容超过允许大小，请缩小后重试。"},
 	apperror.CodeRateLimited:                  {http.StatusTooManyRequests, "操作过于频繁", "请求过于频繁，请稍后重试。"},

@@ -5,6 +5,7 @@ import type {
   DesktopWindowControllerState as DesktopWindowState,
 } from "../ports/DesktopWindowController";
 import type { TaskScheduler } from "../ports/TaskScheduler";
+import { errorMessage } from "../errors/errorMessage";
 import { SerialTaskQueue } from "./SerialTaskQueue";
 
 export type { DesktopWindowControllerState as DesktopWindowState } from "../ports/DesktopWindowController";
@@ -16,7 +17,10 @@ export type { DesktopWindowControllerState as DesktopWindowState } from "../port
 export class DesktopWindowController implements DesktopWindowControllerPort {
   private readonly commandQueue = new SerialTaskQueue();
   private readonly listeners = new Set<(state: DesktopWindowState) => void>();
-  private stateValue: DesktopWindowState = { maximized: false, fullscreen: false };
+  private stateValue: DesktopWindowState = Object.freeze({ maximized: false, fullscreen: false, miniMode: false });
+  private miniModeRequest = 0;
+  private miniModeRequested = false;
+  private nativeMiniMode = false;
   private initializePromise: Promise<void> | undefined;
   private initialized = false;
   private removeResizeListener: (() => void) | undefined;
@@ -77,6 +81,24 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
     return this.runCommand("apply the window theme", () => this.desktopWindow.setTheme(theme));
   }
 
+  setMiniMode(enabled: boolean, canEnable?: () => boolean): Promise<void> {
+    if (this.disposed || (enabled && canEnable && !canEnable())) return Promise.resolve();
+    const request = ++this.miniModeRequest;
+    this.miniModeRequested = true;
+    return this.applyMiniMode(enabled, request, canEnable);
+  }
+
+  resetMiniMode(): Promise<void> {
+    if (this.disposed || (!this.miniModeRequested && !this.nativeMiniMode && !this.stateValue.miniMode)) {
+      return Promise.resolve();
+    }
+    const request = ++this.miniModeRequest;
+    this.miniModeRequested = true;
+    const resetting = this.applyMiniMode(false, request, undefined, true);
+    this.updateState({ miniMode: false });
+    return resetting;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -86,6 +108,41 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
     this.removeResizeListener?.();
     this.removeResizeListener = undefined;
     this.listeners.clear();
+  }
+
+  private applyMiniMode(
+    enabled: boolean,
+    request: number,
+    canEnable?: () => boolean,
+    resetting = false,
+  ): Promise<void> {
+    return this.commandQueue.run(async () => {
+      if (this.disposed) return;
+      try {
+        const requestedMode = enabled && (canEnable?.() ?? true);
+        if (!enabled || requestedMode || this.nativeMiniMode) {
+          this.invalidateWindowState();
+          await this.desktopWindow.setMiniMode(requestedMode);
+          this.nativeMiniMode = requestedMode;
+        }
+        if (this.disposed || request !== this.miniModeRequest) return;
+        if (requestedMode && canEnable?.() === false) {
+          // The current track can disappear while the native transition is in flight.
+          await this.desktopWindow.setMiniMode(false);
+          this.nativeMiniMode = false;
+          if (this.disposed || request !== this.miniModeRequest) return;
+        }
+        this.updateState({ miniMode: this.nativeMiniMode });
+        this.scheduleStateRefresh();
+      } catch (cause) {
+        if (!this.disposed && request === this.miniModeRequest) {
+          if (!resetting) this.updateState({ miniMode: this.nativeMiniMode });
+          this.diagnostics.error("window", errorMessage(cause, "切换迷你播放器模式失败"));
+        }
+      } finally {
+        if (request === this.miniModeRequest) this.miniModeRequested = false;
+      }
+    });
   }
 
   private async registerResizeListener(): Promise<void> {
@@ -117,9 +174,7 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
   ): Promise<void> {
     return this.commandQueue.run(async () => {
       if (this.disposed) return;
-      this.cancelRefresh?.();
-      this.cancelRefresh = undefined;
-      this.stateRevision += 1;
+      this.invalidateWindowState();
       try {
         await command();
       } catch (cause) {
@@ -139,17 +194,26 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
         this.desktopWindow.isFullscreen(),
       ]);
       if (this.disposed || revision !== this.stateRevision) return;
-      this.updateState({ maximized: fullscreen ? false : maximized, fullscreen });
+      this.updateState({ maximized, fullscreen });
     } catch (cause) {
       if (!this.disposed && revision === this.stateRevision) this.report("read native window state", cause);
     }
   }
 
-  private updateState(next: DesktopWindowState): void {
-    const normalized = next.fullscreen ? { ...next, maximized: false } : next;
-    if (this.stateValue.maximized === normalized.maximized && this.stateValue.fullscreen === normalized.fullscreen) return;
-    this.stateValue = normalized;
-    for (const listener of this.listeners) listener(normalized);
+  private invalidateWindowState(): void {
+    this.cancelRefresh?.();
+    this.cancelRefresh = undefined;
+    this.stateRevision += 1;
+  }
+
+  private updateState(patch: Partial<DesktopWindowState>): void {
+    const next = { ...this.stateValue, ...patch };
+    if (next.fullscreen) next.maximized = false;
+    if (this.stateValue.maximized === next.maximized
+      && this.stateValue.fullscreen === next.fullscreen
+      && this.stateValue.miniMode === next.miniMode) return;
+    this.stateValue = Object.freeze(next);
+    for (const listener of this.listeners) listener(this.stateValue);
   }
 
   private report(action: string, cause: unknown): void {

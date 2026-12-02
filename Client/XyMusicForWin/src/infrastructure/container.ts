@@ -66,7 +66,6 @@ export function createApplicationServices(): ApplicationServices {
     playbackPersistence,
     new PlaybackPreferences(audio, playerPreferences, scheduler),
     desktopPlayback,
-    desktopWindow,
     diagnostics,
     new TauriNotifier(),
     scheduler,

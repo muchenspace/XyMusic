@@ -66,7 +66,7 @@ func (adapter adminTagScrapingMediaAdapter) CompleteUpload(
 	input admintagscraping.MediaCompleteUploadInput,
 ) (admintagscraping.MediaUploadCompletion, bool, error) {
 	completion, replayed, err := adapter.media.CompleteUpload(ctx, actorID, uploadID, idempotencyKey, adminmedia.CompleteUploadInput{
-		CompletionFence: adminTagScrapingFenceAdapter{delegate: input.CompletionFence},
+		CompletionFence: input.CompletionFence,
 	})
 	if err != nil {
 		return admintagscraping.MediaUploadCompletion{}, false, err
@@ -83,39 +83,6 @@ func (adapter adminTagScrapingMediaAdapter) AbandonUpload(
 	uploadID string,
 ) error {
 	return adapter.media.AbandonUpload(ctx, actorID, uploadID)
-}
-
-// adminTagScrapingFenceAdapter translates the adminmedia transaction contract
-// back into the tag scraping module's narrow transaction contract.
-type adminTagScrapingFenceAdapter struct {
-	delegate admintagscraping.MediaCompletionFence
-}
-
-func (adapter adminTagScrapingFenceAdapter) Lock(ctx context.Context, tx adminmedia.Tx) error {
-	if adapter.delegate == nil {
-		return nil
-	}
-	return adapter.delegate.Lock(ctx, adminTagScrapingTxAdapter{tx: tx})
-}
-
-type adminTagScrapingTxAdapter struct {
-	tx adminmedia.Tx
-}
-
-func (adapter adminTagScrapingTxAdapter) QueryRow(
-	ctx context.Context,
-	sql string,
-	args ...any,
-) admintagscraping.MediaRow {
-	return adapter.tx.QueryRow(ctx, sql, args...)
-}
-
-func (adapter adminTagScrapingTxAdapter) Exec(
-	ctx context.Context,
-	sql string,
-	args ...any,
-) (admintagscraping.MediaCommandTag, error) {
-	return adapter.tx.Exec(ctx, sql, args...)
 }
 
 func (presenter adminArtworkPresenter) Artworks(

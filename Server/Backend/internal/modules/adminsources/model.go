@@ -77,24 +77,26 @@ type RootView struct {
 }
 
 type ScanRun struct {
-	ID              string
-	RootID          string
-	RootVersion     int
-	TriggeredBy     *string
-	Status          ScanStatus
-	DiscoveredFiles int
-	ProcessedFiles  int
-	FailedFiles     int
-	CancelRequested bool
-	AttemptID       *string
-	LockedBy        *string
-	LockedUntil     *time.Time
-	HeartbeatAt     *time.Time
-	StartedAt       *time.Time
-	CompletedAt     *time.Time
-	LastError       *string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID                  string
+	RootID              string
+	RootVersion         int
+	TriggeredBy         *string
+	Status              ScanStatus
+	DiscoveredFiles     int
+	ProcessedFiles      int
+	FailedFiles         int
+	CancelRequested     bool
+	ConfirmEmptyCleanup bool
+	AttemptID           *string
+	LockedBy            *string
+	LockedUntil         *time.Time
+	HeartbeatAt         *time.Time
+	StartedAt           *time.Time
+	CompletedAt         *time.Time
+	LastError           *string
+	LastErrorCode       *string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 type SourceFile struct {
@@ -158,9 +160,10 @@ type DeleteRootCommand struct {
 }
 
 type EnqueueScanCommand struct {
-	RootID      string
-	ActorID     *string
-	Deduplicate bool
+	RootID                   string
+	ActorID                  *string
+	Deduplicate              bool
+	ConfirmEmptyCleanupRunID string
 }
 
 type CancelScanCommand struct {
@@ -229,6 +232,14 @@ type ClaimedScan struct {
 	Root Root
 }
 
+// ScanLease identifies the attempt authorized to finalize a source scan.
+type ScanLease struct {
+	RunID       string
+	AttemptID   string
+	WorkerID    string
+	RootVersion int
+}
+
 type ScanProgress struct {
 	DiscoveredFiles int
 	ProcessedFiles  int
@@ -240,7 +251,15 @@ type ScanResult struct {
 	ProcessedFiles  int
 	FailedFiles     int
 	DeletedFiles    int
-	// ArchivedFiles is retained only for legacy test synchronizers and older
-	// integrations. Production scans populate DeletedFiles instead.
-	ArchivedFiles int
+}
+
+const (
+	scanFailedCode               = "LIBRARY_SCAN_FAILED"
+	scanRootUnavailableCode      = "LIBRARY_SCAN_ROOT_UNAVAILABLE"
+	scanEmptyCleanupRequiredCode = "EMPTY_SCAN_CLEANUP_REQUIRES_CONFIRMATION"
+)
+
+type ScanFailure struct {
+	Code   string
+	Detail string
 }

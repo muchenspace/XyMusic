@@ -11,6 +11,7 @@ import type {
   SourceScanPage,
   SourcePage,
   SourcePageQuery,
+  StartSourceScanInput,
 } from "@/features/sources/domain/models";
 
 export class SourceAdminUseCases {
@@ -36,8 +37,8 @@ export class SourceAdminUseCases {
     return this.gateway.browse(path, query, signal);
   }
 
-  startScan(sourceId: string): Promise<SourceScan> {
-    return this.gateway.startScan(sourceId);
+  startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan> {
+    return this.gateway.startScan(sourceId, input);
   }
 
   processing(sourceId: string, signal?: AbortSignal): Promise<SourceProcessingSummary> {

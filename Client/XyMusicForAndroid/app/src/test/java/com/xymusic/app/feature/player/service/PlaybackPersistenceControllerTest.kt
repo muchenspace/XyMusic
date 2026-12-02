@@ -3,6 +3,7 @@ package com.xymusic.app.feature.player.service
 import android.app.Application
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.feature.player.domain.PlaybackEventSink
 import com.xymusic.app.feature.player.domain.PlaybackModePreference
@@ -40,7 +41,7 @@ class PlaybackPersistenceControllerTest {
         var flushed = false
 
         firstController.flushForTaskRemoval(stopAfterFlush = true) {
-            assertThat(store.replaceCount).isEqualTo(1)
+            assertThat(store.replaceCount).isEqualTo(0)
             flushed = true
         }
         advanceUntilIdle()
@@ -60,6 +61,33 @@ class PlaybackPersistenceControllerTest {
         assertThat(restoredPlayer.currentMediaItemIndex).isEqualTo(0)
         assertThat(restoredPlayer.currentPositionMs).isEqualTo(12_750)
         assertThat(restoredPlayer.playWhenReady).isFalse()
+    }
+
+    @Test
+    fun sourceUpdateDoesNotWriteAndPlaylistChangePersistsNewOrderOnce() = runTest {
+        val store = InMemoryPlaybackQueueStore(initialItems = storedQueue(resumePositionMs = 1_500))
+        val player = RecordingPlayer()
+        val controller = controller(player, store)
+        controller.clearForAccountChange(USER_ID)
+        controller.restoreQueue()
+
+        player.listeners.forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) }
+        advanceUntilIdle()
+        assertThat(store.replaceCount).isEqualTo(0)
+        assertThat(store.currentUpdateCount).isEqualTo(0)
+
+        player.mediaItems.reverse()
+        repeat(2) {
+            player.listeners.forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) }
+        }
+        advanceUntilIdle()
+        assertThat(store.replaceCount).isEqualTo(1)
+        assertThat(store.items.map(StoredPlaybackQueueItem::queueItemId)).containsExactly("queue-2", "queue-1").inOrder()
+        assertThat(store.items.single(StoredPlaybackQueueItem::isCurrent).queueItemId).isEqualTo("queue-2")
+
+        player.listeners.forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) }
+        advanceUntilIdle()
+        assertThat(store.replaceCount).isEqualTo(1)
     }
 
     @Test
@@ -143,6 +171,8 @@ class PlaybackPersistenceControllerTest {
             get() = state.value
         var replaceCount = 0
             private set
+        var currentUpdateCount = 0
+            private set
 
         override fun observe(): Flow<List<StoredPlaybackQueueItem>> = state
 
@@ -169,6 +199,7 @@ class PlaybackPersistenceControllerTest {
             queueItemId: String,
             positionMs: Long,
         ): PlayerResult<Unit> {
+            currentUpdateCount += 1
             state.value = state.value.map { item ->
                 item.copy(
                     isCurrent = item.queueItemId == queueItemId,

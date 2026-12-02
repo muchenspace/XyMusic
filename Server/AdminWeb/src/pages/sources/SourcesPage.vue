@@ -14,7 +14,7 @@ import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
-import { createScanActivity } from "@/features/sources/application/scan-activity";
+import { createScanActivity } from "@/features/sources/presentation/scan-activity";
 import { sourceScanProgress } from "@/features/sources/application/scan-queue-health";
 import { scanQueuePresentation, sourceScanRefetchInterval } from "@/features/sources/presentation/scan-queue-presentation";
 import { sourceQueryKeys } from "@/features/sources/presentation/query-keys";
@@ -44,6 +44,11 @@ const workerCanScan = computed(() =>
 );
 const editorOpen = ref(false);
 const deleteOpen = ref(false);
+const cleanupConfirmation = ref<{ source: LibrarySource; runId: string }>();
+const cleanupOpen = computed({
+  get: () => cleanupConfirmation.value !== undefined,
+  set: (open: boolean) => { if (!open) cleanupConfirmation.value = undefined; },
+});
 const browseOpen = ref(false);
 const selected = ref<LibrarySource>();
 const historySourceId = ref("");
@@ -78,12 +83,7 @@ const scanActivity = createScanActivity({
     void scanCachePort.refreshCatalog();
     if (scan.status === "COMPLETED") ui.notify("success", "扫描完成", "新曲目会立即显示；播放时直接提供已发布的源音频。");
   },
-  onDisconnected: (sourceId) => {
-    void Promise.all([
-      scanCachePort.refresh(),
-      scanCachePort.invalidateScans(sourceId),
-    ]);
-  },
+  onDisconnected: () => { void scanCachePort.refresh(); },
 });
 const scanSubmission = scanActivity.submission;
 let allowEditorClose = false;
@@ -190,25 +190,41 @@ onBeforeUnmount(() => {
   scanActivity.close();
 });
 const scanMutation = useMutation({
-  mutationFn: (source: LibrarySource) => sourceAdmin.startScan(source.id),
-  onMutate: (source) => {
+  mutationFn: ({ source, confirmRunId }: { source: LibrarySource; confirmRunId?: string }) => sourceAdmin.startScan(
+    source.id, confirmRunId ? { confirmEmptyCleanupRunId: confirmRunId } : undefined,
+  ),
+  onMutate: ({ source }) => {
     historySourceId.value = source.id;
-    page.value = 1;
+    resetScanPaging();
     scanActivity.beginSubmission(source);
   },
-  onSuccess: async (scan, source) => {
+  onSuccess: async (scan, { source, confirmRunId }) => {
+    if (confirmRunId) cleanupConfirmation.value = undefined;
     scanActivity.markQueued(source, scan);
     scanCachePort.upsertScan(source.id, scan);
     scanActivity.connect(source.id, scan.id);
     ui.notify("success", "扫描任务已提交", "状态面板将持续显示音源扫描进度；扫描完成后即可按需播放。");
     await refresh();
   },
-  onError: (error, source) => {
+  onError: (error, { source, confirmRunId }) => {
     const message = error instanceof ApiError ? error.message : "扫描请求失败";
     scanActivity.markFailed(source, message);
     ui.notify("error", error instanceof ApiError && error.status === 503 ? "后台 Worker 不可用" : "无法启动扫描", message);
+    if (confirmRunId && error instanceof ApiError && error.status === 409) {
+      cleanupConfirmation.value = undefined;
+      void refresh();
+    }
   },
 });
+function askEmptyCleanup(source: LibrarySource): void {
+  if (source.latestRun?.lastErrorCode !== "EMPTY_SCAN_CLEANUP_REQUIRES_CONFIRMATION") return;
+  cleanupConfirmation.value = { source, runId: source.latestRun.id };
+}
+function confirmEmptyCleanup(): void {
+  const confirmation = cleanupConfirmation.value;
+  if (!confirmation || !workerCanScan.value || scanMutation.isPending.value) return;
+  scanMutation.mutate({ source: confirmation.source, confirmRunId: confirmation.runId });
+}
 const cancelMutation = useMutation({ mutationFn: (scan: SourceScan) => sourceAdmin.cancelScan(scan.rootId, scan.id), onSuccess: async () => { ui.notify("success", "扫描取消请求已提交"); await scansQuery.refetch(); }, onError: (error) => ui.notify("error", "取消扫描失败", error instanceof ApiError ? error.message : undefined) });
 function progress(scan: SourceScan): number { return sourceScanProgress(scan); }
 function scanHealth(scan: SourceScan) { return scanQueuePresentation(scan, workerAvailable.value, scanNow.value); }
@@ -232,7 +248,7 @@ function elapsed(from: string, to?: string | null): string {
 function scanKey(scan: SourceScan): string { return scan.id; }
 
 function sourceSubmitting(sourceId: string): boolean {
-  return scanMutation.isPending.value && scanMutation.variables.value?.id === sourceId;
+  return scanMutation.isPending.value && scanMutation.variables.value?.source.id === sourceId;
 }
 
 const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue: Boolean, label: { type: String, required: true }, detail: { type: String, required: true } }, emits: ["update:modelValue"], setup: (props, { emit, attrs }) => () => h("label", { ...attrs, class: [attrs.class, "flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] p-4"] }, [h("span", [h("span", { class: "block font-semibold" }, props.label), h("span", { class: "mt-1 block text-xs text-[var(--muted)]" }, props.detail)]), h("button", { type: "button", class: "switch", role: "switch", "aria-label": props.label, "aria-checked": String(props.modelValue), onClick: () => emit("update:modelValue", !props.modelValue) })]) });
@@ -256,7 +272,13 @@ const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue:
           </div>
           <div class="mt-5 grid grid-cols-3 divide-x divide-[var(--border)] rounded-xl bg-[var(--surface-muted)] py-3 text-center"><div><p class="font-bold">{{ source.fileCount }}</p><p class="text-[10px] text-[var(--muted)]">物理文件</p></div><div><p class="font-bold">{{ source.trackCount }}</p><p class="text-[10px] text-[var(--muted)]">曲目</p></div><div><p class="font-bold" :class="source.failedFileCount > 0 ? 'text-[var(--danger)]' : undefined">{{ source.failedFileCount }}</p><p class="text-[10px] text-[var(--muted)]">失败</p></div></div>
           <p v-if="source.lastError" class="mt-4 flex gap-2 rounded-xl bg-rose-500/8 p-3 text-xs text-[var(--danger)]"><AlertTriangle :size="15" />{{ source.lastError }}</p>
-          <div class="mt-5 flex items-center justify-between"><span class="flex items-center gap-1.5 text-xs text-[var(--muted)]"><Clock3 :size="13" />{{ source.lastScanAt ? formatRelative(source.lastScanAt) : '尚未扫描' }}</span><div class="flex gap-1"><button class="btn btn-ghost btn-icon" type="button" :aria-label="`删除音源：${source.name}`" @click="askDelete(source)"><Trash2 :size="15" /></button><AppButton variant="primary" :disabled="!source.enabled || source.status === 'SCANNING' || scanMutation.isPending.value || !workerCanScan" :title="!workerCanScan ? '后台 Worker 不可用，暂时不能扫描' : scanMutation.isPending.value && !sourceSubmitting(source.id) ? '正在提交另一个音源的扫描任务' : undefined" :loading="sourceSubmitting(source.id)" @click="scanMutation.mutate(source)"><template #icon><Play :size="14" /></template>扫描</AppButton></div></div>
+          <AppButton
+            v-if="source.latestRun?.lastErrorCode === 'EMPTY_SCAN_CLEANUP_REQUIRES_CONFIRMATION' && source.status === 'ERROR'"
+            class="mt-2"
+            :disabled="!workerCanScan || scanMutation.isPending.value"
+            @click="askEmptyCleanup(source)"
+          >确认清理缺失曲目</AppButton>
+          <div class="mt-5 flex items-center justify-between"><span class="flex items-center gap-1.5 text-xs text-[var(--muted)]"><Clock3 :size="13" />{{ source.lastScanAt ? formatRelative(source.lastScanAt) : '尚未扫描' }}</span><div class="flex gap-1"><button class="btn btn-ghost btn-icon" type="button" :aria-label="`删除音源：${source.name}`" @click="askDelete(source)"><Trash2 :size="15" /></button><AppButton variant="primary" :disabled="!source.enabled || source.status === 'SCANNING' || scanMutation.isPending.value || !workerCanScan" :title="!workerCanScan ? '后台 Worker 不可用，暂时不能扫描' : scanMutation.isPending.value && !sourceSubmitting(source.id) ? '正在提交另一个音源的扫描任务' : undefined" :loading="sourceSubmitting(source.id)" @click="scanMutation.mutate({ source })"><template #icon><Play :size="14" /></template>扫描</AppButton></div></div>
         </article>
       </div>
       <div v-else class="ui-card"><StatePanel state="empty" title="还没有音源" detail="添加服务器可访问的音乐目录以开始扫描。" /></div>
@@ -310,6 +332,15 @@ const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue:
     <BaseDialog v-model="editorOpen" :title="form.id ? '编辑音源' : '添加音乐音源'" description="保存时由服务端验证目录权限与过滤规则。" width="lg"><div class="grid gap-5 sm:grid-cols-2"><div><label class="ui-label">音源名称</label><input v-model="form.name" class="ui-input" /><p v-if="fieldErrors.name" class="ui-error">{{ fieldErrors.name }}</p></div><div><label class="ui-label">访问模式</label><select v-model="form.mode" class="ui-select"><option value="READ_ONLY">只读</option><option value="READ_WRITE">读写（Tag 修改或刮削时可选择写回）</option></select></div><div class="sm:col-span-2"><p class="rounded-xl bg-[var(--surface-muted)] p-3 text-xs leading-5 text-[var(--muted)]">只读模式不会修改音源；读写模式允许在 Tag 修改或刮削操作中按次选择写回。</p></div><div class="sm:col-span-2"><label class="ui-label">服务端目录</label><div class="flex gap-2"><input v-model="form.path" class="ui-input font-mono" placeholder="music、D:\Music 或 /srv/music" /><AppButton @click="openBrowser"><template #icon><Folder :size="15" /></template>浏览</AppButton></div><p class="mt-1 text-xs leading-5 text-[var(--muted)]">支持相对或绝对路径；相对路径以服务端二进制文件所在目录为基准。</p><p v-if="fieldErrors.path" class="ui-error">{{ fieldErrors.path }}</p></div><ToggleSource v-model="form.enabled" label="启用音源" detail="停用后不能启动扫描" /><ToggleSource v-model="form.scanOnStartup" label="启动时扫描" detail="服务启动后自动创建扫描任务" /><div><label class="ui-label">定时扫描间隔（分钟）</label><input v-model.number="form.scanIntervalMinutes" class="ui-input" type="number" min="5" max="10080" placeholder="留空则关闭" /><p v-if="fieldErrors.scanIntervalMinutes" class="ui-error">{{ fieldErrors.scanIntervalMinutes }}</p></div><div /><div><label class="ui-label">包含规则</label><textarea v-model="patternText.include" class="ui-textarea font-mono" placeholder="每行一个 Glob；留空包含全部支持格式" /></div><div><label class="ui-label">排除规则</label><textarea v-model="patternText.exclude" class="ui-textarea font-mono" placeholder="例如：**/Temp/**" /></div></div><p v-if="actionError" class="mt-5 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton @click="editorOpen = false">取消</AppButton><AppButton variant="primary" :loading="saveMutation.isPending.value" @click="save">保存音源</AppButton></template></BaseDialog>
 
     <BaseDialog v-model="browseOpen" title="浏览服务器目录" description="目录列表来自 XyMusic 服务端；相对路径以服务端二进制文件所在目录为基准，也支持绝对路径。" width="lg"><div class="flex gap-2"><input v-model="browsePath" class="ui-input font-mono" placeholder="music 或 D:\Music" @keydown.enter="browse" /><AppButton :loading="browseQuery.isFetching.value" @click="browse">打开</AppButton></div><StatePanel v-if="browseQuery.isPending.value" state="loading" compact /><StatePanel v-else-if="browseQuery.isError.value" state="error" compact @retry="browseQuery.refetch()" /><div v-else-if="browseQuery.data.value" class="mt-4"><button class="mb-3 flex w-full items-center justify-between rounded-xl bg-[var(--primary-soft)] p-3 text-left font-mono text-xs text-[var(--primary)]" type="button" @click="chooseDirectory(browseQuery.data.value.path)"><span class="truncate">选择 {{ browseQuery.data.value.path }}</span><ChevronRight :size="15" /></button><div class="max-h-80 divide-y divide-[var(--border)] overflow-y-auto rounded-xl border border-[var(--border)]"><button v-for="directory in browseQuery.data.value.directories" :key="directory.path" class="flex w-full items-center gap-3 p-3 text-left hover:bg-[var(--surface-muted)]" type="button" @click="openDirectory(directory.path)"><Folder :size="16" class="text-[var(--primary)]" /><span class="truncate">{{ directory.name }}</span></button></div><AppPagination v-if="browseQuery.data.value.total" :page="browsePage" :page-size="directoryPageSize" :total="browseQuery.data.value.total" :total-pages="browseQuery.data.value.totalPages" @change="changeBrowsePage" @page-size-change="changeDirectoryPageSize" /></div></BaseDialog>
+
+    <BaseDialog v-model="cleanupOpen" title="确认清理缺失曲目">
+      <p class="text-sm text-[var(--muted)]">请确认音源已挂载且目录确实没有符合扫描规则的音频。服务端会重新扫描。如果仍为空，清理将移除该音源的缺失记录，以及失去最后一个音源的曲目及其歌单条目、收藏和播放历史。</p>
+      <p class="mt-3 break-all font-mono text-xs text-[var(--muted)]">{{ cleanupConfirmation?.source.path }}</p>
+      <template #footer>
+        <AppButton :disabled="scanMutation.isPending.value" @click="cleanupOpen = false">取消</AppButton>
+        <AppButton variant="danger" :disabled="!workerCanScan" :loading="scanMutation.isPending.value" @click="confirmEmptyCleanup">重新扫描并确认清理</AppButton>
+      </template>
+    </BaseDialog>
 
     <BaseDialog v-model="deleteOpen" title="移除音源" description="磁盘上的媒体文件不会被删除。"><div class="rounded-xl bg-[var(--surface-muted)] p-4"><p class="font-semibold">{{ selected?.name }}</p><p class="mt-1 break-all font-mono text-xs text-[var(--muted)]">{{ selected?.path }}</p></div><p v-if="actionError" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton @click="deleteOpen = false">取消</AppButton><AppButton variant="danger" :loading="deleteMutation.isPending.value" @click="deleteMutation.mutate()">移除音源</AppButton></template></BaseDialog>
   </div>

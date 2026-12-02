@@ -29,6 +29,11 @@ const playModeLabel = computed(() => {
   }
 });
 
+async function enterMiniMode(): Promise<void> {
+  await windowControls.setMiniMode(true, () => Boolean(player.currentTrack));
+  if (windowControls.miniMode) player.closeOverlays();
+}
+
 function updateVolume(event: Event) { player.volume = Number((event.target as HTMLInputElement).value); }
 function toggleMute() {
   if (player.volume > 0) {
@@ -81,7 +86,7 @@ function toggleMute() {
         <VolumeX v-else :size="18" />
       </button>
       <input :value="player.volume" class="volume-slider" type="range" min="0" max="100" aria-label="音量" :aria-valuetext="`${Math.round(player.volume)}%`" :style="{ '--range-progress': `${player.volume}%` }" @input="updateVolume" @change="player.flushPlayerPreferences" />
-      <button v-if="!windowControls.fullscreen" type="button" class="bare-button mini-mode-button" title="迷你播放器" aria-label="迷你播放器" @click="player.setMiniMode(true)"><PanelTopOpen :size="17" /></button>
+      <button v-if="!windowControls.fullscreen" type="button" class="bare-button mini-mode-button" title="迷你播放器" aria-label="迷你播放器" @click="enterMiniMode"><PanelTopOpen :size="17" /></button>
     </div>
   </footer>
 </template>

@@ -51,10 +51,10 @@ func TestPaginationHasNoTotalRowBoundary(t *testing.T) {
 	if err != nil || page.Page != 1_001 || page.PageSize != 100 || CursorLimit(page.Page, page.PageSize) != 101 {
 		t.Fatalf("unexpected deep cursor page: %#v/%v", page, err)
 	}
-	if page, err := ParseOffset(1, 100_000, 25); err != nil || page.PageSize != 100_000 {
-		t.Fatalf("expected 100000 rows per page to be accepted, got %#v/%v", page, err)
+	if _, err := ParseCursor(1, 100_000, 25); !apperror.IsCode(err, apperror.CodeValidationError) {
+		t.Fatalf("expected oversized cursor page to be rejected, got %v", err)
 	}
-	if pages := BoundedTotalPages(20_000_000, 100_000); pages != 200 {
+	if pages := BoundedTotalPages(20_000_000, MaxPageSize); pages != 20_000 {
 		t.Fatalf("unexpected page count for large result: %d", pages)
 	}
 	if got := CursorLimit(301, 333); got != 334 {

@@ -26,10 +26,12 @@ describe("queue panel", () => {
 
     player.queueOpen = true;
     await settle();
-    playbackSession.update({ queue: [second, third] });
+    const survivingRow = wrapper.findAll(".queue-item")[1]?.element;
+    playbackSession.update({ queue: [second, third], queueVersion: 1 });
     await settle();
 
     const rows = wrapper.findAll(".queue-item");
+    expect(rows[0]?.element).toBe(survivingRow);
     expect(rows[0]?.attributes("aria-posinset")).toBe("1");
     expect(rows[0]?.attributes("aria-setsize")).toBe("2");
 
@@ -43,8 +45,9 @@ describe("queue panel", () => {
   it("keeps repeated entries independently playable after a preceding entry is removed", async () => {
     const first = track("first");
     const repeated = track("repeated");
+    const repeatedAgain = track("repeated");
     const last = track("last");
-    const playbackSession = new FakePlaybackSession({ state: { queue: [first, repeated, repeated, last] } });
+    const playbackSession = new FakePlaybackSession({ state: { queue: [first, repeated, repeatedAgain, last] } });
     const pinia = createPinia();
     const wrapper = mount(QueuePanel, {
       global: {
@@ -56,7 +59,7 @@ describe("queue panel", () => {
 
     player.queueOpen = true;
     await settle();
-    playbackSession.update({ queue: [repeated, repeated, last] });
+    playbackSession.update({ queue: [repeated, repeatedAgain, last], queueVersion: 1 });
     await settle();
 
     const rows = wrapper.findAll(".queue-item");

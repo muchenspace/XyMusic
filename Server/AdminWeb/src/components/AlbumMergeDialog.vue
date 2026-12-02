@@ -3,7 +3,6 @@ import { GitMerge } from "lucide-vue-next";
 import { useMutation } from "@tanstack/vue-query";
 import { computed, reactive, watch } from "vue";
 import { ApiError } from "@/shared/application/api-error";
-import { invalidateAdminMusicQueries } from "@/app/query-client";
 import { buildAlbumMergeCommand, createAlbumMergeDraft } from "@/features/music/application/album-merge";
 import type { AlbumMergeResult, AlbumSummary } from "@/features/music/domain/models";
 import { useMusicAdmin } from "@/app/services/music";
@@ -41,10 +40,9 @@ watch(() => [...draft.selectedIds], (ids) => {
 
 const mutation = useMutation({
   mutationFn: () => musicAdmin.mergeAlbums(buildAlbumMergeCommand(props.albums, draft)),
-  onSuccess: async (result) => {
+  onSuccess: (result) => {
     open.value = false;
     ui.notify("success", `已合并 ${result.mergedAlbums} 个专辑，迁移 ${result.movedTracks} 首曲目`);
-    await invalidateAdminMusicQueries();
     emit("merged", result);
   },
 });

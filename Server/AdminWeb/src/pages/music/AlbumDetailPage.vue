@@ -10,6 +10,7 @@ import AudioStatusBadge from "@/components/AudioStatusBadge.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
+import { invalidateAdminMusicQueries } from "@/app/query-client";
 import { useMusicAdmin } from "@/app/services/music";
 import type { AlbumMergeResult, AlbumSummary } from "@/features/music/domain/models";
 import { DEFAULT_CATALOG_PAGE_SIZE } from "@/shared/presentation/pagination";
@@ -33,11 +34,11 @@ const { page: trackPage, pageSize: trackPageSize, cursor: trackCursor, reset: re
 });
 const query = useQuery({
   queryKey: computed(() => musicQueryKeys.album(albumId.value, { page: trackPage.value, pageSize: trackPageSize.value, cursor: trackCursor.value })),
-  queryFn: ({ signal }) => musicAdmin.getAlbum(albumId.value, { page: trackPage.value, pageSize: trackPageSize.value, cursor: trackCursor.value || undefined, cursorMode: "cursor" }, signal),
+  queryFn: ({ signal, queryKey: [, , id, params] }) => musicAdmin.getAlbum(id, { ...params, cursor: params.cursor || undefined, cursorMode: "cursor" }, signal),
 });
 const duplicatesQuery = useQuery({
   queryKey: computed(() => musicQueryKeys.albumDuplicateGroup(albumId.value)),
-  queryFn: ({ signal }) => musicAdmin.getAlbumDuplicates({ page: 1, pageSize: 1, albumId: albumId.value }, signal),
+  queryFn: ({ signal, queryKey: [, , , { albumId }] }) => musicAdmin.getAlbumDuplicates({ page: 1, pageSize: 1, albumId }, signal),
 });
 const duplicateGroup = computed(() => duplicatesQuery.data.value?.groups[0]);
 
@@ -65,10 +66,9 @@ async function openMerge(): Promise<void> {
 }
 
 async function merged(result: AlbumMergeResult): Promise<void> {
+  await invalidateAdminMusicQueries({ removedAlbumId: result.targetAlbumId !== albumId.value ? albumId.value : undefined });
   if (result.targetAlbumId !== albumId.value) {
     await router.replace({ name: "album-detail", params: { id: result.targetAlbumId } });
-  } else {
-    await query.refetch();
   }
 }
 

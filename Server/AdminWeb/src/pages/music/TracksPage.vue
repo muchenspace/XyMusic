@@ -23,7 +23,7 @@ import type { CreditRole, MusicPage, PermanentDeleteTracksJob, TrackMetadataReco
 import type { ApplyTagResult } from "@/features/scraping/domain/models";
 import { useMusicAdmin, useTrackMetadataSave } from "@/app/services/music";
 import { TrackWritebackFailedError } from "@/features/music/application/track-metadata-save";
-import { createPermanentDeleteJobState } from "@/features/music/application/permanent-delete-job-state";
+import { createPermanentDeleteJobState } from "@/features/music/presentation/permanent-delete-job-state";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
 import { normalizeTrackTagScalars, parseLyricsOffset, updateLyricsOffset } from "@/features/music/presentation/track-tag-form";
 import { sourceWritebackCapability, writebackBlockedMessage } from "@/features/music/presentation/writeback-capability";
@@ -37,7 +37,7 @@ type EditableField = Exclude<keyof TrackTagValues, "hasArtwork">;
 type TrackStateAction = "publish" | "archive" | "restore";
 type TrackSelectionKind = "ACTIVE" | "ARCHIVED" | "MIXED" | null;
 type TrackListQueryKey = readonly ["admin", "tracks", { page: number; pageSize: number; search: string; status: string; metadataStatus: string; cursor: string }];
-type PermanentDeleteJobQueryKey = readonly ["admin", "tracks", "permanent-delete", string];
+type PermanentDeleteJobQueryKey = ReturnType<typeof musicQueryKeys.permanentDeleteJob>;
 type TrackMetadataQueryKey = readonly ["admin", "track", string | undefined, "metadata"];
 interface TagForm { title: string; primary: string; albumArtists: string; featured: string; composers: string; lyricists: string; producers: string; album: string; releaseDate: string; trackNumber: string; trackTotal: string; discNumber: string; discTotal: string; genres: string; bpm: string; isrc: string; copyright: string; comment: string; lyrics: string; lyricsFormat: "PLAIN" | "LRC"; lyricsTiming: "LINE" | "WORD"; lyricsLanguage: string }
 
@@ -104,7 +104,7 @@ const tracksQuery = useQuery<MusicPage<TrackSummary>, Error, MusicPage<TrackSumm
 const permanentDeleteJobId = computed(() => permanentDeleteJob.value?.id ?? "");
 const permanentDeleteJobQuery = useQuery<PermanentDeleteTracksJob, Error, PermanentDeleteTracksJob, PermanentDeleteJobQueryKey>({
   queryKey: computed<PermanentDeleteJobQueryKey>(() => musicQueryKeys.permanentDeleteJob(permanentDeleteJobId.value)),
-  queryFn: ({ signal, queryKey }: QueryFunctionContext<PermanentDeleteJobQueryKey>) => musicAdmin.getPermanentDeleteTracksJob(queryKey[3], signal),
+  queryFn: ({ signal, queryKey }: QueryFunctionContext<PermanentDeleteJobQueryKey>) => musicAdmin.getPermanentDeleteTracksJob(queryKey[2], signal),
   enabled: computed(() => permanentDeleteOpen.value && Boolean(permanentDeleteJobId.value)),
   staleTime: 0,
   refetchInterval: (state) => permanentDeleteJobState.refetchInterval(state.state.data?.status),

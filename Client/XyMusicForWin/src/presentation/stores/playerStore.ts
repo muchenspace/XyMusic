@@ -1,22 +1,23 @@
-import { computed, onScopeDispose, ref, shallowReactive, toRef } from "vue";
+import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, toRef } from "vue";
 import { defineStore } from "pinia";
-import type { Track } from "../../domain/music";
+import type { ReadonlyTrack, Track } from "../../domain/music";
 import { derivePlayMode, type PlayMode } from "../../application/playbackMode";
-import type { PlaybackQueue, PlaybackTerminalEvent } from "../../application/ports/PlaybackSession";
+import type { PlaybackTerminalEvent } from "../../application/ports/PlaybackSession";
 import { useApplicationServices } from "../services";
 
 /**
  * Vue projection of the application playback session. The session publishes
- * immutable snapshots, while this store owns a mutable queue projection for
- * view-only state such as optimistic favorites. Scalar fields stay shallow so
+ * immutable snapshots. The queue projection reuses rows by source identity and
+ * tracks optimistic favorites in presentation. Scalar fields stay shallow so
  * progress ticks do not rerender queue and track consumers.
  */
 export const usePlayerStore = defineStore("player", () => {
   const session = useApplicationServices().playbackSession;
   const playbackState = shallowReactive({ ...session.state() });
   const favoriteOverrides = new Map<string, boolean>();
-  const queue = ref<Track[]>(projectQueue(playbackState.queue));
+  let projectedBySource = new WeakMap<ReadonlyTrack, Track>();
   let queueSource = playbackState.queue;
+  const queue = shallowRef<readonly Track[]>(Object.freeze(queueSource.map(projectTrack)));
   const queueOpen = ref(false);
   const lyricsOpen = ref(false);
   const queueVersion = toRef(playbackState, "queueVersion");
@@ -44,13 +45,17 @@ export const usePlayerStore = defineStore("player", () => {
     get: () => playbackState.notificationsEnabled,
     set: (value: boolean) => session.setNotificationsEnabled(value),
   });
-  const miniMode = toRef(playbackState, "miniMode");
   const error = toRef(playbackState, "error");
 
   const unsubscribe = session.subscribe((state) => {
     if (state.queue !== queueSource) {
+      // The session only appends when a queue grows without changing its revision.
+      const appended = state.queueVersion === playbackState.queueVersion && state.queue.length > queueSource.length;
+      const projected = appended
+        ? queue.value.concat(state.queue.slice(queueSource.length).map(projectTrack))
+        : state.queue.map(projectTrack);
       queueSource = state.queue;
-      queue.value = projectQueue(state.queue);
+      queue.value = Object.freeze(projected);
     }
     Object.assign(playbackState, state);
   });
@@ -62,12 +67,21 @@ export const usePlayerStore = defineStore("player", () => {
     }
   }
 
-  function projectQueue(source: PlaybackQueue): Track[] {
-    return source.map((track) => ({
-      ...track,
-      artistIds: [...track.artistIds],
-      liked: favoriteOverrides.get(track.id) ?? track.liked,
-    }));
+  function projectTrack(source: ReadonlyTrack): Track {
+    const cached = projectedBySource.get(source);
+    if (cached) return cached;
+    const track = reactive({
+      ...source,
+      artistIds: [...source.artistIds],
+      liked: favoriteOverrides.get(source.id) ?? source.liked,
+    });
+    projectedBySource.set(source, track);
+    return track;
+  }
+
+  function clearFavoriteOverrides(): void {
+    favoriteOverrides.clear();
+    projectedBySource = new WeakMap();
   }
 
   function toggleQueue(): void {
@@ -80,24 +94,20 @@ export const usePlayerStore = defineStore("player", () => {
     if (lyricsOpen.value) queueOpen.value = false;
   }
 
-  function reset(): void {
-    session.reset();
-    favoriteOverrides.clear();
+  function closeOverlays(): void {
     queueOpen.value = false;
     lyricsOpen.value = false;
   }
 
-  function restoreState(ownerKey: string): boolean {
-    favoriteOverrides.clear();
-    return session.restoreState(ownerKey);
+  function reset(): void {
+    clearFavoriteOverrides();
+    session.reset();
+    closeOverlays();
   }
 
-  async function setMiniMode(enabled: boolean): Promise<void> {
-    await session.setMiniMode(enabled);
-    if (enabled && session.state().miniMode) {
-      queueOpen.value = false;
-      lyricsOpen.value = false;
-    }
+  function restoreState(ownerKey: string): boolean {
+    clearFavoriteOverrides();
+    return session.restoreState(ownerKey);
   }
 
   function setPlayMode(mode: PlayMode): void {
@@ -132,7 +142,6 @@ export const usePlayerStore = defineStore("player", () => {
     playMode,
     crossfadeSeconds,
     notificationsEnabled,
-    miniMode,
     error,
     setFavorite,
     seed: (tracks: Track[]) => session.seed(tracks),
@@ -158,7 +167,7 @@ export const usePlayerStore = defineStore("player", () => {
     reset,
     toggleQueue,
     toggleLyrics,
-    setMiniMode,
+    closeOverlays,
     setPlayMode,
     cyclePlayMode,
   };

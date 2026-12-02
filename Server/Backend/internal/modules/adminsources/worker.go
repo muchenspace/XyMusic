@@ -15,7 +15,10 @@ import (
 	"xymusic/server/internal/config"
 )
 
-var ErrScanCancelled = errors.New("library scan was cancelled")
+var (
+	ErrScanCancelled = errors.New("library scan was cancelled")
+	ErrScanLeaseLost = errors.New("library scan lost its lease before cleanup")
+)
 
 const scanControlPoll = 500 * time.Millisecond
 
@@ -199,8 +202,10 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 	var cachedCancelled, cachedOwned bool
 	result, scanErr := worker.scanner.Scan(scanContext, ScanInput{
 		ScanRunID: claim.Run.ID, RootID: claim.Root.ID, Directory: claim.Root.Path,
-		IncludePatterns: cloneStrings(claim.Root.IncludePatterns),
-		ExcludePatterns: cloneStrings(claim.Root.ExcludePatterns),
+		Lease:               &ScanLease{RunID: claim.Run.ID, AttemptID: attemptID, WorkerID: worker.workerID, RootVersion: claim.Run.RootVersion},
+		IncludePatterns:     cloneStrings(claim.Root.IncludePatterns),
+		ExcludePatterns:     cloneStrings(claim.Root.ExcludePatterns),
+		ConfirmEmptyCleanup: claim.Run.ConfirmEmptyCleanup,
 		IsCancelled: func(callbackContext context.Context) (bool, error) {
 			if scanContext.Err() != nil || ownershipLost.Load() {
 				return true, nil
@@ -255,23 +260,29 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 
 	finalContext, cancelFinal := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancelFinal()
-	interrupted := ctx.Err() != nil || ownershipLost.Load()
+	interrupted := ctx.Err() != nil || ownershipLost.Load() || errors.Is(scanErr, ErrScanLeaseLost)
 	if scanErr == nil && !interrupted {
 		_, err := worker.store.CompleteScan(finalContext, *claim, attemptID, worker.workerID, result, worker.now())
 		return true, err
 	}
 	status := ScanStatusFailed
-	var lastError *string
+	var failure *ScanFailure
 	if interrupted {
 		status = ScanStatusPending
 	} else if errors.Is(scanErr, ErrScanCancelled) || cancellationSeen.Load() {
 		status = ScanStatusCancelled
 	} else {
-		value := truncateError(scanErr)
-		lastError = &value
+		code := scanFailedCode
+		switch {
+		case errors.Is(scanErr, ErrScanRootUnavailable):
+			code = scanRootUnavailableCode
+		case errors.Is(scanErr, ErrEmptyScanCleanupRequiresConfirmation):
+			code = scanEmptyCleanupRequiredCode
+		}
+		failure = &ScanFailure{Code: code, Detail: truncateError(scanErr)}
 	}
 	_, finalizeErr := worker.store.FinalizeScanFailure(
-		finalContext, *claim, attemptID, worker.workerID, status, lastError, worker.now(),
+		finalContext, *claim, attemptID, worker.workerID, status, failure, worker.now(),
 	)
 	if finalizeErr != nil {
 		return true, finalizeErr

@@ -1,4 +1,4 @@
-import type { PermanentDeleteTracksJob, TrackMetadataRecord } from "@/features/music/domain/models";
+import type { TrackMetadataRecord } from "@/features/music/domain/models";
 
 /**
  * Cache port used by music application use-cases to read and update cached
@@ -16,8 +16,6 @@ export interface TrackCachePort {
    * their current version is older than the applied version.
    */
   applyMetadataVersion(trackId: string, version: number): void;
-  /** Caches a permanent-delete job snapshot. */
-  setPermanentDeleteJob(job: PermanentDeleteTracksJob): void;
   /** Marks music list/detail queries stale after a mutation. */
   invalidateMusicLists(): Promise<void>;
 }

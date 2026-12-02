@@ -1,6 +1,5 @@
 import type { AudioSnapshot, AudioPlayer } from "../ports/AudioPlayer";
 import { CancellationSource, cancellationReason, type CancellationToken } from "../ports/Cancellation";
-import type { DesktopWindow } from "../ports/DesktopWindow";
 import type { Diagnostics } from "../ports/Diagnostics";
 import type { Notifier } from "../ports/Notifier";
 import type { PageLifecycle } from "../ports/PageLifecycle";
@@ -14,11 +13,7 @@ import type {
 } from "../ports/PlaybackSession";
 import type { SessionIdGenerator } from "../ports/SessionIdGenerator";
 import type { TaskScheduler } from "../ports/TaskScheduler";
-import type {
-  PlaybackGrant,
-  ReadonlyTrack,
-  Track,
-} from "../../domain/music";
+import type { PlaybackGrant, ReadonlyTrack } from "../../domain/music";
 import {
   cyclePlayMode as nextPlayMode,
   derivePlayMode,
@@ -30,7 +25,7 @@ import {
   keepCurrentTrack as retainCurrentTrack,
   nextTrackIndex,
   previousTrackIndex,
-  removeTrackFromQueue,
+  removeTrackAtIndex,
   selectTrack,
 } from "../../domain/playbackQueue";
 import { errorMessage } from "../errors/errorMessage";
@@ -79,8 +74,6 @@ export class PlaybackSession implements PlaybackSessionPort {
   private lastNativeStatus: PlaybackDesktopStatus | "" = "";
   private extendingQueueRevision: number | null = null;
   private resumeWhenQueueExtends = false;
-  private miniModeOperation = 0;
-  private miniModeRequestActive = false;
   private disposed = false;
   private mediaErrorRecovery: Promise<void> | null = null;
   private resumeAttemptActive = false;
@@ -98,7 +91,6 @@ export class PlaybackSession implements PlaybackSessionPort {
     private readonly playbackPersistence: PlaybackStatePersistence,
     private readonly playbackPreferences: PlaybackPreferences,
     private readonly desktopPlayback: PlaybackDesktopIntegration,
-    private readonly desktopWindow: DesktopWindow,
     private readonly diagnostics: Diagnostics,
     private readonly notifier: Notifier,
     private readonly scheduler: TaskScheduler,
@@ -108,7 +100,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     const preferences = playbackPreferences.read();
     this.hasStoredCrossfade = preferences.hasCrossfadePreference;
     this.stateValue = Object.freeze({
-      queue: this.ownQueue([]),
+      queue: EMPTY_QUEUE,
       queueVersion: 0,
       playbackIntentVersion: 0,
       positionDiscontinuityVersion: 0,
@@ -123,7 +115,6 @@ export class PlaybackSession implements PlaybackSessionPort {
       repeatMode: "off",
       crossfadeSeconds: preferences.crossfadeSeconds,
       notificationsEnabled: preferences.notificationsEnabled,
-      miniMode: false,
       error: "",
     });
     this.playbackSessionId = sessionIds.next();
@@ -223,8 +214,18 @@ export class PlaybackSession implements PlaybackSessionPort {
   async play(track: ReadonlyTrack, tracks?: readonly ReadonlyTrack[]): Promise<void> {
     if (this.disposed) return;
     this.advancePlaybackIntent();
-    const selection = selectTrack(track, tracks ?? this.copyQueue(this.stateValue.queue));
-    await this.startQueue(selection.tracks, selection.currentIndex)?.playback;
+    if (tracks) {
+      const selection = selectTrack(track, tracks);
+      await this.startQueue(selection.tracks, selection.currentIndex)?.playback;
+      return;
+    }
+    const queue = this.stateValue.queue;
+    const index = queue.findIndex((item) => item.id === track.id);
+    if (index >= 0) {
+      await this.playSelection(queue, index, "PAUSED", true);
+    } else {
+      await this.playSelection(Object.freeze([ownTrack(track), ...queue]), 0, "PAUSED", true);
+    }
   }
 
   async playAt(index: number): Promise<void> {
@@ -408,10 +409,16 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   removeFromQueue(trackId: string): void {
     if (this.disposed) return;
-    const selection = removeTrackFromQueue(this.stateValue.queue, this.stateValue.currentIndex, trackId);
-    if (selection.tracks.length === this.stateValue.queue.length) return;
+    this.removeFromQueueAt(this.stateValue.queue.findIndex((track) => track.id === trackId));
+  }
+
+  removeFromQueueAt(index: number): void {
+    if (this.disposed) return;
+    const selection = removeTrackAtIndex(this.stateValue.queue, this.stateValue.currentIndex, index);
+    if (!selection) return;
+    if (this.transitioning) this.loadRequest += 1;
     this.updateState({
-      queue: this.ownQueue(selection.tracks),
+      queue: Object.freeze(selection.tracks),
       queueVersion: this.advanceQueueRevision(),
       currentIndex: selection.currentIndex,
     });
@@ -423,12 +430,6 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.refreshPrefetch();
   }
 
-  removeFromQueueAt(index: number): void {
-    if (this.disposed || !Number.isInteger(index) || index < 0 || index >= this.stateValue.queue.length) return;
-    const target = this.stateValue.queue[index];
-    if (target) this.removeFromQueue(target.id);
-  }
-
   keepCurrentTrack(): void {
     if (this.disposed || this.stateValue.currentIndex < 0 || this.stateValue.queue.length <= 1) return;
     const selection = retainCurrentTrack(this.stateValue.queue, this.stateValue.currentIndex);
@@ -437,7 +438,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.loadRequest += 1;
     }
     this.updateState({
-      queue: Object.freeze([...selection.tracks]),
+      queue: Object.freeze(selection.tracks),
       queueVersion: this.advanceQueueRevision(),
       currentIndex: selection.currentIndex,
     });
@@ -448,7 +449,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   clearQueue(): void {
     if (this.disposed) return;
     this.updateState({
-      queue: this.ownQueue([]),
+      queue: EMPTY_QUEUE,
       queueVersion: this.advanceQueueRevision(),
       currentIndex: -1,
     });
@@ -494,10 +495,6 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.loadController = null;
     this.clearPrefetch();
     this.audio.stop();
-    const shouldExitMiniMode = this.stateValue.miniMode || this.miniModeRequestActive;
-    this.miniModeOperation += 1;
-    this.miniModeRequestActive = false;
-    if (shouldExitMiniMode) void this.disableMiniModeAfterReset();
     this.pendingResumeTrackId = "";
     this.pendingResumePosition = 0;
     this.pendingResumeWasExplicitSeek = false;
@@ -508,7 +505,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.playbackPersistence.detach();
     this.activeGrant = null;
     this.updateState({
-      queue: this.ownQueue([]),
+      queue: EMPTY_QUEUE,
       queueVersion: this.advanceQueueRevision(),
       currentIndex: -1,
       isPlaying: false,
@@ -516,27 +513,9 @@ export class PlaybackSession implements PlaybackSessionPort {
       progress: 0,
       currentTime: 0,
       duration: 0,
-      miniMode: false,
       error: "",
     });
     this.desktopPlayback.clear();
-  }
-
-  async setMiniMode(enabled: boolean): Promise<void> {
-    if (this.disposed || (enabled && !this.currentTrack)) return;
-    const operation = ++this.miniModeOperation;
-    this.miniModeRequestActive = true;
-    try {
-      await this.desktopWindow.setMiniMode(enabled);
-      if (this.disposed || operation !== this.miniModeOperation) return;
-      this.miniModeRequestActive = false;
-      if (enabled && !this.currentTrack) return;
-      this.updateState({ miniMode: enabled });
-    } catch (cause) {
-      if (this.disposed || operation !== this.miniModeOperation) return;
-      this.miniModeRequestActive = false;
-      this.diagnostics.error("window", errorMessage(cause, "切换迷你播放器模式失败"));
-    }
   }
 
   setPlayMode(mode: PlayMode): void {
@@ -579,8 +558,9 @@ export class PlaybackSession implements PlaybackSessionPort {
       && this.prefetchController === null
       && Boolean(this.currentTrack)
       && this.audio.snapshot().duration > 0;
-    this.updateState({ queue: this.ownQueue([...this.stateValue.queue, ...tracks]) });
-    this.schedulePersistState();
+    // Each queue occurrence owns its track. Growing the snapshot only copies new tracks.
+    this.updateState({ queue: Object.freeze([...this.stateValue.queue, ...tracks.map(ownTrack)]) });
+    this.schedulePersistState(this.extendingQueueRevision === revision ? "background" : "normal");
     if (this.resumeWhenQueueExtends && this.stateValue.currentIndex === previousLength - 1) {
       this.resumeWhenQueueExtends = false;
       void this.playQueueIndex(previousLength, null);
@@ -593,6 +573,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   setQueueExtending(revision: number, extending: boolean): void {
     if (this.disposed || revision !== this.stateValue.queueVersion) return;
     this.extendingQueueRevision = extending ? revision : null;
+    if (!extending) this.playbackPersistence.prioritizePendingSnapshot();
     if (!extending && this.resumeWhenQueueExtends) {
       this.resumeWhenQueueExtends = false;
       this.stopPlayback(null);
@@ -603,8 +584,6 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (this.disposed) return;
     this.flush();
     this.disposed = true;
-    this.miniModeOperation += 1;
-    this.miniModeRequestActive = false;
     this.removePageHide();
     this.removeAudioUpdate();
     this.removeAudioEnded();
@@ -653,7 +632,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.lastNativePosition = -1;
     this.playbackSessionStarted = false;
     this.updateState({
-      queue: this.ownQueue([]),
+      queue: EMPTY_QUEUE,
       queueVersion: this.advanceQueueRevision(),
       currentIndex: -1,
       isPlaying: false,
@@ -663,14 +642,6 @@ export class PlaybackSession implements PlaybackSessionPort {
       duration: 0,
       error: "",
     });
-  }
-
-  private async disableMiniModeAfterReset(): Promise<void> {
-    try {
-      await this.desktopWindow.setMiniMode(false);
-    } catch (cause) {
-      this.diagnostics.error("window", errorMessage(cause, "切换迷你播放器模式失败"));
-    }
   }
 
   private handleAudioUpdate(snapshot: AudioSnapshot): void {
@@ -1147,8 +1118,8 @@ export class PlaybackSession implements PlaybackSessionPort {
     return this.stateValue.positionDiscontinuityVersion + 1;
   }
 
-  private schedulePersistState(): void {
-    this.playbackPersistence.scheduleSnapshot(() => this.createPlaybackSnapshot());
+  private schedulePersistState(priority?: "normal" | "background"): void {
+    this.playbackPersistence.scheduleSnapshot(() => this.createPlaybackSnapshot(), priority);
   }
 
   private scheduleProgressCheckpoint(): void {
@@ -1172,7 +1143,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (!ownerKey) return null;
     return {
       ownerKey,
-      queue: this.copyQueue(this.stateValue.queue),
+      queue: this.stateValue.queue,
       currentIndex: this.stateValue.currentIndex,
       position: this.stateValue.currentTime,
       shuffled: this.stateValue.shuffled,
@@ -1218,14 +1189,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   }
 
   private ownQueue(tracks: readonly ReadonlyTrack[]): PlaybackQueue {
-    return Object.freeze(tracks.map((track): ReadonlyTrack => Object.freeze({
-      ...track,
-      artistIds: Object.freeze([...track.artistIds]),
-    })));
-  }
-
-  private copyQueue(queue: PlaybackQueue): Track[] {
-    return queue.map((track) => ({ ...track, artistIds: [...track.artistIds] }));
+    return Object.freeze(tracks.map(ownTrack));
   }
 
   private updateState(patch: Partial<PlaybackSessionState>): void {
@@ -1234,6 +1198,10 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.stateValue = Object.freeze({ ...this.stateValue, ...patch });
     for (const listener of this.listeners) listener(this.stateValue);
   }
+}
+
+function ownTrack(track: ReadonlyTrack): ReadonlyTrack {
+  return Object.freeze({ ...track, artistIds: Object.freeze([...track.artistIds]) });
 }
 
 function isAbortError(cause: unknown): boolean {
@@ -1261,6 +1229,7 @@ function clampPlaybackPosition(position: number, duration: number): number {
   return safeDuration > 0 ? Math.min(safePosition, safeDuration) : safePosition;
 }
 
+const EMPTY_QUEUE: PlaybackQueue = Object.freeze([]);
 const RETRY_DELAYS = [300, 900];
 const NATIVE_POSITION_INTERVAL_SECONDS = 3;
 const PERSIST_POSITION_INTERVAL_SECONDS = 15;

@@ -33,7 +33,7 @@ type API interface {
 	ListFiles(context.Context, string, FileQuery) (SourceFilePageDTO, error)
 	ProcessingSummary(context.Context, string) (ProcessingSummaryDTO, error)
 	ListRuns(context.Context, string, PageQuery) (ScanRunPageDTO, error)
-	EnqueueScan(context.Context, string, string) (ScanRunDTO, error)
+	EnqueueScan(context.Context, string, string, EnqueueScanInput) (ScanRunDTO, error)
 	ScanRun(context.Context, string, string) (ScanRunDTO, error)
 	CancelScan(context.Context, string, string) (CancelledDTO, error)
 }
@@ -247,12 +247,27 @@ func (routes *Routes) enqueueScan(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	var input EnqueueScanInput
+	if c.Request.Body != nil && c.Request.Body != http.NoBody && c.Request.ContentLength != 0 {
+		shape, err := decodeContractJSON(c, &input)
+		if err != nil {
+			return routeContractError()
+		}
+		if _, exists := shape["confirmEmptyCleanupRunId"]; exists {
+			id, err := routeUUID(input.ConfirmEmptyCleanupRunID)
+			if err != nil {
+				return err
+			}
+			input.ConfirmEmptyCleanupRunID = id
+		}
+	}
 	payload := struct {
-		SourceID string `json:"sourceId"`
-	}{SourceID: rootID}
+		SourceID                 string `json:"sourceId"`
+		ConfirmEmptyCleanupRunID string `json:"confirmEmptyCleanupRunId,omitempty"`
+	}{SourceID: rootID, ConfirmEmptyCleanupRunID: input.ConfirmEmptyCleanupRunID}
 	return mutate(routes, c, "admin.library-source.scan:"+rootID, payload, http.StatusAccepted,
 		func(actorID string) (ScanRunDTO, error) {
-			return routes.service.EnqueueScan(c.Request.Context(), rootID, actorID)
+			return routes.service.EnqueueScan(c.Request.Context(), rootID, actorID, input)
 		})
 }
 

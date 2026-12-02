@@ -26,14 +26,10 @@ export function previousTrackIndex(length: number, currentIndex: number): number
   return length > 0 ? (currentIndex - 1 + length) % length : -1;
 }
 
-export function removeTrackFromQueue(queue: readonly ReadonlyTrack[], currentIndex: number, trackId: string): QueueSelection {
-  const removeIndex = queue.findIndex((item) => item.id === trackId);
-  return removeTrackAtIndex(queue, currentIndex, removeIndex);
-}
-
-export function removeTrackAtIndex(queue: readonly ReadonlyTrack[], currentIndex: number, removeIndex: number): QueueSelection {
-  if (removeIndex < 0 || removeIndex === currentIndex) return { tracks: [...queue], currentIndex };
-  const tracks = queue.filter((_, index) => index !== removeIndex);
+export function removeTrackAtIndex(queue: readonly ReadonlyTrack[], currentIndex: number, removeIndex: number): QueueSelection | null {
+  if (!Number.isInteger(removeIndex) || removeIndex < 0 || removeIndex >= queue.length || removeIndex === currentIndex) return null;
+  const tracks = queue.slice();
+  tracks.splice(removeIndex, 1);
   return { tracks, currentIndex: removeIndex < currentIndex ? currentIndex - 1 : currentIndex };
 }
 
