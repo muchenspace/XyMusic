@@ -30,7 +30,7 @@ watch([() => props.page, pages], ([page, totalPages]) => {
 </script>
 
 <template>
-  <nav class="flex flex-col gap-3 border-t border-[var(--border)] px-4 py-3 text-sm text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between" aria-label="分页">
+  <nav class="flex shrink-0 flex-col gap-3 border-t border-[var(--border)] px-4 py-3 text-sm text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between" aria-label="分页">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
       <span aria-live="polite">
         共 {{ total.toLocaleString() }} 条，第 {{ page }} / {{ pages }} 页

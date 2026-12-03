@@ -8,6 +8,7 @@ const props = withDefaults(defineProps<{
   rowHeight?: number;
   overscan?: number;
   height?: string;
+  fill?: boolean;
   minWidth?: string;
   rowKey?: (item: T, index: number) => string | number;
   datasetKey?: string | number;
@@ -15,6 +16,7 @@ const props = withDefaults(defineProps<{
   rowHeight: 72,
   overscan: 8,
   height: "min(72vh, 760px)",
+  fill: false,
   minWidth: "0",
   rowKey: undefined,
   datasetKey: undefined,
@@ -69,7 +71,8 @@ useVirtualViewportSync({
   <div
     ref="viewport"
     class="overflow-auto overscroll-contain"
-    :style="{ height, maxHeight: height, willChange: 'scroll-position' }"
+    :class="fill ? 'min-h-0 flex-1' : undefined"
+    :style="fill ? { willChange: 'scroll-position' } : { height, maxHeight: height, willChange: 'scroll-position' }"
     :aria-rowcount="items.length"
     @scroll="onScroll"
   >

@@ -13,6 +13,7 @@ import AppPagination from "@/components/AppPagination.vue";
 import AudioStatusBadge from "@/components/AudioStatusBadge.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import BatchTagScrapeDialog from "@/components/BatchTagScrapeDialog.vue";
+import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
@@ -497,15 +498,22 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
 </script>
 
 <template>
-  <div class="space-y-6 page-enter">
-    <PageHeader title="曲目" description="检索全部状态的曲目，修改版本化 Tag 并写回可写音源。"><template #eyebrow>音乐资料库</template><template #actions><AppButton :loading="tracksQuery.isFetching.value" @click="tracksQuery.refetch()"><template #icon><RefreshCw :size="16" /></template>刷新</AppButton></template></PageHeader>
-    <nav class="flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1 sm:w-max"><RouterLink class="pressable rounded-lg bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)] shadow-sm" to="/music/tracks">曲目</RouterLink><RouterLink class="pressable rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/albums">专辑</RouterLink><RouterLink class="pressable rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/artists">艺术家</RouterLink></nav>
-    <Transition name="content-swap">
-      <div v-if="selectedIds.size && selectionKind === 'ARCHIVED'" class="sticky top-[84px] z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-500/25 bg-[var(--surface-solid)] p-3 shadow-xl"><span class="grid h-9 w-9 place-items-center rounded-xl bg-slate-500/10 text-slate-500"><Archive :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首已归档曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton :disabled="selectionLocked" @click="openBatchRestore"><template #icon><RotateCcw :size="15" /></template>批量恢复</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchPermanentDelete"><template #icon><Trash2 :size="15" /></template>批量永久删除</AppButton></div>
-      <div v-else-if="selectedIds.size && selectionKind === 'ACTIVE'" class="sticky top-[84px] z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-violet-500/25 bg-[var(--surface-solid)] p-3 shadow-xl"><span class="grid h-9 w-9 place-items-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchArchive"><template #icon><Archive :size="15" /></template>批量归档</AppButton><AppButton :disabled="selectionLocked" @click="openBatchScrape"><template #icon><Sparkles :size="15" /></template>在线刮削</AppButton><AppButton variant="primary" :disabled="selectionLocked" @click="openBulk"><template #icon><Tags :size="15" /></template>批量修改</AppButton></div>
-      <div v-else-if="selectedIds.size" class="sticky top-[84px] z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-500/30 bg-[var(--surface-solid)] p-3 shadow-xl"><AlertTriangle :size="18" class="text-amber-500" /><p class="mr-auto font-semibold">选择中包含不同曲目状态，请清除后重新选择</p><AppButton variant="ghost" @click="clearSelection"><template #icon><X :size="15" /></template>清除选择</AppButton></div>
-    </Transition>
-    <section class="ui-card overflow-hidden" :class="{ 'data-refreshing': tracksQuery.isFetching.value && !tracksQuery.isPending.value }" :aria-busy="tracksQuery.isFetching.value">
+  <CollectionWorkspace
+    :busy="tracksQuery.isFetching.value"
+    :refreshing="tracksQuery.isFetching.value && !tracksQuery.isPending.value"
+  >
+    <template #header>
+      <PageHeader title="曲目" description="检索全部状态的曲目，修改版本化 Tag 并写回可写音源。"><template #eyebrow>音乐资料库</template><template #actions><AppButton :loading="tracksQuery.isFetching.value" @click="tracksQuery.refetch()"><template #icon><RefreshCw :size="16" /></template>刷新</AppButton></template></PageHeader>
+    </template>
+    <template #toolbar>
+      <nav class="flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1 sm:w-max"><RouterLink class="pressable rounded-lg bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)] shadow-sm" to="/music/tracks">曲目</RouterLink><RouterLink class="pressable rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/albums">专辑</RouterLink><RouterLink class="pressable rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/artists">艺术家</RouterLink></nav>
+      <Transition name="content-swap">
+        <div v-if="selectedIds.size && selectionKind === 'ARCHIVED'" class="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-500/25 bg-[var(--surface-solid)] p-3"><span class="grid h-9 w-9 place-items-center rounded-xl bg-slate-500/10 text-slate-500"><Archive :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首已归档曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton :disabled="selectionLocked" @click="openBatchRestore"><template #icon><RotateCcw :size="15" /></template>批量恢复</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchPermanentDelete"><template #icon><Trash2 :size="15" /></template>批量永久删除</AppButton></div>
+        <div v-else-if="selectedIds.size && selectionKind === 'ACTIVE'" class="flex flex-wrap items-center gap-3 rounded-2xl border border-violet-500/25 bg-[var(--surface-solid)] p-3"><span class="grid h-9 w-9 place-items-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchArchive"><template #icon><Archive :size="15" /></template>批量归档</AppButton><AppButton :disabled="selectionLocked" @click="openBatchScrape"><template #icon><Sparkles :size="15" /></template>在线刮削</AppButton><AppButton variant="primary" :disabled="selectionLocked" @click="openBulk"><template #icon><Tags :size="15" /></template>批量修改</AppButton></div>
+        <div v-else-if="selectedIds.size" class="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-500/30 bg-[var(--surface-solid)] p-3"><AlertTriangle :size="18" class="text-amber-500" /><p class="mr-auto font-semibold">选择中包含不同曲目状态，请清除后重新选择</p><AppButton variant="ghost" @click="clearSelection"><template #icon><X :size="15" /></template>清除选择</AppButton></div>
+      </Transition>
+    </template>
+    <template #filters>
       <div class="flex flex-col gap-3 border-b border-[var(--border)] p-4 lg:flex-row">
         <div class="relative flex-1">
           <Search :size="16" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true" />
@@ -515,37 +523,40 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
         <select v-model="metadataStatus" class="ui-select lg:!w-48" aria-label="Tag 状态" @change="resetPaging()"><option value="">全部 Tag 状态</option><option value="NORMAL">正常</option><option value="PENDING_WRITE">等待写回</option><option value="WRITE_FAILED">写回失败</option></select>
         <AppButton class="shrink-0 whitespace-nowrap" variant="ghost" @click="clearFilters"><template #icon><ListFilter :size="15" /></template>清除</AppButton>
       </div>
-      <StatePanel v-if="tracksQuery.isPending.value" state="loading" />
-      <StatePanel v-else-if="tracksQuery.isError.value" state="error" @retry="tracksQuery.refetch()" />
-      <StatePanel v-else-if="!tracksQuery.data.value?.items.length" state="empty" :title="status === 'ARCHIVED' ? '回收站为空' : '没有符合条件的曲目'" />
-      <template v-else>
-        <VirtualTable
-          :items="tracksQuery.data.value.items"
-          :columns="8"
-          :row-height="76"
-          :overscan="10"
-          min-width="1080px"
-          :row-key="trackKey"
-        >
-          <template #header>
-            <tr><th><input type="checkbox" :checked="pageSelected" :indeterminate="pagePartiallySelected" :disabled="!selectablePageTracks.length || selectionLocked" :aria-label="selectionScope === 'ARCHIVED' ? '选择当前页全部已归档曲目' : '选择当前页全部曲目'" @change="togglePage" /></th><th>曲目</th><th>专辑</th><th>时长 / 格式</th><th>音源</th><th>音频状态</th><th>Tag 状态</th><th>操作</th></tr>
-          </template>
-          <template #default="{ item: track }">
-              <tr :style="{ height: '76px' }" :class="track.status !== 'ARCHIVED' ? 'cursor-pointer' : undefined" :tabindex="track.status === 'ARCHIVED' ? -1 : 0" :aria-label="track.status === 'ARCHIVED' ? `已归档曲目：${track.title}` : `编辑曲目：${track.title}`" @click="track.status !== 'ARCHIVED' && edit(track)" @keydown.enter="track.status !== 'ARCHIVED' && edit(track)" @keydown.space.prevent="track.status !== 'ARCHIVED' && edit(track)">
-                <td @click.stop @keydown.stop><input type="checkbox" :checked="selectedIds.has(track.id)" :disabled="!isSelectableTrack(track) || selectionLocked" :aria-label="track.status === 'ARCHIVED' ? `选择已归档曲目：${track.title}` : `选择曲目：${track.title}`" @change="toggle(track)" /></td>
-                <td><div class="flex items-center gap-3"><span class="grid h-11 w-11 place-items-center overflow-hidden rounded-xl bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="track.artwork.url" class="h-full w-full object-cover" alt="封面" width="44" height="44" loading="lazy" decoding="async" /><FileAudio v-else :size="18" /></span><div><p class="max-w-72 truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-72 truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
-                <td>{{ track.album?.title ?? '—' }}</td>
-                <td><p class="font-mono text-xs">{{ formatDuration(track.durationMs) }}</p><p class="text-[10px] text-[var(--muted)]">{{ track.source?.format ?? '—' }}</p></td>
-                <td><p class="max-w-44 truncate">{{ track.source?.rootName ?? '未关联' }}</p><p class="max-w-44 truncate font-mono text-[10px] text-[var(--muted)]">{{ track.source?.relativePath ?? '—' }}</p></td>
-                <td @click.stop @keydown.stop><TrackStatusDisc :track="track" /></td>
-                <td><StatusBadge :status="track.metadataStatus" /></td>
-                <td @click.stop @keydown.stop><div class="flex gap-1"><button v-if="track.status !== 'ARCHIVED'" class="btn btn-ghost btn-icon" type="button" :aria-label="`编辑曲目：${track.title}`" :disabled="selectionLocked" @click="edit(track)"><Pencil :size="15" /></button><button v-if="track.status === 'ERROR'" class="btn btn-ghost btn-icon" type="button" :aria-label="`恢复曲目为可用：${track.title}`" :disabled="stateMutation.isPending.value || selectionLocked" @click="stateMutation.mutate({ track, action: 'publish' })"><Upload :size="15" /></button><button v-if="track.status === 'READY' || track.status === 'ERROR'" class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" :aria-label="`移入回收站：${track.title}`" :disabled="selectionLocked" @click="askArchive(track)"><Archive :size="15" /></button><template v-if="track.status === 'ARCHIVED'"><button class="btn btn-ghost btn-icon" type="button" :aria-label="`恢复已归档曲目：${track.title}`" :disabled="stateMutation.isPending.value || selectionLocked" @click="stateMutation.mutate({ track, action: 'restore' })"><RotateCcw :size="15" /></button><button class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" :aria-label="`永久删除曲目：${track.title}`" :disabled="selectionLocked" @click="askPermanentDelete(track)"><Trash2 :size="15" /></button></template></div></td>
-              </tr>
-          </template>
-        </VirtualTable>
-        <AppPagination :page="page" :page-size="pageSize" :total="tracksQuery.data.value.total" :total-pages="tracksQuery.data.value.totalPages" @change="changePage" @page-size-change="changePageSize" />
-      </template>
-    </section>
+    </template>
+    <StatePanel v-if="tracksQuery.isPending.value" state="loading" fill />
+    <StatePanel v-else-if="tracksQuery.isError.value" state="error" fill @retry="tracksQuery.refetch()" />
+    <StatePanel v-else-if="!tracksQuery.data.value?.items.length" state="empty" fill :title="status === 'ARCHIVED' ? '回收站为空' : '没有符合条件的曲目'" />
+    <template v-else>
+      <VirtualTable
+        :items="tracksQuery.data.value.items"
+        :columns="8"
+        :row-height="76"
+        :overscan="10"
+        fill
+        min-width="1080px"
+        :row-key="trackKey"
+      >
+        <template #header>
+          <tr><th><input type="checkbox" :checked="pageSelected" :indeterminate="pagePartiallySelected" :disabled="!selectablePageTracks.length || selectionLocked" :aria-label="selectionScope === 'ARCHIVED' ? '选择当前页全部已归档曲目' : '选择当前页全部曲目'" @change="togglePage" /></th><th>曲目</th><th>专辑</th><th>时长 / 格式</th><th>音源</th><th>音频状态</th><th>Tag 状态</th><th>操作</th></tr>
+        </template>
+        <template #default="{ item: track }">
+            <tr :style="{ height: '76px' }" :class="track.status !== 'ARCHIVED' ? 'cursor-pointer' : undefined" :tabindex="track.status === 'ARCHIVED' ? -1 : 0" :aria-label="track.status === 'ARCHIVED' ? `已归档曲目：${track.title}` : `编辑曲目：${track.title}`" @click="track.status !== 'ARCHIVED' && edit(track)" @keydown.enter="track.status !== 'ARCHIVED' && edit(track)" @keydown.space.prevent="track.status !== 'ARCHIVED' && edit(track)">
+              <td @click.stop @keydown.stop><input type="checkbox" :checked="selectedIds.has(track.id)" :disabled="!isSelectableTrack(track) || selectionLocked" :aria-label="track.status === 'ARCHIVED' ? `选择已归档曲目：${track.title}` : `选择曲目：${track.title}`" @change="toggle(track)" /></td>
+              <td><div class="flex items-center gap-3"><span class="grid h-11 w-11 place-items-center overflow-hidden rounded-xl bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="track.artwork.url" class="h-full w-full object-cover" alt="封面" width="44" height="44" loading="lazy" decoding="async" /><FileAudio v-else :size="18" /></span><div><p class="max-w-72 truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-72 truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
+              <td>{{ track.album?.title ?? '—' }}</td>
+              <td><p class="font-mono text-xs">{{ formatDuration(track.durationMs) }}</p><p class="text-[10px] text-[var(--muted)]">{{ track.source?.format ?? '—' }}</p></td>
+              <td><p class="max-w-44 truncate">{{ track.source?.rootName ?? '未关联' }}</p><p class="max-w-44 truncate font-mono text-[10px] text-[var(--muted)]">{{ track.source?.relativePath ?? '—' }}</p></td>
+              <td @click.stop @keydown.stop><TrackStatusDisc :track="track" /></td>
+              <td><StatusBadge :status="track.metadataStatus" /></td>
+              <td @click.stop @keydown.stop><div class="flex gap-1"><button v-if="track.status !== 'ARCHIVED'" class="btn btn-ghost btn-icon" type="button" :aria-label="`编辑曲目：${track.title}`" :disabled="selectionLocked" @click="edit(track)"><Pencil :size="15" /></button><button v-if="track.status === 'ERROR'" class="btn btn-ghost btn-icon" type="button" :aria-label="`恢复曲目为可用：${track.title}`" :disabled="stateMutation.isPending.value || selectionLocked" @click="stateMutation.mutate({ track, action: 'publish' })"><Upload :size="15" /></button><button v-if="track.status === 'READY' || track.status === 'ERROR'" class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" :aria-label="`移入回收站：${track.title}`" :disabled="selectionLocked" @click="askArchive(track)"><Archive :size="15" /></button><template v-if="track.status === 'ARCHIVED'"><button class="btn btn-ghost btn-icon" type="button" :aria-label="`恢复已归档曲目：${track.title}`" :disabled="stateMutation.isPending.value || selectionLocked" @click="stateMutation.mutate({ track, action: 'restore' })"><RotateCcw :size="15" /></button><button class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" :aria-label="`永久删除曲目：${track.title}`" :disabled="selectionLocked" @click="askPermanentDelete(track)"><Trash2 :size="15" /></button></template></div></td>
+            </tr>
+        </template>
+      </VirtualTable>
+      <AppPagination :page="page" :page-size="pageSize" :total="tracksQuery.data.value.total" :total-pages="tracksQuery.data.value.totalPages" @change="changePage" @page-size-change="changePageSize" />
+    </template>
+
+    <template #dialogs>
 
     <BaseDialog v-model="editorOpen" title="编辑音乐 Tag" :description="selectedTrack?.source?.relativePath ?? selectedTrack?.title" side="right" :prevent-close="savingMetadata" :confirm-close="editorDirty ? '曲目 Tag 尚未保存，确定关闭吗？' : undefined"><StatePanel v-if="!editorBaseline && metadataQuery.isError.value" state="error" compact @retry="metadataQuery.refetch()" /><StatePanel v-else-if="!editorBaseline" state="loading" compact /><template v-else><div class="flex gap-4 rounded-2xl bg-[var(--surface-muted)] p-4"><span class="grid h-16 w-16 place-items-center overflow-hidden rounded-xl bg-[var(--surface-solid)]"><img v-if="selectedTrack?.artwork" :src="selectedTrack.artwork.url" class="h-full w-full object-cover" alt="封面" width="64" height="64" decoding="async" /><Disc3 v-else :size="24" /></span><div class="min-w-0 flex-1"><h3 class="truncate text-lg font-bold">{{ editorBaseline.record.effective.title }}</h3><p class="mt-1 text-sm text-[var(--muted)]">{{ trackTagCredits(editorBaseline.record.effective, 'PRIMARY') }}</p><div class="mt-2 flex flex-wrap gap-2"><AudioStatusBadge v-if="selectedTrack" :status="selectedTrack.audioStatus" :source-status="selectedTrack.source?.status" /><StatusBadge :status="selectedTrack?.metadataStatus ?? 'NORMAL'" /><StatusBadge :status="editorWritebackCapability.canWriteBack ? 'READ_WRITE' : 'READ_ONLY'" /></div></div></div><div class="mt-5 flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1"><button v-for="item in [{key:'metadata',label:'基本 Tag'},{key:'lyrics',label:'歌词'}]" :key="item.key" class="pressable min-w-max flex-1 rounded-lg px-3 py-2 text-xs font-bold" :class="editorTab === item.key ? 'bg-[var(--surface-solid)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted)]'" type="button" @click="editorTab = item.key as EditorTab">{{ item.label }}</button></div>
       <StatePanel v-if="metadataQuery.isError.value" state="error" title="无法刷新 Tag 数据" compact @retry="metadataQuery.refetch()" />
@@ -629,5 +640,6 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
     <TagScrapeDialog v-model="scrapeOpen" :track="selectedTrack" :expected-version="scrapeMetadata?.version" :writeback-source="scrapeMetadata?.source" @applied="scrapingCompleted" />
     <BatchTagScrapeDialog v-model="batchScrapeOpen" :tracks="[...selectedTracks.values()]" @completed="scrapingCompleted" />
     <ConfirmDialog :open="confirmDialog.open.value" :options="confirmDialog.options.value" @update:open="confirmDialog.setOpen" @confirm="confirmDialog.confirm" @cancel="confirmDialog.cancel" />
-  </div>
+    </template>
+  </CollectionWorkspace>
 </template>

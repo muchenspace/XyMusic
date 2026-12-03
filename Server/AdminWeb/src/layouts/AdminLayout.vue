@@ -119,7 +119,7 @@ onBeforeUnmount(() => { if (preloadTimer) window.clearTimeout(preloadTimer); });
 </script>
 
 <template>
-  <div class="min-h-screen bg-[var(--bg)]">
+  <div class="min-h-dvh bg-[var(--bg)]">
     <Transition name="nav-backdrop">
       <div v-if="ui.sidebarOpen" class="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" @click="ui.sidebarOpen = false" />
     </Transition>
@@ -176,8 +176,8 @@ onBeforeUnmount(() => { if (preloadTimer) window.clearTimeout(preloadTimer); });
       </div>
     </aside>
 
-    <div class="lg:pl-[248px]">
-      <header class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-[var(--border)] bg-[var(--surface-solid)] px-4 sm:px-6">
+    <div class="flex h-dvh min-h-0 flex-col overflow-hidden lg:pl-[248px]">
+      <header class="relative z-20 flex h-14 shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--surface-solid)] px-4 sm:px-6">
         <button type="button" class="mobile-nav-control btn btn-secondary btn-icon lg:hidden" aria-label="打开导航" @click="ui.sidebarOpen = true"><Menu :size="18" /></button>
         <form class="relative hidden w-full max-w-md sm:block" role="search" @submit.prevent="search">
           <Search :size="17" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
@@ -201,10 +201,15 @@ onBeforeUnmount(() => { if (preloadTimer) window.clearTimeout(preloadTimer); });
           <span v-if="ui.routePending" class="route-progress" aria-hidden="true" />
         </Transition>
       </header>
-      <main class="w-full px-4 py-5 sm:px-6 lg:px-8">
-        <div class="relative min-h-[calc(100vh-6rem)]">
+      <main class="flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-4 pt-5 sm:px-6 lg:px-8">
+        <div class="relative pb-5" :class="route.meta.fillViewport ? 'flex min-h-0 flex-1 flex-col' : 'shrink-0'">
           <RouterView v-slot="{ Component, route: viewRoute }">
-            <div :key="viewRoute.path" :data-route-path="viewRoute.path" class="min-h-[calc(100vh-6rem)] bg-[var(--bg)]">
+            <div
+              :key="viewRoute.path"
+              :data-route-path="viewRoute.path"
+              class="bg-[var(--bg)]"
+              :class="viewRoute.meta.fillViewport ? 'flex min-h-0 flex-1 flex-col' : ''"
+            >
               <component :is="Component" />
             </div>
           </RouterView>
