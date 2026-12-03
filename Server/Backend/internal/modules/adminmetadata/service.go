@@ -315,7 +315,7 @@ func presentMetadata(record MetadataRecord) (MetadataDTO, error) {
 		eligibility := tagwriteback.Evaluate(tagwriteback.SourceContext{
 			HasSource: true, TrackStatus: trackStatus, RootMode: rootMode,
 			RootEnabled: rootEnabled, ScanActive: record.Source.ScanActive, SourceStatus: record.Source.Status,
-			SourcePathExact: record.Source.SourcePathExact, SourcePath: record.Source.SourcePath, MappingCount: record.Source.MappingCount,
+			SourcePath: record.Source.SourcePath, MappingCount: record.Source.MappingCount,
 		})
 		source = &MetadataSourceDTO{
 			ID: record.Source.ID, RootID: record.Source.RootID,

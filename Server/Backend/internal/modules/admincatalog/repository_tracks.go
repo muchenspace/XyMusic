@@ -440,7 +440,7 @@ func (repository *Repository) queryTrackSources(
 			         CASE source.status WHEN 'READY' THEN 0 WHEN 'PROCESSING' THEN 1 WHEN 'FAILED' THEN 2 ELSE 3 END,
 			         source.updated_at DESC, source.id ASC
 		)
-		SELECT chosen.track_id, source.id, source.root_id, root.name, source.source_path, source.source_path_exact,
+		SELECT chosen.track_id, source.id, source.root_id, root.name, source.source_path,
 		       source.status, source.last_error, source.checksum_sha256, root.mode::text, root.enabled,
 		       EXISTS (
 		         SELECT 1 FROM library_scan_runs active_scan
@@ -461,7 +461,7 @@ func (repository *Repository) queryTrackSources(
 		var trackID string
 		var source SourceRecord
 		if err := sourceRows.Scan(
-			&trackID, &source.ID, &source.RootID, &source.RootName, &source.RelativePath, &source.PathExact,
+			&trackID, &source.ID, &source.RootID, &source.RootName, &source.RelativePath,
 			&source.Status, &source.LastError, &source.ChecksumSHA256, &source.Mode, &source.RootEnabled,
 			&source.ScanActive, &source.MappingCount,
 		); err != nil {

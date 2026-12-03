@@ -8,48 +8,6 @@
       "when": 1783700000000,
       "tag": "0000_initial",
       "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1788300000000,
-      "tag": "0001_remove_tag_scraping_batch_limit",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1794800000000,
-      "tag": "0002_dismissed_default_library_roots",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1794930000000,
-      "tag": "0003_asset_reference_indexes",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1796130000000,
-      "tag": "0004_scan_cleanup_confirmation",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796130600000,
-      "tag": "0005_catalog_random_slots",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796131200000,
-      "tag": "0006_exact_source_paths",
-      "breakpoints": true
     }
   ]
 }

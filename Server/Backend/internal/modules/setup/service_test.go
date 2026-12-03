@@ -520,7 +520,7 @@ func TestCompleteRejectsDatabaseReuseAndRequiresReset(t *testing.T) {
 	if _, err := service.Complete(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
-	if !db.reset || db.provisioned.ReuseExisting {
+	if !db.reset {
 		t.Fatalf("expected database reset and new administrator: reset=%v provision=%#v", db.reset, db.provisioned)
 	}
 	if db.provisioned.Administrator.Username != "administrator" {
@@ -545,7 +545,7 @@ func TestDatabaseResetDoesNotClearObjectStorage(t *testing.T) {
 	if _, err := service.Complete(context.Background(), input); err != nil {
 		t.Fatal(err)
 	}
-	if !db.reset || db.provisioned.ReuseExisting || slices.Contains(objects.calls, "clear") {
+	if !db.reset || slices.Contains(objects.calls, "clear") {
 		t.Fatalf("database decision affected the wrong resource: reset=%v provision=%#v storage=%#v", db.reset, db.provisioned, objects.calls)
 	}
 }
@@ -668,7 +668,8 @@ func validSetupInput() SetupInput {
 	ffprobe := "tools/ffprobe.exe"
 	return SetupInput{
 		HTTP: HTTPInput{
-			Host: "0.0.0.0", Port: 3000,
+			IPv4Host: "0.0.0.0", IPv4Port: 3000,
+			IPv6Host: "::", IPv6Port: 3000,
 			TrustedProxyAddresses: []string{},
 		},
 		Paths: PathsInput{MigrationsDirectory: "migrations", AdminWebDirectory: "admin"},

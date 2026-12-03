@@ -63,7 +63,18 @@ type Options struct {
 	TraceIDGenerator TraceIDGenerator
 	PanicHandler     PanicHandler
 	Metrics          RequestMetrics
+	ForwardedRuntime bool
 	RegisterRoutes   RouteRegistrar
+}
+
+// SetMode configures Gin mode once at process startup instead of mutating
+// package-global state during runtime reloads.
+func SetMode(release bool) {
+	if release {
+		gin.SetMode(gin.ReleaseMode)
+		return
+	}
+	gin.SetMode(gin.DebugMode)
 }
 
 // NewEngine builds the production HTTP pipeline without starting a listener.
@@ -71,18 +82,6 @@ func NewEngine(options Options) (*gin.Engine, error) {
 	limits, err := normalizeRequestLimits(options.RequestLimits)
 	if err != nil {
 		return nil, fmt.Errorf("configure request limits: %w", err)
-	}
-	limitMiddleware, err := RequestSizeLimiter(limits)
-	if err != nil {
-		return nil, fmt.Errorf("configure request limit middleware: %w", err)
-	}
-	corsMiddleware, err := CORS(options.CORS)
-	if err != nil {
-		return nil, fmt.Errorf("configure CORS: %w", err)
-	}
-	hostMiddleware, err := HostGuard(options.AllowedHosts)
-	if err != nil {
-		return nil, fmt.Errorf("configure HTTP host guard: %w", err)
 	}
 
 	engine := gin.New()
@@ -94,17 +93,38 @@ func NewEngine(options Options) (*gin.Engine, error) {
 	if err := engine.SetTrustedProxies(options.TrustedProxies); err != nil {
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
-	engine.Use(
-		TraceIDMiddleware(options.TraceIDGenerator),
-		RequestMetricsMiddleware(options.Metrics),
-		SecurityHeaders(),
-		GzipJSON(),
-		hostMiddleware,
-		corsMiddleware,
-		limitMiddleware,
-		ProblemHandler(),
-		Recovery(options.PanicHandler),
-	)
+	if options.ForwardedRuntime {
+		// Control plane already established trace IDs, security headers, CORS, host guard, size limits, and recovery.
+		engine.Use(
+			RequestMetricsMiddleware(options.Metrics),
+			GzipJSON(),
+			ProblemHandler(),
+		)
+	} else {
+		limitMiddleware, err := RequestSizeLimiter(limits)
+		if err != nil {
+			return nil, fmt.Errorf("configure request limit middleware: %w", err)
+		}
+		corsMiddleware, err := CORS(options.CORS)
+		if err != nil {
+			return nil, fmt.Errorf("configure CORS: %w", err)
+		}
+		hostMiddleware, err := HostGuard(options.AllowedHosts)
+		if err != nil {
+			return nil, fmt.Errorf("configure HTTP host guard: %w", err)
+		}
+		engine.Use(
+			TraceIDMiddleware(options.TraceIDGenerator),
+			RequestMetricsMiddleware(options.Metrics),
+			SecurityHeaders(),
+			GzipJSON(),
+			hostMiddleware,
+			corsMiddleware,
+			limitMiddleware,
+			ProblemHandler(),
+			Recovery(options.PanicHandler),
+		)
+	}
 
 	registerHealthRoutes(engine, options.Readiness, options.ReadinessReport)
 	if options.RegisterRoutes != nil {

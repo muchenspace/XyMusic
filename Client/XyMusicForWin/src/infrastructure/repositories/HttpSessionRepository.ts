@@ -11,6 +11,7 @@ import {
 } from "../http/ApiClient";
 import { buildServerUrl, parseServerUrl, ServerConfigStore } from "../server/ServerConfigStore";
 import { AvatarUploader } from "../session/AvatarUploader";
+import { safeLocalStorage } from "../storage/webStorage";
 
 export class HttpSessionRepository implements SessionRepository {
   private readonly avatarUploader: AvatarUploader;
@@ -256,10 +257,11 @@ interface RegistrationResponse {
 function installationId(): string {
   const key = "xymusic.desktop.installation-id";
   try {
-    const existing = localStorage.getItem(key);
+    const storage = safeLocalStorage();
+    const existing = storage.getItem(key);
     if (existing && UUID_PATTERN.test(existing)) return existing;
     const created = crypto.randomUUID();
-    localStorage.setItem(key, created);
+    storage.setItem(key, created);
     return created;
   } catch {
     return crypto.randomUUID();

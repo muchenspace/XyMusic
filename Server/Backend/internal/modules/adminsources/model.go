@@ -45,7 +45,7 @@ type Root struct {
 	Path           string
 	NormalizedPath string
 	Mode           RootMode
-	// ConfigurationManaged is true for the legacy/default root that is owned by
+	// ConfigurationManaged is true for the default root created from
 	// LOCAL_MUSIC_* settings. Roots created or edited through the admin source
 	// API are database-owned and must not be overwritten when the runtime is
 	// rebuilt for an unrelated settings change.
@@ -156,7 +156,6 @@ type UpdateRootCommand struct {
 type DeleteRootCommand struct {
 	RootID          string
 	ExpectedVersion int
-	ArchiveCatalog  bool
 }
 
 type EnqueueScanCommand struct {

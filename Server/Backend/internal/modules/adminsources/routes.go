@@ -175,11 +175,7 @@ func (routes *Routes) deleteRoot(c *gin.Context) error {
 	if err != nil || validateDeleteRoot(input, shape) != nil {
 		return routeContractError()
 	}
-	archiveCatalog := false
-	if input.ArchiveCatalog != nil {
-		archiveCatalog = *input.ArchiveCatalog
-	}
-	payload := map[string]any{"expectedVersion": int(input.ExpectedVersion), "archiveCatalog": archiveCatalog}
+	payload := map[string]any{"expectedVersion": int(input.ExpectedVersion)}
 	return mutate(routes, c, "admin.library-source.delete:"+rootID, payload, http.StatusOK,
 		func(string) (DeletedDTO, error) {
 			return routes.service.DeleteRoot(c.Request.Context(), rootID, input)
@@ -343,10 +339,16 @@ func (routes *Routes) scanEvents(c *gin.Context) error {
 		return nil
 	}
 	flusher.Flush()
+	authTicker := time.NewTicker(15 * time.Second)
+	defer authTicker.Stop()
 	for {
 		select {
 		case <-c.Request.Context().Done():
 			return nil
+		case <-authTicker.C:
+			if _, err := adminauth.RequireAdmin(c, routes.identity, false); err != nil {
+				return nil
+			}
 		case frame, open := <-subscription.Frames():
 			if !open {
 				return nil
@@ -512,12 +514,9 @@ func validateUpdateRoot(input UpdateRootInput, shape map[string]json.RawMessage)
 
 func validateDeleteRoot(input DeleteRootInput, shape map[string]json.RawMessage) error {
 	_, version := shape["expectedVersion"]
-	_, archive := shape["archiveCatalog"]
-	if !version || !archive || int(input.ExpectedVersion) < 1 || input.ArchiveCatalog == nil {
+	if !version || int(input.ExpectedVersion) < 1 {
 		return routeContractError()
 	}
-	// archiveCatalog remains part of the wire contract, but the value is
-	// intentionally ignored by the service: source removal never archives.
 	return nil
 }
 

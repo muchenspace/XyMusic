@@ -1187,7 +1187,6 @@ export class PlaybackSession implements PlaybackSessionPort {
       currentIndex: this.stateValue.currentIndex,
       position: this.stateValue.currentTime,
       shuffled: this.stateValue.shuffled,
-      repeat: this.stateValue.repeatMode === "one",
       repeatMode: this.stateValue.repeatMode,
       crossfadeSeconds: this.stateValue.crossfadeSeconds,
     };

@@ -36,30 +36,34 @@ func RetentionCutoffs(now time.Time) Cutoffs {
 }
 
 type Counts struct {
-	Idempotency        int64
-	RateLimits         int64
-	RefreshTokens      int64
-	SessionsRevoked    int64
-	SessionsDeleted    int64
-	UploadsExpired     int64
-	UploadsDeleted     int64
-	LibraryScans       int64
-	Writebacks         int64
-	TrackDeleteBatches int64
+	Idempotency               int64
+	RateLimits                int64
+	RefreshTokens             int64
+	SessionsRevoked           int64
+	SessionsDeleted           int64
+	UploadsExpired            int64
+	UploadsDeleted            int64
+	LibraryScans              int64
+	Writebacks                int64
+	TrackDeleteBatches        int64
+	TagScrapingJobs           int64
+	ArtistArtworkScrapingJobs int64
 }
 
 func (counts Counts) Fields() map[string]any {
 	return map[string]any{
-		"idempotency":        counts.Idempotency,
-		"rateLimits":         counts.RateLimits,
-		"refreshTokens":      counts.RefreshTokens,
-		"sessionsRevoked":    counts.SessionsRevoked,
-		"sessionsDeleted":    counts.SessionsDeleted,
-		"uploadsExpired":     counts.UploadsExpired,
-		"uploadsDeleted":     counts.UploadsDeleted,
-		"libraryScans":       counts.LibraryScans,
-		"writebacks":         counts.Writebacks,
-		"trackDeleteBatches": counts.TrackDeleteBatches,
+		"idempotency":               counts.Idempotency,
+		"rateLimits":                counts.RateLimits,
+		"refreshTokens":             counts.RefreshTokens,
+		"sessionsRevoked":           counts.SessionsRevoked,
+		"sessionsDeleted":           counts.SessionsDeleted,
+		"uploadsExpired":            counts.UploadsExpired,
+		"uploadsDeleted":            counts.UploadsDeleted,
+		"libraryScans":              counts.LibraryScans,
+		"writebacks":                counts.Writebacks,
+		"trackDeleteBatches":        counts.TrackDeleteBatches,
+		"tagScrapingJobs":           counts.TagScrapingJobs,
+		"artistArtworkScrapingJobs": counts.ArtistArtworkScrapingJobs,
 	}
 }
 

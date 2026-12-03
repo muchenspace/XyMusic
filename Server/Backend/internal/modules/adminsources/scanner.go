@@ -159,42 +159,6 @@ type libraryDiscoveryResult struct {
 	err   error
 }
 
-func preindexLegacyDiscovery(
-	snapshot *sourceScanSnapshot,
-	firstFile DiscoveredFile,
-	discovered <-chan DiscoveredFile,
-	discoveryDone <-chan libraryDiscoveryResult,
-) (DiscoveredFile, <-chan DiscoveredFile, <-chan libraryDiscoveryResult) {
-	files := make([]DiscoveredFile, 0, 256)
-	legacyPaths := make(map[string][]string, len(snapshot.legacySourcesByPath))
-	record := func(file DiscoveredFile) {
-		files = append(files, file)
-		key := normalizePlatformPath(file.RelativePath)
-		if _, exists := snapshot.legacySourcesByPath[key]; exists {
-			legacyPaths[key] = append(legacyPaths[key], file.RelativePath)
-		}
-	}
-	record(firstFile)
-	for file := range discovered {
-		record(file)
-	}
-	result := <-discoveryDone
-	if result.err == nil {
-		snapshot.setPrecollectedLegacyPaths(legacyPaths, nil)
-	} else {
-		snapshot.setPrecollectedLegacyPaths(nil, result.err)
-	}
-	bufferedFiles := make(chan DiscoveredFile, max(0, len(files)-1))
-	for _, file := range files[1:] {
-		bufferedFiles <- file
-	}
-	close(bufferedFiles)
-	bufferedDone := make(chan libraryDiscoveryResult, 1)
-	bufferedDone <- result
-	close(bufferedDone)
-	return files[0], bufferedFiles, bufferedDone
-}
-
 func startLibraryFileDiscovery(
 	ctx context.Context,
 	root string,
@@ -309,9 +273,6 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input ScanInput) (Sc
 		}
 	}
 	scanSnapshot := sourceScanSnapshotFromContext(scanContext)
-	if scanSnapshot != nil && scanSnapshot.hasLegacySources() && len(include) == 0 && len(exclude) == 0 {
-		firstFile, discovered, discoveryDone = preindexLegacyDiscovery(scanSnapshot, firstFile, discovered, discoveryDone)
-	}
 	if pipeline, ok := scanner.synchronizer.(ScanPipeline); ok {
 		progress, interrupted, err := scanner.runPipelineStream(
 			scanContext, cancel, ctx, input, firstFile, discovered, discoveryDone,
@@ -707,9 +668,6 @@ func (scanner *FilesystemScanner) runPipelineStream(
 								_ = timer.Stop()
 								processBatch(batch)
 								processOne(next)
-								if closed {
-									break commitLoop
-								}
 								continue commitLoop
 							}
 							batch = append(batch, next)
@@ -946,7 +904,7 @@ func relativeLibraryPath(root, path string) string {
 	return filepath.ToSlash(value)
 }
 
-// normalizePlatformPath keeps the scan filter and pre-upgrade lookup behavior.
+// normalizePlatformPath normalizes relative file paths for glob include/exclude pattern matching.
 func normalizePlatformPath(path string) string {
 	return sourcePathKey(norm.NFKC.String(path))
 }

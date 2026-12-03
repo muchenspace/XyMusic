@@ -1,5 +1,5 @@
-import { ApiError, type ProblemDetails } from "@/shared/application/api-error";
-import { buildApiUrl, UPLOAD_TIMEOUT_MS } from "@/api/http-core";
+import { ApiError } from "@/shared/application/api-error";
+import { buildApiUrl, problemDetailsFromPayload, UPLOAD_TIMEOUT_MS } from "@/api/http-core";
 import { csrfToken, refreshAdminSession, setCsrfToken } from "@/api/auth-session";
 
 export interface BinaryUploadOptions {
@@ -37,13 +37,13 @@ function uploadBinaryOnce(path: string, body: Blob, options: BinaryUploadOptions
         resolve();
         return;
       }
-      let problem: ProblemDetails;
+      let payload: unknown;
       try {
-        problem = JSON.parse(request.responseText) as ProblemDetails;
+        payload = JSON.parse(request.responseText);
       } catch {
-        problem = { title: request.statusText || "上传失败", status: request.status, detail: request.responseText || undefined };
+        payload = request.responseText || undefined;
       }
-      reject(new ApiError({ ...problem, status: request.status }));
+      reject(new ApiError(problemDetailsFromPayload(request.status, request.statusText, payload, "上传失败")));
     });
     request.addEventListener("error", () => { cleanup(); reject(new Error("上传连接中断，请检查网络后重试")); });
     request.addEventListener("abort", () => { cleanup(); reject(new DOMException("上传已取消", "AbortError")); });

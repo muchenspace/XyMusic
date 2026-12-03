@@ -17,23 +17,21 @@ const (
 	BlockTrackArchived     BlockReason = "TRACK_ARCHIVED"
 	BlockSharedSource      BlockReason = "SHARED_SOURCE"
 	BlockReadOnly          BlockReason = "READ_ONLY"
-	BlockRootDisabled         BlockReason = "ROOT_DISABLED"
-	BlockScanActive           BlockReason = "SCAN_ACTIVE"
-	BlockSourceNotReady       BlockReason = "SOURCE_NOT_READY"
-	BlockSourcePathUnverified BlockReason = "SOURCE_PATH_UNVERIFIED"
-	BlockUnsupportedFormat    BlockReason = "UNSUPPORTED_FORMAT"
+	BlockRootDisabled      BlockReason = "ROOT_DISABLED"
+	BlockScanActive        BlockReason = "SCAN_ACTIVE"
+	BlockSourceNotReady    BlockReason = "SOURCE_NOT_READY"
+	BlockUnsupportedFormat BlockReason = "UNSUPPORTED_FORMAT"
 )
 
 type SourceContext struct {
-	HasSource       bool
-	TrackStatus     string
-	RootMode        string
-	RootEnabled     bool
-	ScanActive      bool
-	SourceStatus    string
-	SourcePathExact bool
-	SourcePath      string
-	MappingCount    int
+	HasSource    bool
+	TrackStatus  string
+	RootMode     string
+	RootEnabled  bool
+	ScanActive   bool
+	SourceStatus string
+	SourcePath   string
+	MappingCount int
 }
 
 type Decision struct {
@@ -57,8 +55,6 @@ func Evaluate(source SourceContext) Decision {
 		return blocked(BlockScanActive)
 	case source.SourceStatus != "READY":
 		return blocked(BlockSourceNotReady)
-	case !source.SourcePathExact:
-		return blocked(BlockSourcePathUnverified)
 	case source.SourcePath != "" && !Supports(source.SourcePath):
 		return blocked(BlockUnsupportedFormat)
 	default:
@@ -91,8 +87,6 @@ func (decision Decision) Message() string {
 		return "The music source is currently being scanned"
 	case BlockSourceNotReady:
 		return "The source file must be ready before writing tags"
-	case BlockSourcePathUnverified:
-		return "Rescan the music source to verify its file path before Tag writeback"
 	case BlockUnsupportedFormat:
 		return "This source container does not support safe Tag writeback"
 	default:

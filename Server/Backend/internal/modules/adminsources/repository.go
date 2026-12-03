@@ -287,9 +287,7 @@ func (repository *Repository) DeleteRoot(ctx context.Context, command DeleteRoot
 	}
 	// Collect the catalog rows before deleting the root. The root cascade
 	// removes local_music_sources and their mappings, after which only tracks
-	// that are no longer backed by another source can be deleted. The legacy
-	// ArchiveCatalog flag is intentionally ignored: removing a source now
-	// removes its orphaned catalog rows instead of putting them in a recycle bin.
+	// that are no longer backed by another source can be deleted.
 	rootTrackIDs, err := queryRootTrackIDs(ctx, transaction, command.RootID)
 	if err != nil {
 		return err

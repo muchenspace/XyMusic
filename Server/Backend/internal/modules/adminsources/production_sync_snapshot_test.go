@@ -22,13 +22,13 @@ func TestSourceScanSnapshotServesReadOnlyLookups(t *testing.T) {
 		sourcesByPath:    map[string]*localSourceRecord{source.NormalizedPath: &source},
 		renameCandidates: map[string][]*localSourceRecord{checksum: {&source}},
 		lyricSyncSources: map[string]struct{}{source.ID: {}},
-		seenSourceIDs:    make(map[string]bool),
+		seenSourceIDs:    make(map[string]struct{}),
 		renameClaimedIDs: make(map[string]struct{}),
 	}
 	ctx := context.WithValue(context.Background(), sourceScanSnapshotContextKey{}, snapshot)
 	synchronizer := &ProductionSynchronizer{}
 
-	got, found, err := synchronizer.findSource(ctx, "root", source.NormalizedPath, true)
+	got, found, err := synchronizer.findSource(ctx, "root", source.NormalizedPath)
 	if err != nil || !found || got.ID != source.ID {
 		t.Fatalf("find source = %+v/%v/%v", got, found, err)
 	}
@@ -46,7 +46,7 @@ func TestSourceScanSnapshotServesReadOnlyLookups(t *testing.T) {
 
 func TestSourceScanSnapshotClaimsRenameCandidatesOnce(t *testing.T) {
 	snapshot := &sourceScanSnapshot{
-		seenSourceIDs:    make(map[string]bool),
+		seenSourceIDs:    make(map[string]struct{}),
 		renameClaimedIDs: make(map[string]struct{}),
 	}
 	if !snapshot.claimRenameCandidate("source") {
@@ -59,7 +59,7 @@ func TestSourceScanSnapshotClaimsRenameCandidatesOnce(t *testing.T) {
 	if !snapshot.claimRenameCandidate("source") {
 		t.Fatal("released rename claim was not reclaimable")
 	}
-	snapshot.markSourceSeen("source", false)
+	snapshot.markSourceSeen("source")
 	snapshot.releaseRenameCandidate("source")
 	if snapshot.claimRenameCandidate("source") {
 		t.Fatal("source already seen by its current path was claimed")
@@ -128,7 +128,7 @@ func BenchmarkSourceScanSnapshotLookup(b *testing.B) {
 	}
 	snapshot := &sourceScanSnapshot{
 		sourcesByPath: sources,
-		seenSourceIDs: make(map[string]bool),
+		seenSourceIDs: make(map[string]struct{}),
 	}
 	ctx := context.WithValue(context.Background(), sourceScanSnapshotContextKey{}, snapshot)
 	synchronizer := &ProductionSynchronizer{}
@@ -136,7 +136,7 @@ func BenchmarkSourceScanSnapshotLookup(b *testing.B) {
 	b.RunParallel(func(parallel *testing.PB) {
 		index := 0
 		for parallel.Next() {
-			if _, found, err := synchronizer.findSource(ctx, "root", paths[index%len(paths)], true); err != nil || !found {
+			if _, found, err := synchronizer.findSource(ctx, "root", paths[index%len(paths)]); err != nil || !found {
 				b.Fatal("snapshot lookup failed")
 			}
 			index++

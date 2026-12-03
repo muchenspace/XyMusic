@@ -112,7 +112,7 @@ internal class PlaybackMediaSessionCallback(
                     } ?: false
                 future.set(
                     SessionResult(
-                        if (success) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_INVALID_STATE,
+                        if (success) SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE,
                     ),
                 )
             } catch (failure: CancellationException) {

@@ -141,7 +141,6 @@ function snapshot(position: number) {
     currentIndex: 0,
     position,
     shuffled: false,
-    repeat: false,
     repeatMode: "off" as const,
     crossfadeSeconds: 0,
   };

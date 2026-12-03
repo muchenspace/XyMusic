@@ -42,7 +42,7 @@ const router = useRouter();
 const setup = useSetup();
 const ui = useUiStore();
 const current = ref(0);
-const reveal = reactive({ database: false, storage: false, admin: false });
+const reveal = reactive({ database: false, admin: false });
 const fieldErrors = ref<Record<string, string>>({});
 const actionError = ref("");
 const validation = reactive<Record<number, SetupValidationResult | undefined>>({});
@@ -95,7 +95,7 @@ const steps = computed(() => [
   { key: "http", label: "网络监听", icon: ServerCog },
   { key: "paths", label: "运行目录", icon: FolderOpen },
   { key: "database", label: "数据库", icon: Database },
-  { key: "storage", label: "对象存储", icon: HardDrive },
+  { key: "storage", label: "资产存储", icon: HardDrive },
   { key: "media", label: "媒体工具", icon: Wrench },
   { key: "source", label: "音乐音源", icon: Disc3 },
   { key: "admin", label: "管理员", icon: UserRoundCog },

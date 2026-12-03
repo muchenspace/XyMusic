@@ -48,22 +48,6 @@ func TestWritebackWorkerReplacesSourceWithoutPersistentBackup(t *testing.T) {
 	}
 }
 
-func TestWritebackWorkerRequiresVerifiedPathBeforeReplacingSource(t *testing.T) {
-	worker, store, sourcePath, original, paths := newWritebackWorkerFixture(t)
-	store.contextRecord.Source.SourcePathExact = false
-
-	worked, err := worker.RunNext(context.Background(), "worker-test")
-	if err != nil || !worked || writebackErrorCode(store.failErr) != "SOURCE_PATH_CHANGED" || store.commit != nil {
-		t.Fatalf("worked=%v err=%v writeback failure=%v commit=%v", worked, err, store.failErr, store.commit)
-	}
-	if content, err := os.ReadFile(sourcePath); err != nil || string(content) != string(original) {
-		t.Fatalf("source=%q err=%v, want the original audio", content, err)
-	}
-	if _, err := os.Stat(paths.Rollback); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("writeback staged a replacement for an unverified source: %v", err)
-	}
-}
-
 func TestWritebackWorkerRestoresOriginalWhenCommitFails(t *testing.T) {
 	worker, store, sourcePath, original, paths := newWritebackWorkerFixture(t)
 	store.commitErr = errors.New("database commit unavailable")
@@ -505,7 +489,7 @@ func newWritebackWorkerFixture(
 				Overrides: json.RawMessage(`{}`), Version: 1, CreatedAt: now, UpdatedAt: now,
 			},
 			Source: MetadataSourceRecord{
-				ID: job.SourceID, SourcePath: "song.flac", SourcePathExact: true, Status: "READY",
+				ID: job.SourceID, SourcePath: "song.flac", Status: "READY",
 				ChecksumSHA256: checksumBytes(original),
 			},
 			RootPath: root, RootMode: "READ_WRITE", Enabled: true,

@@ -31,7 +31,6 @@ type CreateUploadInput struct {
 }
 
 type CompleteUploadInput struct {
-	ObservedETag    OptionalString  `json:"observedEtag"`
 	CompletionFence CompletionFence `json:"-"`
 }
 

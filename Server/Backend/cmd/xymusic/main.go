@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -135,6 +136,7 @@ func runServer(
 		cors = httpserver.UnrestrictedCORSConfig()
 		allowedHosts = nil
 	}
+	httpserver.SetMode(environment == config.Production)
 
 	controlRuntime, err := app.NewControlRuntime(app.ControlRuntimeOptions{
 		RootDirectory: root, ConfigurationPath: configurationPath, Configured: configured,
@@ -189,6 +191,10 @@ func runServer(
 		address := net.JoinHostPort(spec.host, strconv.Itoa(spec.port))
 		listener, err := (&net.ListenConfig{}).Listen(ctx, spec.network, address)
 		if err != nil {
+			if spec.network == "tcp6" && spec.host == firstRunIPv6Host && len(networkListeners) > 0 && isIPv6Unavailable(err) {
+				logger.Warn("IPv6 listener unavailable; continuing with IPv4 listener only", "address", address, "error", err)
+				continue
+			}
 			for _, opened := range networkListeners {
 				_ = opened.Close()
 			}
@@ -248,6 +254,15 @@ func firstRunHTTPDefaults() (config.HTTP, httpserver.CORSConfig, []string) {
 		Host:     firstRunIPv4Host,
 		Port:     firstRunListenerPort,
 	}, httpserver.UnrestrictedCORSConfig(), nil
+}
+
+func isIPv6Unavailable(err error) bool {
+	if errors.Is(err, syscall.EAFNOSUPPORT) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "address family not supported") ||
+		strings.Contains(lower, "protocol not supported")
 }
 
 func defaultRootDirectory() (string, error) {

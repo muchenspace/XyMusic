@@ -253,79 +253,108 @@ internal class PlaybackPersistenceController(
         val currentPosition =
             player.currentMediaItem?.globalPlaybackPositionMs(player.currentPosition) ?: 0
         val queue = List(player.mediaItemCount, player::getMediaItemAt)
-        val persisted = persistedMediaItems
-        if (persisted != null && queue.size == persisted.size && queue.indices.all { queue[it] === persisted[it] }) {
-            if (queue.isEmpty()) return
-            val itemId = currentQueueItemId ?: queue.first().mediaId
-            val positionMs = if (currentQueueItemId != null) currentPosition else 0L
-            if (queueStore.setCurrent(target.ownerUserId, itemId, positionMs) is PlayerResult.Success) {
-                if (isCurrentPersistenceTarget(target)) checkpoint?.let { eventSink.record(target.ownerUserId, it) }
-                return
-            }
-            if (!isCurrentPersistenceTarget(target)) return
+        if (tryPersistExistingOrder(target, queue, currentQueueItemId, currentPosition, checkpoint)) {
+            return
         }
-        // Player access is main-thread only, but parsing media ids, titles and artist
-        // lists for a long queue is not. Snapshot the items and resolve the enqueue
-        // timestamps here (the map is main-thread owned), then map them on the IO
-        // dispatcher so a timeline change cannot drop frames.
-        val now = clock.millis()
-        val mediaItems =
-            queue.filter { mediaItem -> mediaItem.mediaId.isNotBlank() }
-                .map { mediaItem ->
-                    mediaItem to enqueuedAtByQueueItemId.getOrPut(mediaItem.mediaId) { now }
-                }
+        val stampedQueue = stampQueueMediaItems(queue)
         var items =
             withContext(ioDispatcher) {
-                buildList {
-                    mediaItems.forEach { (mediaItem, enqueuedAtEpochMillis) ->
-                        val trackId =
-                            runCatching {
-                                PlaybackMediaUri.trackId(requireNotNull(mediaItem.localConfiguration).uri)
-                            }.getOrNull() ?: return@forEach
-                        add(
-                            StoredPlaybackQueueItem(
-                                queueItemId = mediaItem.mediaId,
-                                position = size,
-                                trackId = trackId,
-                                resumePositionMs =
-                                if (mediaItem.mediaId == currentQueueItemId) {
-                                    currentPosition
-                                } else {
-                                    0
-                                },
-                                isCurrent = mediaItem.mediaId == currentQueueItemId,
-                                enqueuedAtEpochMillis = enqueuedAtEpochMillis,
-                                title =
-                                mediaItem.mediaMetadata.title
-                                    ?.toString()
-                                    .orEmpty()
-                                    .ifBlank { trackId },
-                                artistNames =
-                                mediaItem.mediaMetadata.extras
-                                    ?.getStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS)
-                                    .orEmpty(),
-                                albumTitle = mediaItem.mediaMetadata.albumTitle?.toString(),
-                                artworkUrl = mediaItem.mediaMetadata.artworkUri?.toString(),
-                                artworkCacheKey =
-                                mediaItem.mediaMetadata.extras
-                                    ?.getString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY),
-                                durationMs = mediaItem.playbackMetadataDurationMs(),
-                            ),
-                        )
-                    }
-                }
+                buildStoredQueueItems(stampedQueue, currentQueueItemId, currentPosition)
             }
-        if (items.isNotEmpty() && items.none(StoredPlaybackQueueItem::isCurrent)) {
-            items =
-                items.mapIndexed { index, item ->
-                    if (index == 0) item.copy(isCurrent = true, resumePositionMs = 0) else item
-                }
-        }
+        items = ensureCurrentQueueItem(items)
         if (!isCurrentPersistenceTarget(target)) return
-        if (queueStore.replace(target.ownerUserId, items) is PlayerResult.Success && isCurrentPersistenceTarget(target)) {
+        if (
+            queueStore.replace(target.ownerUserId, items) is PlayerResult.Success &&
+            isCurrentPersistenceTarget(target)
+        ) {
             persistedMediaItems = queue.takeIf { it.size == items.size }
             enqueuedAtByQueueItemId.keys.retainAll(items.mapTo(HashSet()) { it.queueItemId })
             checkpoint?.let { eventSink.record(target.ownerUserId, it) }
+        }
+    }
+
+    private suspend fun tryPersistExistingOrder(
+        target: PersistenceTarget,
+        queue: List<MediaItem>,
+        currentQueueItemId: String?,
+        currentPosition: Long,
+        checkpoint: PlaybackCheckpoint?,
+    ): Boolean {
+        val persisted = persistedMediaItems ?: return false
+        val sameReferences =
+            queue.size == persisted.size &&
+                queue.indices.all { index -> queue[index] === persisted[index] }
+        if (!sameReferences) return false
+        if (queue.isEmpty()) return true
+        val itemId = currentQueueItemId ?: queue.first().mediaId
+        val positionMs = if (currentQueueItemId != null) currentPosition else 0L
+        if (queueStore.setCurrent(target.ownerUserId, itemId, positionMs) is PlayerResult.Success) {
+            if (isCurrentPersistenceTarget(target)) checkpoint?.let { eventSink.record(target.ownerUserId, it) }
+            return true
+        }
+        return !isCurrentPersistenceTarget(target)
+    }
+
+    private fun stampQueueMediaItems(queue: List<MediaItem>): List<Pair<MediaItem, Long>> {
+        val now = clock.millis()
+        return queue
+            .filter { mediaItem -> mediaItem.mediaId.isNotBlank() }
+            .map { mediaItem ->
+                mediaItem to enqueuedAtByQueueItemId.getOrPut(mediaItem.mediaId) { now }
+            }
+    }
+
+    private fun buildStoredQueueItems(
+        mediaItems: List<Pair<MediaItem, Long>>,
+        currentQueueItemId: String?,
+        currentPosition: Long,
+    ): List<StoredPlaybackQueueItem> = buildList {
+        mediaItems.forEach { (mediaItem, enqueuedAtEpochMillis) ->
+            toStoredQueueItem(
+                mediaItem = mediaItem,
+                position = size,
+                currentQueueItemId = currentQueueItemId,
+                currentPosition = currentPosition,
+                enqueuedAtEpochMillis = enqueuedAtEpochMillis,
+            )?.let(::add)
+        }
+    }
+
+    private fun toStoredQueueItem(
+        mediaItem: MediaItem,
+        position: Int,
+        currentQueueItemId: String?,
+        currentPosition: Long,
+        enqueuedAtEpochMillis: Long,
+    ): StoredPlaybackQueueItem? {
+        val trackId =
+            runCatching {
+                PlaybackMediaUri.trackId(requireNotNull(mediaItem.localConfiguration).uri)
+            }.getOrNull() ?: return null
+        val isCurrent = mediaItem.mediaId == currentQueueItemId
+        return StoredPlaybackQueueItem(
+            queueItemId = mediaItem.mediaId,
+            position = position,
+            trackId = trackId,
+            resumePositionMs = if (isCurrent) currentPosition else 0L,
+            isCurrent = isCurrent,
+            enqueuedAtEpochMillis = enqueuedAtEpochMillis,
+            title = mediaItem.mediaMetadata.title?.toString().orEmpty().ifBlank { trackId },
+            artistNames = mediaItem.mediaMetadata.extras
+                ?.getStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS)
+                .orEmpty(),
+            albumTitle = mediaItem.mediaMetadata.albumTitle?.toString(),
+            artworkUrl = mediaItem.mediaMetadata.artworkUri?.toString(),
+            artworkCacheKey = mediaItem.mediaMetadata.extras
+                ?.getString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY),
+            durationMs = mediaItem.playbackMetadataDurationMs(),
+        )
+    }
+
+    private fun ensureCurrentQueueItem(items: List<StoredPlaybackQueueItem>): List<StoredPlaybackQueueItem> {
+        if (items.isEmpty() || items.any(StoredPlaybackQueueItem::isCurrent)) return items
+        return items.mapIndexed { index, item ->
+            if (index == 0) item.copy(isCurrent = true, resumePositionMs = 0) else item
         }
     }
 
@@ -408,6 +437,7 @@ internal class PlaybackPersistenceController(
                 }
             }
 
+            @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,

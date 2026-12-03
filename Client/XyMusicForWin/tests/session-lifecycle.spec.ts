@@ -25,7 +25,6 @@ describe("session workspace restoration", () => {
       currentIndex: 0,
       position: 42,
       shuffled: false,
-      repeat: false,
       repeatMode: "off" as const,
       crossfadeSeconds: 0,
       savedAt: "2026-07-17T00:00:00.000Z",

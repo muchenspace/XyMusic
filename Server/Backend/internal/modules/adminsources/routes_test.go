@@ -40,7 +40,7 @@ func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
 		{http.MethodPost, "/api/v1/admin/sources", `{"name":"Music","path":"music","mode":"READ_ONLY","enabled":true,"scanOnStartup":false,"scanIntervalMinutes":5e0,"includePatterns":[],"excludePatterns":[],"ignored":true}`, http.StatusCreated},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID, "", http.StatusOK},
 		{http.MethodPatch, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":1.0,"name":"Updated","ignored":true}`, http.StatusOK},
-		{http.MethodDelete, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":1e0,"archiveCatalog":false,"ignored":true}`, http.StatusOK},
+		{http.MethodDelete, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":1e0,"ignored":true}`, http.StatusOK},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/files?page=0&page=1&pageSize=25&status=READY&unknown=x", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/processing", "", http.StatusOK},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/scans?page=1&pageSize=25", "", http.StatusOK},
@@ -139,7 +139,7 @@ func TestRouteValidationPrecedesAuthenticationAndKeepsTypeBoxBounds(t *testing.T
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/files?status=INVALID", ""},
 		{http.MethodPost, "/api/v1/admin/sources", `{"name":"Music","path":"music","mode":"BAD","enabled":true,"scanOnStartup":false,"includePatterns":[],"excludePatterns":[]}`},
 		{http.MethodPatch, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":0}`},
-		{http.MethodDelete, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":1}`},
+		{http.MethodDelete, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":0}`},
 	}
 	for _, item := range requests {
 		request := httptest.NewRequest(item.method, item.path, strings.NewReader(item.body))

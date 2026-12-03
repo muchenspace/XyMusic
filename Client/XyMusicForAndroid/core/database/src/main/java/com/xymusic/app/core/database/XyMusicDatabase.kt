@@ -71,6 +71,6 @@ abstract class XyMusicDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "xymusic.db"
-        const val VERSION = 9
+        const val VERSION = 1
     }
 }

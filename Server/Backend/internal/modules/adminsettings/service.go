@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -448,9 +447,3 @@ func elapsedMilliseconds(value time.Duration) int64 {
 	}
 	return value.Milliseconds()
 }
-
-var (
-	credentialPattern = regexp.MustCompile(`(?i)((?:postgres|postgresql)://[^:\s/]+:)[^@\s/]+@`)
-	secretPattern     = regexp.MustCompile(`(?i)\b(password|secret(?:Access)?Key|authorization)\s*[=:]\s*[^,;\s]+`)
-	tokenPattern      = regexp.MustCompile(`\b[A-Za-z0-9_-]{64,}\b`)
-)

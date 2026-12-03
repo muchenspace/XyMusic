@@ -57,9 +57,6 @@ export interface TrackMutationTarget {
   expectedVersion: number;
 }
 
-/** @deprecated Kept as an alias of {@link TrackMutationTarget}; both describe the same optimistic-lock target. */
-export type TrackMetadataUpdateTarget = TrackMutationTarget;
-
 export interface BatchRestoreTrackItem {
   trackId: string;
   status: "READY";
@@ -293,7 +290,7 @@ export function validateLyricsTiming(lyrics: MetadataLyrics | null | undefined):
   }
 }
 
-export function toMetadataUpdateTargets(tracks: readonly TrackSummary[]): TrackMetadataUpdateTarget[] {
+export function toMetadataUpdateTargets(tracks: readonly TrackSummary[]): TrackMutationTarget[] {
   if (tracks.length > MAX_BATCH_METADATA_UPDATES) {
     throw new Error(`一次最多批量修改 ${MAX_BATCH_METADATA_UPDATES} 首曲目`);
   }

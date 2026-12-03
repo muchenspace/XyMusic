@@ -65,24 +65,34 @@ func runWorkerProcess(
 			waitingLogged = false
 			candidateFingerprint := workerstatus.ConfigurationFingerprint(candidate)
 			if runtime == nil || candidateFingerprint != fingerprint {
-				replacement, buildErr := buildWorkerRuntime(ctx, candidate, root, logger)
-				if buildErr != nil {
+				if _, resolveErr := config.ResolveRuntime(candidate, root); resolveErr != nil {
 					if runtime == nil {
+						logger.Error("worker runtime configuration invalid", "error", resolveErr)
+						_ = writeWorkerDocument(ctx, statusPath, "CONFIGURATION_ERROR", "")
+						return 1
+					}
+					logger.Warn("worker runtime candidate rejected", "error", resolveErr)
+				} else {
+					reloaded := runtime != nil
+					if runtime != nil {
+						_ = writeWorkerDocument(ctx, statusPath, "STOPPING", fingerprint)
+						closeContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+						if closeErr := runtime.CloseContext(closeContext); closeErr != nil {
+							logger.Error("previous worker runtime close failed", "error", closeErr)
+						}
+						cancel()
+						runtime = nil
+						fingerprint = ""
+					}
+					replacement, buildErr := buildWorkerRuntime(ctx, candidate, root, logger)
+					if buildErr != nil {
 						logger.Error("worker runtime initialization failed", "error", buildErr)
 						_ = writeWorkerDocument(ctx, statusPath, "CONFIGURATION_ERROR", "")
 						return 1
 					}
-					logger.Warn("worker runtime candidate rejected", "error", buildErr)
-				} else {
-					previous := runtime
 					runtime = replacement
 					fingerprint = candidateFingerprint
-					if previous != nil {
-						closeContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-						if closeErr := previous.CloseContext(closeContext); closeErr != nil {
-							logger.Error("previous worker runtime close failed", "error", closeErr)
-						}
-						cancel()
+					if reloaded {
 						logger.Info("worker configuration reloaded", "fingerprint", fingerprint[:12])
 					} else {
 						logger.Info("worker started", "fingerprint", fingerprint[:12])

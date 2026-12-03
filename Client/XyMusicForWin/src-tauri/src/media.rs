@@ -128,6 +128,7 @@ mod platform {
 
         pub fn update_metadata(&self, metadata: DesktopMediaMetadata) -> Result<(), String> {
             let updater = self.controls.DisplayUpdater().map_err(win_error)?;
+            updater.ClearAll().map_err(win_error)?;
             updater
                 .SetType(MediaPlaybackType::Music)
                 .map_err(win_error)?;

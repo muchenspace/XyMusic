@@ -1,7 +1,8 @@
 import type { PlayerPreferences, PlayerPreferencesSnapshot } from "../../application/ports/PlayerPreferences";
+import { safeLocalStorage } from "../storage/webStorage";
 
 export class LocalPlayerPreferences implements PlayerPreferences {
-  constructor(private readonly storage: Pick<Storage, "getItem" | "setItem"> = localStorage) {}
+  constructor(private readonly storage: Pick<Storage, "getItem" | "setItem"> = safeLocalStorage()) {}
 
   read(): PlayerPreferencesSnapshot {
     const volume = this.get(VOLUME_KEY);

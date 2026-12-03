@@ -52,7 +52,6 @@ describe("optional browser storage resilience", () => {
           currentIndex: -1,
           position: 0,
           shuffled: false,
-          repeat: false,
           repeatMode: "off",
           crossfadeSeconds: 0,
           savedAt: new Date(0).toISOString(),
@@ -87,7 +86,6 @@ describe("optional browser storage resilience", () => {
       currentIndex: 0,
       position: 24,
       shuffled: false,
-      repeat: false,
       repeatMode: "off" as const,
       crossfadeSeconds: 0,
       savedAt,
@@ -115,7 +113,7 @@ describe("optional browser storage resilience", () => {
     expect(localStorage.getItem("xymusic.desktop.playback-state.checkpoint.v2")).toBeNull();
   });
 
-  it("clears legacy ownerKey snapshots only when the owner matches", () => {
+  it("ignores legacy non-v3 playback snapshots on clean installs", () => {
     const repository = new LocalPlaybackStateRepository();
     localStorage.setItem("xymusic.desktop.playback-state.snapshot.v2", JSON.stringify({
       ownerKey: "legacy-owner",
@@ -125,12 +123,54 @@ describe("optional browser storage resilience", () => {
       savedAt: "2026-08-01T00:00:00.000Z",
     }));
 
-    repository.clear("other-owner");
-    expect(repository.read("legacy-owner")?.position).toBe(15);
-
-    repository.clear("legacy-owner");
     expect(repository.read("legacy-owner")).toBeNull();
-    expect(localStorage.getItem("xymusic.desktop.playback-state.snapshot.v2")).toBeNull();
+  });
+
+  it("stores only compact auth secrets in credential storage and caches display profile separately", async () => {
+    const secretStorage = new MemoryStorage();
+    const profileStorage = new MemoryStorage();
+    const store = new SessionCredentialStore(secretStorage, profileStorage);
+
+    await store.write({
+      serverUrl: "https://music.example.com",
+      refreshToken: "refresh-token",
+      refreshIdempotencyKey: "refresh-key-1234",
+      user: {
+        id: "user-1",
+        username: "listener",
+        displayName: "Long Display Name",
+        bio: "x".repeat(4000),
+        avatarUrl: "https://music.example.com/api/v1/assets/avatar",
+        role: "USER",
+        version: 2,
+      },
+    });
+
+    const rawSecret = JSON.parse(secretStorage.values["xymusic.desktop.credential.v2"] ?? "{}") as Record<string, unknown>;
+    expect(rawSecret).toEqual({
+      serverUrl: "https://music.example.com",
+      userId: "user-1",
+      refreshToken: "refresh-token",
+      refreshIdempotencyKey: "refresh-key-1234",
+    });
+    expect(rawSecret.bio).toBeUndefined();
+
+    await expect(store.read()).resolves.toMatchObject({
+      serverUrl: "https://music.example.com",
+      refreshToken: "refresh-token",
+      user: { id: "user-1", displayName: "Long Display Name", bio: "x".repeat(4000), version: 2 },
+    });
+
+    profileStorage.removeItem("xymusic.desktop.profile-cache.v1");
+    await expect(store.read()).resolves.toMatchObject({
+      serverUrl: "https://music.example.com",
+      refreshToken: "refresh-token",
+      user: { id: "user-1", version: 1 },
+    });
+
+    await store.delete();
+    expect(secretStorage.values["xymusic.desktop.credential.v2"]).toBeUndefined();
+    expect(profileStorage.values["xymusic.desktop.profile-cache.v1"]).toBeUndefined();
   });
 });
 

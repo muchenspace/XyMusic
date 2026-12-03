@@ -30,6 +30,7 @@ export class ApiClient {
 
   get storedSession(): StoredSession | null { return this.sessions.storedSession; }
   get sessionSignal(): AbortSignal { return this.sessions.generationSignal; }
+  serverTimeIsoString(): string { return this.transport.serverTimeIsoString(); }
 
   restoreSession(): Promise<StoredSession | null> { return this.sessions.restore(); }
   setSession(session: StoredSession | null): Promise<void> { return this.sessions.set(session); }

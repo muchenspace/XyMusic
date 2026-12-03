@@ -101,102 +101,64 @@ describe("desktop authentication API contract", () => {
     expect(credentials.value?.refreshToken).toBe("renewed-refresh");
   });
 
-  it("reserves, uploads, and completes an avatar with its required signed headers", async () => {
+  it("authenticates a server-local avatar upload and completes with an empty object payload", async () => {
     const credentials = new MemoryCredentialStore();
     const api = new ApiClient({ credentialStore: credentials as SessionCredentialStore });
     await api.setSession(storedSession());
     const requestSpy = vi.spyOn(api, "request");
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({
-        id: "upload/1",
-        method: "PUT",
-        uploadUrl: "/api/v1/oss/c3RvcmFnZS5leGFtcGxl/upload?X-Amz-Signature=avatar",
-        requiredHeaders: { "Content-Type": "image/png", "Content-Length": "3", "X-Upload-Token": "token" },
-      }))
-      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { ETag: "etag-1" } }))
-      .mockResolvedValueOnce(jsonResponse(currentUser({
-        avatar: { url: "/api/v1/oss/c3RvcmFnZS5leGFtcGxl/avatar?X-Amz-Signature=image" },
-        version: 2,
-      })));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const avatar = { name: "avatar.png", mediaType: "image/png", bytes: new Uint8Array([1, 2, 3]) };
-
-    await expect(new HttpSessionRepository(api).uploadAvatar(avatar))
-      .resolves.toMatchObject({
-        user: {
-          avatarUrl: "https://music.example.com/api/v1/oss/c3RvcmFnZS5leGFtcGxl/avatar?X-Amz-Signature=image",
-          version: 2,
-        },
-      });
-
-    const [reserve, upload, complete] = fetchMock.mock.calls.map(requestCall);
-    expect(reserve.url).toBe("https://music.example.com/api/v1/users/me/avatar/uploads");
-    expect(reserve.init.method).toBe("POST");
-    expect(new Headers(reserve.init.headers).get("Idempotency-Key")).toBeTruthy();
-    expect(JSON.parse(String(reserve.init.body))).toMatchObject({
-      fileName: "avatar.png",
-      contentType: "image/png",
-      sizeBytes: 3,
-    });
-    expect(upload.url).toBe("https://music.example.com/api/v1/oss/c3RvcmFnZS5leGFtcGxl/upload?X-Amz-Signature=avatar");
-    expect(upload.init.method).toBe("PUT");
-    expect(upload.init.body).toBe(avatar.bytes);
-    expect(new Headers(upload.init.headers).get("Content-Length")).toBe("3");
-    expect(new Headers(upload.init.headers).get("X-Upload-Token")).toBe("token");
-    expect(complete.url).toBe("https://music.example.com/api/v1/users/me/avatar/uploads/upload%2F1/complete");
-    expect(JSON.parse(String(complete.init.body))).toEqual({ observedEtag: "etag-1" });
-    const completeRequest = requestSpy.mock.calls.find(([path]) => String(path).endsWith("/complete"));
-    expect(completeRequest?.[1]).toMatchObject({ timeoutMs: 75_000 });
-    expect(credentials.value?.user.avatarUrl)
-      .toBe("https://music.example.com/api/v1/oss/c3RvcmFnZS5leGFtcGxl/avatar?X-Amz-Signature=image");
-  });
-
-  it("authenticates a server-local avatar upload and accepts an empty response", async () => {
-    const credentials = new MemoryCredentialStore();
-    const api = new ApiClient({ credentialStore: credentials as SessionCredentialStore });
-    await api.setSession(storedSession());
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse({
         id: "upload-local",
         method: "PUT",
         uploadUrl: "/api/v1/users/me/avatar/uploads/01234567-89ab-cdef-0123-456789abcdef",
-        requiredHeaders: { "Content-Type": "image/png" },
+        requiredHeaders: { "Content-Type": "image/png", "Content-Length": "3" },
       }))
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
-      .mockResolvedValueOnce(jsonResponse(currentUser({ version: 2 })));
+      .mockResolvedValueOnce(jsonResponse(currentUser({
+        avatar: { url: "/api/v1/assets/avatar-1" },
+        version: 2,
+      })));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(new HttpSessionRepository(api).uploadAvatar({
       name: "avatar.png",
       mediaType: "image/png",
       bytes: new Uint8Array([1, 2, 3]),
-    })).resolves.toMatchObject({ user: { version: 2 } });
+    })).resolves.toMatchObject({
+      user: {
+        avatarUrl: "https://music.example.com/api/v1/assets/avatar-1",
+        version: 2,
+      },
+    });
 
     const [, upload, complete] = fetchMock.mock.calls.map(requestCall);
     expect(upload.url).toBe("https://music.example.com/api/v1/users/me/avatar/uploads/01234567-89ab-cdef-0123-456789abcdef");
     expect(new Headers(upload.init.headers).get("Authorization")).toBe("Bearer access-token");
+    expect(new Headers(upload.init.headers).get("Content-Length")).toBe("3");
     expect(complete.url).toContain("/api/v1/users/me/avatar/uploads/upload-local/complete");
+    expect(JSON.parse(String(complete.init.body))).toEqual({});
+    const completeRequest = requestSpy.mock.calls.find(([path]) => String(path).endsWith("/complete"));
+    expect(completeRequest?.[1]).toMatchObject({ timeoutMs: 75_000 });
+    expect(credentials.value?.user.avatarUrl).toBe("https://music.example.com/api/v1/assets/avatar-1");
   });
 
-  it("rejects an unexpectedly large storage response before completing an avatar upload", async () => {
+  it("rejects cross-origin avatar upload URLs", async () => {
     const credentials = new MemoryCredentialStore();
     const api = new ApiClient({ credentialStore: credentials as SessionCredentialStore });
     await api.setSession(storedSession());
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({
-        id: "upload-oversize",
+        id: "upload-off-origin",
         method: "PUT",
-        uploadUrl: "https://storage.example/upload",
+        uploadUrl: "https://other.example/upload",
         requiredHeaders: { "Content-Type": "image/png" },
-      }))
-      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { "Content-Length": "65537" } }));
+      }));
     vi.stubGlobal("fetch", fetchMock);
     const avatar = { name: "avatar.png", mediaType: "image/png", bytes: new Uint8Array([1]) };
 
     await expect(new HttpSessionRepository(api).uploadAvatar(avatar))
-      .rejects.toMatchObject({ code: "UPLOAD_RESPONSE_TOO_LARGE" });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+      .rejects.toMatchObject({ code: "INVALID_REQUEST_URL" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

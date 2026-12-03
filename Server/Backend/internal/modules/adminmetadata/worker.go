@@ -246,12 +246,9 @@ func (worker *WritebackWorker) process(
 	if err := assertWritebackTrackActive(contextRecord); err != nil {
 		return err
 	}
-	if !contextRecord.Source.SourcePathExact {
-		return NewWritebackError("SOURCE_PATH_CHANGED", "Rescan the music source to verify its file path before Tag writeback")
-	}
 	if err := assertWritableSource(
 		contextRecord.RootMode, contextRecord.Enabled, contextRecord.ScanRunning,
-		contextRecord.Source.Status, contextRecord.Source.SourcePathExact,
+		contextRecord.Source.Status,
 	); err != nil {
 		return err
 	}
@@ -429,10 +426,7 @@ func (worker *WritebackWorker) process(
 	if locked.Job.CancelRequested {
 		return NewWritebackError("WRITEBACK_CANCELLED", "Metadata writeback was cancelled")
 	}
-	if !locked.Source.SourcePathExact {
-		return NewWritebackError("SOURCE_PATH_CHANGED", "Rescan the music source to verify its file path before Tag writeback")
-	}
-	if err := assertWritableSource(locked.RootMode, locked.Enabled, locked.ScanRunning, locked.Source.Status, locked.Source.SourcePathExact); err != nil {
+	if err := assertWritableSource(locked.RootMode, locked.Enabled, locked.ScanRunning, locked.Source.Status); err != nil {
 		return err
 	}
 	if err := assertWritebackPathSnapshot(locked); err != nil {

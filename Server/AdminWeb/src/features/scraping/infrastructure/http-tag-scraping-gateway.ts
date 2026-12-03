@@ -29,11 +29,7 @@ export class HttpTagScrapingGateway implements TagScrapingGateway {
     try {
       return await apiRequest<TagScrapingBatch>(`${ROOT}/batches`, { method: "POST", body: input });
     } catch (error) {
-      if (error instanceof ApiError && (
-        error.problem.code === "SCRAPING_NOT_NEEDED" ||
-        // Compatibility with servers that predate the dedicated code.
-        (error.problem.code === "VALIDATION_ERROR" && error.problem.detail?.includes("无需刮削"))
-      )) {
+      if (error instanceof ApiError && error.problem.code === "SCRAPING_NOT_NEEDED") {
         throw new NoScrapingNeededError();
       }
       throw error;

@@ -11,11 +11,8 @@ func TestMigrationsCanBeRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 7 {
-		t.Fatalf("expected baseline plus six migrations, got %d", len(migrations))
-	}
-	if migrations[6].Tag != "0006_exact_source_paths" {
-		t.Fatalf("unexpected source path migration: %#v", migrations[6])
+	if len(migrations) != 1 {
+		t.Fatalf("expected single baseline migration, got %d", len(migrations))
 	}
 	if migrations[0].Tag != "0000_initial" {
 		t.Fatalf("unexpected migration tag: %s", migrations[0].Tag)
@@ -32,6 +29,21 @@ func TestMigrationsCanBeRead(t *testing.T) {
 		"CREATE TABLE TRACKS",
 		"SOURCE_ASSET_ID",
 		"ARCHIVED_MANUALLY",
+		"CREATE TABLE DISMISSED_DEFAULT_LIBRARY_ROOTS",
+		"CONFIRM_EMPTY_CLEANUP",
+		"RANDOM_SAMPLE_SLOT",
+		"TRACKS_PLAYABLE_RANDOM_SLOT_INDEX",
+		"ALBUMS_RANDOM_SLOT_INDEX",
+		"PLAYLIST_TRACKS_PLAYLIST_ADDED_INDEX",
+		"TRACKS_ADMIN_ACTIVE_UPDATED_AT_ID_INDEX",
+		"LOCAL_MUSIC_SOURCES_SOURCE_ASSET_INDEX",
+		"LYRICS_ASSET_ID_INDEX",
+		"MEDIA_UPLOADS_ASSET_ID_INDEX",
+		"ARTISTS_ARTWORK_ASSET_ID_INDEX",
+		"ALBUMS_COVER_ASSET_ID_INDEX",
+		"PLAYLISTS_COVER_ASSET_ID_INDEX",
+		"USER_PROFILES_AVATAR_ASSET_ID_INDEX",
+		"CHECK (TOTAL >= 1)",
 		"CREATE TABLE LOCAL_MUSIC_SOURCES",
 		"CREATE TABLE LOCAL_MUSIC_SOURCE_TRACKS",
 		"CREATE TABLE MEDIA_UPLOADS",
@@ -47,42 +59,11 @@ func TestMigrationsCanBeRead(t *testing.T) {
 		"OBJECT_CLEANUP_JOBS",
 		"OBJECT_KEY",
 		"AUDIO_VARIANT",
+		"SOURCE_PATH_EXACT",
+		"LOCAL_MUSIC_SOURCE_TRACKS_SOURCE_TRACK_INDEX",
 	} {
 		if strings.Contains(sql, forbidden) {
 			t.Fatalf("baseline migration contains forbidden legacy element %q", forbidden)
-		}
-	}
-	if migrations[1].Tag != "0001_remove_tag_scraping_batch_limit" {
-		t.Fatalf("unexpected tag scraping batch migration: %#v", migrations[1])
-	}
-	batchSQL := strings.ToUpper(strings.Join(migrations[1].SQL, "\n"))
-	if !strings.Contains(batchSQL, "DROP CONSTRAINT IF EXISTS TAG_SCRAPING_JOBS_TOTAL_CHECK") ||
-		!strings.Contains(batchSQL, "CHECK (TOTAL >= 1)") {
-		t.Fatalf("tag scraping batch migration does not remove the upper bound: %s", batchSQL)
-	}
-	if migrations[2].Tag != "0002_dismissed_default_library_roots" {
-		t.Fatalf("unexpected dismissed default library roots migration: %#v", migrations[2])
-	}
-	dismissedSQL := strings.ToUpper(strings.Join(migrations[2].SQL, "\n"))
-	if !strings.Contains(dismissedSQL, "CREATE TABLE DISMISSED_DEFAULT_LIBRARY_ROOTS") ||
-		!strings.Contains(dismissedSQL, "NORMALIZED_PATH") {
-		t.Fatalf("dismissed default library roots migration missing table definition: %s", dismissedSQL)
-	}
-	if migrations[3].Tag != "0003_asset_reference_indexes" {
-		t.Fatalf("unexpected asset reference indexes migration: %#v", migrations[3])
-	}
-	assetIndexesSQL := strings.ToUpper(strings.Join(migrations[3].SQL, "\n"))
-	for _, expectedIndex := range []string{
-		"LOCAL_MUSIC_SOURCES_SOURCE_ASSET_INDEX",
-		"LYRICS_ASSET_ID_INDEX",
-		"MEDIA_UPLOADS_ASSET_ID_INDEX",
-		"ARTISTS_ARTWORK_ASSET_ID_INDEX",
-		"ALBUMS_COVER_ASSET_ID_INDEX",
-		"PLAYLISTS_COVER_ASSET_ID_INDEX",
-		"USER_PROFILES_AVATAR_ASSET_ID_INDEX",
-	} {
-		if !strings.Contains(assetIndexesSQL, expectedIndex) {
-			t.Fatalf("asset reference indexes migration missing %s: %s", expectedIndex, assetIndexesSQL)
 		}
 	}
 }

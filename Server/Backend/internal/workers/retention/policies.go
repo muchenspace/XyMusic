@@ -57,6 +57,18 @@ func apply(ctx context.Context, executor Executor, now time.Time) (Counts, error
 	if err != nil {
 		return counts, policyError("permanent track deletion batches", err)
 	}
+	counts.TagScrapingJobs, err = drain(
+		ctx, executor, tagScrapingJobsStatement, cutoffs.OperationalJobs,
+	)
+	if err != nil {
+		return counts, policyError("tag scraping jobs", err)
+	}
+	counts.ArtistArtworkScrapingJobs, err = drain(
+		ctx, executor, artistArtworkScrapingJobsStatement, cutoffs.OperationalJobs,
+	)
+	if err != nil {
+		return counts, policyError("artist artwork scraping jobs", err)
+	}
 	return counts, nil
 }
 
@@ -225,6 +237,32 @@ WITH candidates AS (
   LIMIT 500
 )
 DELETE FROM track_delete_batches target
+USING candidates
+WHERE target.id = candidates.id
+RETURNING target.id`
+
+const tagScrapingJobsStatement = `
+WITH candidates AS (
+  SELECT id FROM tag_scraping_jobs
+  WHERE status IN ('COMPLETED', 'FAILED', 'CANCELLED')
+    AND completed_at IS NOT NULL AND completed_at <= $1::timestamptz
+  ORDER BY completed_at, id
+  LIMIT 500
+)
+DELETE FROM tag_scraping_jobs target
+USING candidates
+WHERE target.id = candidates.id
+RETURNING target.id`
+
+const artistArtworkScrapingJobsStatement = `
+WITH candidates AS (
+  SELECT id FROM artist_artwork_scraping_jobs
+  WHERE status IN ('COMPLETED', 'FAILED', 'CANCELLED')
+    AND completed_at IS NOT NULL AND completed_at <= $1::timestamptz
+  ORDER BY completed_at, id
+  LIMIT 500
+)
+DELETE FROM artist_artwork_scraping_jobs target
 USING candidates
 WHERE target.id = candidates.id
 RETURNING target.id`

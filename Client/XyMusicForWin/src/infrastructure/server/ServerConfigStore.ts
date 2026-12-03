@@ -1,7 +1,8 @@
 import type { ServerConfig, ServerProtocol } from "../../application/ports/SessionRepository";
+import { safeLocalStorage } from "../storage/webStorage";
 
 export class ServerConfigStore {
-  constructor(private readonly storage: Pick<Storage, "getItem" | "setItem"> = localStorage) {}
+  constructor(private readonly storage: Pick<Storage, "getItem" | "setItem"> = safeLocalStorage()) {}
 
   read(): ServerConfig {
     try {

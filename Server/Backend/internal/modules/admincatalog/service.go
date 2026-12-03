@@ -734,7 +734,7 @@ func (service *Service) presentTracks(ctx context.Context, records []TrackRecord
 			eligibility := tagwriteback.Evaluate(tagwriteback.SourceContext{
 				HasSource: true, TrackStatus: string(record.Status), RootMode: rootMode,
 				RootEnabled: rootEnabled, ScanActive: record.Source.ScanActive, SourceStatus: record.Source.Status,
-				SourcePathExact: record.Source.PathExact, SourcePath: record.Source.RelativePath, MappingCount: record.Source.MappingCount,
+				SourcePath: record.Source.RelativePath, MappingCount: record.Source.MappingCount,
 			})
 			source = &SourceDTO{
 				ID: record.Source.ID, RootID: record.Source.RootID, RootName: record.Source.RootName,

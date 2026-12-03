@@ -78,14 +78,26 @@ class PlaybackPersistenceControllerTest {
 
         player.mediaItems.reverse()
         repeat(2) {
-            player.listeners.forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) }
+            player.listeners.forEach { listener ->
+                listener.onTimelineChanged(
+                    Timeline.EMPTY,
+                    Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED,
+                )
+            }
         }
         advanceUntilIdle()
         assertThat(store.replaceCount).isEqualTo(1)
-        assertThat(store.items.map(StoredPlaybackQueueItem::queueItemId)).containsExactly("queue-2", "queue-1").inOrder()
+        assertThat(
+            store.items.map(StoredPlaybackQueueItem::queueItemId),
+        ).containsExactly("queue-2", "queue-1").inOrder()
         assertThat(store.items.single(StoredPlaybackQueueItem::isCurrent).queueItemId).isEqualTo("queue-2")
 
-        player.listeners.forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) }
+        player.listeners.forEach { listener ->
+            listener.onTimelineChanged(
+                Timeline.EMPTY,
+                Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED,
+            )
+        }
         advanceUntilIdle()
         assertThat(store.replaceCount).isEqualTo(1)
     }

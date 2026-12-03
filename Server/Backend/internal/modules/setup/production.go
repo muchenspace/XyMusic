@@ -202,7 +202,9 @@ func (connection *productionInstallationDatabase) tableHasRows(ctx context.Conte
 
 func (connection *productionInstallationDatabase) Reset(ctx context.Context) error {
 	const statement = `truncate table
+		artist_artwork_scraping_job_items, artist_artwork_scraping_jobs,
 		tag_scraping_job_items, tag_scraping_jobs,
+		track_delete_batch_items, track_delete_batches,
 		metadata_writeback_jobs, track_metadata,
 		library_scan_runs, local_music_source_tracks, dismissed_default_library_roots, library_roots, local_music_sources,
 		media_uploads, play_history, favorite_tracks,
@@ -226,70 +228,37 @@ func (connection *productionInstallationDatabase) Provision(
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	var administratorID string
-	if input.ReuseExisting {
-		err = tx.QueryRow(ctx, `
-			select id::text from users
-			where role = 'ADMIN' and status = 'ACTIVE'
-			order by created_at asc, id asc limit 1
-		`).Scan(&administratorID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return ProvisionedInstallation{}, fmt.Errorf("select reusable administrator: %w", err)
-		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			administratorID = ""
-		}
-	}
 	var exists bool
-	if administratorID == "" && !input.ReuseExisting {
-		if err := tx.QueryRow(ctx, "select exists(select 1 from users where role = 'ADMIN')").Scan(&exists); err != nil {
-			return ProvisionedInstallation{}, fmt.Errorf("inspect existing administrators: %w", err)
-		}
+	if err := tx.QueryRow(ctx, "select exists(select 1 from users where role = 'ADMIN')").Scan(&exists); err != nil {
+		return ProvisionedInstallation{}, fmt.Errorf("inspect existing administrators: %w", err)
 	}
-	if administratorID == "" && exists {
+	if exists {
 		return ProvisionedInstallation{}, apperror.Conflict(
 			apperror.CodeResourceConflict,
 			"The selected database already contains an administrator",
 			nil,
 		)
 	}
-	if administratorID == "" {
-		if err := tx.QueryRow(ctx,
-			"select exists(select 1 from users where normalized_username = $1)",
-			input.Administrator.NormalizedUsername,
-		).Scan(&exists); err != nil {
-			return ProvisionedInstallation{}, fmt.Errorf("inspect administrator username: %w", err)
-		}
+	if err := tx.QueryRow(ctx,
+		"select exists(select 1 from users where normalized_username = $1)",
+		input.Administrator.NormalizedUsername,
+	).Scan(&exists); err != nil {
+		return ProvisionedInstallation{}, fmt.Errorf("inspect administrator username: %w", err)
 	}
-	if administratorID == "" && exists {
+	if exists {
 		return ProvisionedInstallation{}, apperror.Conflict(
 			apperror.CodeResourceConflict,
 			"The administrator username is already used by an existing account",
 			nil,
 		)
 	}
-	var libraryRootID string
-	if input.ReuseExisting {
-		err = tx.QueryRow(ctx,
-			"select id::text from library_roots where normalized_path = $1 order by created_at asc, id asc limit 1",
-			input.Source.NormalizedPath,
-		).Scan(&libraryRootID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return ProvisionedInstallation{}, fmt.Errorf("select reusable music source: %w", err)
-		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			libraryRootID = ""
-		}
+	if err := tx.QueryRow(ctx,
+		"select exists(select 1 from library_roots where normalized_path = $1)",
+		input.Source.NormalizedPath,
+	).Scan(&exists); err != nil {
+		return ProvisionedInstallation{}, fmt.Errorf("inspect existing music source: %w", err)
 	}
-	if libraryRootID == "" && !input.ReuseExisting {
-		if err := tx.QueryRow(ctx,
-			"select exists(select 1 from library_roots where normalized_path = $1)",
-			input.Source.NormalizedPath,
-		).Scan(&exists); err != nil {
-			return ProvisionedInstallation{}, fmt.Errorf("inspect existing music source: %w", err)
-		}
-	}
-	if libraryRootID == "" && exists {
+	if exists {
 		return ProvisionedInstallation{}, apperror.Conflict(
 			apperror.CodeResourceConflict,
 			"The selected database already contains the configured music source",
@@ -297,26 +266,23 @@ func (connection *productionInstallationDatabase) Provision(
 		)
 	}
 
-	createdAdministrator := false
-	if administratorID == "" {
-		if err := tx.QueryRow(ctx, `
+	var administratorID string
+	if err := tx.QueryRow(ctx, `
 		insert into users (username, normalized_username, password_hash, role, status)
 		values ($1, $2, $3, 'ADMIN', 'ACTIVE')
 		returning id::text`,
-			input.Administrator.Username,
-			input.Administrator.NormalizedUsername,
-			input.Administrator.PasswordHash,
-		).Scan(&administratorID); err != nil {
-			return ProvisionedInstallation{}, fmt.Errorf("create administrator: %w", err)
-		}
-		createdAdministrator = true
-		if _, err := tx.Exec(ctx,
-			"insert into user_profiles (user_id, display_name) values ($1::uuid, $2)",
-			administratorID,
-			input.Administrator.DisplayName,
-		); err != nil {
-			return ProvisionedInstallation{}, fmt.Errorf("create administrator profile: %w", err)
-		}
+		input.Administrator.Username,
+		input.Administrator.NormalizedUsername,
+		input.Administrator.PasswordHash,
+	).Scan(&administratorID); err != nil {
+		return ProvisionedInstallation{}, fmt.Errorf("create administrator: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"insert into user_profiles (user_id, display_name) values ($1::uuid, $2)",
+		administratorID,
+		input.Administrator.DisplayName,
+	); err != nil {
+		return ProvisionedInstallation{}, fmt.Errorf("create administrator profile: %w", err)
 	}
 	includePatterns, err := json.Marshal(input.Source.IncludePatterns)
 	if err != nil {
@@ -326,31 +292,28 @@ func (connection *productionInstallationDatabase) Provision(
 	if err != nil {
 		return ProvisionedInstallation{}, fmt.Errorf("encode music source exclude patterns: %w", err)
 	}
-	createdLibraryRoot := false
-	if libraryRootID == "" {
-		if err := tx.QueryRow(ctx, `
+	var libraryRootID string
+	if err := tx.QueryRow(ctx, `
 		insert into library_roots (
 			name, path, normalized_path, mode, configuration_managed, enabled,
 			scan_on_startup, scan_interval_minutes, include_patterns, exclude_patterns, status
 		) values ($1, $2, $3, $4::library_root_mode, true, $5, $6, $7, $8::jsonb, $9::jsonb, $10::library_root_status)
 		returning id::text`,
-			input.Source.Name,
-			input.Source.Path,
-			input.Source.NormalizedPath,
-			input.Source.Mode,
-			input.Source.Enabled,
-			input.Source.ScanOnStartup,
-			input.Source.ScanIntervalMinutes,
-			string(includePatterns),
-			string(excludePatterns),
-			input.Source.Status,
-		).Scan(&libraryRootID); err != nil {
-			return ProvisionedInstallation{}, fmt.Errorf("create music source: %w", err)
-		}
-		createdLibraryRoot = true
-		if _, err := tx.Exec(ctx, "delete from dismissed_default_library_roots where normalized_path = $1", input.Source.NormalizedPath); err != nil {
-			return ProvisionedInstallation{}, fmt.Errorf("clear dismissed music source: %w", err)
-		}
+		input.Source.Name,
+		input.Source.Path,
+		input.Source.NormalizedPath,
+		input.Source.Mode,
+		input.Source.Enabled,
+		input.Source.ScanOnStartup,
+		input.Source.ScanIntervalMinutes,
+		string(includePatterns),
+		string(excludePatterns),
+		input.Source.Status,
+	).Scan(&libraryRootID); err != nil {
+		return ProvisionedInstallation{}, fmt.Errorf("create music source: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "delete from dismissed_default_library_roots where normalized_path = $1", input.Source.NormalizedPath); err != nil {
+		return ProvisionedInstallation{}, fmt.Errorf("clear dismissed music source: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return ProvisionedInstallation{}, fmt.Errorf("commit installation transaction: %w", err)
@@ -358,8 +321,8 @@ func (connection *productionInstallationDatabase) Provision(
 	return ProvisionedInstallation{
 		AdministratorID:      administratorID,
 		LibraryRootID:        libraryRootID,
-		CreatedAdministrator: createdAdministrator,
-		CreatedLibraryRoot:   createdLibraryRoot,
+		CreatedAdministrator: true,
+		CreatedLibraryRoot:   true,
 	}, nil
 }
 
@@ -406,22 +369,24 @@ func (storage *productionSetupMediaStorage) Probe(ctx context.Context) error {
 }
 
 func (storage *productionSetupMediaStorage) Inspect(ctx context.Context) (StorageInspection, error) {
-	assetExists := false
-	if fi, err := os.Stat(storage.assetDir); err == nil && fi.IsDir() {
-		assetExists = true
-	}
-	var assetCount int64
-	hasAssets := false
-	if assetExists {
-		entries, err := os.ReadDir(storage.assetDir)
-		if err == nil {
-			assetCount = int64(len(entries))
-			hasAssets = assetCount > 0
+	fi, err := os.Stat(storage.assetDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return StorageInspection{AssetDirectoryExists: false}, nil
 		}
+		return StorageInspection{}, fmt.Errorf("inspect media asset directory: %w", err)
 	}
+	if !fi.IsDir() {
+		return StorageInspection{}, errors.New("media asset path is not a directory")
+	}
+	entries, err := os.ReadDir(storage.assetDir)
+	if err != nil {
+		return StorageInspection{}, fmt.Errorf("list media asset directory: %w", err)
+	}
+	assetCount := int64(len(entries))
 	return StorageInspection{
-		AssetDirectoryExists: assetExists,
-		HasAssets:            hasAssets,
+		AssetDirectoryExists: true,
+		HasAssets:            assetCount > 0,
 		AssetCount:           assetCount,
 	}, nil
 }
@@ -446,8 +411,17 @@ func (storage *productionSetupMediaStorage) VerifyReadWrite(ctx context.Context)
 }
 
 func (storage *productionSetupMediaStorage) Clear(ctx context.Context) error {
-	if err := os.RemoveAll(storage.assetDir); err != nil {
-		return err
+	entries, err := os.ReadDir(storage.assetDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return storage.EnsureDirectories(ctx)
+		}
+		return fmt.Errorf("list media asset directory for cleanup: %w", err)
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(storage.assetDir, entry.Name())); err != nil {
+			return fmt.Errorf("remove media asset entry %s: %w", entry.Name(), err)
+		}
 	}
 	return storage.EnsureDirectories(ctx)
 }

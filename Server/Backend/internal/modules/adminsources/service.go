@@ -262,11 +262,11 @@ func (service *Service) DeleteRoot(
 	input DeleteRootInput,
 ) (DeletedDTO, error) {
 	expectedVersion := int(input.ExpectedVersion)
-	if expectedVersion < 1 || input.ArchiveCatalog == nil {
+	if expectedVersion < 1 {
 		return DeletedDTO{}, contractValidationError()
 	}
 	err := service.store.DeleteRoot(ctx, DeleteRootCommand{
-		RootID: rootID, ExpectedVersion: expectedVersion, ArchiveCatalog: *input.ArchiveCatalog,
+		RootID: rootID, ExpectedVersion: expectedVersion,
 	})
 	if err != nil {
 		return DeletedDTO{}, err

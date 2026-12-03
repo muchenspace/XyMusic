@@ -13,6 +13,7 @@ import com.xymusic.app.data.network.ClientMetadataInterceptor
 import com.xymusic.app.data.network.NetworkEventLogger
 import com.xymusic.app.data.network.RemoveAuthorizationInterceptor
 import com.xymusic.app.data.network.SafeNetworkLoggingInterceptor
+import com.xymusic.app.data.network.ServerClockSyncInterceptor
 import com.xymusic.app.data.network.ServerEndpointInterceptor
 import com.xymusic.app.data.network.ServerResourceUrlInterceptor
 import com.xymusic.app.data.network.SessionRequestContextBinder
@@ -92,6 +93,7 @@ object NetworkModule {
     @AuthHttpClient
     fun provideAuthHttpClient(
         serverEndpointInterceptor: ServerEndpointInterceptor,
+        serverClockSyncInterceptor: ServerClockSyncInterceptor,
         serverResourceUrlInterceptor: ServerResourceUrlInterceptor,
         metadataInterceptor: ClientMetadataInterceptor,
         removeAuthorizationInterceptor: RemoveAuthorizationInterceptor,
@@ -99,6 +101,7 @@ object NetworkModule {
         dns: AppDns,
     ): OkHttpClient = baseClientBuilder(dns)
         .addInterceptor(serverEndpointInterceptor)
+        .addInterceptor(serverClockSyncInterceptor)
         .addInterceptor(serverResourceUrlInterceptor)
         .addInterceptor(metadataInterceptor)
         .addInterceptor(removeAuthorizationInterceptor)
@@ -113,6 +116,7 @@ object NetworkModule {
     fun provideApiHttpClient(
         sessionRequestContextInterceptor: SessionRequestContextInterceptor,
         serverEndpointInterceptor: ServerEndpointInterceptor,
+        serverClockSyncInterceptor: ServerClockSyncInterceptor,
         serverResourceUrlInterceptor: ServerResourceUrlInterceptor,
         metadataInterceptor: ClientMetadataInterceptor,
         bearerTokenInterceptor: BearerTokenInterceptor,
@@ -123,6 +127,7 @@ object NetworkModule {
     ): OkHttpClient = baseClientBuilder(dns)
         .addInterceptor(sessionRequestContextInterceptor)
         .addInterceptor(serverEndpointInterceptor)
+        .addInterceptor(serverClockSyncInterceptor)
         .addInterceptor(serverResourceUrlInterceptor)
         .addInterceptor(metadataInterceptor)
         .addInterceptor(bearerTokenInterceptor)

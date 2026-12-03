@@ -31,7 +31,7 @@ interface ProfileApi {
     suspend fun completeAvatarUpload(
         @Path("id") uploadId: String,
         @Header("Idempotency-Key") idempotencyKey: String,
-        @Body request: CompleteAvatarUploadRequestDto = CompleteAvatarUploadRequestDto(),
+        @Body request: JsonObject = JsonObject(emptyMap()),
     ): Response<CurrentUserDto>
 
     @POST("api/v1/auth/logout-all")
@@ -62,6 +62,3 @@ data class CreateAvatarUploadRequestDto(
 
 @Serializable
 data class AvatarUploadDto(val id: String, val uploadUrl: String, val requiredHeaders: Map<String, String>)
-
-@Serializable
-data class CompleteAvatarUploadRequestDto(val observedEtag: String? = null)

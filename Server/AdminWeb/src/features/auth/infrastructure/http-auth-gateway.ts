@@ -2,21 +2,18 @@ import { apiRequest } from "@/api/client";
 import type { AuthGateway } from "@/features/auth/application/auth-gateway";
 import type { AdminSession } from "@/features/auth/domain/models";
 import { isRfc4122Uuid, randomUuid } from "@/utils/browser-crypto";
+import { readLocalStorageItem, writeLocalStorageItem } from "@/utils/storage";
 
 let fallbackInstallationId: string | undefined;
 
 function webInstallationId(): string {
   const key = "xymusic-admin-installation-id";
-  try {
-    const stored = localStorage.getItem(key);
-    if (stored && isRfc4122Uuid(stored)) return stored;
-    const created = randomUuid();
-    localStorage.setItem(key, created);
-    return created;
-  } catch {
-    fallbackInstallationId ??= randomUuid();
-    return fallbackInstallationId;
-  }
+  const stored = readLocalStorageItem(key);
+  if (stored && isRfc4122Uuid(stored)) return stored;
+  const created = randomUuid();
+  if (writeLocalStorageItem(key, created)) return created;
+  fallbackInstallationId ??= created;
+  return fallbackInstallationId;
 }
 
 export class HttpAuthGateway implements AuthGateway {

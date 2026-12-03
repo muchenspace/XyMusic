@@ -3,6 +3,7 @@ package com.xymusic.app.data.network
 import com.xymusic.app.BuildConfig
 import com.xymusic.app.core.network.ServerGeneration
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
+import com.xymusic.app.core.network.ServerSynchronizedClock
 import com.xymusic.app.core.network.StaleServerGenerationException
 import com.xymusic.app.core.security.AccessToken
 import com.xymusic.app.core.security.TokenVault
@@ -12,6 +13,12 @@ import com.xymusic.app.domain.server.ServerConfigRepository
 import com.xymusic.app.domain.server.ServerEndpoint
 import java.io.IOException
 import javax.inject.Inject
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -199,45 +206,83 @@ constructor() : Interceptor {
     }
 }
 
+class ServerClockSyncInterceptor
+@Inject
+constructor(private val clock: ServerSynchronizedClock) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        clock.synchronizeFromHttpDate(response.header(HEADER_DATE))
+        return response
+    }
+
+    private companion object {
+        const val HEADER_DATE = "Date"
+    }
+}
+
 // Resource URLs in JSON are relative by contract. They must be made absolute before
 // Coil/Media3 consumes them because those consumers do not inherit Retrofit's
 // configured base URL.
 private val RESOURCE_URL_PREFIXES = listOf(
-    "\"/api/v1/assets/",
-    "\"/api/v1/oss/",
-    "\"/api/v1/playback/streams/",
-    "\"/api/v1/users/me/avatar/uploads/",
+    "/api/v1/assets/",
+    "/api/v1/playback/streams/",
+    "/api/v1/users/me/avatar/uploads/",
 )
 
+private val RESOURCE_URL_JSON = Json
+
 /**
- * Prefixes every relative resource URL with [serverOrigin] in one pass.
+ * Prefixes matching relative resource URL strings in a JSON payload with [serverOrigin].
  *
- * The previous implementation chained one full `String.replace` per prefix, which
- * allocated a complete copy of the response body for each. A single scan keeps one
- * output buffer regardless of how many prefixes the document contains.
+ * Uses JSON AST traversal so escaped slashes (`\/`) are decoded before matching and arbitrary
+ * text containing URL-like substrings is left intact. Returns [content] unchanged when invalid
+ * JSON or no resource URLs are present.
  */
 internal fun rewriteResourceUrls(content: String, serverOrigin: String): String {
-    val builder = StringBuilder(content.length + serverOrigin.length)
-    var cursor = 0
-    while (true) {
-        var nextIndex = -1
-        var nextPrefix: String? = null
-        RESOURCE_URL_PREFIXES.forEach { prefix ->
-            val index = content.indexOf(prefix, cursor)
-            if (index != -1 && (nextIndex == -1 || index < nextIndex)) {
-                nextIndex = index
-                nextPrefix = prefix
-            }
+    if (content.isBlank()) return content
+    val root =
+        try {
+            RESOURCE_URL_JSON.parseToJsonElement(content)
+        } catch (_: SerializationException) {
+            return content
         }
-        val prefix = nextPrefix ?: break
-        builder.append(content, cursor, nextIndex)
-        // The prefix includes its leading quote; the origin goes inside it.
-        builder.append('"').append(serverOrigin).append(prefix, 1, prefix.length)
-        cursor = nextIndex + prefix.length
+    val rewritten = rewriteJsonElement(root, serverOrigin) ?: return content
+    return RESOURCE_URL_JSON.encodeToString(JsonElement.serializer(), rewritten)
+}
+
+private fun rewriteJsonElement(element: JsonElement, serverOrigin: String): JsonElement? = when (element) {
+    is JsonObject -> rewriteJsonObject(element, serverOrigin)
+    is JsonArray -> rewriteJsonArray(element, serverOrigin)
+    is JsonPrimitive -> rewriteJsonPrimitive(element, serverOrigin)
+}
+
+private fun rewriteJsonObject(obj: JsonObject, serverOrigin: String): JsonObject? {
+    var changed = false
+    val updated = LinkedHashMap<String, JsonElement>(obj.size)
+    for ((key, value) in obj) {
+        val rewritten = rewriteJsonElement(value, serverOrigin)
+        if (rewritten != null) changed = true
+        updated[key] = rewritten ?: value
     }
-    if (cursor == 0) return content
-    builder.append(content, cursor, content.length)
-    return builder.toString()
+    return if (changed) JsonObject(updated) else null
+}
+
+private fun rewriteJsonArray(array: JsonArray, serverOrigin: String): JsonArray? {
+    var changed = false
+    val updated =
+        array.map { item ->
+            val rewritten = rewriteJsonElement(item, serverOrigin)
+            if (rewritten != null) changed = true
+            rewritten ?: item
+        }
+    return if (changed) JsonArray(updated) else null
+}
+
+private fun rewriteJsonPrimitive(primitive: JsonPrimitive, serverOrigin: String): JsonPrimitive? {
+    if (!primitive.isString) return null
+    val value = primitive.content
+    if (RESOURCE_URL_PREFIXES.none { prefix -> value.startsWith(prefix) }) return null
+    return JsonPrimitive("$serverOrigin$value")
 }
 
 class ClientMetadataInterceptor

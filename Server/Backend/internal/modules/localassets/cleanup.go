@@ -121,6 +121,11 @@ func (cleaner *Cleaner) RunOnce(ctx context.Context) (bool, error) {
 		}
 		worked = command.RowsAffected() > 0
 	}
+	if removedTemp, tempErr := cleaner.media.CleanupExpiredTempFiles(ctx, time.Now().Add(-24*time.Hour)); tempErr != nil && deleteErr == nil {
+		deleteErr = tempErr
+	} else if removedTemp > 0 {
+		worked = true
+	}
 	if deleteErr != nil {
 		return worked, deleteErr
 	}

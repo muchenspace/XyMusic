@@ -32,7 +32,7 @@ func lockStandardFileSource(
 		query += `source.id=$1 FOR UPDATE OF source`
 		argument = input.Existing.ID
 	} else {
-		query += `source.root_id=$1 AND source.normalized_source_path=$2 AND source.source_path_exact FOR UPDATE OF source`
+		query += `source.root_id=$1 AND source.normalized_source_path=$2 FOR UPDATE OF source`
 		argument = input.RootID
 		secondArgument = sourcePathKey(input.File.RelativePath)
 	}
@@ -175,7 +175,7 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 	if input.ExistingFound {
 		source, err = scanLocalSource(transaction.QueryRow(ctx, `UPDATE local_music_sources SET
 			root_id=$2,source_path=$3,normalized_source_path=$4,checksum_sha256=$5,size_bytes=$6,
-			modified_at=$7,status='READY',source_path_exact=true,
+			modified_at=$7,status='READY',
 			last_error=NULL,last_seen_at=$8,updated_at=$9 WHERE id=$1 RETURNING `+localSourceColumns,
 			input.Existing.ID, input.RootID, input.File.RelativePath, sourcePathKey(input.File.RelativePath),
 			input.Checksum, input.Metadata.Size(), input.Metadata.ModTime(), input.SeenAt, now))

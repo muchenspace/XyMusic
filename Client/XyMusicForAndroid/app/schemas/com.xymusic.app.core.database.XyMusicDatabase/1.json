@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "fdba7af40a16a26aea0a2d54df44a48c",
+    "identityHash": "322be6297301d4076e090dc184f1d76a",
     "entities": [
       {
         "tableName": "artists",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `cached_at_epoch_ms` INTEGER NOT NULL, `artwork_asset_id` TEXT, `artwork_url` TEXT, `artwork_cache_key` TEXT, `artwork_mime_type` TEXT, `artwork_expires_at_epoch_ms` INTEGER, `artwork_width` INTEGER, `artwork_height` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `cached_at_epoch_ms` INTEGER NOT NULL, `detail_cached_at_epoch_ms` INTEGER, `artwork_asset_id` TEXT, `artwork_url` TEXT, `artwork_cache_key` TEXT, `artwork_mime_type` TEXT, `artwork_expires_at_epoch_ms` INTEGER, `artwork_width` INTEGER, `artwork_height` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -30,6 +30,11 @@
             "columnName": "cached_at_epoch_ms",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "detailCachedAtEpochMs",
+            "columnName": "detail_cached_at_epoch_ms",
+            "affinity": "INTEGER"
           },
           {
             "fieldPath": "artwork.assetId",
@@ -87,7 +92,7 @@
       },
       {
         "tableName": "albums",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `release_date_epoch_ms` INTEGER, `track_count` INTEGER NOT NULL, `cached_at_epoch_ms` INTEGER NOT NULL, `cover_asset_id` TEXT, `cover_url` TEXT, `cover_cache_key` TEXT, `cover_mime_type` TEXT, `cover_expires_at_epoch_ms` INTEGER, `cover_width` INTEGER, `cover_height` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `release_date_epoch_ms` INTEGER, `track_count` INTEGER NOT NULL, `cached_at_epoch_ms` INTEGER NOT NULL, `detail_cached_at_epoch_ms` INTEGER, `cover_asset_id` TEXT, `cover_url` TEXT, `cover_cache_key` TEXT, `cover_mime_type` TEXT, `cover_expires_at_epoch_ms` INTEGER, `cover_width` INTEGER, `cover_height` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -122,6 +127,11 @@
             "columnName": "cached_at_epoch_ms",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "detailCachedAtEpochMs",
+            "columnName": "detail_cached_at_epoch_ms",
+            "affinity": "INTEGER"
           },
           {
             "fieldPath": "cover.assetId",
@@ -491,7 +501,7 @@
       },
       {
         "tableName": "lyrics",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `track_id` TEXT NOT NULL, `language` TEXT NOT NULL, `format` TEXT NOT NULL, `content` TEXT NOT NULL, `is_default` INTEGER NOT NULL, `track_version` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `track_id` TEXT NOT NULL, `language` TEXT NOT NULL, `format` TEXT NOT NULL, `timing` TEXT NOT NULL, `content` TEXT NOT NULL, `is_default` INTEGER NOT NULL, `track_version` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -514,6 +524,12 @@
           {
             "fieldPath": "format",
             "columnName": "format",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timing",
+            "columnName": "timing",
             "affinity": "TEXT",
             "notNull": true
           },
@@ -986,7 +1002,7 @@
       },
       {
         "tableName": "playback_queue",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`owner_user_id` TEXT NOT NULL, `item_id` TEXT NOT NULL, `position` INTEGER NOT NULL, `track_id` TEXT NOT NULL, `resume_position_ms` INTEGER NOT NULL, `is_current` INTEGER NOT NULL, `enqueued_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`owner_user_id`, `item_id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`owner_user_id` TEXT NOT NULL, `item_id` TEXT NOT NULL, `position` INTEGER NOT NULL, `track_id` TEXT NOT NULL, `resume_position_ms` INTEGER NOT NULL, `is_current` INTEGER NOT NULL, `enqueued_at_epoch_ms` INTEGER NOT NULL, `title` TEXT NOT NULL DEFAULT '', `artist_names_json` TEXT NOT NULL DEFAULT '[]', `album_title` TEXT, `artwork_url` TEXT, `artwork_cache_key` TEXT, `duration_ms` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`owner_user_id`, `item_id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "ownerUserId",
@@ -1029,6 +1045,42 @@
             "columnName": "enqueued_at_epoch_ms",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "artistNamesJson",
+            "columnName": "artist_names_json",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'[]'"
+          },
+          {
+            "fieldPath": "albumTitle",
+            "columnName": "album_title",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkUrl",
+            "columnName": "artwork_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkCacheKey",
+            "columnName": "artwork_cache_key",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1335,13 +1387,121 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_pending_sync_lease` ON `${TABLE_NAME}` (`status`, `lease_expires_at_epoch_ms`)"
+          },
+          {
+            "name": "index_pending_sync_owner_target",
+            "unique": false,
+            "columnNames": [
+              "owner_user_id",
+              "target_type",
+              "target_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pending_sync_owner_target` ON `${TABLE_NAME}` (`owner_user_id`, `target_type`, `target_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "offline_tracks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`owner_user_id` TEXT NOT NULL, `track_id` TEXT NOT NULL, `title` TEXT NOT NULL, `artist_names_json` TEXT NOT NULL, `album_title` TEXT, `artwork_url` TEXT, `artwork_cache_key` TEXT, `duration_ms` INTEGER NOT NULL, `cache_key` TEXT NOT NULL, `content_length` INTEGER NOT NULL, `downloaded_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`owner_user_id`, `track_id`))",
+        "fields": [
+          {
+            "fieldPath": "ownerUserId",
+            "columnName": "owner_user_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackId",
+            "columnName": "track_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artistNamesJson",
+            "columnName": "artist_names_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albumTitle",
+            "columnName": "album_title",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkUrl",
+            "columnName": "artwork_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkCacheKey",
+            "columnName": "artwork_cache_key",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cacheKey",
+            "columnName": "cache_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentLength",
+            "columnName": "content_length",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "downloadedAtEpochMs",
+            "columnName": "downloaded_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "owner_user_id",
+            "track_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_offline_tracks_owner_downloaded_at",
+            "unique": false,
+            "columnNames": [
+              "owner_user_id",
+              "downloaded_at_epoch_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_offline_tracks_owner_downloaded_at` ON `${TABLE_NAME}` (`owner_user_id`, `downloaded_at_epoch_ms`)"
+          },
+          {
+            "name": "index_offline_tracks_cache_key",
+            "unique": false,
+            "columnNames": [
+              "cache_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_offline_tracks_cache_key` ON `${TABLE_NAME}` (`cache_key`)"
           }
         ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fdba7af40a16a26aea0a2d54df44a48c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '322be6297301d4076e090dc184f1d76a')"
     ]
   }
 }

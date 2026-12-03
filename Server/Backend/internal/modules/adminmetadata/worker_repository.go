@@ -351,7 +351,6 @@ func (repository *Repository) CommitWriteback(ctx context.Context, input Writeba
 		contextRecord.Enabled,
 		contextRecord.ScanRunning,
 		contextRecord.Source.Status,
-		contextRecord.Source.SourcePathExact,
 	); err != nil {
 		return err
 	}
@@ -603,7 +602,7 @@ func loadWritebackContext(
 		select `+qualifiedWritebackColumns+`,
 			`+metadataColumns+`,
 			source.id::text, source.root_id::text, source.source_path,
-			source.status, source.checksum_sha256, source.source_path_exact,
+			source.status, source.checksum_sha256,
 			root.path, root.mode::text, root.enabled,
 			EXISTS (
 				SELECT 1 FROM library_scan_runs active_scan
@@ -654,7 +653,7 @@ func scanWritebackContext(row scanRow) (WritebackContext, error) {
 		&result.Metadata.LastScannedAt, &result.Metadata.UpdatedBy,
 		&result.Metadata.Version, &result.Metadata.CreatedAt, &result.Metadata.UpdatedAt,
 		&result.Source.ID, &sourceRootID, &result.Source.SourcePath,
-		&result.Source.Status, &result.Source.ChecksumSHA256, &result.Source.SourcePathExact,
+		&result.Source.Status, &result.Source.ChecksumSHA256,
 		&result.RootPath, &result.RootMode, &result.Enabled, &result.ScanRunning,
 		&result.TrackStatus,
 		&artworkObjectKey, &artworkMIMEType,

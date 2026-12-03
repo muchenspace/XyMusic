@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { UserProfile } from "../../application/ports/SessionRepository";
+import { safeLocalStorage, safeSessionStorage } from "../storage/webStorage";
 
 export interface PersistedSessionCredential {
   serverUrl: string;
@@ -8,38 +9,50 @@ export interface PersistedSessionCredential {
   user: UserProfile;
 }
 
+type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
 /**
- * Persists only the long-lived refresh credential and its independent retry
- * key. Access tokens stay in ApiClient memory and are never serialized.
+ * Persists only compact secret credentials in the OS credential vault while
+ * caching non-sensitive user profile fields separately in local storage so OS
+ * credential blob size limits are never exceeded. Access tokens stay in memory.
  */
 export class SessionCredentialStore {
   constructor(
-    private readonly webStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = sessionStorage,
+    private readonly webStorage: KeyValueStorage = safeSessionStorage(),
+    private readonly profileStorage: KeyValueStorage = safeLocalStorage(),
   ) {}
 
   async read(): Promise<PersistedSessionCredential | null> {
     const raw = isTauri()
       ? await invoke<string | null>("credential_read", { key: CREDENTIAL_KEY })
       : this.webStorage.getItem(WEB_CREDENTIAL_KEY);
-    const parsed = parseCredential(raw);
-    if (parsed) {
-      if (parsed.requiresRewrite) await this.write(parsed.credential);
-      return parsed.credential;
+    const secret = parseSecretCredential(raw);
+    if (secret) {
+      const user = readCachedProfile(this.profileStorage, secret.serverUrl, secret.userId)
+        ?? fallbackProfile(secret.userId);
+      return {
+        serverUrl: secret.serverUrl,
+        refreshToken: secret.refreshToken,
+        refreshIdempotencyKey: secret.refreshIdempotencyKey,
+        user,
+      };
     }
     if (raw) await this.deleteCurrent();
     return null;
   }
 
   async write(credential: PersistedSessionCredential): Promise<void> {
-    const payload = JSON.stringify({
+    const secretPayload = JSON.stringify({
       serverUrl: credential.serverUrl,
+      userId: credential.user.id,
       refreshToken: credential.refreshToken,
       refreshIdempotencyKey: credential.refreshIdempotencyKey,
-      user: credential.user,
-    } satisfies PersistedSessionCredential);
+    } satisfies PersistedSecretCredential);
 
-    if (isTauri()) await invoke<void>("credential_write", { key: CREDENTIAL_KEY, value: payload });
-    else this.webStorage.setItem(WEB_CREDENTIAL_KEY, payload);
+    if (isTauri()) await invoke<void>("credential_write", { key: CREDENTIAL_KEY, value: secretPayload });
+    else this.webStorage.setItem(WEB_CREDENTIAL_KEY, secretPayload);
+
+    writeCachedProfile(this.profileStorage, credential.serverUrl, credential.user);
   }
 
   async delete(): Promise<void> {
@@ -49,33 +62,94 @@ export class SessionCredentialStore {
   private async deleteCurrent(): Promise<void> {
     if (isTauri()) await invoke<void>("credential_delete", { key: CREDENTIAL_KEY });
     else this.webStorage.removeItem(WEB_CREDENTIAL_KEY);
+    removeCachedProfile(this.profileStorage);
   }
 }
 
-interface ParsedCredential {
-  credential: PersistedSessionCredential;
-  requiresRewrite: boolean;
+interface PersistedSecretCredential {
+  serverUrl: string;
+  userId: string;
+  refreshToken: string;
+  refreshIdempotencyKey: string;
 }
 
-function parseCredential(raw: string | null): ParsedCredential | null {
+interface CachedProfileEnvelope {
+  ownerKey: string;
+  user: UserProfile;
+}
+
+function parseSecretCredential(raw: string | null): PersistedSecretCredential | null {
   if (!raw) return null;
   try {
-    const value = JSON.parse(raw) as Partial<PersistedSessionCredential> & { accessToken?: unknown };
-    if (typeof value.serverUrl !== "string" || typeof value.refreshToken !== "string" || !isUserProfile(value.user)) return null;
-    const hasValidRefreshKey = typeof value.refreshIdempotencyKey === "string"
-      && /^[A-Za-z0-9._~-]{8,128}$/.test(value.refreshIdempotencyKey);
+    const value = JSON.parse(raw) as Partial<PersistedSecretCredential>;
+    if (
+      typeof value.serverUrl !== "string"
+      || !value.serverUrl
+      || typeof value.userId !== "string"
+      || !value.userId
+      || typeof value.refreshToken !== "string"
+      || !value.refreshToken
+      || typeof value.refreshIdempotencyKey !== "string"
+      || !IDEMPOTENCY_KEY_PATTERN.test(value.refreshIdempotencyKey)
+    ) {
+      return null;
+    }
     return {
-      credential: {
-        serverUrl: value.serverUrl,
-        refreshToken: value.refreshToken,
-        refreshIdempotencyKey: hasValidRefreshKey ? value.refreshIdempotencyKey! : crypto.randomUUID(),
-        user: normalizeUser(value.user),
-      },
-      requiresRewrite: !hasValidRefreshKey || "accessToken" in value,
+      serverUrl: value.serverUrl,
+      userId: value.userId,
+      refreshToken: value.refreshToken,
+      refreshIdempotencyKey: value.refreshIdempotencyKey,
     };
   } catch {
     return null;
   }
+}
+
+function readCachedProfile(storage: KeyValueStorage, serverUrl: string, userId: string): UserProfile | null {
+  try {
+    const raw = storage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const envelope = JSON.parse(raw) as Partial<CachedProfileEnvelope>;
+    if (envelope.ownerKey !== profileOwnerKey(serverUrl, userId)) return null;
+    if (!isUserProfile(envelope.user) || envelope.user.id !== userId) return null;
+    return normalizeUser(envelope.user);
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(storage: KeyValueStorage, serverUrl: string, user: UserProfile): void {
+  try {
+    storage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
+      ownerKey: profileOwnerKey(serverUrl, user.id),
+      user: normalizeUser(user),
+    } satisfies CachedProfileEnvelope));
+  } catch {
+    // Profile cache is non-critical; AuthSessionRepository refreshes from /api/v1/users/me on restore.
+  }
+}
+
+function removeCachedProfile(storage: KeyValueStorage): void {
+  try {
+    storage.removeItem(PROFILE_CACHE_KEY);
+  } catch {
+    // Non-critical cache cleanup failure.
+  }
+}
+
+function profileOwnerKey(serverUrl: string, userId: string): string {
+  return `${serverUrl}|${userId}`;
+}
+
+function fallbackProfile(userId: string): UserProfile {
+  return {
+    id: userId,
+    username: "",
+    displayName: "",
+    bio: null,
+    role: "USER",
+    version: 1,
+  };
 }
 
 function isUserProfile(value: unknown): value is UserProfile {
@@ -96,5 +170,7 @@ function normalizeUser(user: UserProfile): UserProfile {
   };
 }
 
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._~-]{8,128}$/;
 const WEB_CREDENTIAL_KEY = "xymusic.desktop.credential.v2";
 const CREDENTIAL_KEY = "xymusic.desktop.session.v2";
+const PROFILE_CACHE_KEY = "xymusic.desktop.profile-cache.v1";

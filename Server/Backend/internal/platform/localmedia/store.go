@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"xymusic/server/internal/shared/apperror"
@@ -83,17 +84,43 @@ func resolveSecurePath(baseDir, relativePath string) (string, error) {
 	if !isSubdirectory(baseDir, cleanFull) {
 		return "", ErrPathTraversal
 	}
-	// Check symlinks if the file or any parent exists
+	// Check symlinks on the target path or its closest existing ancestor so
+	// not-yet-created upload targets cannot bypass symlink confinement.
 	evalBase, err := filepath.EvalSymlinks(baseDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("resolve asset directory symlinks: %w", err)
+	}
 	if err == nil {
-		evalFull, err := filepath.EvalSymlinks(cleanFull)
-		if err == nil {
-			if !isSubdirectory(evalBase, evalFull) {
-				return "", ErrSymlinkEscape
-			}
+		evalTarget, targetErr := evalClosestExistingPath(cleanFull, baseDir)
+		if targetErr != nil {
+			return "", fmt.Errorf("resolve asset path symlinks: %w", targetErr)
+		}
+		if evalTarget != "" && !isSubdirectory(evalBase, evalTarget) {
+			return "", ErrSymlinkEscape
 		}
 	}
 	return cleanFull, nil
+}
+
+func evalClosestExistingPath(target, baseDir string) (string, error) {
+	current := target
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			return resolved, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if current == baseDir {
+			return "", nil
+		}
+		parent := filepath.Dir(current)
+		if parent == current || !isSubdirectory(baseDir, parent) {
+			return "", nil
+		}
+		current = parent
+	}
 }
 
 func isSubdirectory(base, target string) bool {
@@ -276,13 +303,63 @@ func (s *Store) DownloadToFile(ctx context.Context, relativePath string, targetP
 	if err != nil {
 		return err
 	}
-	defer dst.Close()
+	closed := false
+	complete := false
+	defer func() {
+		if !closed {
+			_ = dst.Close()
+		}
+		if !complete {
+			_ = os.Remove(targetPath)
+		}
+	}()
 	var reader io.Reader = src
 	if maxBytes > 0 {
 		reader = io.LimitReader(src, maxBytes)
 	}
-	_, err = io.Copy(dst, reader)
-	return err
+	if _, err := io.Copy(dst, reader); err != nil {
+		return err
+	}
+	closed = true
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	complete = true
+	return nil
+}
+
+// CleanupExpiredTempFiles deletes orphaned temporary upload or normalization
+// artifacts older than cutoff without failing the caller if missing.
+func (s *Store) CleanupExpiredTempFiles(ctx context.Context, cutoff time.Time) (int64, error) {
+	tempDir := filepath.Join(s.assetDir, "temp")
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("list local media temp directory: %w", err)
+	}
+	var removed int64
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return removed, ctx.Err()
+		}
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".partial") && !strings.HasPrefix(name, "norm_") {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		if removeErr := os.Remove(filepath.Join(tempDir, name)); removeErr == nil {
+			removed++
+		}
+	}
+	return removed, nil
 }
 
 func (s *Store) Open(ctx context.Context, relativePath string) (io.ReadCloser, error) {

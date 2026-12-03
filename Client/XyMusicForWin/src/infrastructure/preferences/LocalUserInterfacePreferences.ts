@@ -11,11 +11,12 @@ import {
   DEFAULT_DESKTOP_LYRICS_TEXT_COLOR,
   DEFAULT_PLAYBACK_LYRICS_COLORS,
 } from "../../application/ports/UserInterfacePreferences";
+import { safeLocalStorage } from "../storage/webStorage";
 
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export class LocalUserInterfacePreferences implements UserInterfacePreferences {
-  constructor(private readonly storage: PreferenceStorage = localStorage) {}
+  constructor(private readonly storage: PreferenceStorage = safeLocalStorage()) {}
 
   readTheme(): ThemePreference {
     const value = this.get(THEME_KEY);

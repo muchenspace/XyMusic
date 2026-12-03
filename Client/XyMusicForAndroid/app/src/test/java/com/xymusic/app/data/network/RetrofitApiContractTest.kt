@@ -23,7 +23,6 @@ import com.xymusic.app.feature.playlist.data.remote.CreatePlaylistRequestDto
 import com.xymusic.app.feature.playlist.data.remote.PlaylistApi
 import com.xymusic.app.feature.playlist.data.remote.ReorderPlaylistRequestDto
 import com.xymusic.app.feature.search.data.remote.SearchApi
-import com.xymusic.app.feature.settings.data.remote.CompleteAvatarUploadRequestDto
 import com.xymusic.app.feature.settings.data.remote.CreateAvatarUploadRequestDto
 import com.xymusic.app.feature.settings.data.remote.ProfileApi
 import com.xymusic.app.support.InMemoryServerConfigRepository
@@ -524,7 +523,6 @@ class RetrofitApiContractTest {
                 api.completeAvatarUpload(
                     uploadId = "upload-1",
                     idempotencyKey = "avatar-complete-key",
-                    request = CompleteAvatarUploadRequestDto(observedEtag = "etag-1"),
                 )
             }
         assertProtectedRequest(
@@ -533,7 +531,7 @@ class RetrofitApiContractTest {
             path = "/api/v1/users/me/avatar/uploads/upload-1/complete",
             idempotencyKey = "avatar-complete-key",
         )
-        assertJsonBody(completeUpload, buildJsonObject { put("observedEtag", "etag-1") })
+        assertJsonBody(completeUpload, buildJsonObject {})
 
         val logoutAll = request { api.logoutAllSessions() }
         assertProtectedRequest(logoutAll, method = "POST", path = "/api/v1/auth/logout-all")

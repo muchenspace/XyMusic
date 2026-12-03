@@ -34,16 +34,26 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, directory string) er
 	if err != nil {
 		return fmt.Errorf("acquire migration connection: %w", err)
 	}
-	defer connection.Release()
+	locked := false
+	defer func() {
+		if !locked {
+			connection.Release()
+			return
+		}
+		cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationCleanupTimeout)
+		defer cancel()
+		if _, unlockErr := connection.Exec(cleanupContext, "select pg_advisory_unlock(hashtextextended($1, 0))", migrationLockName); unlockErr != nil {
+			// Closing the hijacked physical connection guarantees Postgres drops the session-level advisory lock.
+			_ = connection.Hijack().Close(cleanupContext)
+			return
+		}
+		connection.Release()
+	}()
 
 	if _, err := connection.Exec(ctx, "select pg_advisory_lock(hashtextextended($1, 0))", migrationLockName); err != nil {
 		return fmt.Errorf("acquire migration advisory lock: %w", err)
 	}
-	defer func() {
-		cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationCleanupTimeout)
-		defer cancel()
-		_, _ = connection.Exec(cleanupContext, "select pg_advisory_unlock(hashtextextended($1, 0))", migrationLockName)
-	}()
+	locked = true
 
 	applied, err := readAppliedMigrationTimes(ctx, connection)
 	if err != nil {
@@ -58,10 +68,6 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, directory string) er
 			created_at bigint
 		)`); err != nil {
 		return fmt.Errorf("create migration journal: %w", err)
-	}
-	// Drop the legacy journal column left by older releases.
-	if _, err := connection.Exec(ctx, "alter table drizzle.__drizzle_migrations drop column if exists hash"); err != nil {
-		return fmt.Errorf("remove legacy migration metadata: %w", err)
 	}
 
 	for _, migration := range available {

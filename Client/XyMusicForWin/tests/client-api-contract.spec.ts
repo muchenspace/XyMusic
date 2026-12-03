@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ApiRequestInit } from "../src/infrastructure/http/ApiClient";
 import { ApiClient, ApiError } from "../src/infrastructure/http/ApiClient";
 import type { Playlist, PlaylistDetail } from "../src/domain/music";
@@ -196,6 +196,33 @@ describe("desktop library and playback API contract", () => {
     expect(parseBody(api.calls[1])).toMatchObject({ playbackSessionId: "session-1", positionMs: 1235, event: "PROGRESS" });
     expect(Number.isNaN(Date.parse(String(parseBody(api.calls[1]).occurredAt)))).toBe(false);
   });
+
+  it("adjusts recorded playback timestamps using the server Date header", async () => {
+    const serverTime = "2030-01-02T03:04:05.000Z";
+    const api = new ApiClient();
+    await api.setSession({
+      serverUrl: "https://music.example.com",
+      accessToken: "access-token",
+      refreshToken: "refresh-token",
+      user: { id: "user-1", username: "listener", displayName: "Listener", bio: null, role: "USER", version: 1 },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json", Date: new Date(serverTime).toUTCString() },
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await api.request("api/v1/tracks");
+      await new HttpPlaybackRepository(api).recordPlayback("track-1", "session-1", 500, "START");
+      const recordCall = fetchMock.mock.calls[1];
+      const sentBody = JSON.parse(String((recordCall?.[1] as RequestInit | undefined)?.body)) as { occurredAt: string };
+      expect(Math.abs(Date.parse(sentBody.occurredAt) - Date.parse(serverTime))).toBeLessThan(5_000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("desktop playlist API contract", () => {
@@ -286,6 +313,10 @@ class RecordingApi {
 
   get client(): ApiClient {
     return this as unknown as ApiClient;
+  }
+
+  serverTimeIsoString(): string {
+    return "2026-07-17T00:05:00.000Z";
   }
 
   request<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
