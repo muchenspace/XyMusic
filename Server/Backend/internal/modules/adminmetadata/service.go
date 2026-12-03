@@ -10,6 +10,7 @@ import (
 
 	"xymusic/server/internal/modules/adminjobs"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/tagwriteback"
 	"xymusic/server/internal/shared/timeformat"
@@ -314,7 +315,7 @@ func presentMetadata(record MetadataRecord) (MetadataDTO, error) {
 		eligibility := tagwriteback.Evaluate(tagwriteback.SourceContext{
 			HasSource: true, TrackStatus: trackStatus, RootMode: rootMode,
 			RootEnabled: rootEnabled, ScanActive: record.Source.ScanActive, SourceStatus: record.Source.Status,
-			SourcePath: record.Source.SourcePath, MappingCount: record.Source.MappingCount,
+			SourcePathExact: record.Source.SourcePathExact, SourcePath: record.Source.SourcePath, MappingCount: record.Source.MappingCount,
 		})
 		source = &MetadataSourceDTO{
 			ID: record.Source.ID, RootID: record.Source.RootID,
@@ -380,20 +381,5 @@ func formatOptionalTimestamp(value *time.Time) *string {
 }
 
 func userFacingWritebackError(message, code *string) *string {
-	if message == nil || strings.TrimSpace(*message) == "" {
-		return nil
-	}
-	known := map[string]string{
-		"SOURCE_CHANGED":        "源文件已发生变化，请重新扫描后再试。",
-		"METADATA_CHANGED":      "曲目信息已发生变化，请刷新后重试。",
-		"WRITEBACK_LEASE_LOST":  "任务执行中断，请重试。",
-		"WRITEBACK_INTERRUPTED": "任务执行中断，请重试。",
-	}
-	if code != nil {
-		if translated, found := known[*code]; found {
-			return &translated
-		}
-	}
-	value := "任务执行失败，请稍后重试；如问题持续出现，请查看服务端日志。"
-	return &value
+	return operationalerror.FormatByCode(message, code)
 }

@@ -364,6 +364,19 @@ func TestArchiveAndPermanentDeleteCoordinateMetadataWritebacks(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := pool.Exec(ctx, `UPDATE local_music_sources SET source_path_exact=false WHERE id=$1`, pendingSource.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DeleteTrackPermanently(ctx, trackID, 2, rootPath); !apperror.IsCode(err, apperror.CodeResourceConflict) {
+		t.Fatalf("unverified source deletion error=%v", err)
+	}
+	if _, err := os.Stat(pendingSource.absolute); err != nil {
+		t.Fatalf("unverified source file should survive: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE local_music_sources SET source_path_exact=true WHERE id=$1`, pendingSource.id); err != nil {
+		t.Fatal(err)
+	}
+
 	deleted, err := repository.DeleteTrackPermanently(ctx, trackID, 2, rootPath)
 	if err != nil {
 		t.Fatal(err)

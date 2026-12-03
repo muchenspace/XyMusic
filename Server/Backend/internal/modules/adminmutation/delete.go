@@ -50,10 +50,11 @@ func (repository *Repository) DeleteTrackPermanently(
 		id                         string
 		rootID, rootPath, rootMode *string
 		sourcePath                 string
+		pathExact                  bool
 		trackCount                 int
 	}
 	rows, err := repository.pool.Query(ctx, `
-		SELECT source.id,source.root_id,root.path,root.mode::text,source.source_path,
+		SELECT source.id,source.root_id,root.path,root.mode::text,source.source_path,source.source_path_exact,
 		       (SELECT count(*)::int FROM local_music_source_tracks all_mappings WHERE all_mappings.source_id=source.id)
 		FROM local_music_source_tracks mapped
 		JOIN local_music_sources source ON source.id=mapped.source_id
@@ -68,7 +69,7 @@ func (repository *Repository) DeleteTrackPermanently(
 	seenRoots := map[string]struct{}{}
 	for rows.Next() {
 		var source sourceRecord
-		if err := rows.Scan(&source.id, &source.rootID, &source.rootPath, &source.rootMode, &source.sourcePath, &source.trackCount); err != nil {
+		if err := rows.Scan(&source.id, &source.rootID, &source.rootPath, &source.rootMode, &source.sourcePath, &source.pathExact, &source.trackCount); err != nil {
 			rows.Close()
 			return DeleteResult{}, err
 		}
@@ -111,10 +112,11 @@ func (repository *Repository) DeleteTrackPermanently(
 		if err != nil {
 			return DeleteResult{}, err
 		}
-		if err := checkSourceDeletionMode(source.rootMode, path); err != nil {
+		includeFile, err := validateSourceDeletionEligibility(source.rootMode, path, source.pathExact)
+		if err != nil {
 			return DeleteResult{}, err
 		}
-		if source.rootMode != nil && *source.rootMode == "READ_ONLY" {
+		if !includeFile {
 			continue
 		}
 		sourceFiles = append(sourceFiles, path)
@@ -337,6 +339,24 @@ func lockTrackWritebacksForDeletion(
 		return nil, fmt.Errorf("iterate metadata writebacks before permanent deletion: %w", err)
 	}
 	return records, nil
+}
+
+func validateSourceDeletionEligibility(rootMode *string, resolvedPath string, pathExact bool) (bool, error) {
+	if rootMode != nil && *rootMode == "READ_ONLY" {
+		if err := checkSourceDeletionMode(rootMode, resolvedPath); err != nil {
+			return false, err
+		}
+		if !pathExact {
+			return false, apperror.Conflict(apperror.CodeResourceConflict,
+				"Rescan the music source to verify its file path before permanent deletion", nil)
+		}
+		return false, nil
+	}
+	if !pathExact {
+		return false, apperror.Conflict(apperror.CodeResourceConflict,
+			"Rescan the music source to verify its file path before permanent deletion", nil)
+	}
+	return true, nil
 }
 
 func checkSourceDeletionMode(rootMode *string, resolvedPath string) error {

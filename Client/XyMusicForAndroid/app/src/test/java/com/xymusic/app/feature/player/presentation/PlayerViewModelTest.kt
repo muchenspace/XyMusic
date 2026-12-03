@@ -27,6 +27,7 @@ import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.PlayerUseCases
 import com.xymusic.app.feature.player.domain.StoredPlaybackQueueItem
+import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerFailure
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
@@ -53,6 +54,23 @@ import org.junit.Test
 class PlayerViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun bufferingToggleDelegatesToOnePlayerCommandWhileAudioIsNotPlaying() = runTest {
+        val player = FakePlayerRepository(PlayerState(playbackState = PlaybackState.BUFFERING, isPlaying = false))
+        val viewModel =
+            PlayerViewModel(
+                PlayerUseCases(player),
+                lyricsSource(RefreshingCatalogRepository()),
+                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
+                mainDispatcherRule.dispatcher,
+            )
+
+        viewModel.togglePlayback()
+        runCurrent()
+
+        assertThat(player.togglePlaybackCalls).isEqualTo(1)
+    }
 
     @Test
     fun currentTrackRefreshesDetailAndPublishesLyrics() = runTest {
@@ -607,6 +625,7 @@ private class FakePlayerRepository(initialState: PlayerState) : PlayerRepository
     private val mutableEvents = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 1)
     override val events: Flow<PlayerEvent> = mutableEvents
     var lastPlaybackSpeed: Float? = null
+    var togglePlaybackCalls = 0
     val sleepTimerRequests = mutableListOf<Long?>()
 
     override suspend fun connect(): PlayerResult<Unit> = success()
@@ -631,6 +650,11 @@ private class FakePlayerRepository(initialState: PlayerState) : PlayerRepository
     override suspend fun play(): PlayerResult<Unit> = success()
 
     override suspend fun pause(): PlayerResult<Unit> = success()
+
+    override suspend fun togglePlayback(): PlayerResult<Unit> {
+        togglePlaybackCalls++
+        return success()
+    }
 
     override suspend fun seekTo(positionMs: Long): PlayerResult<Unit> = success()
 

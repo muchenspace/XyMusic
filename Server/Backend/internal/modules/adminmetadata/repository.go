@@ -94,8 +94,8 @@ func (repository *Repository) EnsureMetadata(ctx context.Context, trackIDs []str
 func (repository *Repository) FindMetadata(ctx context.Context, trackID string) (MetadataRecord, error) {
 	record, err := scanMetadata(repository.pool.QueryRow(ctx, `
 		select `+metadataColumns+`,
-			source.id::text, source.root_id::text, source.source_path, source.status,
-			source.checksum_sha256, root.path, root.mode::text, root.enabled,
+			source.id::text, source.root_id::text, source.source_path, source.source_path_exact,
+			source.status, source.checksum_sha256, root.path, root.mode::text, root.enabled,
 			EXISTS (
 				SELECT 1 FROM library_scan_runs active_scan
 				WHERE active_scan.root_id = root.id
@@ -273,7 +273,7 @@ func (repository *Repository) EnqueueWriteback(
 	var rootEnabled, scanActive bool
 	err = tx.QueryRow(ctx, `
 		select `+metadataColumns+`, source.id::text, source.root_id::text,
-			source.source_path, source.status, source.checksum_sha256,
+			source.source_path, source.source_path_exact, source.status, source.checksum_sha256,
 			root.path, root.mode::text, root.enabled,
 			EXISTS (
 				SELECT 1 FROM library_scan_runs active_scan
@@ -290,7 +290,7 @@ func (repository *Repository) EnqueueWriteback(
 		&metadata.TrackID, &metadata.SourceID, &metadata.Raw, &metadata.Overrides,
 		&metadata.RawChecksum, &metadata.LastScannedAt, &metadata.UpdatedBy,
 		&metadata.Version, &metadata.CreatedAt, &metadata.UpdatedAt,
-		&source.ID, &source.RootID, &source.SourcePath, &source.Status,
+		&source.ID, &source.RootID, &source.SourcePath, &source.SourcePathExact, &source.Status,
 		&source.ChecksumSHA256, &rootPath, &rootMode, &rootEnabled, &scanActive,
 		&trackStatus,
 	)
@@ -319,7 +319,7 @@ func (repository *Repository) EnqueueWriteback(
 	if err := EvaluateWritebackEligibility(tagwriteback.SourceContext{
 		HasSource: true, TrackStatus: trackStatus, RootMode: rootMode,
 		RootEnabled: rootEnabled, ScanActive: scanActive, SourceStatus: source.Status,
-		SourcePath: source.SourcePath, MappingCount: mappingCount,
+		SourcePathExact: source.SourcePathExact, SourcePath: source.SourcePath, MappingCount: mappingCount,
 	}, trackID); err != nil {
 		return WritebackJob{}, err
 	}
@@ -563,7 +563,7 @@ func (repository *Repository) RetryWriteback(
 	var rootEnabled, scanActive bool
 	err = tx.QueryRow(ctx, `
 		select `+metadataColumns+`, source.id::text, source.root_id::text,
-			source.source_path, source.status, source.checksum_sha256,
+			source.source_path, source.source_path_exact, source.status, source.checksum_sha256,
 			root.path, root.mode::text, root.enabled,
 			EXISTS (
 				SELECT 1 FROM library_scan_runs active_scan
@@ -580,7 +580,7 @@ func (repository *Repository) RetryWriteback(
 		&metadata.TrackID, &metadata.SourceID, &metadata.Raw, &metadata.Overrides,
 		&metadata.RawChecksum, &metadata.LastScannedAt, &metadata.UpdatedBy,
 		&metadata.Version, &metadata.CreatedAt, &metadata.UpdatedAt,
-		&source.ID, &source.RootID, &source.SourcePath, &source.Status,
+		&source.ID, &source.RootID, &source.SourcePath, &source.SourcePathExact, &source.Status,
 		&source.ChecksumSHA256, &rootPath, &rootMode, &rootEnabled, &scanActive,
 		&trackStatus,
 	)
@@ -606,7 +606,7 @@ func (repository *Repository) RetryWriteback(
 	if err := EvaluateWritebackEligibility(tagwriteback.SourceContext{
 		HasSource: true, TrackStatus: trackStatus, RootMode: rootMode,
 		RootEnabled: rootEnabled, ScanActive: scanActive, SourceStatus: source.Status,
-		SourcePath: source.SourcePath, MappingCount: mappingCount,
+		SourcePathExact: source.SourcePathExact, SourcePath: source.SourcePath, MappingCount: mappingCount,
 	}, job.TrackID); err != nil {
 		return WritebackJob{}, err
 	}
@@ -1091,10 +1091,10 @@ func deleteAlbumIfEmpty(ctx context.Context, tx pgx.Tx, albumID string) error {
 	return nil
 }
 
-func assertWritableSource(rootMode string, enabled, scanActive bool, sourceStatus string) error {
+func assertWritableSource(rootMode string, enabled, scanActive bool, sourceStatus string, sourcePathExact bool) error {
 	return TranslateMetadataError(EvaluateWritebackEligibility(tagwriteback.SourceContext{
 		HasSource: true, RootMode: rootMode, RootEnabled: enabled,
-		ScanActive: scanActive, SourceStatus: sourceStatus,
+		ScanActive: scanActive, SourceStatus: sourceStatus, SourcePathExact: sourcePathExact,
 	}, ""))
 }
 
@@ -1207,13 +1207,14 @@ func scanMetadata(row scanRow, withSource bool) (MetadataRecord, error) {
 		&record.Version, &record.CreatedAt, &record.UpdatedAt,
 	}
 	var sourceID, rootID, sourcePath, sourceStatus, checksum *string
+	var sourcePathExact *bool
 	var rootPath, rootMode, trackStatus *string
 	var rootEnabled *bool
 	var scanActive bool
 	var mappingCount int
 	if withSource {
 		destinations = append(destinations,
-			&sourceID, &rootID, &sourcePath, &sourceStatus, &checksum,
+			&sourceID, &rootID, &sourcePath, &sourcePathExact, &sourceStatus, &checksum,
 			&rootPath, &rootMode, &rootEnabled, &scanActive, &trackStatus,
 			&mappingCount,
 		)
@@ -1223,7 +1224,9 @@ func scanMetadata(row scanRow, withSource bool) (MetadataRecord, error) {
 	}
 	if withSource && sourceID != nil && sourcePath != nil && sourceStatus != nil && checksum != nil {
 		record.Source = &MetadataSourceRecord{
-			ID: *sourceID, RootID: rootID, SourcePath: *sourcePath, Status: *sourceStatus,
+			ID: *sourceID, RootID: rootID, SourcePath: *sourcePath,
+			SourcePathExact: sourcePathExact != nil && *sourcePathExact,
+			Status: *sourceStatus,
 			ChecksumSHA256: *checksum, RootPath: rootPath, RootMode: rootMode,
 			RootEnabled: rootEnabled, ScanActive: scanActive, TrackStatus: trackStatus,
 			MappingCount: mappingCount,

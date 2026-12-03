@@ -6,7 +6,12 @@ import type { PageLifecycle } from "../src/application/ports/PageLifecycle";
 import type { SessionIdGenerator } from "../src/application/ports/SessionIdGenerator";
 import type { TaskScheduler } from "../src/application/ports/TaskScheduler";
 import type { PlaybackGrant, Track } from "../src/domain/music";
+import type { PersistedPlaybackState } from "../src/domain/playbackState";
+import { derivePlayMode } from "../src/application/playbackMode";
+import type { CatalogUseCases } from "../src/application/use-cases/CatalogUseCases";
+import type { PlaylistUseCases } from "../src/application/use-cases/PlaylistUseCases";
 import type { PlaybackUseCases } from "../src/application/use-cases/PlaybackUseCases";
+import { QueueLoadingUseCases } from "../src/application/use-cases/QueueLoadingUseCases";
 import type { PlaybackGrantCache } from "../src/application/services/PlaybackGrantCache";
 import type { PlaybackDesktopIntegration } from "../src/application/services/PlaybackDesktopIntegration";
 import type { PlaybackPreferences } from "../src/application/services/PlaybackPreferences";
@@ -85,6 +90,160 @@ describe("playback session", () => {
     expect(harness.audio.play).toHaveBeenCalledTimes(2);
     expect(harness.persistence.scheduleSnapshot).toHaveBeenCalledWith(expect.any(Function), "background");
     expect(harness.persistence.prioritizePendingSnapshot).toHaveBeenCalledOnce();
+    harness.session.dispose();
+  });
+
+  it.each(["fresh", "legacy", "explicit"] as const)("loops a complete queue in list-repeat mode (%s)", async (mode) => {
+    const tracks = [track("first"), track("last")];
+    const snapshot = restoredPlayback(tracks, 1);
+    const harness = createHarness({ restore: () => mode === "legacy" ? snapshot : null });
+
+    if (mode === "legacy") {
+      expect(harness.session.restoreState(snapshot.ownerKey)).toBe(true);
+      expect(harness.session.state()).toMatchObject({ currentIndex: 1, currentTime: 40 });
+      expect(snapshot.repeatMode).toBe("off");
+      await harness.session.toggle();
+    } else {
+      if (mode === "explicit") {
+        harness.session.cyclePlayMode();
+        harness.session.cyclePlayMode();
+        harness.session.cyclePlayMode();
+      }
+      await harness.session.startQueue(tracks, 1)?.playback;
+    }
+    const { repeatMode, shuffled } = harness.session.state();
+    expect(derivePlayMode(repeatMode, shuffled)).toBe("repeat-all");
+    expect(repeatMode).toBe("all");
+
+    harness.audio.emitEnded();
+    await vi.waitFor(() => expect(harness.session.state()).toMatchObject({ currentIndex: 0, isPlaying: true, loading: false }));
+    expect(harness.audio.load).toHaveBeenLastCalledWith("https://example.test/first.mp3", expect.any(AbortSignal));
+    harness.session.dispose();
+  });
+
+  it.each([
+    ["next", "before"],
+    ["next", "after"],
+    ["ended", "before"],
+    ["ended", "after"],
+  ] as const)("advances to the next page with %s %s the append", async (action, timing) => {
+    const audio = new PrefetchAudioPlayer();
+    const harness = createHarness({ audio });
+    harness.session.setPlayMode("repeat-all");
+    const lastOfFirstPage = 99;
+    const page = deferred<{ entries: { track: Track }[]; nextCursor: null }>();
+    const first = Array.from({ length: lastOfFirstPage + 1 }, (_, index) => ({ track: track(`song-${index + 1}`) }));
+    const getPage = vi.fn(async (_playlistId: string, cursor?: string) => cursor
+      ? page.promise
+      : { entries: first, nextCursor: "page-2" });
+    const queues = new QueueLoadingUseCases(harness.session, {} as CatalogUseCases, { getPage } as unknown as PlaylistUseCases);
+    const collection = queues.playPlaylist("playlist");
+    await vi.waitFor(() => expect(getPage).toHaveBeenCalledTimes(2));
+    const revision = harness.session.state().queueVersion;
+
+    // Queue-panel selection keeps the collection's in-flight request valid.
+    await harness.session.playAt(lastOfFirstPage);
+    expect(queues.handlePlaybackIntentChange(harness.session.state().playbackIntentVersion)).toBe(false);
+    expect(harness.session.state().queueVersion).toBe(revision);
+    expect(audio.preload.mock.calls.map(([url]) => url)).not.toContain("https://example.test/song-1.mp3");
+    const advance = async () => {
+      if (action === "next") await harness.session.next();
+      else audio.emitEnded();
+    };
+
+    if (timing === "before") {
+      await advance();
+      expect(harness.session.state().currentIndex).toBe(lastOfFirstPage);
+      expect(audio.play).toHaveBeenCalledTimes(2);
+    }
+    page.resolve({ entries: [{ track: track("song-101") }], nextCursor: null });
+    expect(await collection).toEqual({ kind: "completed", current: true });
+    if (timing === "after") {
+      await vi.waitFor(() => expect(audio.preparedUrl).toBe("https://example.test/song-101.mp3"));
+      await advance();
+      expect(audio.activatePreloaded).toHaveBeenCalledOnce();
+    }
+    await vi.waitFor(() => expect(harness.session.state()).toMatchObject({ currentIndex: 100, isPlaying: true, loading: false }));
+    expect(harness.session.state().queue[100]?.id).toBe("song-101");
+    harness.session.dispose();
+  });
+
+  it.each(["pending", "cached"] as const)("replaces a %s wraparound preload when the same queue grows", async (status) => {
+    const audio = new PrefetchAudioPlayer();
+    const harness = createHarness({ audio });
+    const oldPreload = deferred<void>();
+    if (status === "pending") audio.preloadResult = oldPreload.promise;
+    const started = harness.session.startQueue([track("first"), track("last")], 1)!;
+    await started.playback;
+    await vi.waitFor(() => expect(audio.preload).toHaveBeenCalledWith("https://example.test/first.mp3", expect.any(AbortSignal)));
+    const oldSignal = audio.preload.mock.calls[0]![1]!;
+    expect(audio.preparedUrl).toBe(status === "cached" ? "https://example.test/first.mp3" : "");
+
+    audio.preloadResult = Promise.resolve();
+    expect(harness.session.appendToQueue(started.revision, [track("appended")])).toBe(true);
+    if (status === "pending") expect(oldSignal.aborted).toBe(true);
+    await vi.waitFor(() => expect(audio.preparedUrl).toBe("https://example.test/appended.mp3"));
+    oldPreload.resolve();
+    await Promise.resolve();
+    await harness.session.next();
+
+    expect(harness.session.state()).toMatchObject({ currentIndex: 2, queueVersion: started.revision });
+    expect(audio.activatedUrl).toBe("https://example.test/appended.mp3");
+    harness.session.dispose();
+  });
+
+  it("does not hand a superseded grant lookup to the audio preloader", async () => {
+    const audio = new PrefetchAudioPlayer();
+    const harness = createHarness({ audio });
+    const obsolete = deferred<PlaybackGrant>();
+    harness.grants.get.mockImplementation(async (trackId) => trackId === "first"
+      ? obsolete.promise
+      : { streamUrl: `https://example.test/${trackId}.mp3`, expiresAt: "" });
+    const started = harness.session.startQueue([track("first"), track("last")], 1)!;
+    await started.playback;
+    await vi.waitFor(() => expect(harness.grants.get).toHaveBeenCalledWith("first", expect.any(AbortSignal)));
+
+    expect(harness.session.appendToQueue(started.revision, [track("appended")])).toBe(true);
+    await vi.waitFor(() => expect(audio.preparedUrl).toBe("https://example.test/appended.mp3"));
+    obsolete.resolve({ streamUrl: "https://example.test/first.mp3", expiresAt: "" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(audio.preload).toHaveBeenCalledExactlyOnceWith("https://example.test/appended.mp3", expect.any(AbortSignal));
+    await harness.session.next();
+    expect(audio.activatedUrl).toBe("https://example.test/appended.mp3");
+    harness.session.dispose();
+  });
+
+  it("wraps once pagination ends with no further tracks", async () => {
+    const harness = createHarness();
+    const started = harness.session.startQueue([track("first"), track("last")], 1)!;
+    harness.session.setQueueExtending(started.revision, true);
+    await started.playback;
+    harness.audio.emitEnded();
+    expect(harness.session.state()).toMatchObject({ currentIndex: 1, isPlaying: false });
+    expect(harness.session.appendToQueue(started.revision, [])).toBe(true);
+    expect(harness.audio.play).toHaveBeenCalledOnce();
+
+    harness.session.setQueueExtending(started.revision, false);
+
+    await vi.waitFor(() => expect(harness.session.state()).toMatchObject({ currentIndex: 0, isPlaying: true, loading: false }));
+    harness.session.dispose();
+  });
+
+  it("stays stopped when a page arrives after stopping at the temporary tail", async () => {
+    const harness = createHarness();
+    const started = harness.session.startQueue([track("first")], 0)!;
+    harness.session.setQueueExtending(started.revision, true);
+    await started.playback;
+    harness.audio.emitEnded();
+    harness.session.stopPlayback(null);
+
+    expect(harness.session.appendToQueue(started.revision, [track("next")])).toBe(true);
+    harness.session.setQueueExtending(started.revision, false);
+
+    expect(harness.session.state()).toMatchObject({ currentIndex: 0, isPlaying: false, loading: false });
+    expect(harness.audio.play).toHaveBeenCalledOnce();
     harness.session.dispose();
   });
 
@@ -425,6 +584,57 @@ describe("playback session", () => {
     harness.session.dispose();
   });
 
+  it.each([90, 0, 179])("applies the last explicit seek (%i seconds) during the restored track's first load", async (target) => {
+    const snapshot = restoredPlayback([track("restored")], 0);
+    const harness = createHarness({ restore: () => snapshot });
+    const load = deferred<void>();
+    harness.audio.setLoadResult(load.promise);
+    harness.session.restoreState(snapshot.ownerKey);
+
+    const playing = harness.session.toggle();
+    await waitForLoad(harness.audio);
+    harness.session.seekTo(75);
+    harness.session.seekTo(target);
+    expect(harness.session.state()).toMatchObject({ currentTime: target, loading: true });
+    expect(harness.audio.seek).not.toHaveBeenCalled();
+    expect(harness.audio.play).not.toHaveBeenCalled();
+    const seekVersion = harness.session.state().positionDiscontinuityVersion;
+    load.resolve();
+    await playing;
+
+    expect(harness.audio.seek).toHaveBeenCalledExactlyOnceWith(target);
+    expect(harness.audio.snapshot().currentTime).toBe(target);
+    expect(harness.session.state()).toMatchObject({
+      currentTime: target,
+      isPlaying: true,
+      loading: false,
+      positionDiscontinuityVersion: seekVersion,
+    });
+    harness.session.dispose();
+  });
+
+  it("applies a restored first-load seek while the native play promise is still pending", async () => {
+    const snapshot = restoredPlayback([track("restored")], 0);
+    const harness = createHarness({ restore: () => snapshot });
+    const start = deferred<void>();
+    harness.audio.play.mockImplementationOnce(async () => {
+      await start.promise;
+      await harness.audio.play();
+    });
+    harness.session.restoreState(snapshot.ownerKey);
+    const playing = harness.session.toggle();
+    await vi.waitFor(() => expect(harness.audio.play).toHaveBeenCalledOnce());
+    expect(harness.audio.seek).toHaveBeenLastCalledWith(snapshot.position);
+    harness.session.seekTo(0);
+    start.resolve();
+    await playing;
+
+    expect(harness.audio.seek).toHaveBeenLastCalledWith(0);
+    expect(harness.audio.snapshot().currentTime).toBe(0);
+    expect(harness.session.state()).toMatchObject({ currentTime: 0, isPlaying: true, loading: false });
+    harness.session.dispose();
+  });
+
   it("clears an unloaded restored seek when playback is stopped", async () => {
     const restoredTrack = track("restored");
     const harness = createHarness({
@@ -666,12 +876,112 @@ describe("playback session", () => {
 
     harness.session.dispose();
   });
+
+  it("applies a seek made while audio.play() is pending during resume and retry reload", async () => {
+    const harness = createHarness();
+    const defaultPlay = harness.audio.play.getMockImplementation()!;
+    await harness.session.startQueue([track("one")], 0)?.playback;
+    harness.audio.setPlaybackPosition(25);
+    await harness.session.toggle();
+
+    const pendingResumePlay = deferred<void>();
+    harness.audio.play.mockImplementationOnce(async () => {
+      await pendingResumePlay.promise;
+      return defaultPlay();
+    });
+    const resuming = harness.session.toggle();
+    await vi.waitFor(() => expect(harness.audio.play).toHaveBeenCalledTimes(2));
+    harness.session.seekTo(110);
+    expect(harness.audio.seek).not.toHaveBeenCalled();
+
+    pendingResumePlay.resolve();
+    await resuming;
+    expect(harness.audio.seek).toHaveBeenLastCalledWith(110);
+    expect(harness.session.state()).toMatchObject({ currentTime: 110, isPlaying: true });
+
+    await harness.session.toggle();
+    harness.audio.seek.mockClear();
+    const pendingRetryPlay = deferred<void>();
+    harness.audio.play
+      .mockRejectedValueOnce(new Error("expired stream"))
+      .mockImplementationOnce(async () => {
+        await pendingRetryPlay.promise;
+        return defaultPlay();
+      });
+    const retrying = harness.session.toggle();
+    await vi.waitFor(() => expect(harness.audio.play).toHaveBeenCalledTimes(4));
+    harness.session.seekTo(145);
+    pendingRetryPlay.resolve();
+    await retrying;
+
+    expect(harness.audio.seek).toHaveBeenLastCalledWith(145);
+    expect(harness.session.state()).toMatchObject({ currentTime: 145, isPlaying: true });
+    harness.session.dispose();
+  });
+
+  it("replays the completed track immediately when switching from repeat-all tail wait to repeat-one", async () => {
+    const harness = createHarness();
+    const started = harness.session.startQueue([track("first"), track("tail")], 1)!;
+    harness.session.setQueueExtending(started.revision, true);
+    await started.playback;
+
+    harness.audio.emitEnded();
+    expect(harness.session.state()).toMatchObject({ currentIndex: 1, isPlaying: false });
+
+    harness.session.setPlayMode("repeat-one");
+    await vi.waitFor(() => expect(harness.session.state()).toMatchObject({ currentIndex: 1, isPlaying: true }));
+
+    expect(harness.session.appendToQueue(started.revision, [track("page-2")])).toBe(true);
+    harness.session.setQueueExtending(started.revision, false);
+    await Promise.resolve();
+
+    expect(harness.session.state().currentIndex).toBe(1);
+    expect(harness.session.state().queue[harness.session.state().currentIndex]?.id).toBe("tail");
+    harness.session.dispose();
+  });
+
+  it("cancels a pending next() tail wait when switching to repeat-one so later pages do not skip", async () => {
+    const harness = createHarness();
+    const started = harness.session.startQueue([track("first"), track("tail")], 1)!;
+    harness.session.setQueueExtending(started.revision, true);
+    await started.playback;
+
+    await harness.session.next();
+    harness.session.setPlayMode("repeat-one");
+    expect(harness.session.appendToQueue(started.revision, [track("page-2")])).toBe(true);
+    harness.session.setQueueExtending(started.revision, false);
+    await Promise.resolve();
+
+    expect(harness.session.state().currentIndex).toBe(1);
+    expect(harness.audio.play).toHaveBeenCalledOnce();
+    harness.session.dispose();
+  });
+
+  it("settles a pending tail wait immediately under the new mode when switching to shuffle", async () => {
+    const harness = createHarness();
+    const started = harness.session.startQueue([track("first"), track("tail")], 1)!;
+    harness.session.setQueueExtending(started.revision, true);
+    await started.playback;
+
+    harness.audio.emitEnded();
+    harness.session.setPlayMode("shuffle");
+
+    await vi.waitFor(() => expect(harness.session.state()).toMatchObject({ currentIndex: 0, isPlaying: true, shuffled: true }));
+    expect(harness.session.appendToQueue(started.revision, [track("page-2")])).toBe(true);
+    harness.session.setQueueExtending(started.revision, false);
+    await Promise.resolve();
+
+    expect(harness.session.state().currentIndex).toBe(0);
+    expect(harness.audio.play).toHaveBeenCalledTimes(2);
+    harness.session.dispose();
+  });
 });
 
 function createHarness(options: {
-  restore?: () => unknown;
+  audio?: FakeAudioPlayer;
+  restore?: () => PersistedPlaybackState | null;
 } = {}) {
-  const audio = new FakeAudioPlayer();
+  const audio = options.audio ?? new FakeAudioPlayer();
   const lifecycle = new FakePageLifecycle();
   const preferences = {
     read: vi.fn(() => ({ volume: 72, crossfadeSeconds: 0, notificationsEnabled: false, hasCrossfadePreference: true })),
@@ -802,6 +1112,30 @@ class FakeAudioPlayer implements AudioPlayer {
   }
 }
 
+class PrefetchAudioPlayer extends FakeAudioPlayer {
+  preloadResult = Promise.resolve();
+  preparedUrl = "";
+  activatedUrl = "";
+
+  readonly preload = vi.fn(async (url: string, signal?: AbortSignal) => {
+    await this.preloadResult;
+    signal?.throwIfAborted();
+    this.preparedUrl = url;
+  });
+
+  readonly clearPreloaded = vi.fn(() => { this.preparedUrl = ""; });
+
+  readonly activatePreloaded = vi.fn(async (_fadeSeconds: number, onActivated?: () => void) => {
+    if (!this.preparedUrl) return false;
+    this.activatedUrl = this.preparedUrl;
+    this.preparedUrl = "";
+    this.setPlaybackPosition(0);
+    await this.play();
+    onActivated?.();
+    return true;
+  });
+}
+
 class FakePageLifecycle implements PageLifecycle {
   private listener: (() => void) | undefined;
 
@@ -840,6 +1174,26 @@ async function waitForLoad(audio: FakeAudioPlayer): Promise<void> {
     await Promise.resolve();
   }
   throw new Error("Expected the audio load to begin");
+}
+
+function restoredPlayback(queue: Track[], currentIndex: number): PersistedPlaybackState {
+  return {
+    ownerKey: "server|user",
+    queue,
+    currentIndex,
+    position: 40,
+    shuffled: false,
+    repeat: false,
+    repeatMode: "off",
+    crossfadeSeconds: 0,
+    savedAt: "2026-08-01T00:00:00.000Z",
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
 }
 
 function track(id: string): Track {

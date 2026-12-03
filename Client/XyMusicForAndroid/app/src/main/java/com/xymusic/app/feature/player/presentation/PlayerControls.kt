@@ -23,8 +23,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.XySlider
@@ -106,23 +110,13 @@ internal fun PlaybackControls(
                     modifier = Modifier.size(playSize).testTag(PlayerTestTags.TogglePlayback),
                     colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerPrimaryContent),
                 ) {
-                    if (uiState.player.playbackState == PlaybackState.BUFFERING) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(layoutSpec.bufferingSize),
-                            color = PlayerPrimaryContent,
-                            strokeWidth = 3.dp,
-                        )
-                    } else {
-                        Icon(
-                            imageVector =
-                            if (uiState.player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = stringResource(
-                                if (uiState.player.isPlaying) R.string.player_pause else R.string.player_play,
-                            ),
-                            modifier = Modifier.size(layoutSpec.playIconSize),
-                            tint = PlayerPrimaryContent,
-                        )
-                    }
+                    PlaybackToggleContent(
+                        shouldPause = uiState.player.shouldPauseOnToggle,
+                        isBuffering = uiState.player.playbackState == PlaybackState.BUFFERING,
+                        iconSize = layoutSpec.playIconSize,
+                        bufferingSize = layoutSpec.bufferingSize,
+                        color = PlayerPrimaryContent,
+                    )
                 }
             }
             Box(
@@ -147,6 +141,32 @@ internal fun PlaybackControls(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun PlaybackToggleContent(
+    shouldPause: Boolean,
+    isBuffering: Boolean,
+    iconSize: Dp,
+    bufferingSize: Dp,
+    color: Color,
+    bufferingStrokeWidth: Dp = 3.dp,
+) {
+    val actionLabel = stringResource(if (shouldPause) R.string.player_pause else R.string.player_play)
+    if (shouldPause && isBuffering) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(bufferingSize).semantics { contentDescription = actionLabel },
+            color = color,
+            strokeWidth = bufferingStrokeWidth,
+        )
+    } else {
+        Icon(
+            imageVector = if (shouldPause) Icons.Default.Pause else Icons.Default.PlayArrow,
+            contentDescription = actionLabel,
+            modifier = Modifier.size(iconSize),
+            tint = color,
+        )
     }
 }
 

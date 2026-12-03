@@ -159,6 +159,42 @@ type libraryDiscoveryResult struct {
 	err   error
 }
 
+func preindexLegacyDiscovery(
+	snapshot *sourceScanSnapshot,
+	firstFile DiscoveredFile,
+	discovered <-chan DiscoveredFile,
+	discoveryDone <-chan libraryDiscoveryResult,
+) (DiscoveredFile, <-chan DiscoveredFile, <-chan libraryDiscoveryResult) {
+	files := make([]DiscoveredFile, 0, 256)
+	legacyPaths := make(map[string][]string, len(snapshot.legacySourcesByPath))
+	record := func(file DiscoveredFile) {
+		files = append(files, file)
+		key := normalizePlatformPath(file.RelativePath)
+		if _, exists := snapshot.legacySourcesByPath[key]; exists {
+			legacyPaths[key] = append(legacyPaths[key], file.RelativePath)
+		}
+	}
+	record(firstFile)
+	for file := range discovered {
+		record(file)
+	}
+	result := <-discoveryDone
+	if result.err == nil {
+		snapshot.setPrecollectedLegacyPaths(legacyPaths, nil)
+	} else {
+		snapshot.setPrecollectedLegacyPaths(nil, result.err)
+	}
+	bufferedFiles := make(chan DiscoveredFile, max(0, len(files)-1))
+	for _, file := range files[1:] {
+		bufferedFiles <- file
+	}
+	close(bufferedFiles)
+	bufferedDone := make(chan libraryDiscoveryResult, 1)
+	bufferedDone <- result
+	close(bufferedDone)
+	return files[0], bufferedFiles, bufferedDone
+}
+
 func startLibraryFileDiscovery(
 	ctx context.Context,
 	root string,
@@ -273,6 +309,9 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input ScanInput) (Sc
 		}
 	}
 	scanSnapshot := sourceScanSnapshotFromContext(scanContext)
+	if scanSnapshot != nil && scanSnapshot.hasLegacySources() && len(include) == 0 && len(exclude) == 0 {
+		firstFile, discovered, discoveryDone = preindexLegacyDiscovery(scanSnapshot, firstFile, discovered, discoveryDone)
+	}
 	if pipeline, ok := scanner.synchronizer.(ScanPipeline); ok {
 		progress, interrupted, err := scanner.runPipelineStream(
 			scanContext, cancel, ctx, input, firstFile, discovered, discoveryDone,
@@ -904,17 +943,10 @@ func relativeLibraryPath(root, path string) string {
 	if err != nil {
 		return filepath.ToSlash(path)
 	}
-	return filepath.ToSlash(norm.NFKC.String(value))
+	return filepath.ToSlash(value)
 }
 
-func normalizedRelativeLibraryPath(root, path string) string {
-	return normalizePlatformPath(relativeLibraryPath(root, path))
-}
-
+// normalizePlatformPath keeps the scan filter and pre-upgrade lookup behavior.
 func normalizePlatformPath(path string) string {
-	value := norm.NFKC.String(filepath.ToSlash(path))
-	if runtime.GOOS == "windows" {
-		return strings.ToLower(value)
-	}
-	return value
+	return sourcePathKey(norm.NFKC.String(path))
 }

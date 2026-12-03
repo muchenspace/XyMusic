@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { normalizeTrackTagScalars, parseLyricsOffset, updateLyricsOffset } from "@/features/music/presentation/track-tag-form";
+import type { TrackTagValues } from "@/features/music/domain/models";
+import { normalizeTrackTagScalars, parseLyricsOffset, trackTagForm, trackTagPatch, updateLyricsOffset } from "@/features/music/presentation/track-tag-form";
 
 const validInput = {
   releaseDate: "2024-02-29",
@@ -66,6 +67,80 @@ describe("track Tag form normalization", () => {
       expect(updateLyricsOffset("", 500)).toBe("[offset:500]\n");
       expect(updateLyricsOffset("[00:01.00]A", 999_999)).toBe("[offset:300000]\n[00:01.00]A");
       expect(updateLyricsOffset("[00:01.00]A", -999_999)).toBe("[offset:-300000]\n[00:01.00]A");
+    });
+  });
+
+  describe("partial credit edit ordering", () => {
+    it("preserves untouched credit positions when editing another credit role", () => {
+      const effective: TrackTagValues = {
+        title: "Song",
+        credits: [
+          { name: "Composer A", role: "COMPOSER" },
+          { name: "Primary B", role: "PRIMARY" },
+          { name: "Feat C", role: "FEATURED" },
+          { name: "Primary D", role: "PRIMARY" },
+        ],
+        albumArtists: ["Primary B"],
+        album: "Album",
+        releaseDate: null,
+        trackNumber: 1,
+        trackTotal: null,
+        discNumber: 1,
+        discTotal: null,
+        genres: [],
+        bpm: null,
+        isrc: null,
+        comment: null,
+        copyright: null,
+        lyrics: null,
+        hasArtwork: false,
+      };
+      const populated = trackTagForm(effective);
+      const form = { ...populated, featured: "Feat C; Feat E" };
+
+      expect(trackTagPatch(form, populated, effective)).toEqual({
+        credits: [
+          { name: "Composer A", role: "COMPOSER" },
+          { name: "Primary B", role: "PRIMARY" },
+          { name: "Feat C", role: "FEATURED" },
+          { name: "Feat E", role: "FEATURED" },
+          { name: "Primary D", role: "PRIMARY" },
+        ],
+      });
+    });
+
+    it("appends newly introduced roles without disturbing existing credit order", () => {
+      const effective: TrackTagValues = {
+        title: "Song",
+        credits: [
+          { name: "Composer A", role: "COMPOSER" },
+          { name: "Primary B", role: "PRIMARY" },
+        ],
+        albumArtists: ["Primary B"],
+        album: null,
+        releaseDate: null,
+        trackNumber: null,
+        trackTotal: null,
+        discNumber: null,
+        discTotal: null,
+        genres: [],
+        bpm: null,
+        isrc: null,
+        comment: null,
+        copyright: null,
+        lyrics: null,
+        hasArtwork: false,
+      };
+      const populated = trackTagForm(effective);
+      const form = { ...populated, lyricists: "Lyricist L" };
+
+      expect(trackTagPatch(form, populated, effective)).toEqual({
+        credits: [
+          { name: "Composer A", role: "COMPOSER" },
+          { name: "Primary B", role: "PRIMARY" },
+          { name: "Lyricist L", role: "LYRICIST" },
+        ],
+      });
     });
   });
 });

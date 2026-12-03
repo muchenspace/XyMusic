@@ -13,22 +13,22 @@ func TestSourceScanSnapshotServesReadOnlyLookups(t *testing.T) {
 	checksum := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	trackID := "00000000-0000-4000-8000-000000000001"
 	source := localSourceRecord{
-		ID: "source", RootID: "root", NormalizedPath: "album/song.flac",
+		ID: "source", RootID: "root", SourcePath: "album/song.flac", NormalizedPath: "album/song.flac",
 		Checksum: checksum, SizeBytes: 100, LastSeenAt: time.Now().Add(-time.Hour),
 		Status: SourceFileReady, TrackID: &trackID,
 	}
 	snapshot := &sourceScanSnapshot{
-		rootPath:           `C:\Music`,
-		sourcesByPath:      map[string]*localSourceRecord{source.NormalizedPath: &source},
-		renameCandidates:   map[string][]*localSourceRecord{checksum: {&source}},
-		externalLyricsByID: map[string]struct{}{source.ID: {}},
-		seenSourceIDs:      make(map[string]struct{}),
-		renameClaimedIDs:   make(map[string]struct{}),
+		rootPath:         t.TempDir(),
+		sourcesByPath:    map[string]*localSourceRecord{source.NormalizedPath: &source},
+		renameCandidates: map[string][]*localSourceRecord{checksum: {&source}},
+		lyricSyncSources: map[string]struct{}{source.ID: {}},
+		seenSourceIDs:    make(map[string]bool),
+		renameClaimedIDs: make(map[string]struct{}),
 	}
 	ctx := context.WithValue(context.Background(), sourceScanSnapshotContextKey{}, snapshot)
 	synchronizer := &ProductionSynchronizer{}
 
-	got, found, err := synchronizer.findSource(ctx, "root", source.NormalizedPath)
+	got, found, err := synchronizer.findSource(ctx, "root", source.NormalizedPath, true)
 	if err != nil || !found || got.ID != source.ID {
 		t.Fatalf("find source = %+v/%v/%v", got, found, err)
 	}
@@ -36,17 +36,17 @@ func TestSourceScanSnapshotServesReadOnlyLookups(t *testing.T) {
 	if err != nil || len(candidates) != 1 || candidates[0].ID != source.ID {
 		t.Fatalf("rename candidates = %+v/%v", candidates, err)
 	}
-	if rootPath, err := synchronizer.rootPath(ctx, "root"); err == nil && rootPath != "" {
-		// fallback since synchronizer has no DB
+	if rootPath, err := synchronizer.rootPath(ctx, "root"); err != nil || rootPath != snapshot.rootPath {
+		t.Fatalf("root path = %q, %v, want %q", rootPath, err, snapshot.rootPath)
 	}
-	if external, err := synchronizer.sourceHasExternalLyrics(ctx, source.ID); err != nil || !external {
-		t.Fatalf("external lyrics = %v/%v", external, err)
+	if needsSync, err := synchronizer.sourceNeedsLyricSync(ctx, source.ID); err != nil || !needsSync {
+		t.Fatalf("lyrics need synchronization = %v, %v", needsSync, err)
 	}
 }
 
 func TestSourceScanSnapshotClaimsRenameCandidatesOnce(t *testing.T) {
 	snapshot := &sourceScanSnapshot{
-		seenSourceIDs:    make(map[string]struct{}),
+		seenSourceIDs:    make(map[string]bool),
 		renameClaimedIDs: make(map[string]struct{}),
 	}
 	if !snapshot.claimRenameCandidate("source") {
@@ -59,7 +59,7 @@ func TestSourceScanSnapshotClaimsRenameCandidatesOnce(t *testing.T) {
 	if !snapshot.claimRenameCandidate("source") {
 		t.Fatal("released rename claim was not reclaimable")
 	}
-	snapshot.markSourceSeen("source")
+	snapshot.markSourceSeen("source", false)
 	snapshot.releaseRenameCandidate("source")
 	if snapshot.claimRenameCandidate("source") {
 		t.Fatal("source already seen by its current path was claimed")
@@ -128,7 +128,7 @@ func BenchmarkSourceScanSnapshotLookup(b *testing.B) {
 	}
 	snapshot := &sourceScanSnapshot{
 		sourcesByPath: sources,
-		seenSourceIDs: make(map[string]struct{}),
+		seenSourceIDs: make(map[string]bool),
 	}
 	ctx := context.WithValue(context.Background(), sourceScanSnapshotContextKey{}, snapshot)
 	synchronizer := &ProductionSynchronizer{}
@@ -136,7 +136,7 @@ func BenchmarkSourceScanSnapshotLookup(b *testing.B) {
 	b.RunParallel(func(parallel *testing.PB) {
 		index := 0
 		for parallel.Next() {
-			if _, found, err := synchronizer.findSource(ctx, "root", paths[index%len(paths)]); err != nil || !found {
+			if _, found, err := synchronizer.findSource(ctx, "root", paths[index%len(paths)], true); err != nil || !found {
 				b.Fatal("snapshot lookup failed")
 			}
 			index++

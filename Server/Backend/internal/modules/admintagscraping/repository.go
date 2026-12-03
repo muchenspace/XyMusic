@@ -48,7 +48,7 @@ const claimedBatchItemSelect = `
 	       item.track_id, COALESCE(metadata.raw_tags, '{}'::jsonb), COALESCE(metadata.overrides, '{}'::jsonb),
 	       COALESCE(metadata.version, 0), metadata.last_scanned_at, metadata.updated_by,
 	       COALESCE(metadata.created_at, item.created_at), COALESCE(metadata.updated_at, item.updated_at),
-	       source.id, source.root_id, source.source_path, source.status, source.checksum_sha256,
+	       source.id, source.root_id, source.source_path, source.source_path_exact, source.status, source.checksum_sha256,
 	       root.mode, root.enabled, EXISTS (
 			         SELECT 1 FROM library_scan_runs active_scan
 			         WHERE active_scan.root_id = root.id

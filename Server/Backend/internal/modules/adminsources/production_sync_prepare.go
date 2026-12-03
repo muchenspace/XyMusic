@@ -28,59 +28,67 @@ func (synchronizer *ProductionSynchronizer) PrepareFile(
 			return nil, true, err
 		}
 	}
-	normalizedPath := normalizePlatformPath(file.RelativePath)
-	existing, found, err := synchronizer.findSource(ctx, rootID, normalizedPath)
+	existing, found, err := synchronizer.findDiscoveredSource(ctx, rootID, file.RelativePath)
 	if err != nil {
 		return nil, true, err
 	}
-	unchanged := found && existing.SizeBytes == metadata.Size() &&
-		existing.ModifiedAt.UnixMilli() == metadata.ModTime().UnixMilli()
+	unchanged := found && existing.matchesDiscoveredFile(file, metadata)
 	needsArtwork, err := synchronizer.needsArtworkForTrack(ctx, existing.TrackID)
 	if err != nil {
-		return nil, true, err
+		return nil, true, preserveSourceAnalysisFailure(ctx, existing, file.RelativePath, err)
 	}
-	if unchanged && existing.Status == SourceFileReady && !needsArtwork {
+	if unchanged && existing.Status == SourceFileReady && existing.TrackID != nil && !needsArtwork {
 		if snapshot := sourceScanSnapshotFromContext(ctx); snapshot != nil {
-			snapshot.markSourceSeen(existing.ID)
+			snapshot.markSourceSeen(existing.ID, false)
 		}
-		sidecars, err := readSidecarLyricsCached(sourceScanSnapshotFromContext(ctx), file.AudioPath)
+		sidecars, needsLyricSync, err := synchronizer.prepareReusedLyrics(ctx, existing.ID, file.AudioPath)
 		if err != nil {
-			return nil, true, err
-		}
-		externalLyrics, err := synchronizer.sourceHasExternalLyrics(ctx, existing.ID)
-		if err != nil {
-			return nil, true, err
+			return nil, true, preserveSourceAnalysisFailure(ctx, existing, file.RelativePath, err)
 		}
 		return &preparedStandardFile{
 			Metadata: metadata, Sidecars: sidecars, SidecarsReady: true,
 			Existing: existing, ExistingFound: true, UnchangedReady: true,
-			NeedsSidecarSync: len(sidecars) > 0 || externalLyrics,
+			NeedsSidecarSync: needsLyricSync,
 		}, true, nil
 	}
 	checksum, err := fileSHA256(file.AudioPath)
 	if err != nil {
-		return nil, true, err
+		return nil, true, preserveSourceAnalysisFailure(ctx, existing, file.RelativePath, err)
 	}
 	if !found {
-		candidates, err := synchronizer.findRenameCandidates(ctx, rootID, checksum, seenAt)
+		existing, found, err = synchronizer.findRenameCandidate(ctx, rootID, file.RelativePath, checksum, seenAt)
 		if err != nil {
 			return nil, true, err
 		}
-		if len(candidates) == 1 && candidates[0].Checksum == checksum && candidates[0].Status == SourceFileReady {
-			return &preparedStandardFile{Metadata: metadata, Checksum: checksum}, true, nil
+		needsArtwork, err = synchronizer.needsArtworkForTrack(ctx, existing.TrackID)
+		if err != nil {
+			return nil, true, preserveSourceAnalysisFailure(ctx, existing, file.RelativePath, err)
 		}
 	}
-	if found && existing.Checksum == checksum && existing.Status == SourceFileReady && !needsArtwork {
-		return &preparedStandardFile{Metadata: metadata, Checksum: checksum}, true, nil
+	if found && existing.Checksum == checksum && existing.Status == SourceFileReady && existing.TrackID != nil && !needsArtwork {
+		return &preparedStandardFile{Metadata: metadata, Checksum: checksum, Existing: existing, ExistingFound: true}, true, nil
 	}
 	probed, sidecars, err := synchronizer.prepareMetadataReads(ctx, file.AudioPath)
 	if err != nil {
-		return nil, true, err
+		return nil, true, preserveSourceAnalysisFailure(ctx, existing, file.RelativePath, err)
 	}
 	return &preparedStandardFile{
 		Metadata: metadata, Checksum: checksum, Probed: &probed,
 		Sidecars: sidecars, SidecarsReady: true,
+		Existing: existing, ExistingFound: found,
 	}, true, nil
+}
+
+func (synchronizer *ProductionSynchronizer) prepareReusedLyrics(ctx context.Context, sourceID, audioPath string) ([]scannedLyric, bool, error) {
+	sidecars, err := readSidecarLyricsCached(sourceScanSnapshotFromContext(ctx), audioPath)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(sidecars) != 0 {
+		return sidecars, true, nil
+	}
+	needsSync, err := synchronizer.sourceNeedsLyricSync(ctx, sourceID)
+	return sidecars, needsSync, err
 }
 
 func (synchronizer *ProductionSynchronizer) prepareMetadataReads(
@@ -155,6 +163,7 @@ func (synchronizer *ProductionSynchronizer) ProcessPreparedFile(
 	if !preparedStabilityWasChecked(ctx) {
 		stable, err = synchronizer.preparedFileStillStable(file, value)
 		if err != nil {
+			err = preserveSourceAnalysisFailure(ctx, value.Existing, file.RelativePath, err)
 			if scanTransactionFromContext(ctx) != nil {
 				return err
 			}
@@ -165,17 +174,16 @@ func (synchronizer *ProductionSynchronizer) ProcessPreparedFile(
 		return synchronizer.ProcessFile(ctx, rootID, scanRunID, file, seenAt)
 	}
 	if value.UnchangedReady {
-		if !value.NeedsSidecarSync {
-			return nil
-		}
 		if !value.ExistingFound {
 			return errors.New("local library reusable source is missing its source record")
 		}
-		sidecarErr := synchronizer.syncUnchangedSidecars(ctx, value.Existing, value.Sidecars, seenAt)
-		if scanTransactionFromContext(ctx) != nil {
-			return sidecarErr
+		if snapshot := sourceScanSnapshotFromContext(ctx); snapshot != nil && !value.NeedsSidecarSync {
+			snapshot.markSourceSeen(value.Existing.ID, !value.Existing.PathExact)
+			return nil
 		}
-		return synchronizer.finishPreparedFileError(ctx, rootID, file, seenAt, sidecarErr)
+		err := synchronizer.syncUnchangedSidecars(ctx, value.Existing, value.Sidecars, value.NeedsSidecarSync, seenAt)
+		err = preserveSourceAnalysisFailure(ctx, value.Existing, file.RelativePath, err)
+		return synchronizer.finishPreparedFileError(ctx, rootID, file, seenAt, err)
 	}
 	if scanTransactionFromContext(ctx) != nil {
 		_, err := synchronizer.syncStandardFileWithOptions(ctx, rootID, scanRunID, file, seenAt, standardSyncOptions{
@@ -238,6 +246,21 @@ func (synchronizer *ProductionSynchronizer) finishPreparedFileError(
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrScanCancelled) {
 		return err
 	}
-	_ = synchronizer.markSourceFailed(ctx, rootID, sourceFailurePath(file), err, seenAt)
-	return err
+	var preserved *preservedSourceFailureError
+	if !errors.As(err, &preserved) {
+		// A file can become unreadable before preparation has resolved its
+		// catalog row. Resolve it before creating a separate failure record.
+		path := sourceFailurePath(file)
+		source, _, lookupErr := synchronizer.findDiscoveredSource(ctx, rootID, path)
+		if lookupErr != nil {
+			err = errors.Join(err, lookupErr)
+		}
+		if !errors.As(err, &preserved) && source.ID != "" && (!source.PathExact || source.SourcePath != path) {
+			err = preserveSourceAnalysisFailure(ctx, source, path, err)
+		}
+	}
+	if errors.As(err, &preserved) {
+		return errors.Join(err, synchronizer.recordPreservedSourceFailure(ctx, rootID, file, preserved, seenAt))
+	}
+	return errors.Join(err, synchronizer.markSourceFailed(ctx, rootID, sourceFailurePath(file), err, seenAt))
 }

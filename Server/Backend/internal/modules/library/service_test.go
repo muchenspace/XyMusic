@@ -77,42 +77,46 @@ func TestListFavoritesPreservesSortCursorAndTrackPresenterShape(t *testing.T) {
 }
 
 func TestListFavoritesFavoritedDescCursorUsesTimestampAndDescendingTieBreaker(t *testing.T) {
-	favoritedAt := time.Date(2026, 7, 16, 1, 2, 3, 456_000_000, time.UTC)
-	calls := 0
+	favoritedAt := time.Date(2026, 7, 16, 1, 2, 3, 456_789_000, time.UTC)
+	tiedFavorite := FavoriteRecord{TrackID: "track-1", FavoritedAt: favoritedAt, NormalizedTitle: "one"}
 	store := &libraryStoreStub{
 		listFavorites: func(_ context.Context, query ListFavoritesQuery) ([]FavoriteRecord, error) {
-			calls++
-			if calls == 1 {
+			if query.After == nil {
 				return []FavoriteRecord{
 					{TrackID: "track-2", FavoritedAt: favoritedAt, NormalizedTitle: "two"},
-					{TrackID: "track-1", FavoritedAt: favoritedAt, NormalizedTitle: "one"},
+					tiedFavorite,
 				}, nil
 			}
-			if query.After == nil || query.After.CreatedAt == nil || !query.After.CreatedAt.Equal(favoritedAt) || query.After.TrackID != "track-2" || query.After.Title != nil {
-				t.Fatalf("descending cursor = %#v", query.After)
+			if query.After.CreatedAt == nil || !query.After.CreatedAt.Equal(favoritedAt) || query.After.TrackID != "track-2" || query.After.Title != nil {
+				t.Fatalf("descending cursor must carry %s and track-2, got time %v and track %q", favoritedAt, query.After.CreatedAt, query.After.TrackID)
 			}
-			return []FavoriteRecord{}, nil
+			return []FavoriteRecord{tiedFavorite}, nil
 		},
 	}
 	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{
 		"track-2": testTrack("track-2", true),
+		"track-1": testTrack("track-1", true),
 	}}
 	service := newLibraryTestService(t, store, presenter, &passthroughIdempotency{})
 	limit := 1
 	first, err := service.ListFavorites(context.Background(), "user-1", ListFavoritesInput{
 		Sort: FavoriteSortFavoritedDesc, Limit: &limit,
 	})
-	if err != nil || first.NextCursor == nil {
+	if err != nil || len(first.Items) != 1 || first.NextCursor == nil {
 		t.Fatalf("first page = %#v, %v", first, err)
 	}
+	if first.Items[0].Track.ID != "track-2" || first.Items[0].FavoritedAt != "2026-07-16T01:02:03.456Z" {
+		t.Fatalf("favorite item = %#v", first.Items[0])
+	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(*first.NextCursor, ".")[0])
-	if err != nil || !strings.Contains(string(payload), `"value":{"createdAt":"2026-07-16T01:02:03.456Z","trackId":"track-2"}`) {
+	if err != nil || !strings.Contains(string(payload), `"value":{"createdAt":"2026-07-16T01:02:03.456789Z","trackId":"track-2"}`) {
 		t.Fatalf("descending cursor payload = %s, %v", payload, err)
 	}
-	if _, err := service.ListFavorites(context.Background(), "user-1", ListFavoritesInput{
+	second, err := service.ListFavorites(context.Background(), "user-1", ListFavoritesInput{
 		Sort: FavoriteSortFavoritedDesc, Limit: &limit, Cursor: *first.NextCursor,
-	}); err != nil {
-		t.Fatal(err)
+	})
+	if err != nil || len(second.Items) != 1 || second.Items[0].Track.ID != "track-1" || second.NextCursor != nil {
+		t.Fatalf("second page = %#v, %v", second, err)
 	}
 }
 
@@ -159,8 +163,10 @@ func TestAddAndRemoveFavoriteKeepLegacyIdempotencyAndNotFoundRules(t *testing.T)
 }
 
 func TestListHistoryPaginatesByStoredRowsAndOmitsUnpresentableTracks(t *testing.T) {
-	playedAt := time.Date(2026, 7, 16, 2, 0, 0, 123_000_000, time.UTC)
+	playedAt := time.Date(2026, 7, 16, 2, 0, 0, 123_456_000, time.UTC)
 	updatedAt := playedAt.Add(time.Minute)
+	boundary := playedAt.Add(-time.Hour)
+	tiedHistory := HistoryRecord{TrackID: "track-after", LastPlayedAt: boundary, UpdatedAt: updatedAt}
 	calls := 0
 	store := &libraryStoreStub{
 		listHistory: func(_ context.Context, query ListHistoryQuery) ([]HistoryRecord, error) {
@@ -169,21 +175,24 @@ func TestListHistoryPaginatesByStoredRowsAndOmitsUnpresentableTracks(t *testing.
 				t.Fatalf("history query = %#v", query)
 			}
 			if calls == 2 {
-				expected := playedAt.Add(-time.Hour)
-				if query.After == nil || !query.After.LastPlayedAt.Equal(expected) || query.After.TrackID != "track-archived" {
+				if query.After == nil || query.After.TrackID != "track-archived" {
 					t.Fatalf("history cursor = %#v", query.After)
 				}
-				return []HistoryRecord{}, nil
+				if !query.After.LastPlayedAt.Equal(boundary) {
+					t.Fatalf("cursor sort key = %s, want %s", query.After.LastPlayedAt, boundary)
+				}
+				return []HistoryRecord{tiedHistory}, nil
 			}
 			return []HistoryRecord{
 				{TrackID: "track-visible", LastPositionMS: 321, PlayCount: 4, LastPlayedAt: playedAt, Completed: true, UpdatedAt: updatedAt},
-				{TrackID: "track-archived", LastPlayedAt: playedAt.Add(-time.Hour), UpdatedAt: updatedAt},
-				{TrackID: "track-next", LastPlayedAt: playedAt.Add(-2 * time.Hour), UpdatedAt: updatedAt},
+				{TrackID: "track-archived", LastPlayedAt: boundary, UpdatedAt: updatedAt},
+				tiedHistory,
 			}, nil
 		},
 	}
 	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{
 		"track-visible": testTrack("track-visible", false),
+		"track-after":   testTrack("track-after", false),
 	}}
 	service := newLibraryTestService(t, store, presenter, &passthroughIdempotency{})
 	limit := 2
@@ -195,16 +204,51 @@ func TestListHistoryPaginatesByStoredRowsAndOmitsUnpresentableTracks(t *testing.
 		t.Fatalf("history page = %#v", result)
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(*result.NextCursor, ".")[0])
-	if err != nil || !strings.Contains(string(payload), `"scope":"history:user-1","value":{"lastPlayedAt":"2026-07-16T01:00:00.123Z","trackId":"track-archived"}`) {
+	if err != nil || !strings.Contains(string(payload), `"scope":"history:user-1","value":{"lastPlayedAt":"2026-07-16T01:00:00.123456Z","trackId":"track-archived"}`) {
 		t.Fatalf("history cursor payload = %s, %v", payload, err)
 	}
 	item := result.Items[0]
 	if item.LastPositionMS != 321 || item.PlayCount != 4 || !item.Completed || item.LastPlayedAt != "2026-07-16T02:00:00.123Z" || item.UpdatedAt != "2026-07-16T02:01:00.123Z" {
 		t.Fatalf("history item = %#v", item)
 	}
-	if _, err := service.ListHistory(context.Background(), "user-1", ListHistoryInput{Limit: &limit, Cursor: *result.NextCursor}); err != nil {
-		t.Fatalf("round-trip history cursor: %v", err)
+	second, err := service.ListHistory(context.Background(), "user-1", ListHistoryInput{Limit: &limit, Cursor: *result.NextCursor})
+	if err != nil || len(second.Items) != 1 || second.Items[0].Track.ID != tiedHistory.TrackID || second.NextCursor != nil {
+		t.Fatalf("second history page = %#v, %v", second, err)
 	}
+}
+
+func TestLibraryTimeCursorsAcceptLegacyMilliseconds(t *testing.T) {
+	service := newLibraryTestService(t, &libraryStoreStub{}, &trackPresenterStub{}, &passthroughIdempotency{})
+	want := time.Date(2026, 7, 16, 1, 2, 3, 456_000_000, time.UTC)
+	const legacyTimestamp = "2026-07-16T01:02:03.456Z"
+
+	t.Run("favorite", func(t *testing.T) {
+		const scope = "favorites:user-1:FAVORITED_DESC"
+		legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
+			"trackId": "track-1", "createdAt": legacyTimestamp,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := service.decodeFavoriteCursor(scope, FavoriteSortFavoritedDesc, legacy)
+		if err != nil || decoded == nil || decoded.TrackID != "track-1" || decoded.CreatedAt == nil || !decoded.CreatedAt.Equal(want) {
+			t.Fatalf("decode legacy favorite cursor = %#v, %v", decoded, err)
+		}
+	})
+
+	t.Run("history", func(t *testing.T) {
+		const scope = "history:user-1"
+		legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
+			"trackId": "track-1", "lastPlayedAt": legacyTimestamp,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := service.decodeHistoryCursor(scope, legacy)
+		if err != nil || decoded == nil || decoded.TrackID != "track-1" || !decoded.LastPlayedAt.Equal(want) {
+			t.Fatalf("decode legacy history cursor = %#v, %v", decoded, err)
+		}
+	})
 }
 
 func TestRecordPlaybackPreservesEventOrderingPlayCountAndCompleted(t *testing.T) {

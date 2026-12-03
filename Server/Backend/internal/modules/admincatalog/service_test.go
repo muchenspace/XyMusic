@@ -116,7 +116,7 @@ func TestTrackPresentsAdminOperationalProjection(t *testing.T) {
 		},
 		Source: &SourceRecord{
 			ID: "source-1", RootID: &rootID, RootName: &rootName, RelativePath: `disc\song.flac`,
-			Status: "READY", ChecksumSHA256: "sum", Mode: &mode, RootEnabled: &rootEnabled,
+			PathExact: true, Status: "READY", ChecksumSHA256: "sum", Mode: &mode, RootEnabled: &rootEnabled,
 			MappingCount: 1,
 		},
 		MetadataStatus: MetadataPendingWrite, MetadataVersion: &metadataVersion,
@@ -151,6 +151,34 @@ func TestTrackPresentsAdminOperationalProjection(t *testing.T) {
 	}
 	if result.LyricPage != 2 || result.LyricPageSize != 1 || result.LyricTotal != 3 || result.LyricTotalPages != 3 || len(result.Lyrics) != 1 {
 		t.Fatalf("lyric page = %#v", result)
+	}
+}
+
+func TestTrackBlocksWritebackWhenSourcePathNotExact(t *testing.T) {
+	now := time.Date(2026, 7, 16, 3, 4, 5, 0, time.UTC)
+	rootID, rootName, mode := "root-1", "Library", "READ_WRITE"
+	rootEnabled := true
+	record := TrackRecord{
+		ID: "track-unverified", Title: "Track", DurationMS: 123, Status: TrackStatusReady,
+		AudioStatus: AudioStatusReady, MetadataStatus: MetadataNormal, Version: 1,
+		CreatedAt: now, UpdatedAt: now,
+		Source: &SourceRecord{
+			ID: "source-1", RootID: &rootID, RootName: &rootName, RelativePath: `disc\song.flac`,
+			PathExact: false, Status: "READY", ChecksumSHA256: "sum", Mode: &mode, RootEnabled: &rootEnabled,
+			MappingCount: 1,
+		},
+	}
+	store := &catalogStoreStub{findTrack: func(context.Context, string, int, int) (TrackRecord, int, error) {
+		return record, 0, nil
+	}}
+	service := newCatalogService(t, store, catalogArtworkStub{})
+	result, err := service.Track(context.Background(), "track-unverified", PageInput{Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Source == nil || result.Source.CanWriteBack || result.Source.WritebackBlockReason == nil ||
+		*result.Source.WritebackBlockReason != "Rescan the music source to verify its file path before Tag writeback" {
+		t.Fatalf("unverified path source = %#v", result.Source)
 	}
 }
 

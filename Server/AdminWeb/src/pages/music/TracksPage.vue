@@ -3,7 +3,7 @@ import { AlertTriangle, Archive, Check, Disc3, FileAudio, ListFilter, Pencil, Re
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, useRoute } from "vue-router";
 import { ApiError } from "@/shared/application/api-error";
 import { invalidateAdminMusicQueries, trackCachePort } from "@/app/query-client";
@@ -19,27 +19,30 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import TagScrapeDialog from "@/components/TagScrapeDialog.vue";
 import TrackStatusDisc from "@/components/TrackStatusDisc.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
-import type { CreditRole, MusicPage, PermanentDeleteTracksJob, TrackMetadataRecord, TrackSummary, TrackTagValues } from "@/features/music/domain/models";
+import type { MusicPage, PermanentDeleteTracksJob, TrackMetadataRecord, TrackSummary, TrackTagPatch } from "@/features/music/domain/models";
 import type { ApplyTagResult } from "@/features/scraping/domain/models";
 import { useMusicAdmin, useTrackMetadataSave } from "@/app/services/music";
 import { TrackWritebackFailedError } from "@/features/music/application/track-metadata-save";
+import { freshTrackMetadataRecord, resolveMetadataEditorSyncAction } from "@/features/music/application/track-metadata-session";
 import { createPermanentDeleteJobState } from "@/features/music/presentation/permanent-delete-job-state";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
-import { normalizeTrackTagScalars, parseLyricsOffset, updateLyricsOffset } from "@/features/music/presentation/track-tag-form";
-import { sourceWritebackCapability, writebackBlockedMessage } from "@/features/music/presentation/writeback-capability";
+import { parseLyricsOffset, trackTagCredits, trackTagForm, trackTagFormIsDirty, trackTagGenres, trackTagNames, trackTagPatch, updateLyricsOffset, type TrackTagForm } from "@/features/music/presentation/track-tag-form";
+import { assertWritebackAllowed, sourceWritebackCapability, writebackBlockedMessage } from "@/features/music/presentation/writeback-capability";
 import { DEFAULT_CATALOG_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { useUiStore } from "@/stores/ui";
 import { formatDate, formatDuration } from "@/utils/format";
 
 type EditorTab = "metadata" | "lyrics";
-type EditableField = Exclude<keyof TrackTagValues, "hasArtwork">;
 type TrackStateAction = "publish" | "archive" | "restore";
 type TrackSelectionKind = "ACTIVE" | "ARCHIVED" | "MIXED" | null;
 type TrackListQueryKey = readonly ["admin", "tracks", { page: number; pageSize: number; search: string; status: string; metadataStatus: string; cursor: string }];
 type PermanentDeleteJobQueryKey = ReturnType<typeof musicQueryKeys.permanentDeleteJob>;
-type TrackMetadataQueryKey = readonly ["admin", "track", string | undefined, "metadata"];
-interface TagForm { title: string; primary: string; albumArtists: string; featured: string; composers: string; lyricists: string; producers: string; album: string; releaseDate: string; trackNumber: string; trackTotal: string; discNumber: string; discTotal: string; genres: string; bpm: string; isrc: string; copyright: string; comment: string; lyrics: string; lyricsFormat: "PLAIN" | "LRC"; lyricsTiming: "LINE" | "WORD"; lyricsLanguage: string }
+type TrackMetadataQueryKey = ReturnType<typeof musicQueryKeys.trackMetadata>;
+interface TagEditBaseline {
+  record: TrackMetadataRecord;
+  form: TrackTagForm;
+}
 
 const route = useRoute();
 const ui = useUiStore();
@@ -83,14 +86,17 @@ const batchRestoreError = ref("");
 const batchArchiveError = ref("");
 const permanentDeleteError = ref("");
 const actionError = ref("");
-const editorDirty = ref(false);
+const editorBaseline = shallowRef<TagEditBaseline>();
 const remoteChanged = ref(false);
-let populating = false;
 let allowArchiveClose = false;
 let allowBatchArchiveClose = false;
 let allowBulkClose = false;
 const bulk = reactive({ primary: "", albumArtists: "", album: "", genres: "", comment: "" });
-const tags = reactive<TagForm>({ title: "", primary: "", albumArtists: "", featured: "", composers: "", lyricists: "", producers: "", album: "", releaseDate: "", trackNumber: "", trackTotal: "", discNumber: "", discTotal: "", genres: "", bpm: "", isrc: "", copyright: "", comment: "", lyrics: "", lyricsFormat: "PLAIN", lyricsTiming: "LINE", lyricsLanguage: "und" });
+const tags = reactive(trackTagForm());
+const editorDirty = computed(() => {
+  const baseline = editorBaseline.value;
+  return !!baseline && trackTagFormIsDirty(tags, baseline.form);
+});
 
 const tracksQuery = useQuery<MusicPage<TrackSummary>, Error, MusicPage<TrackSummary>, TrackListQueryKey>({
   queryKey: computed<TrackListQueryKey>(() => musicQueryKeys.tracks({ page: page.value, pageSize: pageSize.value, search: debouncedSearch.value, status: status.value, metadataStatus: metadataStatus.value, cursor: cursor.value })),
@@ -119,27 +125,38 @@ const metadataQuery = useQuery<TrackMetadataRecord, Error, TrackMetadataRecord, 
   enabled: computed(() => editorOpen.value && Boolean(selectedTrack.value)),
   staleTime: 0,
 });
-const editorWritebackCapability = computed(() => sourceWritebackCapability(metadataQuery.data.value?.source));
-
-function nameList(value: string): string[] { return value.split(/[;\n]/).map((item) => item.trim()).filter(Boolean); }
-function genreList(value: string): string[] { return value.split(/[,，;\n]/).map((item) => item.trim()).filter(Boolean); }
-function credits(value: TrackTagValues, role: CreditRole): string { return value.credits.filter((credit) => credit.role === role).map((credit) => credit.name).join("; "); }
-function populate(record: TrackMetadataRecord): void {
-  populating = true;
-  const value = record.effective;
-  Object.assign(tags, { title: value.title, primary: credits(value, "PRIMARY"), albumArtists: value.albumArtists.join("; "), featured: credits(value, "FEATURED"), composers: credits(value, "COMPOSER"), lyricists: credits(value, "LYRICIST"), producers: credits(value, "PRODUCER"), album: value.album ?? "", releaseDate: value.releaseDate ?? "", trackNumber: value.trackNumber?.toString() ?? "", trackTotal: value.trackTotal?.toString() ?? "", discNumber: value.discNumber?.toString() ?? "", discTotal: value.discTotal?.toString() ?? "", genres: value.genres.join(", "), bpm: value.bpm?.toString() ?? "", isrc: value.isrc ?? "", copyright: value.copyright ?? "", comment: value.comment ?? "", lyrics: value.lyrics?.content ?? "", lyricsFormat: value.lyrics?.format ?? "PLAIN", lyricsTiming: value.lyrics ? value.lyrics.timing : "LINE", lyricsLanguage: value.lyrics?.language ?? "und" });
-  editorDirty.value = false;
-  remoteChanged.value = false;
-  queueMicrotask(() => { populating = false; });
-}
-watch(() => metadataQuery.data.value, (value) => {
-  if (!value) return;
-  if (editorDirty.value) {
-    if (!remoteChanged.value) ui.notify("warning", "曲目远端数据已变化", "未保存编辑已保留；保存时会进行版本冲突校验。");
-    remoteChanged.value = true;
-  } else populate(value);
+const selectedMetadata = computed(() => {
+  const record = metadataQuery.data.value;
+  return record?.trackId === selectedTrack.value?.id ? record : undefined;
 });
-watch(tags, () => { if (editorOpen.value && !populating) editorDirty.value = true; }, { deep: true });
+const editorWritebackCapability = computed(() =>
+  sourceWritebackCapability((selectedMetadata.value ?? editorBaseline.value?.record)?.source));
+const scrapeMetadata = computed(() =>
+  freshTrackMetadataRecord(selectedMetadata.value, selectedTrack.value));
+
+function populate(record: TrackMetadataRecord): void {
+  const form = trackTagForm(record.effective);
+  Object.assign(tags, form);
+  editorBaseline.value = { record, form };
+  remoteChanged.value = false;
+}
+watch([selectedMetadata, savingMetadata, editorDirty], ([record, saving, dirty]) => {
+  const action = resolveMetadataEditorSyncAction({
+    editorOpen: editorOpen.value,
+    saving,
+    dirty,
+    remoteChanged: remoteChanged.value,
+    knownVersion: selectedTrack.value?.metadataVersion ?? 0,
+    baselineRecord: editorBaseline.value?.record,
+    incomingRecord: record,
+  });
+  if (action === "populate" && record) {
+    populate(record);
+  } else if (action === "notify_remote_changed") {
+    ui.notify("warning", "曲目远端数据已变化", "未保存编辑已保留；保存时会进行版本冲突校验。");
+    remoteChanged.value = true;
+  }
+});
 watch(() => tags.lyricsFormat, (format) => {
   if (format === "PLAIN") tags.lyricsTiming = "LINE";
 });
@@ -168,30 +185,19 @@ function applyLyricsOffset(offsetMs: number): void {
 watch(() => editorWritebackCapability.value.canWriteBack, (canWriteBack) => {
   if (!canWriteBack) writeBackAfterSave.value = false;
 }, { immediate: true });
-watch(editorOpen, (value, previous) => {
+watch(editorOpen, (value) => {
   if (!value) {
-    editorDirty.value = false;
+    editorBaseline.value = undefined;
     remoteChanged.value = false;
   }
-});
+}, { flush: "sync" });
 watch(() => route.query.search, (value) => {
   const next = typeof value === "string" ? value : "";
   if (search.value !== next) { search.value = next; resetPaging(); }
 });
-function desired(): TrackTagValues {
-  const makeCredits = (value: string, role: CreditRole) => nameList(value).map((name) => ({ name, role }));
-  const scalars = normalizeTrackTagScalars(tags);
-  return { title: tags.title.trim(), credits: [...makeCredits(tags.primary, "PRIMARY"), ...makeCredits(tags.featured, "FEATURED"), ...makeCredits(tags.composers, "COMPOSER"), ...makeCredits(tags.lyricists, "LYRICIST"), ...makeCredits(tags.producers, "PRODUCER")], albumArtists: nameList(tags.albumArtists), album: tags.album.trim() || null, releaseDate: scalars.releaseDate, trackNumber: scalars.trackNumber, trackTotal: scalars.trackTotal, discNumber: scalars.discNumber, discTotal: scalars.discTotal, genres: genreList(tags.genres), bpm: scalars.bpm, isrc: scalars.isrc, copyright: tags.copyright.trim() || null, comment: tags.comment.trim() || null, lyrics: tags.lyrics.trim() ? { content: tags.lyrics, format: tags.lyricsFormat, timing: tags.lyricsFormat === "LRC" ? tags.lyricsTiming : "LINE", language: scalars.lyricsLanguage } : null, hasArtwork: metadataQuery.data.value?.effective.hasArtwork ?? false };
-}
-function changedPatch(record: TrackMetadataRecord): Partial<Omit<TrackTagValues, "hasArtwork">> {
-  const next = desired();
-  const patch: Partial<Omit<TrackTagValues, "hasArtwork">> = {};
-  const fields: EditableField[] = ["title", "credits", "albumArtists", "album", "releaseDate", "trackNumber", "trackTotal", "discNumber", "discTotal", "genres", "bpm", "isrc", "comment", "copyright", "lyrics"];
-  for (const field of fields) if (JSON.stringify(next[field]) !== JSON.stringify(record.effective[field])) Object.assign(patch, { [field]: next[field] });
-  return patch;
-}
 
 function edit(track: TrackSummary): void {
+  if (savingMetadata.value) return;
   if (track.status === "ARCHIVED") {
     ui.notify("warning", "已归档曲目需先恢复", `恢复“${track.title}”后才能编辑 Tag。`);
     return;
@@ -199,12 +205,12 @@ function edit(track: TrackSummary): void {
   selectedTrack.value = track;
   editorTab.value = "metadata";
   writeBackAfterSave.value = false;
-  editorDirty.value = false;
+  editorBaseline.value = undefined;
   remoteChanged.value = false;
   actionError.value = "";
-  const cached = trackCachePort.getMetadataRecord(track.id);
-  if (cached?.trackId === track.id) populate(cached);
   editorOpen.value = true;
+  const cached = freshTrackMetadataRecord(trackCachePort.getMetadataRecord(track.id), track);
+  if (cached) populate(cached);
 }
 function askArchive(track: TrackSummary): void { deletionTrack.value = track; actionError.value = ""; archiveOpen.value = true; }
 function askPermanentDelete(track: TrackSummary): void { openPermanentDelete([track]); }
@@ -302,8 +308,9 @@ function closeEditor(): void {
 }
 
 async function saveMetadata(): Promise<void> {
-  if (savingMetadata.value) return;
-  if (selectedTrack.value?.status === "ARCHIVED") {
+  const baseline = editorBaseline.value;
+  if (!editorOpen.value || savingMetadata.value || !baseline || baseline.record.trackId !== selectedTrack.value?.id) return;
+  if (selectedTrack.value.status === "ARCHIVED") {
     actionError.value = "已归档曲目需先恢复后才能修改 Tag";
     ui.notify("warning", "已归档曲目需先恢复", `恢复“${selectedTrack.value.title}”后才能修改 Tag。`);
     return;
@@ -311,27 +318,29 @@ async function saveMetadata(): Promise<void> {
   savingMetadata.value = true;
   actionError.value = "";
   try {
-    const record = metadataQuery.data.value;
-    if (!record) throw new Error("Tag 数据尚未加载完成，请刷新后重试");
-    if (!tags.title.trim() || !nameList(tags.primary).length || !nameList(tags.albumArtists).length) {
-      throw new Error("标题、主要艺术家和专辑艺术家不能为空");
-    }
     const requestedWriteBack = writeBackAfterSave.value;
-    const currentWritebackCapability = sourceWritebackCapability(record.source);
-    if (requestedWriteBack && !currentWritebackCapability.canWriteBack) writeBackAfterSave.value = false;
-    const result = await trackMetadataSave.execute({ record, patch: changedPatch(record), requestedWriteBack });
-    populate(result.record);
-    writeBackAfterSave.value = false;
+    assertWritebackAllowed(requestedWriteBack, editorWritebackCapability.value);
+    // Pin the patch and the optimistic lock to the same populated snapshot.
+    const { record, form } = baseline;
+    const patch = trackTagPatch(tags, form, record.effective);
+    const result = await trackMetadataSave.execute({ record, patch, requestedWriteBack });
+    if (editorBaseline.value === baseline) {
+      populate(result.record);
+      writeBackAfterSave.value = false;
+    }
     ui.notify("success", requestedWriteBack ? "Tag 已保存并创建写回任务" : "Tag 覆盖值已保存");
     await result.refresh;
   } catch (error) {
     if (error instanceof TrackWritebackFailedError) {
-      populate(error.saved);
-      writeBackAfterSave.value = false;
+      if (editorBaseline.value === baseline) {
+        populate(error.saved);
+        writeBackAfterSave.value = false;
+      }
       await error.refresh;
     }
-    actionError.value = error instanceof Error ? error.message : "Tag 保存失败";
-    ui.notify("error", actionError.value.startsWith("Tag 已保存") ? "Tag 写回失败" : "Tag 保存失败", actionError.value);
+    const message = error instanceof Error ? error.message : "Tag 保存失败";
+    if (editorOpen.value && selectedTrack.value?.id === baseline.record.trackId) actionError.value = message;
+    ui.notify("error", error instanceof TrackWritebackFailedError ? "Tag 写回失败" : "Tag 保存失败", message);
   } finally {
     savingMetadata.value = false;
   }
@@ -382,10 +391,7 @@ async function finalizePermanentDeleteJob(job: PermanentDeleteTracksJob): Promis
   const finalized = permanentDeleteJobState.accept(job);
   if (!finalized) return;
   selectedTracks.value = finalized.selection;
-  if (finalized.closedEditorTrackId) {
-    editorDirty.value = false;
-    editorOpen.value = false;
-  }
+  if (finalized.closedEditorTrackId) editorOpen.value = false;
   const counts = finalized.counts;
   const detail = `已删除本地文件 ${counts.deletedFiles} 个，待清理文件 ${counts.quarantinedFiles} 个，媒体对象 ${counts.scheduledObjects} 个进入清理队列。`;
   if (job.failed > 0) ui.notify(job.succeeded > 0 ? "warning" : "error", `永久删除完成：成功 ${job.succeeded}，失败 ${job.failed}`, detail);
@@ -399,7 +405,7 @@ watch(() => permanentDeleteJobQuery.data.value, (job) => {
   void finalizePermanentDeleteJob(job);
 });
 
-const bulkMutation = useMutation({ mutationFn: () => { const tracks = [...selectedTracks.value.values()]; const archived = tracks.find((track) => track.status === "ARCHIVED"); if (archived) throw new Error(`已归档曲目“${archived.title}”需先恢复后才能批量修改`); const patch: Partial<Omit<TrackTagValues, "hasArtwork">> = {}; if (bulk.primary.trim()) patch.credits = nameList(bulk.primary).map((name) => ({ name, role: "PRIMARY" })); if (bulk.albumArtists.trim()) { const albumArtists = nameList(bulk.albumArtists); if (!albumArtists.length) throw new Error("请填写至少一个专辑艺术家"); patch.albumArtists = albumArtists; } if (bulk.album.trim()) patch.album = bulk.album.trim(); if (bulk.genres.trim()) patch.genres = genreList(bulk.genres); if (bulk.comment.trim()) patch.comment = bulk.comment.trim(); if (!Object.keys(patch).length) throw new Error("至少填写一个批量修改字段"); return musicAdmin.batchUpdateTrackMetadata(tracks, patch); }, onSuccess: async (result) => { allowBulkClose = true; bulkOpen.value = false; clearSelection(); ui.notify("success", `已更新 ${result.items.length} 首曲目`); await refresh(); }, onError: (error) => { actionError.value = error instanceof Error ? error.message : "批量修改失败"; } });
+const bulkMutation = useMutation({ mutationFn: () => { const tracks = [...selectedTracks.value.values()]; const archived = tracks.find((track) => track.status === "ARCHIVED"); if (archived) throw new Error(`已归档曲目“${archived.title}”需先恢复后才能批量修改`); const patch: TrackTagPatch = {}; if (bulk.primary.trim()) patch.credits = trackTagNames(bulk.primary).map((name) => ({ name, role: "PRIMARY" })); if (bulk.albumArtists.trim()) { const albumArtists = trackTagNames(bulk.albumArtists); if (!albumArtists.length) throw new Error("请填写至少一个专辑艺术家"); patch.albumArtists = albumArtists; } if (bulk.album.trim()) patch.album = bulk.album.trim(); if (bulk.genres.trim()) patch.genres = trackTagGenres(bulk.genres); if (bulk.comment.trim()) patch.comment = bulk.comment.trim(); if (!Object.keys(patch).length) throw new Error("至少填写一个批量修改字段"); return musicAdmin.batchUpdateTrackMetadata(tracks, patch); }, onSuccess: async (result) => { allowBulkClose = true; bulkOpen.value = false; clearSelection(); ui.notify("success", `已更新 ${result.items.length} 首曲目`); await refresh(); }, onError: (error) => { actionError.value = error instanceof Error ? error.message : "批量修改失败"; } });
 function selectedArchivedTrack(): TrackSummary | undefined { return [...selectedTracks.value.values()].find((track) => track.status === "ARCHIVED"); }
 function archivedTargetsOrNotify(tracks: readonly TrackSummary[]): TrackSummary[] | undefined {
   if (!tracks.length) { ui.notify("warning", "请先选择已归档曲目"); return undefined; }
@@ -444,6 +450,7 @@ function openBulk(): void {
   Object.assign(bulk, { primary: "", albumArtists: "", album: "", genres: "", comment: "", reason: "" }); actionError.value = ""; bulkOpen.value = true;
 }
 function openScrape(): void {
+  if (savingMetadata.value || !scrapeMetadata.value) return;
   if (selectedTrack.value?.status === "ARCHIVED") { ui.notify("warning", "已归档曲目不能在线刮削", `请先恢复“${selectedTrack.value.title}”。`); return; }
   actionError.value = ""; scrapeOpen.value = true;
 }
@@ -527,7 +534,9 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
       </template>
     </section>
 
-    <BaseDialog v-model="editorOpen" title="编辑音乐 Tag" :description="selectedTrack?.source?.relativePath ?? selectedTrack?.title" side="right" :prevent-close="savingMetadata" :confirm-close="editorDirty ? '曲目 Tag 尚未保存，确定关闭吗？' : undefined"><StatePanel v-if="metadataQuery.isPending.value" state="loading" compact /><StatePanel v-else-if="metadataQuery.isError.value" state="error" compact @retry="metadataQuery.refetch()" /><template v-else-if="metadataQuery.data.value"><div class="flex gap-4 rounded-2xl bg-[var(--surface-muted)] p-4"><span class="grid h-16 w-16 place-items-center overflow-hidden rounded-xl bg-[var(--surface-solid)]"><img v-if="selectedTrack?.artwork" :src="selectedTrack.artwork.url" class="h-full w-full object-cover" alt="封面" width="64" height="64" decoding="async" /><Disc3 v-else :size="24" /></span><div class="min-w-0 flex-1"><h3 class="truncate text-lg font-bold">{{ metadataQuery.data.value.effective.title }}</h3><p class="mt-1 text-sm text-[var(--muted)]">{{ credits(metadataQuery.data.value.effective, 'PRIMARY') }}</p><div class="mt-2 flex flex-wrap gap-2"><AudioStatusBadge v-if="selectedTrack" :status="selectedTrack.audioStatus" :source-status="selectedTrack.source?.status" /><StatusBadge :status="selectedTrack?.metadataStatus ?? 'NORMAL'" /><StatusBadge :status="editorWritebackCapability.canWriteBack ? 'READ_WRITE' : 'READ_ONLY'" /></div></div></div><div class="mt-5 flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1"><button v-for="item in [{key:'metadata',label:'基本 Tag'},{key:'lyrics',label:'歌词'}]" :key="item.key" class="pressable min-w-max flex-1 rounded-lg px-3 py-2 text-xs font-bold" :class="editorTab === item.key ? 'bg-[var(--surface-solid)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted)]'" type="button" @click="editorTab = item.key as EditorTab">{{ item.label }}</button></div>
+    <BaseDialog v-model="editorOpen" title="编辑音乐 Tag" :description="selectedTrack?.source?.relativePath ?? selectedTrack?.title" side="right" :prevent-close="savingMetadata" :confirm-close="editorDirty ? '曲目 Tag 尚未保存，确定关闭吗？' : undefined"><StatePanel v-if="!editorBaseline && metadataQuery.isError.value" state="error" compact @retry="metadataQuery.refetch()" /><StatePanel v-else-if="!editorBaseline" state="loading" compact /><template v-else><div class="flex gap-4 rounded-2xl bg-[var(--surface-muted)] p-4"><span class="grid h-16 w-16 place-items-center overflow-hidden rounded-xl bg-[var(--surface-solid)]"><img v-if="selectedTrack?.artwork" :src="selectedTrack.artwork.url" class="h-full w-full object-cover" alt="封面" width="64" height="64" decoding="async" /><Disc3 v-else :size="24" /></span><div class="min-w-0 flex-1"><h3 class="truncate text-lg font-bold">{{ editorBaseline.record.effective.title }}</h3><p class="mt-1 text-sm text-[var(--muted)]">{{ trackTagCredits(editorBaseline.record.effective, 'PRIMARY') }}</p><div class="mt-2 flex flex-wrap gap-2"><AudioStatusBadge v-if="selectedTrack" :status="selectedTrack.audioStatus" :source-status="selectedTrack.source?.status" /><StatusBadge :status="selectedTrack?.metadataStatus ?? 'NORMAL'" /><StatusBadge :status="editorWritebackCapability.canWriteBack ? 'READ_WRITE' : 'READ_ONLY'" /></div></div></div><div class="mt-5 flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1"><button v-for="item in [{key:'metadata',label:'基本 Tag'},{key:'lyrics',label:'歌词'}]" :key="item.key" class="pressable min-w-max flex-1 rounded-lg px-3 py-2 text-xs font-bold" :class="editorTab === item.key ? 'bg-[var(--surface-solid)] text-[var(--primary)] shadow-sm' : 'text-[var(--muted)]'" type="button" @click="editorTab = item.key as EditorTab">{{ item.label }}</button></div>
+      <StatePanel v-if="metadataQuery.isError.value" state="error" title="无法刷新 Tag 数据" compact @retry="metadataQuery.refetch()" />
+      <fieldset :disabled="savingMetadata" class="min-w-0">
       <Transition name="content-swap" mode="out-in">
       <div v-if="editorTab === 'metadata'" key="metadata" class="mt-6 grid gap-5 sm:grid-cols-2"><div class="sm:col-span-2"><label class="ui-label">标题</label><input v-model="tags.title" class="ui-input" /></div><div class="sm:col-span-2"><label class="ui-label">主要艺术家</label><input v-model="tags.primary" class="ui-input" /></div><div class="sm:col-span-2"><label class="ui-label">专辑艺术家</label><input v-model="tags.albumArtists" class="ui-input" placeholder="多个艺术家使用分号或换行分隔" /></div><div><label class="ui-label">合作艺术家</label><input v-model="tags.featured" class="ui-input" /></div><div><label class="ui-label">专辑</label><input v-model="tags.album" class="ui-input" /></div><div><label class="ui-label">作曲</label><input v-model="tags.composers" class="ui-input" /></div><div><label class="ui-label">作词</label><input v-model="tags.lyricists" class="ui-input" /></div><div><label class="ui-label">制作人</label><input v-model="tags.producers" class="ui-input" /></div><div><label class="ui-label">发行日期</label><input v-model="tags.releaseDate" class="ui-input" inputmode="numeric" maxlength="10" placeholder="YYYY、YYYY-MM 或 YYYY-MM-DD" /></div><div class="grid grid-cols-2 gap-2"><div><label class="ui-label">音轨号</label><input v-model="tags.trackNumber" class="ui-input" type="number" min="1" max="9999" step="1" /></div><div><label class="ui-label">总音轨</label><input v-model="tags.trackTotal" class="ui-input" type="number" min="1" max="9999" step="1" /></div></div><div class="grid grid-cols-2 gap-2"><div><label class="ui-label">碟号</label><input v-model="tags.discNumber" class="ui-input" type="number" min="1" max="999" step="1" /></div><div><label class="ui-label">总碟数</label><input v-model="tags.discTotal" class="ui-input" type="number" min="1" max="999" step="1" /></div></div><div><label class="ui-label">流派</label><input v-model="tags.genres" class="ui-input" /></div><div><label class="ui-label">BPM</label><input v-model="tags.bpm" class="ui-input" type="number" min="1" max="999.99" step="any" /></div><div><label class="ui-label">ISRC</label><input v-model="tags.isrc" class="ui-input uppercase" maxlength="20" placeholder="USABC1234567" /></div><div><label class="ui-label">版权</label><input v-model="tags.copyright" class="ui-input" /></div><div class="sm:col-span-2"><label class="ui-label">备注</label><textarea v-model="tags.comment" class="ui-textarea" /></div></div>
       <div v-else-if="editorTab === 'lyrics'" key="lyrics" class="mt-6 grid gap-5 sm:grid-cols-2">
@@ -568,8 +577,10 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
         </div>
       </div>
       </Transition>
-      <label v-if="editorWritebackCapability.canWriteBack" class="mt-4 flex items-center justify-between rounded-xl border border-[var(--border)] p-4"><span><span class="block font-semibold">写回源文件 Tag</span><span class="text-xs text-[var(--muted)]">保存后创建安全写回任务；默认关闭。</span></span><button type="button" class="switch" role="switch" :aria-checked="writeBackAfterSave" @click="writeBackAfterSave = !writeBackAfterSave" /></label><p v-else class="mt-4 rounded-xl bg-[var(--surface-muted)] p-4 text-xs leading-5 text-[var(--muted)]">{{ writebackBlockedMessage(editorWritebackCapability) }}，只保存数据库中的 Tag 修改。</p><p v-if="actionError" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p></template>
-      <template #footer><AppButton v-if="selectedTrack?.status !== 'ARCHIVED'" @click="openScrape"><template #icon><Sparkles :size="15" /></template>在线刮削</AppButton><span class="flex-1" /><AppButton :disabled="savingMetadata" @click="closeEditor">关闭</AppButton><AppButton v-if="selectedTrack?.status !== 'ARCHIVED'" variant="primary" :loading="savingMetadata" @click="saveMetadata"><template #icon><Save :size="15" /></template>{{ writeBackAfterSave ? '保存并写回' : '保存覆盖值' }}</AppButton></template>
+      <label v-if="editorWritebackCapability.canWriteBack" class="mt-4 flex items-center justify-between rounded-xl border border-[var(--border)] p-4"><span><span class="block font-semibold">写回源文件 Tag</span><span class="text-xs text-[var(--muted)]">保存后创建安全写回任务；默认关闭。</span></span><button type="button" class="switch" role="switch" :aria-checked="writeBackAfterSave" @click="writeBackAfterSave = !writeBackAfterSave" /></label><p v-else class="mt-4 rounded-xl bg-[var(--surface-muted)] p-4 text-xs leading-5 text-[var(--muted)]">{{ writebackBlockedMessage(editorWritebackCapability) }}，只保存数据库中的 Tag 修改。</p>
+      </fieldset>
+      <p v-if="actionError" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p></template>
+      <template #footer><AppButton v-if="selectedTrack?.status !== 'ARCHIVED'" :disabled="savingMetadata || !scrapeMetadata" @click="openScrape"><template #icon><Sparkles :size="15" /></template>在线刮削</AppButton><span class="flex-1" /><AppButton :disabled="savingMetadata" @click="closeEditor">关闭</AppButton><AppButton v-if="selectedTrack?.status !== 'ARCHIVED'" variant="primary" :disabled="!editorBaseline" :loading="savingMetadata" @click="saveMetadata"><template #icon><Save :size="15" /></template>{{ writeBackAfterSave ? '保存并写回' : '保存覆盖值' }}</AppButton></template>
     </BaseDialog>
 
     <BaseDialog v-model="bulkOpen" :title="`批量修改 ${selectedIds.size} 首曲目`" description="服务端在一个事务中校验全部元数据版本；任一冲突则整体回滚。" width="lg"><div class="grid gap-5 sm:grid-cols-2"><div><label class="ui-label">主要艺术家</label><input v-model="bulk.primary" class="ui-input" placeholder="填写后会替换全部署名" /></div><div><label class="ui-label">专辑艺术家</label><input v-model="bulk.albumArtists" class="ui-input" placeholder="可选；多个名称使用分号或换行分隔" /></div><div><label class="ui-label">专辑</label><input v-model="bulk.album" class="ui-input" /></div><div><label class="ui-label">流派</label><input v-model="bulk.genres" class="ui-input" /></div><div><label class="ui-label">备注</label><input v-model="bulk.comment" class="ui-input" /></div></div><p v-if="actionError" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton @click="bulkOpen = false">取消</AppButton><AppButton variant="primary" :loading="bulkMutation.isPending.value" @click="bulkMutation.mutate()">应用批量修改</AppButton></template></BaseDialog>
@@ -602,7 +613,7 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
       </template>
       <template #footer><template v-if="!permanentDeleteJob"><AppButton :disabled="deleteJobCreateMutation.isPending.value" @click="closePermanentDelete">取消</AppButton><AppButton variant="danger" :loading="deleteJobCreateMutation.isPending.value" :disabled="permanentDeleteConfirmation !== '永久删除' || !permanentDeleteTargets.length" @click="deleteJobCreateMutation.mutate()"><template #icon><Trash2 :size="15" /></template>永久删除 {{ permanentDeleteTargets.length }} 首</AppButton></template><AppButton v-else-if="permanentDeletePending" variant="danger" loading disabled>永久删除处理中</AppButton><AppButton v-else @click="closePermanentDelete">关闭</AppButton></template>
     </BaseDialog>
-    <TagScrapeDialog v-model="scrapeOpen" :track="selectedTrack" :expected-version="metadataQuery.data.value?.version" :writeback-source="metadataQuery.data.value?.source" @applied="scrapingCompleted" />
+    <TagScrapeDialog v-model="scrapeOpen" :track="selectedTrack" :expected-version="scrapeMetadata?.version" :writeback-source="scrapeMetadata?.source" @applied="scrapingCompleted" />
     <BatchTagScrapeDialog v-model="batchScrapeOpen" :tracks="[...selectedTracks.values()]" @completed="scrapingCompleted" />
   </div>
 </template>

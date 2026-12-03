@@ -13,7 +13,11 @@ import (
 )
 
 func TestListOwnedPresentsSummaryAndUsesOwnerScopedCursor(t *testing.T) {
-	now := time.Date(2026, 7, 16, 9, 10, 11, 123_000_000, time.UTC)
+	now := time.Date(2026, 7, 16, 9, 10, 11, 123_456_000, time.UTC)
+	tiedPlaylist := PlaylistRecord{
+		ID: "playlist-0", OwnerID: "owner-1", Name: "Two", Visibility: VisibilityPublic,
+		Version: 1, CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now,
+	}
 	coverID := "asset-1"
 	calls := 0
 	store := &storeStub{
@@ -23,14 +27,17 @@ func TestListOwnedPresentsSummaryAndUsesOwnerScopedCursor(t *testing.T) {
 				t.Fatalf("list query = %#v", query)
 			}
 			if calls == 2 {
-				if query.After == nil || query.After.UpdatedAt == nil || !query.After.UpdatedAt.Equal(now) || query.After.ID != "playlist-1" {
+				if query.After == nil || query.After.UpdatedAt == nil || query.After.ID != "playlist-1" {
 					t.Fatalf("decoded cursor = %#v", query.After)
 				}
-				return []PlaylistRecord{}, nil
+				if !query.After.UpdatedAt.Equal(now) {
+					t.Fatalf("cursor sort key = %s, want %s", query.After.UpdatedAt, now)
+				}
+				return []PlaylistRecord{tiedPlaylist}, nil
 			}
 			return []PlaylistRecord{
 				{ID: "playlist-1", OwnerID: "owner-1", Name: "One", Visibility: VisibilityPrivate, CoverAssetID: &coverID, TrackCount: 3, Version: 2, CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
-				{ID: "playlist-2", OwnerID: "owner-1", Name: "Two", Visibility: VisibilityPublic, Version: 1, CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Minute)},
+				tiedPlaylist,
 			}, nil
 		},
 	}
@@ -49,11 +56,28 @@ func TestListOwnedPresentsSummaryAndUsesOwnerScopedCursor(t *testing.T) {
 		t.Fatalf("summary = %#v", item)
 	}
 	input.Cursor = *first.NextCursor
-	if _, err := service.ListOwned(context.Background(), "owner-1", input); err != nil {
-		t.Fatalf("cursor ListOwned() error = %v", err)
+	second, err := service.ListOwned(context.Background(), "owner-1", input)
+	if err != nil || len(second.Items) != 1 || second.Items[0].ID != tiedPlaylist.ID || second.NextCursor != nil {
+		t.Fatalf("second ListOwned() = %#v, %v", second, err)
 	}
 	if _, err := service.ListOwned(context.Background(), "another-owner", input); !apperror.IsCode(err, apperror.CodeInvalidCursor) {
 		t.Fatalf("cross-owner cursor error = %v", err)
+	}
+}
+
+func TestPlaylistUpdatedCursorAcceptsLegacyMilliseconds(t *testing.T) {
+	service := newPlaylistService(t, &storeStub{})
+	const scope = "playlists:owner-1:UPDATED_DESC"
+	legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
+		"id": "playlist-1", "updatedAt": "2026-07-16T09:10:11.123Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := service.decodePlaylistCursor(scope, SortUpdatedDesc, legacy)
+	want := time.Date(2026, 7, 16, 9, 10, 11, 123_000_000, time.UTC)
+	if err != nil || decoded == nil || decoded.ID != "playlist-1" || decoded.UpdatedAt == nil || !decoded.UpdatedAt.Equal(want) {
+		t.Fatalf("decode legacy playlist cursor = %#v, %v", decoded, err)
 	}
 }
 

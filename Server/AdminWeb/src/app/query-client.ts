@@ -88,18 +88,9 @@ export async function clearAdminQueryCache(): Promise<void> {
   queryClient.clear();
 }
 
-/**
- * Semantically named cache writes used after a scrape applies a new metadata
- * version: advance the cached version on the metadata record and on every
- * cached track-list page, without touching entries whose version is newer.
- */
+/** Advances track-list version hints after scraping. The detail query's version
+ * belongs to its full snapshot, which the subsequent invalidation refetches. */
 export function applyTrackMetadataVersion(trackId: string, version: number): void {
-  const cachedMetadataKey = ["admin", "track", trackId, "metadata"];
-  queryClient.setQueryData<TrackMetadataRecord>(cachedMetadataKey, (current) => {
-    if (!current || current.trackId !== trackId || current.version >= version) return current;
-    return { ...current, version };
-  });
-
   for (const [queryKey, current] of queryClient.getQueriesData<{ items: TrackSummary[] }>({ queryKey: ["admin", "tracks"] })) {
     const isTrackList = queryKey[0] === "admin" && queryKey[1] === "tracks"
       && typeof queryKey[2] === "object" && queryKey[2] !== null && !Array.isArray(queryKey[2]);
@@ -118,10 +109,11 @@ export const trackCachePort: TrackCachePort & {
   setPermanentDeleteJob(job: PermanentDeleteTracksJob): void;
 } = {
   getMetadataRecord(trackId: string): TrackMetadataRecord | undefined {
-    return queryClient.getQueryData<TrackMetadataRecord>(["admin", "track", trackId, "metadata"]);
+    return queryClient.getQueryData<TrackMetadataRecord>(musicQueryKeys.trackMetadata(trackId));
   },
   setMetadataRecord(record: TrackMetadataRecord): void {
-    queryClient.setQueryData(["admin", "track", record.trackId, "metadata"], record);
+    queryClient.setQueryData<TrackMetadataRecord>(musicQueryKeys.trackMetadata(record.trackId), (current) =>
+      current && current.version > record.version ? undefined : record);
   },
   applyMetadataVersion(trackId: string, version: number): void {
     applyTrackMetadataVersion(trackId, version);

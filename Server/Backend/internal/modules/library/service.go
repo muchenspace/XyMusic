@@ -185,7 +185,7 @@ func (service *Service) ListHistory(
 	if hasNext && len(pageRows) > 0 {
 		last := pageRows[len(pageRows)-1]
 		encoded, err := pagination.EncodeCursor(service.cursors, scope, historyCursorValue{
-			LastPlayedAt: formatLibraryTimestamp(last.LastPlayedAt),
+			LastPlayedAt: last.LastPlayedAt.UTC().Format(time.RFC3339Nano),
 			TrackID:      last.TrackID,
 		})
 		if err != nil {
@@ -323,7 +323,7 @@ func (service *Service) encodeFavoriteCursor(
 	value := favoriteCursorValue{TrackID: record.TrackID}
 	switch sort {
 	case FavoriteSortFavoritedDesc:
-		createdAt := formatLibraryTimestamp(record.FavoritedAt)
+		createdAt := record.FavoritedAt.UTC().Format(time.RFC3339Nano)
 		value.CreatedAt = &createdAt
 	case FavoriteSortTitleAsc:
 		title := record.NormalizedTitle

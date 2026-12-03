@@ -102,6 +102,34 @@ class PlayerScreenComposeTest {
     }
 
     @Test
+    fun miniBarSwitchesTheBufferingActionWhenPlaybackIntentChanges() {
+        val item = queueItem()
+        val player =
+            mutableStateOf(
+                playerState(queue = listOf(item)).copy(
+                    playbackState = PlaybackState.BUFFERING,
+                    playWhenReady = true,
+                ),
+            )
+        composeRule.setContent {
+            XyMusicTheme(darkTheme = false) {
+                PlayerMiniBar(
+                    uiState = PlayerUiState(player = player.value),
+                    onOpenPlayer = {},
+                    onTogglePlayback = {
+                        player.value = player.value.copy(playWhenReady = !player.value.playWhenReady)
+                    },
+                    onNext = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(resourceString(R.string.player_pause)).performClick()
+        composeRule.onNodeWithContentDescription(resourceString(R.string.player_play)).performClick()
+        composeRule.onNodeWithContentDescription(resourceString(R.string.player_pause)).assertIsDisplayed()
+    }
+
+    @Test
     fun miniBarPlayingStateKeepsLongMetadataVisibleAndShowsPauseAction() {
         val longTitle = "A very long track title that must stay inside the compact player bar"
         val longArtist = "A very long artist name that must be ellipsized without moving controls"
@@ -581,7 +609,9 @@ class PlayerScreenComposeTest {
                             PlayerState(
                                 queue = listOf(item),
                                 currentQueueItemId = item.queueItemId,
+                                playbackState = PlaybackState.READY,
                                 isPlaying = isPlaying,
+                                playWhenReady = isPlaying,
                                 positionMs = 60_000,
                                 durationMs = item.durationMs,
                             ),

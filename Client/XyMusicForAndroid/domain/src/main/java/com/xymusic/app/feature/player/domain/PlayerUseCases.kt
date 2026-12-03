@@ -30,6 +30,8 @@ class PlayerUseCases(private val repository: PlayerRepository) {
 
     suspend fun pause() = repository.pause()
 
+    suspend fun togglePlayback() = repository.togglePlayback()
+
     suspend fun seekTo(positionMs: Long) = repository.seekTo(positionMs)
 
     suspend fun seekToQueueItem(queueItemId: String, positionMs: Long = 0) =

@@ -9,7 +9,7 @@ import (
 func TestEvaluateWritebackEligibility(t *testing.T) {
 	writable := SourceContext{
 		HasSource: true, TrackStatus: "READY", RootMode: "READ_WRITE", RootEnabled: true,
-		SourceStatus: "READY", SourcePath: "album/song.flac", MappingCount: 1,
+		SourceStatus: "READY", SourcePathExact: true, SourcePath: "album/song.flac", MappingCount: 1,
 	}
 	tests := []struct {
 		name   string
@@ -25,6 +25,7 @@ func TestEvaluateWritebackEligibility(t *testing.T) {
 		{name: "disabled root", mutate: func(value *SourceContext) { value.RootEnabled = false }, reason: BlockRootDisabled, code: apperror.CodeInvalidStateTransition},
 		{name: "scan active", mutate: func(value *SourceContext) { value.ScanActive = true }, reason: BlockScanActive, code: apperror.CodeInvalidStateTransition},
 		{name: "source not ready", mutate: func(value *SourceContext) { value.SourceStatus = "PROCESSING" }, reason: BlockSourceNotReady, code: apperror.CodeInvalidStateTransition},
+		{name: "source path unverified", mutate: func(value *SourceContext) { value.SourcePathExact = false }, reason: BlockSourcePathUnverified, code: apperror.CodeInvalidStateTransition},
 		{name: "unsupported format", mutate: func(value *SourceContext) { value.SourcePath = "album/song.wav" }, reason: BlockUnsupportedFormat, code: apperror.CodeValidationError},
 	}
 	for _, test := range tests {

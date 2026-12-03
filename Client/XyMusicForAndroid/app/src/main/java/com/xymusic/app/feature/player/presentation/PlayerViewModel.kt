@@ -177,9 +177,7 @@ constructor(
     }
 
     fun togglePlayback() {
-        execute {
-            if (playerUseCases.state.value.isPlaying) playerUseCases.pause() else playerUseCases.play()
-        }
+        execute { playerUseCases.togglePlayback() }
     }
 
     fun seekTo(positionMs: Long) {

@@ -2,6 +2,7 @@ package adminsources
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,23 +24,37 @@ func (synchronizer *ProductionSynchronizer) FlushScan(
 	}
 	snapshot.seenSourcesMu.Lock()
 	seenIDs := make([]string, 0, len(snapshot.seenSourceIDs))
-	for id := range snapshot.seenSourceIDs {
-		seenIDs = append(seenIDs, id)
+	var verifiedIDs []string
+	for id, verifyPath := range snapshot.seenSourceIDs {
+		if verifyPath {
+			verifiedIDs = append(verifiedIDs, id)
+		} else {
+			seenIDs = append(seenIDs, id)
+		}
 	}
 	snapshot.seenSourcesMu.Unlock()
 
-	if len(seenIDs) > 0 {
-		now := synchronizer.now()
-		const batchSize = 10_000
-		for i := 0; i < len(seenIDs); i += batchSize {
-			end := min(i+batchSize, len(seenIDs))
-			chunk := seenIDs[i:end]
-			if _, err := synchronizer.database.Exec(ctx, `
-				UPDATE local_music_sources
-				SET last_seen_at = $2, updated_at = $3
-				WHERE id = ANY($1::uuid[]) AND last_seen_at < $2`, chunk, seenAt, now); err != nil {
-				return fmt.Errorf("flush local library seen sources: %w", err)
-			}
+	if err := synchronizer.flushSeenSources(ctx, rootID, seenIDs, seenAt, false); err != nil {
+		return err
+	}
+	return synchronizer.flushSeenSources(ctx, rootID, verifiedIDs, seenAt, true)
+}
+
+func (synchronizer *ProductionSynchronizer) flushSeenSources(ctx context.Context, rootID string, ids []string, seenAt time.Time, verifyPath bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	now := synchronizer.now()
+	const batchSize = 10_000
+	for start := 0; start < len(ids); start += batchSize {
+		chunk := ids[start:min(start+batchSize, len(ids))]
+		if _, err := synchronizer.database.Exec(ctx, `
+			UPDATE local_music_sources
+			SET last_seen_at=GREATEST(last_seen_at,$2),updated_at=$3,
+				source_path_exact=source_path_exact OR $4
+			WHERE id=ANY($1::uuid[]) AND root_id=$5
+			  AND (last_seen_at < $2 OR ($4 AND NOT source_path_exact))`, chunk, seenAt, now, verifyPath, rootID); err != nil {
+			return fmt.Errorf("flush local library seen sources: %w", err)
 		}
 	}
 	return nil
@@ -180,21 +195,10 @@ func (synchronizer *ProductionSynchronizer) ProcessFile(
 	seenAt time.Time,
 ) error {
 	if file.ScanError != nil {
-		recordErr := synchronizer.markSourceFailed(ctx, rootID, sourceFailurePath(file), file.ScanError, seenAt)
-		if recordErr != nil {
-			return errors.Join(file.ScanError, recordErr)
-		}
-		// The database write is only bookkeeping; callers must still observe the
-		// per-file analysis failure so scans and direct callers count it as a
-		// failure rather than silently treating it as processed.
-		return file.ScanError
+		return synchronizer.finishPreparedFileError(ctx, rootID, file, seenAt, file.ScanError)
 	}
 	_, err := synchronizer.syncStandardFile(ctx, rootID, scanRunID, file, seenAt)
-	if err != nil {
-		_ = synchronizer.markSourceFailed(ctx, rootID, sourceFailurePath(file), err, seenAt)
-		return err
-	}
-	return nil
+	return synchronizer.finishPreparedFileError(ctx, rootID, file, seenAt, err)
 }
 
 func (synchronizer *ProductionSynchronizer) syncStandardFile(
@@ -222,13 +226,13 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 	file DiscoveredFile,
 	seenAt time.Time,
 	options standardSyncOptions,
-) (localSourceRecord, error) {
+) (_ localSourceRecord, resultErr error) {
 	snapshot := sourceScanSnapshotFromContext(ctx)
-	var renameClaimedSourceID string
-	renameCommitted := false
+	var relocatingSource localSourceRecord
 	defer func() {
-		if snapshot != nil && renameClaimedSourceID != "" && !renameCommitted {
-			snapshot.releaseRenameCandidate(renameClaimedSourceID)
+		if relocatingSource.ID != "" && resultErr != nil {
+			resultErr = preserveSourceAnalysisFailure(ctx, relocatingSource, file.RelativePath, resultErr)
+			snapshot.releaseRenameCandidate(relocatingSource.ID)
 		}
 	}()
 	metadata := options.Metadata
@@ -239,35 +243,33 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 			return localSourceRecord{}, err
 		}
 	}
-	normalizedPath := normalizePlatformPath(file.RelativePath)
-	existing, found, err := synchronizer.findSource(ctx, rootID, normalizedPath)
+	existing, found, err := synchronizer.findDiscoveredSource(ctx, rootID, file.RelativePath)
 	if err != nil {
 		return localSourceRecord{}, err
 	}
-	unchanged := found && existing.SizeBytes == metadata.Size() &&
-		existing.ModifiedAt.UnixMilli() == metadata.ModTime().UnixMilli()
+	if found && !existing.PathExact {
+		relocatingSource = existing
+	}
 	needsArtwork, err := synchronizer.needsArtworkForTrack(ctx, existing.TrackID)
 	if err != nil {
 		return localSourceRecord{}, err
 	}
-	if unchanged && existing.Status == SourceFileReady && !needsArtwork {
-		if snapshot != nil {
-			snapshot.markSourceSeen(existing.ID)
-		}
-		externalLyrics, err := synchronizer.sourceHasExternalLyrics(ctx, existing.ID)
+	if found && existing.Status == SourceFileReady && existing.TrackID != nil &&
+		!needsArtwork && existing.matchesDiscoveredFile(file, metadata) {
+		snapshot.markSourceSeen(existing.ID, false)
+		sidecars, needsLyricSync, err := synchronizer.prepareReusedLyrics(ctx, existing.ID, file.AudioPath)
 		if err != nil {
 			return localSourceRecord{}, err
 		}
-		sidecars, err := readSidecarLyricsCached(snapshot, file.AudioPath)
-		if err != nil {
-			return localSourceRecord{}, err
-		}
-		if len(sidecars) > 0 || externalLyrics {
-			if err := synchronizer.syncUnchangedSidecars(ctx, existing, sidecars, seenAt); err != nil {
+		if needsLyricSync || snapshot == nil {
+			if err := synchronizer.syncUnchangedSidecars(ctx, existing, sidecars, needsLyricSync, seenAt); err != nil {
 				return localSourceRecord{}, err
 			}
+		} else {
+			snapshot.markSourceSeen(existing.ID, !existing.PathExact)
 		}
 		existing.LastSeenAt = seenAt
+		existing.PathExact = true
 		return existing, nil
 	}
 
@@ -279,57 +281,22 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 		}
 	}
 	if !found {
-		candidates, err := synchronizer.findRenameCandidates(ctx, rootID, checksum, seenAt)
+		candidate, matched, err := synchronizer.findRenameCandidate(ctx, rootID, file.RelativePath, checksum, seenAt)
 		if err != nil {
 			return localSourceRecord{}, err
 		}
-		if len(candidates) == 1 && (snapshot == nil || snapshot.claimRenameCandidate(candidates[0].ID)) {
-			existing, found = candidates[0], true
-			renameClaimedSourceID = existing.ID
+		if matched && snapshot.claimRenameCandidate(candidate.ID) {
+			existing, found = candidate, true
+			relocatingSource = candidate
+			needsArtwork, err = synchronizer.needsArtworkForTrack(ctx, candidate.TrackID)
+			if err != nil {
+				return localSourceRecord{}, err
+			}
 		}
 	}
-	if found && existing.Checksum == checksum && existing.Status == SourceFileReady && !needsArtwork {
-		transaction, err := synchronizer.database.Begin(ctx)
-		if err != nil {
-			return localSourceRecord{}, fmt.Errorf("begin unchanged local library rename: %w", err)
-		}
-		defer transaction.Rollback(ctx)
-		locked, err := scanLocalSource(transaction.QueryRow(ctx, `SELECT `+localSourceColumns+`
-			FROM local_music_sources WHERE id=$1 FOR UPDATE`, existing.ID))
-		if err != nil {
-			return localSourceRecord{}, fmt.Errorf("lock unchanged local library rename: %w", err)
-		}
-		if locked.Checksum != checksum || locked.Status != SourceFileReady {
-			return localSourceRecord{}, fmt.Errorf("local library source changed during rename detection")
-		}
-		pathChanging := locked.RootID != rootID || locked.NormalizedPath != normalizedPath
-		if pathChanging {
-			var blocked bool
-			if err := transaction.QueryRow(ctx, `SELECT EXISTS(
-				SELECT 1 FROM metadata_writeback_jobs
-				WHERE source_id=$1 AND status IN ('PENDING','PROCESSING')
-			)`, locked.ID).Scan(&blocked); err != nil {
-				return localSourceRecord{}, fmt.Errorf("check Tag writeback path freeze: %w", err)
-			}
-			if blocked {
-				return localSourceRecord{}, fmt.Errorf("Tag writeback keeps the local source path frozen")
-			}
-		}
-		now := synchronizer.now()
-		_, err = transaction.Exec(ctx, `UPDATE local_music_sources SET
-			source_path=$2,normalized_source_path=$3,size_bytes=$4,modified_at=$5,
-			last_seen_at=$6,updated_at=$7 WHERE id=$1`,
-			locked.ID, file.RelativePath, normalizedPath, metadata.Size(), metadata.ModTime(), seenAt, now)
-		if err != nil {
-			return localSourceRecord{}, fmt.Errorf("rename unchanged local library file: %w", err)
-		}
-		if err := transaction.Commit(ctx); err != nil {
-			return localSourceRecord{}, fmt.Errorf("commit unchanged local library rename: %w", err)
-		}
-		renameCommitted = true
-		locked.SourcePath, locked.NormalizedPath = file.RelativePath, normalizedPath
-		locked.SizeBytes, locked.ModifiedAt, locked.LastSeenAt = metadata.Size(), metadata.ModTime(), seenAt
-		return locked, nil
+	if options.Probed == nil && found && existing.Checksum == checksum && existing.Status == SourceFileReady &&
+		existing.TrackID != nil && !needsArtwork {
+		return synchronizer.reuseSourceAtPath(ctx, existing, file, metadata, seenAt)
 	}
 
 	probed := options.Probed
@@ -382,40 +349,119 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 	return source, nil
 }
 
+func (synchronizer *ProductionSynchronizer) reuseSourceAtPath(
+	ctx context.Context,
+	source localSourceRecord,
+	file DiscoveredFile,
+	info os.FileInfo,
+	seenAt time.Time,
+) (localSourceRecord, error) {
+	sidecars, needsLyricSync, err := synchronizer.prepareReusedLyrics(ctx, source.ID, file.AudioPath)
+	if err != nil {
+		return localSourceRecord{}, err
+	}
+	tx, err := synchronizer.database.Begin(ctx)
+	if err != nil {
+		return localSourceRecord{}, fmt.Errorf("begin music source relocation: %w", err)
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if needsLyricSync && source.TrackID != nil {
+		if err := lockScanTrack(ctx, tx, *source.TrackID); err != nil {
+			return localSourceRecord{}, err
+		}
+	}
+
+	locked, err := scanLocalSource(tx.QueryRow(ctx, `SELECT `+localSourceColumns+`
+		FROM local_music_sources WHERE id=$1 FOR UPDATE`, source.ID))
+	if err != nil {
+		return localSourceRecord{}, fmt.Errorf("lock music source for relocation: %w", err)
+	}
+	if locked.Checksum != source.Checksum || locked.Status != SourceFileReady ||
+		locked.RootID != source.RootID || locked.SourcePath != source.SourcePath {
+		return localSourceRecord{}, errors.New("local library source changed during relocation")
+	}
+	if err := ensureSourcePathCanChange(ctx, tx, locked, file.RelativePath); err != nil {
+		return localSourceRecord{}, preserveSourceRelocationFailure(ctx, locked, file.RelativePath, err)
+	}
+	updated, err := scanLocalSource(tx.QueryRow(ctx, `UPDATE local_music_sources SET
+		source_path=$2,normalized_source_path=$3,size_bytes=$4,modified_at=$5,source_path_exact=true,
+		last_seen_at=$6,updated_at=$7,last_error=NULL WHERE id=$1 RETURNING `+localSourceColumns,
+		locked.ID, file.RelativePath, sourcePathKey(file.RelativePath), info.Size(), info.ModTime(), seenAt, synchronizer.now()))
+	if err != nil {
+		return localSourceRecord{}, fmt.Errorf("update music source path: %w", err)
+	}
+	updated.TrackID = source.TrackID
+	if needsLyricSync {
+		if err := syncStoredScanLyrics(ctx, tx, updated, sidecars); err != nil {
+			return localSourceRecord{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return localSourceRecord{}, fmt.Errorf("commit music source relocation: %w", err)
+	}
+	return updated, nil
+}
+
 func (synchronizer *ProductionSynchronizer) syncUnchangedSidecars(
 	ctx context.Context,
 	source localSourceRecord,
 	sidecars []scannedLyric,
+	needsLyricSync bool,
 	seenAt time.Time,
 ) error {
-	if source.TrackID == nil {
-		return nil
+	const touchSource = `UPDATE local_music_sources
+		SET last_seen_at=GREATEST(last_seen_at,$2),updated_at=$3,source_path_exact=true
+		WHERE id=$1 AND source_path=$4 AND normalized_source_path=$5
+		  AND (last_seen_at < $2 OR NOT source_path_exact)`
+	args := []any{source.ID, seenAt, synchronizer.now(), source.SourcePath, source.NormalizedPath}
+	if !needsLyricSync {
+		_, err := synchronizer.database.Exec(ctx, touchSource, args...)
+		return err
 	}
-	transaction, err := synchronizer.database.Begin(ctx)
+	tx, err := synchronizer.database.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin sidecar synchronization: %w", err)
 	}
-	defer transaction.Rollback(ctx)
-
-	var overridesLyrics bool
-	err = transaction.QueryRow(ctx, `
-		SELECT (overrides ? 'lyrics')
-		FROM track_metadata WHERE track_id = $1 FOR UPDATE`, *source.TrackID).Scan(&overridesLyrics)
-	if err != nil {
-		return fmt.Errorf("inspect track lyric overrides: %w", err)
-	}
-	if !overridesLyrics {
-		if err := syncScannedLyrics(ctx, transaction, *source.TrackID, sidecars); err != nil {
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if source.TrackID != nil {
+		if err := lockScanTrack(ctx, tx, *source.TrackID); err != nil {
 			return err
 		}
 	}
-	now := synchronizer.now()
-	_, err = transaction.Exec(ctx, `
-		UPDATE local_music_sources
-		SET last_seen_at = $2, updated_at = $3
-		WHERE id = $1`, source.ID, seenAt, now)
-	if err != nil {
+	if _, err := tx.Exec(ctx, touchSource, args...); err != nil {
 		return fmt.Errorf("touch local music source seen time: %w", err)
 	}
-	return transaction.Commit(ctx)
+	if err := syncStoredScanLyrics(ctx, tx, source, sidecars); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func syncStoredScanLyrics(ctx context.Context, tx pgx.Tx, source localSourceRecord, sidecars []scannedLyric) error {
+	if source.TrackID == nil {
+		return nil
+	}
+	// Both callers lock the track before the source, serializing the default
+	// lyric update with manual lyric edits and metadata mutations.
+	trackID := *source.TrackID
+	var overridesLyrics bool
+	var encoded []byte
+	err := tx.QueryRow(ctx, `SELECT (overrides ? 'lyrics'),raw_tags->'lyrics'
+		FROM track_metadata WHERE track_id=$1 AND source_id=$2 FOR UPDATE`, trackID, source.ID).Scan(&overridesLyrics, &encoded)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read stored scan lyrics: %w", err)
+	}
+	if overridesLyrics {
+		return nil
+	}
+	var embedded *mediafile.MetadataLyrics
+	if len(encoded) != 0 {
+		if err := json.Unmarshal(encoded, &embedded); err != nil {
+			return fmt.Errorf("decode embedded scan lyrics: %w", err)
+		}
+	}
+	return syncScannedLyrics(ctx, tx, trackID, mergeLyrics(sidecars, embedded))
 }

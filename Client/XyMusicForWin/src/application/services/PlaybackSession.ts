@@ -73,7 +73,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   private playbackSessionStarted = false;
   private lastNativeStatus: PlaybackDesktopStatus | "" = "";
   private extendingQueueRevision: number | null = null;
-  private resumeWhenQueueExtends = false;
+  private pendingQueueAdvance: PlaybackTerminalEvent | null = null;
   private disposed = false;
   private mediaErrorRecovery: Promise<void> | null = null;
   private resumeAttemptActive = false;
@@ -112,7 +112,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       duration: 0,
       volume: playbackPreferences.initializeVolume(preferences.volume),
       shuffled: false,
-      repeatMode: "off",
+      repeatMode: "all",
       crossfadeSeconds: preferences.crossfadeSeconds,
       notificationsEnabled: preferences.notificationsEnabled,
       error: "",
@@ -157,9 +157,10 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.playbackSessionStarted = false;
     const restored = this.playbackPersistence.restore(ownerKey);
     if (restored) {
+      // Old sequential snapshots were displayed as list repeat even with repeat off.
       this.updateState({
         shuffled: restored.shuffled,
-        repeatMode: restored.repeatMode,
+        repeatMode: !restored.shuffled && restored.repeatMode === "off" ? "all" : restored.repeatMode,
       });
     }
     if (!restored?.queue.length) {
@@ -190,8 +191,6 @@ export class PlaybackSession implements PlaybackSessionPort {
       progress: track.duration > 0 ? restoredPosition / track.duration * 100 : 0,
       currentTime: restoredPosition,
       duration: track.duration,
-      shuffled: restored.shuffled,
-      repeatMode: restored.repeatMode,
       crossfadeSeconds,
       error: "",
     });
@@ -259,6 +258,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.advancePlaybackIntent();
     const track = this.currentTrack;
     if (!track || this.stateValue.loading) return;
+    this.pendingQueueAdvance = null;
     if (this.stateValue.isPlaying) {
       const cancelledTransition = this.transitioning;
       if (cancelledTransition) {
@@ -274,7 +274,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.flushPersistState();
       return;
     }
-    if (this.audio.snapshot().duration <= 0) {
+    if (this.pendingResumeTrackId === track.id || this.audio.snapshot().duration <= 0) {
       await this.playQueueIndex(this.stateValue.currentIndex, null);
       return;
     }
@@ -301,8 +301,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       if (resolution.refreshed || pendingPosition !== null) {
         this.restoreResumePosition(track, pendingPosition ?? resumePosition, pendingPosition !== null);
       }
-      await this.audio.play();
-      if (request !== this.loadRequest || this.currentTrack !== track || this.playbackSessionId !== sessionId) return;
+      if (!await this.commitAudioPlayWithPendingSeek(track, request, controller, sessionId)) return;
       this.markPlaybackStarted(track, sessionId);
     } catch (cause) {
       if (this.mediaErrorRecovery) {
@@ -335,17 +334,15 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (this.disposed) return;
     this.advancePlaybackIntent();
     if (!this.stateValue.queue.length) return;
-    if (this.stateValue.repeatMode !== "one" && this.prefetchedIndex >= 0) {
+    if (this.waitingForQueuePage) {
+      this.pendingQueueAdvance ??= "PAUSED";
+      return;
+    }
+    if (this.playMode !== "repeat-one" && this.prefetchedIndex >= 0) {
       await this.activatePrefetched(0, "PAUSED");
       return;
     }
-    if (this.stateValue.repeatMode === "one") this.clearPrefetch();
-    const index = nextTrackIndex(
-      this.stateValue.queue.length,
-      this.stateValue.currentIndex,
-      this.stateValue.shuffled,
-    );
-    await this.playQueueIndex(index);
+    await this.playQueueIndex(this.nextQueueIndex("PAUSED"));
   }
 
   async previous(): Promise<void> {
@@ -373,6 +370,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.loadRequest += 1;
       this.clearPrefetch();
     }
+    this.pendingQueueAdvance = null;
     const duration = this.stateValue.duration || this.currentTrack.duration;
     const normalized = Math.max(0, Math.min(duration > 0 ? duration : seconds, seconds));
     const track = this.currentTrack;
@@ -465,9 +463,8 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.clearPrefetch();
     this.finishPlaybackSession(previousSession, terminalEvent);
     const positionChanged = playbackPositionMilliseconds(this.stateValue.currentTime) !== 0;
-    this.pendingResumeTrackId = "";
-    this.pendingResumePosition = 0;
-    this.pendingResumeWasExplicitSeek = false;
+    this.pendingQueueAdvance = null;
+    this.clearPendingResume();
     this.clearPendingSeek();
     this.audio.stop();
     this.activeGrant = null;
@@ -495,9 +492,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.loadController = null;
     this.clearPrefetch();
     this.audio.stop();
-    this.pendingResumeTrackId = "";
-    this.pendingResumePosition = 0;
-    this.pendingResumeWasExplicitSeek = false;
+    this.clearPendingResume();
     this.clearPendingSeek();
     this.lastNativeStatus = "";
     this.lastNativePosition = -1;
@@ -524,6 +519,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.updateState({ repeatMode, shuffled });
     this.schedulePersistState();
     this.refreshPrefetch();
+    this.reconcilePendingQueueAdvanceAfterModeChange();
   }
 
   cyclePlayMode(): void {
@@ -551,32 +547,39 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (this.disposed || revision !== this.stateValue.queueVersion) return false;
     if (!tracks.length) return true;
     const previousLength = this.stateValue.queue.length;
-    const shouldPrepareNext = !this.resumeWhenQueueExtends
-      && this.stateValue.currentIndex === previousLength - 1
-      && !this.transitioning
-      && this.prefetchedIndex < 0
-      && this.prefetchController === null
-      && Boolean(this.currentTrack)
-      && this.audio.snapshot().duration > 0;
+    const successorChanged = this.atQueueTail && this.playMode === "repeat-all";
+    // An append retains the queue revision, but the old tail no longer wraps to the head.
+    if (successorChanged && !this.transitioning && (this.prefetchedIndex >= 0 || this.prefetchController)) {
+      this.clearPrefetch();
+    }
     // Each queue occurrence owns its track. Growing the snapshot only copies new tracks.
     this.updateState({ queue: Object.freeze([...this.stateValue.queue, ...tracks.map(ownTrack)]) });
     this.schedulePersistState(this.extendingQueueRevision === revision ? "background" : "normal");
-    if (this.resumeWhenQueueExtends && this.stateValue.currentIndex === previousLength - 1) {
-      this.resumeWhenQueueExtends = false;
-      void this.playQueueIndex(previousLength, null);
-    } else if (shouldPrepareNext) {
-      void this.prepareNext();
+    if (this.pendingQueueAdvance && this.stateValue.currentIndex === previousLength - 1) {
+      const event = this.pendingQueueAdvance;
+      void this.playQueueIndex(this.nextQueueIndex(event), event);
+    } else if (successorChanged) {
+      this.prepareNextIfReady();
     }
     return true;
   }
 
   setQueueExtending(revision: number, extending: boolean): void {
     if (this.disposed || revision !== this.stateValue.queueVersion) return;
+    const wasExtending = this.extendingQueueRevision === revision;
     this.extendingQueueRevision = extending ? revision : null;
-    if (!extending) this.playbackPersistence.prioritizePendingSnapshot();
-    if (!extending && this.resumeWhenQueueExtends) {
-      this.resumeWhenQueueExtends = false;
-      this.stopPlayback(null);
+    if (extending) {
+      if (this.waitingForQueuePage && !this.transitioning && (this.prefetchedIndex >= 0 || this.prefetchController)) {
+        this.clearPrefetch();
+      }
+      return;
+    }
+    this.playbackPersistence.prioritizePendingSnapshot();
+    if (this.pendingQueueAdvance) {
+      const event = this.pendingQueueAdvance;
+      void this.playQueueIndex(this.nextQueueIndex(event), event);
+    } else if (wasExtending && this.atQueueTail && this.playMode === "repeat-all") {
+      this.prepareNextIfReady();
     }
   }
 
@@ -602,14 +605,29 @@ export class PlaybackSession implements PlaybackSessionPort {
     return currentIndex >= 0 ? queue[currentIndex] : undefined;
   }
 
+  private get playMode(): PlayMode {
+    return derivePlayMode(this.stateValue.repeatMode, this.stateValue.shuffled);
+  }
+
+  private get atQueueTail(): boolean {
+    const { queue, currentIndex } = this.stateValue;
+    return currentIndex >= 0 && currentIndex === queue.length - 1;
+  }
+
+  private get waitingForQueuePage(): boolean {
+    return this.extendingQueueRevision === this.stateValue.queueVersion
+      && this.playMode === "repeat-all"
+      && this.atQueueTail;
+  }
+
+  private nextQueueIndex(event: PlaybackTerminalEvent): number {
+    const { queue, currentIndex } = this.stateValue;
+    if (event === "COMPLETED" && this.playMode === "repeat-one") return currentIndex;
+    return nextTrackIndex(queue.length, currentIndex, this.playMode === "shuffle");
+  }
+
   private handleDesktopPlay(): void {
-    if (this.stateValue.isPlaying) return;
-    if (this.currentTrack && this.audio.snapshot().duration <= 0) {
-      this.advancePlaybackIntent();
-      void this.playQueueIndex(this.stateValue.currentIndex, null);
-      return;
-    }
-    void this.toggle();
+    if (!this.stateValue.isPlaying) void this.toggle();
   }
 
   private cancelActivePlaybackForRestore(): void {
@@ -622,8 +640,8 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.finishPlaybackSession(this.capturePlaybackSession(), "PAUSED");
     this.audio.stop();
     this.desktopPlayback.clear();
-    this.pendingResumeTrackId = "";
-    this.pendingResumePosition = 0;
+    this.clearPendingResume();
+    this.clearPendingSeek();
   }
 
   private clearPlaybackAfterRestoreFailure(): void {
@@ -676,6 +694,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       && remaining > 0
       && remaining <= this.stateValue.crossfadeSeconds
       && this.prefetchedIndex >= 0
+      && !this.waitingForQueuePage
       && !this.transitioning
       && !snapshot.paused) {
       void this.activatePrefetched(this.stateValue.crossfadeSeconds, "COMPLETED");
@@ -708,7 +727,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     const resumePosition = explicitSeek
       ? clampPlaybackPosition(position, playableDuration)
       : normalizeResumePosition(position, playableDuration);
-    if (resumePosition > 0) this.audio.seek(resumePosition);
+    if (explicitSeek || resumePosition > 0) this.audio.seek(resumePosition);
     this.updateState({
       currentTime: resumePosition,
       duration: playableDuration,
@@ -721,6 +740,12 @@ export class PlaybackSession implements PlaybackSessionPort {
     const position = this.pendingSeekSeconds;
     this.clearPendingSeek();
     return position;
+  }
+
+  private clearPendingResume(): void {
+    this.pendingResumeTrackId = "";
+    this.pendingResumePosition = 0;
+    this.pendingResumeWasExplicitSeek = false;
   }
 
   private clearPendingSeek(): void {
@@ -747,9 +772,43 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (request !== this.loadRequest || controller.aborted || this.currentTrack !== track) return;
     const pendingPosition = this.takePendingSeekPosition(track.id);
     this.restoreResumePosition(track, pendingPosition ?? position, pendingPosition !== null);
-    await this.audio.play();
-    if (request !== this.loadRequest || controller.aborted || this.currentTrack !== track || this.playbackSessionId !== sessionId) return;
+    if (!await this.commitAudioPlayWithPendingSeek(track, request, controller, sessionId)) return;
     this.markPlaybackStarted(track, sessionId);
+  }
+
+  private async commitAudioPlayWithPendingSeek(
+    track: ReadonlyTrack,
+    request: number,
+    controller: CancellationToken,
+    sessionId: string,
+  ): Promise<boolean> {
+    await this.audio.play();
+    if (
+      request !== this.loadRequest ||
+      controller.aborted ||
+      this.currentTrack !== track ||
+      this.playbackSessionId !== sessionId
+    ) {
+      return false;
+    }
+    const seekWhileStarting = this.takePendingSeekPosition(track.id);
+    if (seekWhileStarting !== null) {
+      this.restoreResumePosition(track, seekWhileStarting, true);
+    }
+    return true;
+  }
+
+  private reconcilePendingQueueAdvanceAfterModeChange(): void {
+    if (this.pendingQueueAdvance === null || this.waitingForQueuePage) return;
+    const pending = this.pendingQueueAdvance;
+    this.pendingQueueAdvance = null;
+    if (this.playMode === "repeat-one") {
+      if (pending === "COMPLETED") {
+        void this.playQueueIndex(this.stateValue.currentIndex, pending);
+      }
+      return;
+    }
+    void this.playQueueIndex(this.nextQueueIndex(pending), pending);
   }
 
   private async retryCurrentTrackAfterMediaError(track: ReadonlyTrack): Promise<void> {
@@ -790,11 +849,12 @@ export class PlaybackSession implements PlaybackSessionPort {
     terminalEvent: PlaybackTerminalEvent | null,
     replaceQueue: boolean,
   ): Promise<boolean> {
-    this.resumeWhenQueueExtends = false;
+    this.pendingQueueAdvance = null;
     this.resumeAttemptActive = false;
     const previousSession = this.capturePlaybackSession();
     const request = ++this.loadRequest;
     this.loadController?.abort();
+    this.clearPendingSeek();
     this.clearPrefetch();
     const controller = new CancellationSource();
     this.loadController = controller;
@@ -804,11 +864,8 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.activeGrant = null;
     const selectedTrack = tracks[selectedIndex]!;
     const resumingPendingTrack = selectedTrack.id === this.pendingResumeTrackId;
-    const explicitResumePosition = resumingPendingTrack && this.pendingResumeWasExplicitSeek;
-    if (!resumingPendingTrack) this.pendingResumePosition = 0;
-    const initialPosition = resumingPendingTrack
-      ? clampPlaybackPosition(this.pendingResumePosition, selectedTrack.duration)
-      : 0;
+    if (!resumingPendingTrack) this.clearPendingResume();
+    const initialPosition = clampPlaybackPosition(this.pendingResumePosition, selectedTrack.duration);
     const queueVersion = replaceQueue ? this.advanceQueueRevision() : this.stateValue.queueVersion;
     this.updateState({
       ...(replaceQueue ? { queue: tracks, queueVersion } : {}),
@@ -832,20 +889,14 @@ export class PlaybackSession implements PlaybackSessionPort {
       await this.loadTrackWithRetry(selectedTrack, controller, request);
       if (request !== this.loadRequest || controller.aborted) return false;
       const pendingSeekPosition = this.takePendingSeekPosition(selectedTrack.id);
-      const targetPosition = pendingSeekPosition ?? initialPosition;
-      if (targetPosition > 0) {
-        this.restoreResumePosition(
-          selectedTrack,
-          targetPosition,
-          pendingSeekPosition !== null || explicitResumePosition,
-        );
+      const targetPosition = pendingSeekPosition ?? this.pendingResumePosition;
+      const explicitSeek = pendingSeekPosition !== null || this.pendingResumeWasExplicitSeek;
+      if (targetPosition > 0 || explicitSeek) {
+        this.restoreResumePosition(selectedTrack, targetPosition, explicitSeek);
       }
-      this.pendingResumeTrackId = "";
-      this.pendingResumePosition = 0;
-      this.pendingResumeWasExplicitSeek = false;
+      this.clearPendingResume();
       if (request !== this.loadRequest || controller.aborted) return false;
-      await this.audio.play();
-      if (request !== this.loadRequest || controller.aborted) return false;
+      if (!await this.commitAudioPlayWithPendingSeek(selectedTrack, request, controller, selectedSessionId)) return false;
       const startedAt = this.audio.snapshot().currentTime;
       this.playbackSessionStarted = true;
       this.updateState({ error: "" });
@@ -876,40 +927,26 @@ export class PlaybackSession implements PlaybackSessionPort {
       if (this.transitionActivated) this.endedDuringTransition = true;
       return;
     }
+    if (!this.currentTrack) return;
+    if (this.waitingForQueuePage) {
+      this.clearPrefetch();
+      this.finishPlaybackSession(this.capturePlaybackSession(), "COMPLETED");
+      this.pendingQueueAdvance = "COMPLETED";
+      this.lastNativeStatus = "paused";
+      this.updateState({
+        isPlaying: false,
+        currentTime: this.stateValue.duration,
+        progress: 100,
+      });
+      this.desktopPlayback.setPlayback("paused", this.stateValue.duration, this.stateValue.duration);
+      this.schedulePersistState();
+      return;
+    }
     if (this.prefetchedIndex >= 0) {
       await this.activatePrefetched(0, "COMPLETED");
       return;
     }
-    if (this.stateValue.repeatMode === "one" && this.currentTrack) {
-      await this.playQueueIndex(this.stateValue.currentIndex, "COMPLETED");
-      return;
-    }
-    if (!this.stateValue.shuffled
-      && this.stateValue.repeatMode === "off"
-      && this.stateValue.currentIndex >= this.stateValue.queue.length - 1) {
-      if (this.extendingQueueRevision === this.stateValue.queueVersion) {
-        this.finishPlaybackSession(this.capturePlaybackSession(), "COMPLETED");
-        this.resumeWhenQueueExtends = true;
-        this.lastNativeStatus = "paused";
-        this.updateState({
-          isPlaying: false,
-          currentTime: this.stateValue.duration,
-          progress: 100,
-        });
-        this.desktopPlayback.setPlayback("paused", this.stateValue.duration, this.stateValue.duration);
-        this.schedulePersistState();
-        return;
-      }
-      this.finishPlaybackSession(this.capturePlaybackSession(), "COMPLETED");
-      this.stopPlayback(null);
-      return;
-    }
-    const index = nextTrackIndex(
-      this.stateValue.queue.length,
-      this.stateValue.currentIndex,
-      this.stateValue.shuffled,
-    );
-    await this.playQueueIndex(index, "COMPLETED");
+    await this.playQueueIndex(this.nextQueueIndex("COMPLETED"), "COMPLETED");
   }
 
   private capturePlaybackSession(): CapturedPlaybackSession | null {
@@ -976,20 +1013,17 @@ export class PlaybackSession implements PlaybackSessionPort {
   }
 
   private async prepareNext(): Promise<void> {
-    if (!this.audio.preload || !this.stateValue.queue.length) return;
+    if (!this.audio.preload) return;
     this.clearPrefetch();
-    if (!this.stateValue.shuffled
-      && this.stateValue.repeatMode === "off"
-      && this.stateValue.currentIndex >= this.stateValue.queue.length - 1) return;
-    const index = this.stateValue.repeatMode === "one" && this.currentTrack
-      ? this.stateValue.currentIndex
-      : nextTrackIndex(this.stateValue.queue.length, this.stateValue.currentIndex, this.stateValue.shuffled);
+    if (this.waitingForQueuePage) return;
+    const index = this.nextQueueIndex("COMPLETED");
     const track = this.stateValue.queue[index];
     if (!track) return;
     const controller = new CancellationSource();
     this.prefetchController = controller;
     try {
       const grant = await this.playbackGrants.get(track.id, controller.signal);
+      if (controller.aborted || this.prefetchController !== controller) return;
       await this.preloadAudioGrant(grant, controller.signal);
       if (!controller.aborted && this.prefetchController === controller) {
         this.prefetchedIndex = index;
@@ -1099,6 +1133,12 @@ export class PlaybackSession implements PlaybackSessionPort {
       : preload.call(this.audio, grant.streamUrl, signal);
   }
 
+  private prepareNextIfReady(): void {
+    if (!this.transitioning && !this.stateValue.loading && this.currentTrack && this.audio.snapshot().duration > 0) {
+      void this.prepareNext();
+    }
+  }
+
   private refreshPrefetch(): void {
     this.clearPrefetch();
     if (this.currentTrack && this.audio.snapshot().duration > 0) void this.prepareNext();
@@ -1106,7 +1146,7 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   private advanceQueueRevision(): number {
     this.extendingQueueRevision = null;
-    this.resumeWhenQueueExtends = false;
+    this.pendingQueueAdvance = null;
     return this.stateValue.queueVersion + 1;
   }
 

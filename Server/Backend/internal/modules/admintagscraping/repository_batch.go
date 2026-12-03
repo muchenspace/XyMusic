@@ -35,7 +35,7 @@ func (repository *Repository) ValidateBatchWriteback(ctx context.Context, items 
 			GROUP BY mapping.source_id
 		)
 		SELECT requested.track_id::text, track.status::text,
-		       source.id::text, source.source_path, source.status,
+		       source.id::text, source.source_path, source.source_path_exact, source.status,
 		       root.mode::text, root.enabled, EXISTS (
 		         SELECT 1 FROM library_scan_runs active_scan
 		         WHERE active_scan.root_id = root.id
@@ -59,11 +59,11 @@ func (repository *Repository) ValidateBatchWriteback(ctx context.Context, items 
 	for rows.Next() {
 		var trackID string
 		var trackStatus, sourceID, sourcePath, sourceStatus, rootMode *string
-		var rootEnabled *bool
+		var sourcePathExact, rootEnabled *bool
 		var scanActive bool
 		var mappingCount *int
 		if err := rows.Scan(
-			&trackID, &trackStatus, &sourceID, &sourcePath, &sourceStatus,
+			&trackID, &trackStatus, &sourceID, &sourcePath, &sourcePathExact, &sourceStatus,
 			&rootMode, &rootEnabled, &scanActive, &mappingCount,
 		); err != nil {
 			return fmt.Errorf("scan batch Tag writeback source: %w", err)
@@ -79,7 +79,8 @@ func (repository *Repository) ValidateBatchWriteback(ctx context.Context, items 
 			HasSource: sourceID != nil, TrackStatus: pointerValue(trackStatus),
 			RootMode: pointerValue(rootMode), RootEnabled: boolPointerValue(rootEnabled),
 			ScanActive: scanActive, SourceStatus: pointerValue(sourceStatus),
-			SourcePath: pointerValue(sourcePath), MappingCount: intPointerValue(mappingCount),
+			SourcePathExact: boolPointerValue(sourcePathExact),
+			SourcePath:      pointerValue(sourcePath), MappingCount: intPointerValue(mappingCount),
 		})
 		if eligibility.CanWriteBack {
 			writableCount++

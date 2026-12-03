@@ -16,6 +16,7 @@ import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
 import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.support.MainDispatcherRule
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +64,95 @@ class SearchViewModelTest {
         assertThat(repository.recordCalls).isEqualTo(1)
         assertThat(repository.lastRecordedQuery?.value).isEqualTo("First Track")
         assertThat(repository.lastRecordedScope).isEqualTo(SearchScope.ALL)
+    }
+
+    @Test
+    fun typingTheSameQueryAfterClearingStartsANewAutomaticSearch() = runTest {
+        val repository = FakeSearchRepository()
+        val viewModel = SearchViewModel(SearchUseCases(repository), SavedStateHandle())
+
+        viewModel.onQueryChanged("First Track")
+        advanceUntilIdle()
+        assertThat(repository.refreshOverviewCalls).isEqualTo(1)
+
+        viewModel.clearQuery()
+        assertThat(viewModel.uiState.value.isIdle).isTrue()
+        viewModel.onQueryChanged("First Track")
+        advanceUntilIdle()
+
+        assertThat(repository.refreshOverviewCalls).isEqualTo(2)
+        assertThat(viewModel.uiState.value.activeQuery).isEqualTo("First Track")
+        assertThat(repository.recordCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun debounceDoesNotCancelASlowExplicitOverviewRefreshForTheSameQuery() = runTest {
+        val repository = FakeSearchRepository()
+        val refresh = repository.blockRefresh("First Track")
+        val viewModel = SearchViewModel(SearchUseCases(repository), SavedStateHandle())
+
+        viewModel.onQueryChanged("  First   Track  ")
+        viewModel.submit()
+        runCurrent()
+        assertThat(repository.refreshOverviewCalls).isEqualTo(1)
+
+        advanceTimeBy(400)
+        runCurrent()
+        assertThat(repository.cancelledRefreshes).isEmpty()
+        assertThat(repository.refreshOverviewCalls).isEqualTo(1)
+        assertThat(viewModel.uiState.value.isOverviewRefreshing).isTrue()
+
+        refresh.complete(Unit)
+        advanceUntilIdle()
+        assertThat(repository.completedRefreshes).containsExactly("First Track")
+        assertThat(repository.recordCalls).isEqualTo(1)
+        assertThat(viewModel.uiState.value.isOverviewRefreshing).isFalse()
+        assertThat(viewModel.uiState.value.overviewRefreshFailed).isFalse()
+    }
+
+    @Test
+    fun aDifferentDebouncedQueryCancelsThePreviousRefresh() = runTest {
+        val repository = FakeSearchRepository()
+        repository.blockRefresh("First Track")
+        val viewModel = SearchViewModel(SearchUseCases(repository), SavedStateHandle())
+
+        viewModel.onQueryChanged("First Track")
+        viewModel.submit()
+        runCurrent()
+        assertThat(viewModel.uiState.value.isOverviewRefreshing).isTrue()
+
+        viewModel.onQueryChanged("Second Track")
+        advanceUntilIdle()
+
+        assertThat(repository.cancelledRefreshes).containsExactly("First Track")
+        assertThat(repository.completedRefreshes).containsExactly("Second Track")
+        assertThat(viewModel.uiState.value.activeQuery).isEqualTo("Second Track")
+        assertThat(viewModel.uiState.value.isOverviewRefreshing).isFalse()
+    }
+
+    @Test
+    fun clearingCancelsThePendingDebounceAndTheInFlightRefresh() = runTest {
+        val repository = FakeSearchRepository()
+        val refresh = repository.blockRefresh("First Track")
+        val viewModel = SearchViewModel(SearchUseCases(repository), SavedStateHandle())
+
+        viewModel.onQueryChanged("First Track")
+        viewModel.submit()
+        runCurrent()
+        assertThat(repository.refreshOverviewCalls).isEqualTo(1)
+
+        viewModel.onQueryChanged("Second Track")
+        viewModel.clearQuery()
+        runCurrent()
+        refresh.complete(Unit)
+        advanceUntilIdle()
+
+        assertThat(repository.cancelledRefreshes).containsExactly("First Track")
+        assertThat(repository.refreshOverviewCalls).isEqualTo(1)
+        assertThat(repository.completedRefreshes).isEmpty()
+        assertThat(viewModel.uiState.value.isIdle).isTrue()
+        assertThat(viewModel.uiState.value.overview).isNull()
+        assertThat(viewModel.uiState.value.isOverviewRefreshing).isFalse()
     }
 
     @Test
@@ -123,6 +213,12 @@ private class FakeSearchRepository : SearchRepository {
     var lastRecordedScope: SearchScope? = null
     var blockRecord = false
     val allowRecord = CompletableDeferred<Unit>()
+    val cancelledRefreshes = mutableListOf<String>()
+    val completedRefreshes = mutableListOf<String>()
+    private val blockedRefreshes = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    fun blockRefresh(query: String): CompletableDeferred<Unit> =
+        CompletableDeferred<Unit>().also { blockedRefreshes[query] = it }
 
     override fun observeOverview(query: SearchQuery): Flow<SearchOverview?> = flowOf(
         SearchOverview(query, emptyList(), emptyList(), emptyList()),
@@ -130,7 +226,14 @@ private class FakeSearchRepository : SearchRepository {
 
     override suspend fun refreshOverview(query: SearchQuery): SearchResult<Unit> {
         refreshOverviewCalls += 1
-        return SearchResult.Success(Unit)
+        try {
+            blockedRefreshes[query.value]?.await()
+            completedRefreshes += query.value
+            return SearchResult.Success(Unit)
+        } catch (cancellation: CancellationException) {
+            cancelledRefreshes += query.value
+            throw cancellation
+        }
     }
 
     override fun pagedTracks(query: SearchQuery): PagedStream<Track> = flowOf(PagingData.empty<Track>()).asPagedStream()

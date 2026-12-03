@@ -21,26 +21,22 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SearchViewModel
 @Inject
@@ -48,15 +44,14 @@ constructor(
     private val useCases: SearchUseCases,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
-    private val input = savedStateHandle.getStateFlow(KEY_INPUT, "")
-    private val scopeName = savedStateHandle.getStateFlow(KEY_SCOPE, SearchScope.ALL.name)
     private val activeSearch = MutableStateFlow<ActiveSearch?>(null)
-    private val explicitRequests = Channel<RequestEvent>(capacity = Channel.BUFFERED)
+    private var automaticSearchJob: Job? = null
+    private var overviewRefreshJob: Job? = null
     private val mutableUiState =
         MutableStateFlow(
             SearchUiState(
-                input = input.value,
-                selectedScope = scopeName.value.toScope(),
+                input = savedStateHandle.get<String>(KEY_INPUT).orEmpty(),
+                selectedScope = savedStateHandle.get<String>(KEY_SCOPE)?.toScope() ?: SearchScope.ALL,
             ),
         )
     val uiState = mutableUiState.asStateFlow()
@@ -98,38 +93,26 @@ constructor(
             .cachedIn(viewModelScope)
 
     init {
-        observeRequests()
         observeOverview()
         observeHistory()
+        queryOrNull(mutableUiState.value.input, reportError = false)?.let(::scheduleAutomaticSearch)
     }
 
     fun onQueryChanged(value: String) {
         savedStateHandle[KEY_INPUT] = value
-        mutableUiState.update { state ->
-            state.copy(
-                input = value,
-                queryError =
-                if (normalizedLength(value) > MAX_QUERY_LENGTH) {
-                    SearchQueryErrorUi.TooLong
-                } else {
-                    null
-                },
-            )
+        val query = queryOrNull(value, reportError = false)
+        val tooLong = query == null && normalizedLength(value) > MAX_QUERY_LENGTH
+        mutableUiState.update {
+            it.copy(input = value, queryError = SearchQueryErrorUi.TooLong.takeIf { tooLong })
         }
-        if (value.isBlank() || normalizedLength(value) > MAX_QUERY_LENGTH) clearActiveSearch()
+        if (query == null) clearActiveSearch() else scheduleAutomaticSearch(query)
     }
 
     fun onScopeSelected(scope: SearchScope) {
         savedStateHandle[KEY_SCOPE] = scope.name
         mutableUiState.update { it.copy(selectedScope = scope) }
         queryOrNull(mutableUiState.value.input, reportError = false)?.let { query ->
-            explicitRequests.trySend(
-                RequestEvent(
-                    request = SearchRequest(query, scope),
-                    explicit = true,
-                    recordHistory = false,
-                ),
-            )
+            startExplicitSearch(SearchRequest(query, scope), shouldRecordHistory = false)
         }
     }
 
@@ -137,48 +120,19 @@ constructor(
         val query = queryOrNull(mutableUiState.value.input, reportError = true) ?: return
         savedStateHandle[KEY_INPUT] = query.value
         mutableUiState.update { it.copy(input = query.value, queryError = null) }
-        explicitRequests.trySend(
-            RequestEvent(
-                request = SearchRequest(query, scopeName.value.toScope()),
-                explicit = true,
-                recordHistory = true,
-            ),
-        )
+        startExplicitSearch(SearchRequest(query, mutableUiState.value.selectedScope), shouldRecordHistory = true)
     }
 
-    fun clearQuery() {
-        savedStateHandle[KEY_INPUT] = ""
-        mutableUiState.update {
-            it.copy(
-                input = "",
-                activeQuery = null,
-                overview = null,
-                isOverviewRefreshing = false,
-                overviewRefreshFailed = false,
-                queryError = null,
-            )
-        }
-        activeSearch.value = null
-    }
+    fun clearQuery() = onQueryChanged("")
 
     fun selectHistory(item: SearchHistoryUi) {
         val query = queryOrNull(item.query, reportError = false) ?: return
         savedStateHandle[KEY_INPUT] = query.value
         savedStateHandle[KEY_SCOPE] = item.scope.name
         mutableUiState.update {
-            it.copy(
-                input = query.value,
-                selectedScope = item.scope,
-                queryError = null,
-            )
+            it.copy(input = query.value, selectedScope = item.scope, queryError = null)
         }
-        explicitRequests.trySend(
-            RequestEvent(
-                request = SearchRequest(query, item.scope),
-                explicit = true,
-                recordHistory = true,
-            ),
-        )
+        startExplicitSearch(SearchRequest(query, item.scope), shouldRecordHistory = true)
     }
 
     fun recordOpenedResult() {
@@ -205,46 +159,39 @@ constructor(
         }
     }
 
-    private fun observeRequests() {
-        val automaticRequests =
-            input
-                .debounce(SEARCH_DEBOUNCE_MILLIS)
-                .mapNotNull { queryOrNull(it, reportError = false) }
-                .distinctUntilChanged()
-                .map { query -> SearchRequest(query, scopeName.value.toScope()) }
-                .map {
-                    RequestEvent(
-                        request = it,
-                        explicit = false,
-                        recordHistory = false,
-                    )
-                }
-
-        viewModelScope.launch {
-            merge(
-                automaticRequests,
-                explicitRequests.receiveAsFlow(),
-            ).collectLatest { event ->
-                if (!event.explicit && activeSearch.value?.request == event.request) {
-                    return@collectLatest
-                }
-                activate(event.request, event.recordHistory)
-            }
+    private fun scheduleAutomaticSearch(query: SearchQuery) {
+        cancelAutomaticSearch()
+        val request = SearchRequest(query, mutableUiState.value.selectedScope)
+        if (activeSearch.value?.request == request) return
+        automaticSearchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MILLIS)
+            automaticSearchJob = null
+            activate(request, shouldRecordHistory = false)
         }
+    }
+
+    private fun startExplicitSearch(request: SearchRequest, shouldRecordHistory: Boolean) {
+        // The explicit action replaces the pending debounce for the same input.
+        cancelAutomaticSearch()
+        activate(request, shouldRecordHistory)
+    }
+
+    private fun cancelAutomaticSearch() {
+        automaticSearchJob?.cancel()
+        automaticSearchJob = null
     }
 
     private fun observeOverview() {
         viewModelScope.launch {
-            activeSearch
-                .flatMapLatest { active ->
-                    if (active?.request?.scope == SearchScope.ALL) {
-                        useCases.observeOverview(active.request.query)
-                    } else {
-                        flowOf(null)
+            activeSearch.collectLatest { active ->
+                if (active?.request?.scope == SearchScope.ALL) {
+                    useCases.observeOverview(active.request.query).collect { overview ->
+                        if (activeSearch.value === active) {
+                            mutableUiState.update { it.copy(overview = overview?.toUi()) }
+                        }
                     }
-                }.collectLatest { overview ->
-                    mutableUiState.update { it.copy(overview = overview?.toUi()) }
                 }
+            }
         }
     }
 
@@ -258,9 +205,9 @@ constructor(
         }
     }
 
-    private suspend fun activate(request: SearchRequest, shouldRecordHistory: Boolean) {
-        val generation = (activeSearch.value?.generation ?: 0L) + 1L
-        activeSearch.value = ActiveSearch(request, generation)
+    private fun activate(request: SearchRequest, shouldRecordHistory: Boolean) {
+        cancelOverviewRefresh()
+        val active = ActiveSearch(request)
         mutableUiState.update {
             it.copy(
                 selectedScope = request.scope,
@@ -271,6 +218,7 @@ constructor(
                 queryError = null,
             )
         }
+        activeSearch.value = active
 
         if (shouldRecordHistory) {
             viewModelScope.launch {
@@ -279,20 +227,31 @@ constructor(
         }
 
         if (request.scope == SearchScope.ALL) {
-            val refreshFailed =
-                executeSafely {
-                    useCases.refreshOverview(request.query)
-                } !is SearchResult.Success
-            mutableUiState.update {
-                it.copy(
-                    isOverviewRefreshing = false,
-                    overviewRefreshFailed = refreshFailed,
-                )
+            overviewRefreshJob = viewModelScope.launch {
+                val refreshFailed =
+                    executeSafely {
+                        useCases.refreshOverview(request.query)
+                    } !is SearchResult.Success
+                ensureActive()
+                if (activeSearch.value !== active) return@launch
+                mutableUiState.update {
+                    it.copy(
+                        isOverviewRefreshing = false,
+                        overviewRefreshFailed = refreshFailed,
+                    )
+                }
             }
         }
     }
 
+    private fun cancelOverviewRefresh() {
+        overviewRefreshJob?.cancel()
+        overviewRefreshJob = null
+    }
+
     private fun clearActiveSearch() {
+        cancelAutomaticSearch()
+        cancelOverviewRefresh()
         activeSearch.value = null
         mutableUiState.update {
             it.copy(
@@ -331,9 +290,7 @@ constructor(
 
     private data class SearchRequest(val query: SearchQuery, val scope: SearchScope)
 
-    private data class ActiveSearch(val request: SearchRequest, val generation: Long)
-
-    private data class RequestEvent(val request: SearchRequest, val explicit: Boolean, val recordHistory: Boolean)
+    private class ActiveSearch(val request: SearchRequest)
 
     private companion object {
         const val KEY_INPUT = "search.input"

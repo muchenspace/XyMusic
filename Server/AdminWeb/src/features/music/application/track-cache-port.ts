@@ -8,13 +8,9 @@ import type { TrackMetadataRecord } from "@/features/music/domain/models";
 export interface TrackCachePort {
   /** Reads a cached metadata record for the given track, if present. */
   getMetadataRecord(trackId: string): TrackMetadataRecord | undefined;
-  /** Replaces the cached metadata record. */
+  /** Updates the cached full record without replacing a newer snapshot. */
   setMetadataRecord(record: TrackMetadataRecord): void;
-  /**
-   * Optimistically advances the cached metadata version of a track: the
-   * metadata record and every cached track-list page are updated only when
-   * their current version is older than the applied version.
-   */
+  /** Advances version hints on cached track-list pages after scraping. */
   applyMetadataVersion(trackId: string, version: number): void;
   /** Marks music list/detail queries stale after a mutation. */
   invalidateMusicLists(): Promise<void>;

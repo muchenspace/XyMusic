@@ -57,11 +57,12 @@ export class SaveTrackMetadataUseCase {
         assertWritebackAllowed(true, sourceWritebackCapability(saved.source));
         await this.gateway.writeTrackMetadata(saved.trackId, saved.version);
       } catch (error) {
+        if (!changed) throw error;
         this.cache.setMetadataRecord(saved);
         throw new TrackWritebackFailedError(saved, this.cache.invalidateMusicLists(), error);
       }
     }
-    this.cache.setMetadataRecord(saved);
+    if (changed) this.cache.setMetadataRecord(saved);
     return { record: saved, writeBackRequested: requestedWriteBack, refresh: this.cache.invalidateMusicLists() };
   }
 }

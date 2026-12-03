@@ -16,6 +16,45 @@ describe("HTML audio volume normalization", () => {
   });
 });
 
+describe("HTML audio preloading", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the new media source when the superseded preload rejects", async () => {
+    const audioElements = stubAudio();
+    const player = new HtmlAudioPlayer();
+    const preloadAudio = audioElements[1]!;
+    const controller = new AbortController();
+    const obsolete = player.preload("https://example.test/obsolete.mp3", controller.signal);
+    const cancelled = expect(obsolete).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    const replacement = player.preload("https://example.test/replacement.mp3");
+    await cancelled;
+
+    expect(preloadAudio?.src).toBe("https://example.test/replacement.mp3");
+    preloadAudio?.dispatchEvent(new Event("loadedmetadata"));
+    await replacement;
+    expect(await player.activatePreloaded(0)).toBe(true);
+    player.stop();
+  });
+
+  it("leaves a ready preload in place when an already cancelled request arrives", async () => {
+    const audioElements = stubAudio();
+    const player = new HtmlAudioPlayer();
+    const preloadAudio = audioElements[1]!;
+    const prepared = player.preload("https://example.test/ready.mp3");
+    preloadAudio.dispatchEvent(new Event("loadedmetadata"));
+    await prepared;
+    const stale = new AbortController();
+    stale.abort();
+
+    await expect(player.preload("https://example.test/stale.mp3", stale.signal)).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(preloadAudio.src).toBe("https://example.test/ready.mp3");
+    expect(await player.activatePreloaded(0)).toBe(true);
+    player.stop();
+  });
+});
+
 describe("HTML audio progress updates", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
