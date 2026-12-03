@@ -21,8 +21,8 @@ import (
 
 const (
 	defaultPageLimit = 20
-	maximumPageLimit     = 100
-	maximumRandom        = 50
+	maximumPageLimit = 100
+	maximumRandom    = 50
 )
 
 type ArtworkURLProvider interface {
@@ -633,7 +633,7 @@ func (s *Service) encodeTrackCursor(scope string, sort TrackSort, record TrackRe
 	value := trackCursorValue{ID: record.ID}
 	switch sort {
 	case TrackSortPublishedDesc:
-		publishedAt := formatTimestamp(record.PublishedAt)
+		publishedAt := record.PublishedAt.UTC().Format(time.RFC3339Nano)
 		value.PublishedAt = &publishedAt
 	case TrackSortTitleAsc, TrackSortTitleDesc:
 		title := record.NormalizedTitle

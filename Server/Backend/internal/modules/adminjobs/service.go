@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/httpx"
+	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/timeformat"
 )
@@ -251,78 +250,5 @@ func formatOptionalTimestamp(value *time.Time) *string {
 }
 
 func userFacingOperationalError(message, code *string) *string {
-	if message == nil || strings.TrimSpace(*message) == "" {
-		return nil
-	}
-	normalized := strings.TrimSpace(*message)
-	known := map[string]string{
-		"Cancelled by an administrator":                                   "\u4efb\u52a1\u5df2\u7531\u7ba1\u7406\u5458\u53d6\u6d88\u3002",
-		"Music source was disabled":                                       "\u97f3\u4e50\u6e90\u5df2\u505c\u7528\uff0c\u4efb\u52a1\u5df2\u53d6\u6d88\u3002",
-		"The scan worker lease expired before completion":                 "\u626b\u63cf\u4efb\u52a1\u6267\u884c\u4e2d\u65ad\uff0c\u8bf7\u91cd\u8bd5\u3002",
-		"The previous scan stopped before completion":                     "\u4e0a\u4e00\u6b21\u626b\u63cf\u672a\u5b8c\u6210\uff0c\u8bf7\u91cd\u65b0\u626b\u63cf\u3002",
-		"The final worker lease expired before completion":                "\u4efb\u52a1\u6267\u884c\u4e2d\u65ad\uff0c\u8bf7\u91cd\u8bd5\u3002",
-		"Media job lease expired after all retry attempts were used":      "\u5a92\u4f53\u5904\u7406\u591a\u6b21\u91cd\u8bd5\u540e\u4ecd\u672a\u5b8c\u6210\uff0c\u8bf7\u68c0\u67e5\u670d\u52a1\u72b6\u6001\u3002",
-		"Object cleanup lease expired after all retry attempts were used": "\u8d44\u6e90\u6e05\u7406\u591a\u6b21\u91cd\u8bd5\u540e\u4ecd\u672a\u5b8c\u6210\uff0c\u8bf7\u68c0\u67e5\u670d\u52a1\u72b6\u6001\u3002",
-		"A newer upload superseded this media job":                        "\u8be5\u4efb\u52a1\u5df2\u88ab\u8f83\u65b0\u7684\u4e0a\u4f20\u66ff\u4ee3\u3002",
-		"A newer source generation superseded this media job":             "\u8be5\u4efb\u52a1\u5df2\u88ab\u8f83\u65b0\u7684\u97f3\u4e50\u6e90\u7248\u672c\u66ff\u4ee3\u3002",
-	}
-	if value, exists := known[normalized]; exists {
-		return &value
-	}
-	if code != nil {
-		byCode := map[string]string{
-			"MEDIA_UPLOAD_MISMATCH":    "\u5a92\u4f53\u6587\u4ef6\u6821\u9a8c\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u6587\u4ef6\u683c\u5f0f\u540e\u91cd\u8bd5\u3002",
-			"DEPENDENCY_UNAVAILABLE":   "\u76f8\u5173\u5904\u7406\u670d\u52a1\u6682\u65f6\u4e0d\u53ef\u7528\uff0c\u8bf7\u68c0\u67e5\u670d\u52a1\u914d\u7f6e\u540e\u91cd\u8bd5\u3002",
-			"SOURCE_SIZE_MISMATCH":     "\u4ece\u5bf9\u8c61\u5b58\u50a8\u8bfb\u53d6\u7684\u6e90\u97f3\u9891\u4e0d\u5b8c\u6574\uff0c\u5c1a\u672a\u5f00\u59cb\u8f6c\u7801\uff0c\u8bf7\u91cd\u8bd5\u3002",
-			"SOURCE_CHECKSUM_MISMATCH": "\u4ece\u5bf9\u8c61\u5b58\u50a8\u8bfb\u53d6\u7684\u6e90\u97f3\u9891\u6821\u9a8c\u5931\u8d25\uff0c\u5c1a\u672a\u5f00\u59cb\u8f6c\u7801\uff0c\u8bf7\u91cd\u8bd5\u3002",
-			"WORKER_LEASE_EXPIRED":     "\u4efb\u52a1\u6267\u884c\u4e2d\u65ad\uff0c\u8bf7\u91cd\u8bd5\u3002",
-			"WRITEBACK_LEASE_LOST":     "\u4efb\u52a1\u6267\u884c\u4e2d\u65ad\uff0c\u8bf7\u91cd\u8bd5\u3002",
-			"WRITEBACK_INTERRUPTED":    "\u4efb\u52a1\u6267\u884c\u4e2d\u65ad\uff0c\u8bf7\u91cd\u8bd5\u3002",
-			"SOURCE_CHANGED":           "\u6e90\u6587\u4ef6\u5df2\u53d1\u751f\u53d8\u5316\uff0c\u8bf7\u91cd\u65b0\u626b\u63cf\u540e\u518d\u8bd5\u3002",
-			"METADATA_CHANGED":         "\u66f2\u76ee\u4fe1\u606f\u5df2\u53d1\u751f\u53d8\u5316\uff0c\u8bf7\u5237\u65b0\u540e\u91cd\u8bd5\u3002",
-			"LIBRARY_SCAN_FAILED":      "\u97f3\u4e50\u6e90\u626b\u63cf\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u8bbf\u95ee\u6743\u9650\u540e\u91cd\u8bd5\u3002",
-		}
-		if value, exists := byCode[*code]; exists {
-			return &value
-		}
-	}
-	if containsHan(normalized) && !sensitiveOperationalDetail(normalized) {
-		value := strings.Join(strings.Fields(normalized), " ")
-		value = truncateRunes(value, 1_000)
-		return &value
-	}
-	value := "\u4efb\u52a1\u6267\u884c\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\uff1b\u5982\u95ee\u9898\u6301\u7eed\u51fa\u73b0\uff0c\u8bf7\u67e5\u770b\u670d\u52a1\u7aef\u65e5\u5fd7\u3002"
-	return &value
-}
-
-func containsHan(value string) bool {
-	for _, character := range value {
-		if character >= '\u3400' && character <= '\u9fff' {
-			return true
-		}
-	}
-	return false
-}
-
-func sensitiveOperationalDetail(value string) bool {
-	for _, pattern := range operationalSensitivePatterns {
-		if pattern.MatchString(value) {
-			return true
-		}
-	}
-	return false
-}
-
-func truncateRunes(value string, maximum int) string {
-	if utf8.RuneCountInString(value) <= maximum {
-		return value
-	}
-	return string([]rune(value)[:maximum])
-}
-
-var operationalSensitivePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:[a-z]:[\\/]|/(?:home|root|tmp|var|etc|usr|opt|srv)/)`),
-	regexp.MustCompile(`(?i)(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|s3)://`),
-	regexp.MustCompile(`(?i)\b(?:password|secret|token|access[_-]?key|authorization)\b\s*[:=]`),
-	regexp.MustCompile(`(?i)\b(?:select|insert|update|delete|alter|drop|create)\b.+\b(?:from|into|table|where)\b`),
+	return operationalerror.Format(message, code)
 }

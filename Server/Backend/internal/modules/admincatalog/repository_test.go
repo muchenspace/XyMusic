@@ -70,7 +70,7 @@ func TestApplyTrackAttributesDeterministicallyMarksWritebackStates(t *testing.T)
 
 	applyTrackAttributes(
 		byID,
-		map[string]SourceRecord{"track-failed": {ID: "source-1", RelativePath: "a.flac"}},
+		map[string]SourceRecord{"track-failed": {ID: "source-1", RelativePath: "a.flac", PathExact: true}},
 		map[string]int{"track-failed": 3, "track-superseded": 4, "track-pending": 2},
 		map[string]trackWritebackSnapshot{
 			"track-failed":     {id: "job-1", status: "FAILED", metadataVersion: 3, lastErrorCode: &errorCode, lastError: &errorMessage},

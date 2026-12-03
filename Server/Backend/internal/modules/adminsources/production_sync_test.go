@@ -82,7 +82,8 @@ func TestProcessPreparedFileSkipsCommitForReusableUnchangedSource(t *testing.T) 
 		t.Fatal(err)
 	}
 	synchronizer := &ProductionSynchronizer{}
-	err = synchronizer.ProcessPreparedFile(context.Background(), "root", "run", DiscoveredFile{
+	ctx := context.WithValue(context.Background(), sourceScanSnapshotContextKey{}, &sourceScanSnapshot{seenSourceIDs: make(map[string]bool)})
+	err = synchronizer.ProcessPreparedFile(ctx, "root", "run", DiscoveredFile{
 		AudioPath: path, RelativePath: "song.flac", FileInfo: metadata,
 	}, time.Now().UTC(), &preparedStandardFile{
 		Metadata: metadata, ExistingFound: true, UnchangedReady: true,

@@ -166,22 +166,19 @@ export class HtmlAudioPlayer implements AudioPlayer {
 
   async preload(url: string, signal?: AbortSignal, metadata?: AudioSourceMetadata): Promise<void> {
     if (!url.trim()) return;
-    this.clearPreloaded();
     if (signal?.aborted) throw signal.reason ?? abortError();
+    this.clearPreloaded();
+    const audio = this.preloadAudio;
     const controller = new AbortController();
     const forwardAbort = () => controller.abort(signal?.reason ?? abortError());
     signal?.addEventListener("abort", forwardAbort, { once: true });
     this.preloadController = controller;
     try {
-      await waitUntilPlayable(
-        this.preloadAudio,
-        controller.signal,
-        () => this.setSource(this.preloadAudio, url, metadata),
-      );
+      await waitUntilPlayable(audio, controller.signal, () => this.setSource(audio, url, metadata));
       if (this.preloadController !== controller || controller.signal.aborted) throw controller.signal.reason ?? abortError();
       this.preparedUrl = url;
     } catch (cause) {
-      this.clearSource(this.preloadAudio);
+      if (this.preloadController === controller) this.clearSource(audio);
       throw cause;
     } finally {
       signal?.removeEventListener("abort", forwardAbort);

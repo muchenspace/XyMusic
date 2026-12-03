@@ -1,5 +1,7 @@
 package com.xymusic.app.feature.player.data.controller
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
 import com.xymusic.app.feature.player.domain.isValidPlayerQueue
@@ -9,6 +11,7 @@ import com.xymusic.app.feature.player.domain.model.PlayerFailure
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.resolveQueueStartPositionMs
+import java.lang.reflect.Proxy
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,6 +20,44 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class Media3PlayerRepositoryTest {
+    @Test
+    fun togglingWhileBufferingCancelsThenRestoresPlaybackIntent() {
+        val player = TogglePlayer(Player.STATE_BUFFERING, playWhenReady = true)
+
+        player.delegate.togglePlaybackIntent()
+
+        assertThat(player.commands).containsExactly("pause")
+        assertThat(player.playWhenReady).isFalse()
+
+        player.delegate.togglePlaybackIntent()
+
+        assertThat(player.commands).containsExactly("pause", "play").inOrder()
+        assertThat(player.playWhenReady).isTrue()
+    }
+
+    @Test
+    fun togglingAStoppedItemStillPreparesItForPlayback() {
+        val player = TogglePlayer(Player.STATE_IDLE, playWhenReady = true)
+
+        player.delegate.togglePlaybackIntent()
+
+        assertThat(player.commands).containsExactly("prepare", "play").inOrder()
+    }
+
+    @Test
+    fun togglingOrStartingAnEndedItemRewindsBeforePlaying() {
+        val toggled = TogglePlayer(Player.STATE_ENDED, playWhenReady = false)
+
+        toggled.delegate.togglePlaybackIntent()
+
+        assertThat(toggled.commands).containsExactly("seekToDefaultPosition", "play").inOrder()
+        assertThat(toggled.playWhenReady).isTrue()
+
+        val restarted = TogglePlayer(Player.STATE_ENDED, playWhenReady = true)
+        restarted.delegate.startPlayback()
+        assertThat(restarted.commands).containsExactly("seekToDefaultPosition", "play").inOrder()
+    }
+
     @Test
     fun queueMediaItemPublishesDurationThroughStandardMediaMetadata() {
         val mediaItem =
@@ -301,6 +342,33 @@ class Media3PlayerRepositoryTest {
         assertThat(resolveQueueStartPositionMs(listOf(track), 0, 179_000)).isEqualTo(0)
         assertThat(resolveQueueStartPositionMs(listOf(track), 0, 180_000)).isEqualTo(0)
         assertThat(resolveQueueStartPositionMs(listOf(track), 0, 185_000)).isEqualTo(0)
+    }
+
+    private class TogglePlayer(private val playbackState: Int, var playWhenReady: Boolean) {
+        val commands = mutableListOf<String>()
+
+        val delegate =
+            Proxy.newProxyInstance(
+                Player::class.java.classLoader,
+                arrayOf(Player::class.java),
+            ) { _, method, _ ->
+                when (method.name) {
+                    "getPlaybackState" -> playbackState
+                    "getPlayWhenReady" -> playWhenReady
+                    "getCurrentMediaItem" -> MediaItem.EMPTY
+                    "prepare" -> commands.add("prepare")
+                    "seekToDefaultPosition" -> commands.add("seekToDefaultPosition")
+                    "play" -> {
+                        commands.add("play")
+                        playWhenReady = true
+                    }
+                    "pause" -> {
+                        commands.add("pause")
+                        playWhenReady = false
+                    }
+                    else -> error("Unexpected player call: ${method.name}")
+                }
+            } as Player
     }
 
     private fun queueItem(queueItemId: String, trackId: String) = PlayerQueueItem(

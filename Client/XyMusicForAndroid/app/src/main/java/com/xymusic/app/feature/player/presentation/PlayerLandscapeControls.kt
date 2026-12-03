@@ -5,11 +5,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -75,22 +72,13 @@ internal fun LandscapeTransportControls(
             modifier = Modifier.size(playButtonSize).testTag(PlayerTestTags.TogglePlayback),
             colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerPrimaryContent),
         ) {
-            if (player.playbackState == PlaybackState.BUFFERING) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(bufferingSize),
-                    color = PlayerPrimaryContent,
-                    strokeWidth = 3.dp,
-                )
-            } else {
-                Icon(
-                    imageVector = if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = stringResource(
-                        if (player.isPlaying) R.string.player_pause else R.string.player_play,
-                    ),
-                    modifier = Modifier.size(playIconSize),
-                    tint = PlayerPrimaryContent,
-                )
-            }
+            PlaybackToggleContent(
+                shouldPause = player.shouldPauseOnToggle,
+                isBuffering = player.playbackState == PlaybackState.BUFFERING,
+                iconSize = playIconSize,
+                bufferingSize = bufferingSize,
+                color = PlayerPrimaryContent,
+            )
         }
         IconButton(
             onClick = onNext,

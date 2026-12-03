@@ -22,16 +22,19 @@ func lockStandardFileSource(
 	transaction pgx.Tx,
 	input standardFileMutation,
 ) (localSourceRecord, bool, error) {
-	query := `SELECT ` + localSourceColumnsWithTrack + ` FROM local_music_sources source LEFT JOIN local_music_source_tracks track_link ON track_link.source_id = source.id WHERE `
+	query := `SELECT ` + localSourceColumnsWithTrack + ` FROM local_music_sources source
+		LEFT JOIN LATERAL (
+			SELECT track_id FROM local_music_source_tracks WHERE source_id=source.id ORDER BY track_id LIMIT 1
+		) track_link ON true WHERE `
 	var argument any
 	var secondArgument any
 	if input.ExistingFound {
 		query += `source.id=$1 FOR UPDATE OF source`
 		argument = input.Existing.ID
 	} else {
-		query += `source.root_id=$1 AND source.normalized_source_path=$2 FOR UPDATE OF source`
+		query += `source.root_id=$1 AND source.normalized_source_path=$2 AND source.source_path_exact FOR UPDATE OF source`
 		argument = input.RootID
-		secondArgument = normalizePlatformPath(input.File.RelativePath)
+		secondArgument = sourcePathKey(input.File.RelativePath)
 	}
 	var (
 		locked localSourceRecord
@@ -81,6 +84,14 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 	transaction pgx.Tx,
 	input standardFileMutation,
 ) (localSourceRecord, bool, error) {
+	// Tag edits and writeback enqueue lock the track before its source and metadata.
+	var lockedTrackID string
+	if input.Existing.TrackID != nil {
+		lockedTrackID = *input.Existing.TrackID
+		if err := lockScanTrack(ctx, transaction, lockedTrackID); err != nil {
+			return localSourceRecord{}, false, err
+		}
+	}
 	locked, exists, err := lockStandardFileSource(ctx, transaction, input)
 	if err != nil {
 		return localSourceRecord{}, false, fmt.Errorf("lock local library source: %w", err)
@@ -92,21 +103,13 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 			return localSourceRecord{}, false, fmt.Errorf("local library source belongs to another music root")
 		}
 		if locked.TrackID != nil {
-			input.TrackID = *locked.TrackID
+			if *locked.TrackID != lockedTrackID {
+				return localSourceRecord{}, false, errors.New("local library source changed tracks during synchronization")
+			}
+			input.TrackID = lockedTrackID
 		}
-		pathChanging := locked.RootID != input.RootID ||
-			locked.NormalizedPath != normalizePlatformPath(input.File.RelativePath)
-		if pathChanging {
-			var blocked bool
-			if err := transaction.QueryRow(ctx, `SELECT EXISTS(
-				SELECT 1 FROM metadata_writeback_jobs
-				WHERE source_id=$1 AND status IN ('PENDING','PROCESSING')
-			)`, locked.ID).Scan(&blocked); err != nil {
-				return localSourceRecord{}, false, fmt.Errorf("check Tag writeback path freeze: %w", err)
-			}
-			if blocked {
-				return localSourceRecord{}, false, fmt.Errorf("Tag writeback keeps the local source path frozen")
-			}
+		if err := ensureSourcePathCanChange(ctx, transaction, locked, input.File.RelativePath); err != nil {
+			return localSourceRecord{}, false, preserveSourceRelocationFailure(ctx, locked, input.File.RelativePath, err)
 		}
 		if locked.Status == SourceFileMissing {
 			now := synchronizer.now()
@@ -124,12 +127,14 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 			}
 		}
 	}
-	if input.TrackID == "" {
+	// A previous failed probe records the source even if no track exists yet.
+	trackExists := input.TrackID != ""
+	if !trackExists {
 		input.TrackID = uuid.NewString()
 	}
 	effective := input.Raw
 	var overridesLyrics bool
-	if input.ExistingFound {
+	if trackExists {
 		effective, overridesLyrics, err = effectiveScanMetadata(ctx, transaction, input.TrackID, input.Raw)
 		if err != nil {
 			return localSourceRecord{}, false, err
@@ -146,7 +151,7 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 	var albumID *string
 	if effective.Album != nil {
 		var preferredAlbum *string
-		if input.ExistingFound {
+		if trackExists {
 			preferredAlbum, err = currentTrackAlbum(ctx, transaction, input.TrackID)
 			if err != nil {
 				return localSourceRecord{}, false, err
@@ -162,7 +167,7 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 	if input.Probed != nil {
 		durationMS = input.Probed.DurationMS
 	}
-	if err := upsertScanTrack(ctx, transaction, input.TrackID, input.ExistingFound, effective, durationMS, albumID, artistIDs, catalogCache); err != nil {
+	if err := upsertScanTrack(ctx, transaction, input.TrackID, trackExists, effective, durationMS, albumID, artistIDs, catalogCache); err != nil {
 		return localSourceRecord{}, false, err
 	}
 	now := synchronizer.now()
@@ -170,16 +175,16 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 	if input.ExistingFound {
 		source, err = scanLocalSource(transaction.QueryRow(ctx, `UPDATE local_music_sources SET
 			root_id=$2,source_path=$3,normalized_source_path=$4,checksum_sha256=$5,size_bytes=$6,
-			modified_at=$7,status='READY',
+			modified_at=$7,status='READY',source_path_exact=true,
 			last_error=NULL,last_seen_at=$8,updated_at=$9 WHERE id=$1 RETURNING `+localSourceColumns,
-			input.Existing.ID, input.RootID, input.File.RelativePath, normalizePlatformPath(input.File.RelativePath),
+			input.Existing.ID, input.RootID, input.File.RelativePath, sourcePathKey(input.File.RelativePath),
 			input.Checksum, input.Metadata.Size(), input.Metadata.ModTime(), input.SeenAt, now))
 	} else {
 		source, err = scanLocalSource(transaction.QueryRow(ctx, `INSERT INTO local_music_sources(
 			root_id,source_path,normalized_source_path,checksum_sha256,size_bytes,modified_at,
 			status,last_error,last_seen_at,updated_at
 		) VALUES($1,$2,$3,$4,$5,$6,'READY',NULL,$7,$8) RETURNING `+localSourceColumns,
-			input.RootID, input.File.RelativePath, normalizePlatformPath(input.File.RelativePath), input.Checksum,
+			input.RootID, input.File.RelativePath, sourcePathKey(input.File.RelativePath), input.Checksum,
 			input.Metadata.Size(), input.Metadata.ModTime(), input.SeenAt, now))
 	}
 	if err != nil {
@@ -217,7 +222,7 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 	if err != nil {
 		return localSourceRecord{}, false, err
 	}
-	if input.ExistingFound {
+	if trackExists {
 		err = recordScanMetadata(ctx, transaction, input.TrackID, source.ID, input.Raw, input.Checksum, input.SeenAt)
 	} else {
 		err = recordNewScanMetadata(ctx, transaction, input.TrackID, source.ID, input.Raw, input.Checksum, input.SeenAt)
@@ -227,7 +232,7 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 	}
 	if !overridesLyrics {
 		var lyricErr error
-		if input.ExistingFound {
+		if trackExists {
 			lyricErr = syncScannedLyrics(ctx, transaction, input.TrackID, input.Lyrics)
 		} else {
 			lyricErr = syncNewScannedLyrics(ctx, transaction, input.TrackID, input.Lyrics)
@@ -924,29 +929,31 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 			ON CONFLICT(track_id,language) DO UPDATE SET format=EXCLUDED.format,timing=EXCLUDED.timing,
 				content=EXCLUDED.content,origin=EXCLUDED.origin,asset_id=NULL,
 				version=lyrics.version+1,updated_at=now()
-			WHERE lyrics.origin IN('SCAN','EXTERNAL')`,
+			WHERE lyrics.origin IN('SCAN','EXTERNAL') AND (
+				(lyrics.format,lyrics.timing,lyrics.content,lyrics.origin) IS DISTINCT FROM
+				(EXCLUDED.format,EXCLUDED.timing,EXCLUDED.content,EXCLUDED.origin)
+				OR lyrics.asset_id IS NOT NULL
+			)`,
 			trackID, languages, formats, timings, contents, origins); err != nil {
 			return fmt.Errorf("store scanned local library lyrics: %w", err)
 		}
 	}
-	var protected bool
-	if err := transaction.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM lyrics
-		WHERE track_id=$1 AND is_default=true AND origin IN('MANUAL','SCRAPED'))`, trackID).Scan(&protected); err != nil {
-		return err
-	}
-	if protected {
-		return nil
-	}
 	var selectedID string
-	err := transaction.QueryRow(ctx, `SELECT id FROM lyrics WHERE track_id=$1
-		ORDER BY CASE WHEN language=$2 THEN 0 ELSE 1 END,created_at,id LIMIT 1`, trackID, desired).Scan(&selectedID)
+	var isDefault bool
+	err := transaction.QueryRow(ctx, `SELECT id,is_default FROM lyrics WHERE track_id=$1
+		ORDER BY (is_default AND origin IN('MANUAL','SCRAPED')) DESC,
+			CASE WHEN language=$2 THEN 0 ELSE 1 END,created_at,id LIMIT 1`, trackID, desired).Scan(&selectedID, &isDefault)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := transaction.Exec(ctx, `UPDATE lyrics SET is_default=false,updated_at=now() WHERE track_id=$1`, trackID); err != nil {
+	if isDefault {
+		return nil
+	}
+	if _, err := transaction.Exec(ctx, `UPDATE lyrics SET is_default=false,updated_at=now()
+		WHERE track_id=$1 AND is_default`, trackID); err != nil {
 		return err
 	}
 	_, err = transaction.Exec(ctx, `UPDATE lyrics SET is_default=true,updated_at=now() WHERE id=$1`, selectedID)

@@ -43,6 +43,13 @@
       "when": 1796130600000,
       "tag": "0005_catalog_random_slots",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796131200000,
+      "tag": "0006_exact_source_paths",
+      "breakpoints": true
     }
   ]
 }

@@ -537,7 +537,7 @@ func (service *Service) decodePlaylistCursor(scope string, sort Sort, encoded st
 func (service *Service) encodePlaylistCursor(scope string, sort Sort, record PlaylistRecord) (string, error) {
 	value := playlistCursorValue{ID: record.ID}
 	if sort == SortUpdatedDesc {
-		updatedAt := formatTimestamp(record.UpdatedAt)
+		updatedAt := record.UpdatedAt.UTC().Format(time.RFC3339Nano)
 		value.UpdatedAt = &updatedAt
 	} else {
 		name := record.Name

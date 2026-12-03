@@ -105,6 +105,8 @@ private class RecordingPlayerRepository : PlayerRepository {
 
     override suspend fun pause(): PlayerResult<Unit> = success()
 
+    override suspend fun togglePlayback(): PlayerResult<Unit> = success()
+
     override suspend fun seekTo(positionMs: Long): PlayerResult<Unit> = success()
 
     override suspend fun seekToQueueItem(queueItemId: String, positionMs: Long): PlayerResult<Unit> = success()

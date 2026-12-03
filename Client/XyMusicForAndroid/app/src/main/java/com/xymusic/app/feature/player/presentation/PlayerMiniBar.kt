@@ -15,10 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -81,7 +78,7 @@ fun PlayerMiniBar(
             artistLine = artistLine,
             artworkUrl = current.artworkUrl,
             artworkCacheKey = current.artworkCacheKey,
-            isPlaying = uiState.player.isPlaying,
+            shouldPause = uiState.player.shouldPauseOnToggle,
             isBuffering = uiState.player.playbackState == PlaybackState.BUFFERING,
             metrics = metrics,
             onOpenPlayer = onOpenPlayer,
@@ -102,7 +99,7 @@ private fun PlayerMiniBarContent(
     artistLine: String,
     artworkUrl: String?,
     artworkCacheKey: String?,
-    isPlaying: Boolean,
+    shouldPause: Boolean,
     isBuffering: Boolean,
     metrics: PlayerMiniBarMetrics,
     onOpenPlayer: () -> Unit,
@@ -141,7 +138,7 @@ private fun PlayerMiniBarContent(
             modifier = Modifier.weight(1f),
         )
         MiniBarPlaybackButton(
-            isPlaying = isPlaying,
+            shouldPause = shouldPause,
             isBuffering = isBuffering,
             metrics = metrics,
             onClick = onTogglePlayback,
@@ -181,7 +178,7 @@ private fun MiniBarTrackInfo(
 
 @Composable
 private fun MiniBarPlaybackButton(
-    isPlaying: Boolean,
+    shouldPause: Boolean,
     isBuffering: Boolean,
     metrics: PlayerMiniBarMetrics,
     onClick: () -> Unit,
@@ -191,22 +188,14 @@ private fun MiniBarPlaybackButton(
         modifier = Modifier.size(metrics.controlSize).testTag(PlayerTestTags.TogglePlayback),
         colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
     ) {
-        if (isBuffering) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(21.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        } else {
-            Icon(
-                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription =
-                stringResource(
-                    if (isPlaying) R.string.player_pause else R.string.player_play,
-                ),
-                modifier = Modifier.size(metrics.toggleIconSize),
-            )
-        }
+        PlaybackToggleContent(
+            shouldPause = shouldPause,
+            isBuffering = isBuffering,
+            iconSize = metrics.toggleIconSize,
+            bufferingSize = 21.dp,
+            color = MaterialTheme.colorScheme.onSurface,
+            bufferingStrokeWidth = 2.dp,
+        )
     }
 }
 

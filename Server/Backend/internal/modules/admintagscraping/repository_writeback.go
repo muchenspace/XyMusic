@@ -73,10 +73,10 @@ func (repository *Repository) EnqueueWriteback(
 	var rawJSON, overridesJSON []byte
 	var sourceID, sourcePath, sourceStatus, checksum, currentRootID, rootPath, rootMode, trackStatus string
 	var version int
-	var rootEnabled, scanActive bool
+	var sourcePathExact, rootEnabled, scanActive bool
 	err = tx.QueryRow(ctx, `
 		SELECT metadata.raw_tags, metadata.overrides, metadata.version,
-		       source.id, source.source_path, source.status, source.checksum_sha256,
+		       source.id, source.source_path, source.source_path_exact, source.status, source.checksum_sha256,
 		       root.id::text, root.path, root.mode, root.enabled, EXISTS (
 			         SELECT 1 FROM library_scan_runs active_scan
 			         WHERE active_scan.root_id = root.id
@@ -88,7 +88,7 @@ func (repository *Repository) EnqueueWriteback(
 		JOIN library_roots root ON root.id = source.root_id
 		WHERE metadata.track_id = $1
 		FOR UPDATE OF metadata, source`, trackID).Scan(
-		&rawJSON, &overridesJSON, &version, &sourceID, &sourcePath, &sourceStatus,
+		&rawJSON, &overridesJSON, &version, &sourceID, &sourcePath, &sourcePathExact, &sourceStatus,
 		&checksum, &currentRootID, &rootPath, &rootMode, &rootEnabled, &scanActive, &trackStatus,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -118,7 +118,7 @@ func (repository *Repository) EnqueueWriteback(
 	if err := tagwriteback.Evaluate(tagwriteback.SourceContext{
 		HasSource: true, TrackStatus: trackStatus, RootMode: rootMode,
 		RootEnabled: rootEnabled, ScanActive: scanActive, SourceStatus: sourceStatus,
-		SourcePath: sourcePath, MappingCount: mappingCount,
+		SourcePathExact: sourcePathExact, SourcePath: sourcePath, MappingCount: mappingCount,
 	}).Error(trackID); err != nil {
 		return WritebackJob{}, err
 	}

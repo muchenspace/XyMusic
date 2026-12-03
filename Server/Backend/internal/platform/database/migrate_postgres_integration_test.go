@@ -112,4 +112,52 @@ func TestBaselineMigrationExecutesAgainstPostgres(t *testing.T) {
 	if !randomKey || !uploadUpdatedAt {
 		t.Fatalf("baseline column contract missing: albums.random_key=%v media_uploads.updated_at=%v", randomKey, uploadUpdatedAt)
 	}
+
+	t.Run("upgrade preserves source mappings and separates verified paths", func(t *testing.T) {
+		var rootID, trackID, sourceID string
+		if err := transaction.QueryRow(ctx, `INSERT INTO library_roots (name,path,normalized_path,mode)
+			VALUES ('fixture','fixture','fixture','READ_ONLY') RETURNING id`).Scan(&rootID); err != nil {
+			t.Fatal(err)
+		}
+		if err := transaction.QueryRow(ctx, `INSERT INTO tracks (title,normalized_title,duration_ms)
+			VALUES ('fixture','fixture',1000) RETURNING id`).Scan(&trackID); err != nil {
+			t.Fatal(err)
+		}
+		const insertSource = `INSERT INTO local_music_sources
+			(root_id,source_path,normalized_source_path,checksum_sha256,size_bytes,modified_at)
+			VALUES ($1,'song(test).flac','song(test).flac','',100,now())`
+		if err := transaction.QueryRow(ctx, insertSource+" RETURNING id", rootID).Scan(&sourceID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := transaction.Exec(ctx, `INSERT INTO local_music_source_tracks (source_id,track_id) VALUES ($1,$2)`, sourceID, trackID); err != nil {
+			t.Fatal(err)
+		}
+		for _, migration := range migrations[1:] {
+			for index, statement := range migration.SQL {
+				if strings.TrimSpace(statement) == "" {
+					continue
+				}
+				if _, err := transaction.Exec(ctx, statement); err != nil {
+					t.Fatalf("execute upgrade %s statement %d: %v", migration.Tag, index, err)
+				}
+			}
+		}
+		var exact bool
+		var mappedTrackID string
+		if err := transaction.QueryRow(ctx, `SELECT source.source_path_exact,mapping.track_id
+			FROM local_music_sources source JOIN local_music_source_tracks mapping ON mapping.source_id=source.id
+			WHERE source.id=$1`, sourceID).Scan(&exact, &mappedTrackID); err != nil {
+			t.Fatal(err)
+		}
+		if exact || mappedTrackID != trackID {
+			t.Fatalf("legacy source exact=%v, mapped track=%q, want %q", exact, mappedTrackID, trackID)
+		}
+		if err := transaction.QueryRow(ctx, insertSource+" RETURNING source_path_exact", rootID).Scan(&exact); err != nil || !exact {
+			t.Fatalf("new source exact=%v, error=%v", exact, err)
+		}
+		command, err := transaction.Exec(ctx, insertSource+" ON CONFLICT DO NOTHING", rootID)
+		if err != nil || command.RowsAffected() != 0 {
+			t.Fatalf("duplicate exact source accepted: %v, %v", command, err)
+		}
+	})
 }

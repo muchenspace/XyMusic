@@ -166,6 +166,16 @@ func compileLibraryGlob(pattern string) (*regexp.Regexp, error) {
 	return regexp.Compile(expression.String())
 }
 
+// sourcePathKey retains distinct filenames that Unicode normalization would
+// collapse. Windows lookups retain the scanner's case-insensitive behavior.
+func sourcePathKey(path string) string {
+	value := filepath.ToSlash(path)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(value)
+	}
+	return value
+}
+
 func normalizeRootPath(path string) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {

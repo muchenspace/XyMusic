@@ -63,10 +63,11 @@ type MetadataRecord struct {
 }
 
 type MetadataSourceRecord struct {
-	ID             string
-	RootID         *string
-	SourcePath     string
-	Status         string
+	ID              string
+	RootID          *string
+	SourcePath      string
+	SourcePathExact bool
+	Status          string
 	ChecksumSHA256 string
 	RootPath       *string
 	RootMode       *string

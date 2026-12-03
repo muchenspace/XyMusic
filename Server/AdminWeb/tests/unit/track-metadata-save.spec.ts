@@ -68,6 +68,36 @@ describe("SaveTrackMetadataUseCase", () => {
     expect(port.refreshes).toBe(1);
   });
 
+  it("does not replace the metadata snapshot on a successful writeback-only request", async () => {
+    const writeTrackMetadata = vi.fn().mockResolvedValue(undefined);
+    const port = cache();
+    const useCase = new SaveTrackMetadataUseCase({ writeTrackMetadata } as unknown as MusicAdminGateway, port);
+    const baseline = record();
+
+    const result = await useCase.execute({ record: baseline, patch: {}, requestedWriteBack: true });
+
+    expect(writeTrackMetadata).toHaveBeenCalledExactlyOnceWith("track-1", 3);
+    expect(result.record).toBe(baseline);
+    expect(port.saved).toEqual([]);
+    expect(port.refreshes).toBe(1);
+  });
+
+  it("uses the editor version for a writeback-only request and surfaces its conflict", async () => {
+    const conflict = new Error("Track metadata version is stale");
+    const updateTrackMetadata = vi.fn();
+    const writeTrackMetadata = vi.fn().mockRejectedValue(conflict);
+    const port = cache();
+    const useCase = new SaveTrackMetadataUseCase(
+      { updateTrackMetadata, writeTrackMetadata } as unknown as MusicAdminGateway,
+      port,
+    );
+
+    await expect(useCase.execute({ record: record(), patch: {}, requestedWriteBack: true })).rejects.toBe(conflict);
+    expect(writeTrackMetadata).toHaveBeenCalledExactlyOnceWith("track-1", 3);
+    expect(updateTrackMetadata).not.toHaveBeenCalled();
+    expect(port.saved).toEqual([]);
+  });
+
   it("requires a change or a requested writeback", async () => {
     const updateTrackMetadata = vi.fn();
     const useCase = new SaveTrackMetadataUseCase(

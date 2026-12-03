@@ -111,6 +111,7 @@ internal fun PlayerState.isStructurallyEqualTo(other: PlayerState): Boolean =
         queue == other.queue &&
         currentQueueItemId == other.currentQueueItemId &&
         isPlaying == other.isPlaying &&
+        playWhenReady == other.playWhenReady &&
         durationMs == other.durationMs &&
         repeatMode == other.repeatMode &&
         shuffleEnabled == other.shuffleEnabled &&

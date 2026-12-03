@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/timeformat"
 )
@@ -605,63 +604,5 @@ func contractValidationError() error {
 }
 
 func userFacingOperationalError(message, code *string) *string {
-	if message == nil || strings.TrimSpace(*message) == "" {
-		return nil
-	}
-	normalized := strings.TrimSpace(*message)
-	known := map[string]string{
-		"Cancelled by an administrator":                   "\u4efb\u52a1\u5df2\u7531\u7ba1\u7406\u5458\u53d6\u6d88\u3002",
-		"Music source was disabled":                       "\u97f3\u4e50\u6e90\u5df2\u505c\u7528\uff0c\u4efb\u52a1\u5df2\u53d6\u6d88\u3002",
-		"The scan worker lease expired before completion": "\u626b\u63cf\u4efb\u52a1\u6267\u884c\u4e2d\u65ad\uff0c\u8bf7\u91cd\u8bd5\u3002",
-		"The previous scan stopped before completion":     "\u4e0a\u4e00\u6b21\u626b\u63cf\u672a\u5b8c\u6210\uff0c\u8bf7\u91cd\u65b0\u626b\u63cf\u3002",
-	}
-	if value, exists := known[normalized]; exists {
-		return &value
-	}
-	if code != nil {
-		var value string
-		switch *code {
-		case scanRootUnavailableCode:
-			value = "扫描期间无法访问音源，或音源目录已变更。请检查挂载和访问权限后重试。"
-		case scanEmptyCleanupRequiredCode:
-			value = "此次未发现音频，已保留原有曲目。请检查音源挂载和扫描规则，确实清空后再确认清理。"
-		case scanFailedCode:
-			value = "音乐源扫描失败，请检查目录访问权限后重试。"
-		}
-		if value != "" {
-			return &value
-		}
-	}
-	hasHan := false
-	for _, character := range normalized {
-		if character >= '\u3400' && character <= '\u9fff' {
-			hasHan = true
-			break
-		}
-	}
-	if hasHan && !sensitiveSourceError(normalized) {
-		value := strings.Join(strings.Fields(normalized), " ")
-		if utf8.RuneCountInString(value) > 1000 {
-			value = string([]rune(value)[:1000])
-		}
-		return &value
-	}
-	value := "\u4efb\u52a1\u6267\u884c\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\uff1b\u5982\u95ee\u9898\u6301\u7eed\u51fa\u73b0\uff0c\u8bf7\u67e5\u770b\u670d\u52a1\u7aef\u65e5\u5fd7\u3002"
-	return &value
-}
-
-func sensitiveSourceError(value string) bool {
-	for _, pattern := range sourceErrorSensitivePatterns {
-		if pattern.MatchString(value) {
-			return true
-		}
-	}
-	return false
-}
-
-var sourceErrorSensitivePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:[a-z]:[\\/]|/(?:home|root|tmp|var|etc|usr|opt|srv)/)`),
-	regexp.MustCompile(`(?i)(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|s3)://`),
-	regexp.MustCompile(`(?i)\b(?:password|secret|token|access[_-]?key|authorization)\b\s*[:=]`),
-	regexp.MustCompile(`(?i)\b(?:select|insert|update|delete|alter|drop|create)\b.+\b(?:from|into|table|where)\b`),
+	return operationalerror.Format(message, code)
 }

@@ -205,6 +205,8 @@ class AmbientColorExtractorTest {
 
         override suspend fun pause(): PlayerResult<Unit> = PlayerResult.Success(Unit)
 
+        override suspend fun togglePlayback(): PlayerResult<Unit> = PlayerResult.Success(Unit)
+
         override suspend fun seekTo(positionMs: Long): PlayerResult<Unit> = PlayerResult.Success(Unit)
 
         override suspend fun seekToQueueItem(queueItemId: String, positionMs: Long): PlayerResult<Unit> =

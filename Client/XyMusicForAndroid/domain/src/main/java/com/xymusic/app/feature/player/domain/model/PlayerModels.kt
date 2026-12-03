@@ -18,11 +18,15 @@ data class PlayerState(
     val playbackSpeed: Float = 1f,
     val sleepTimerRemainingMs: Long? = null,
     val failure: PlayerFailure? = null,
+    val playWhenReady: Boolean = false,
 ) {
     // Resolved once per state instance. Composing call sites read this several
     // times per recomposition, so a computed getter would rescan the whole queue
     // on every read.
     val currentItem: PlayerQueueItem? = queue.firstOrNull { it.queueItemId == currentQueueItemId }
+
+    val shouldPauseOnToggle: Boolean
+        get() = playbackState.shouldPauseOnToggle(playWhenReady)
 }
 
 enum class PlayerConnectionState {
@@ -31,11 +35,25 @@ enum class PlayerConnectionState {
     CONNECTED,
 }
 
+enum class PlaybackStartAction {
+    PREPARE_AND_PLAY,
+    REPLAY_FROM_START,
+    PLAY,
+}
+
 enum class PlaybackState {
     IDLE,
     BUFFERING,
     READY,
-    ENDED,
+    ENDED;
+
+    fun shouldPauseOnToggle(playWhenReady: Boolean): Boolean = playWhenReady && (this == BUFFERING || this == READY)
+
+    fun resolveStartAction(hasCurrentItem: Boolean): PlaybackStartAction = when {
+        this == IDLE && hasCurrentItem -> PlaybackStartAction.PREPARE_AND_PLAY
+        this == ENDED && hasCurrentItem -> PlaybackStartAction.REPLAY_FROM_START
+        else -> PlaybackStartAction.PLAY
+    }
 }
 
 enum class RepeatMode {

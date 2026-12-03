@@ -13,9 +13,10 @@ import (
 )
 
 func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
-	published := time.Date(2026, 7, 15, 12, 34, 56, 789_000_000, time.UTC)
+	published := time.Date(2026, 7, 15, 12, 34, 56, 789_456_000, time.UTC)
 	updated := time.Date(2026, 7, 1, 1, 2, 3, 456_000_000, time.UTC)
 	checksum := "abc123"
+	tiedTrack := TrackRecord{ID: "track-0", NormalizedTitle: "track 0", PublishedAt: published}
 	trackNumber := 4
 	discNumber := 2
 	calls := 0
@@ -26,10 +27,13 @@ func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
 				t.Fatalf("unexpected track query: %#v", query)
 			}
 			if calls == 2 {
-				if query.After == nil || query.After.PublishedAt == nil || !query.After.PublishedAt.Equal(published) || query.After.ID != "track-1" {
+				if query.After == nil || query.After.PublishedAt == nil || query.After.ID != "track-1" {
 					t.Fatalf("decoded cursor = %#v", query.After)
 				}
-				return []TrackRecord{}, nil
+				if !query.After.PublishedAt.Equal(published) {
+					t.Fatalf("cursor sort key = %s, want %s", query.After.PublishedAt, published)
+				}
+				return []TrackRecord{tiedTrack}, nil
 			}
 			if query.After != nil {
 				t.Fatalf("first query unexpectedly had cursor: %#v", query.After)
@@ -55,7 +59,7 @@ func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
 					Favorite:    true,
 					PublishedAt: published,
 				},
-				{ID: "track-2", NormalizedTitle: "track 2", PublishedAt: published.Add(-time.Hour)},
+				tiedTrack,
 			}, nil
 		},
 	}
@@ -86,8 +90,9 @@ func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
 		t.Fatalf("stable artwork must not expire: %#v", item.Artwork)
 	}
 	input.Cursor = *result.NextCursor
-	if _, err := service.ListTracks(context.Background(), "user-1", input); err != nil {
-		t.Fatalf("second ListTracks() error = %v", err)
+	second, err := service.ListTracks(context.Background(), "user-1", input)
+	if err != nil || len(second.Items) != 1 || second.Items[0].ID != tiedTrack.ID || second.NextCursor != nil {
+		t.Fatalf("second ListTracks() = %#v, %v", second, err)
 	}
 	input.AlbumID = "different-album"
 	if _, err := service.ListTracks(context.Background(), "user-1", input); !apperror.IsCode(err, apperror.CodeInvalidCursor) {
@@ -95,6 +100,22 @@ func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
 	}
 	if signer.calls != 1 {
 		t.Fatalf("artwork signer calls = %d", signer.calls)
+	}
+}
+
+func TestTrackPublishedCursorAcceptsLegacyMilliseconds(t *testing.T) {
+	service := newTestService(t, &storeStub{}, &signerStub{})
+	const scope = "tracks:PUBLISHED_DESC::"
+	legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
+		"id": "track-1", "publishedAt": "2026-07-15T12:34:56.789Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := service.decodeTrackCursor(scope, TrackSortPublishedDesc, legacy)
+	want := time.Date(2026, 7, 15, 12, 34, 56, 789_000_000, time.UTC)
+	if err != nil || decoded == nil || decoded.ID != "track-1" || decoded.PublishedAt == nil || !decoded.PublishedAt.Equal(want) {
+		t.Fatalf("decode legacy published cursor = %#v, %v", decoded, err)
 	}
 }
 

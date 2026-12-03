@@ -35,6 +35,9 @@ interface PlayerRepository {
 
     suspend fun pause(): PlayerResult<Unit>
 
+    /** Toggles using the player's current playback intent within the command. */
+    suspend fun togglePlayback(): PlayerResult<Unit>
+
     suspend fun seekTo(positionMs: Long): PlayerResult<Unit>
 
     suspend fun seekToQueueItem(queueItemId: String, positionMs: Long = 0): PlayerResult<Unit>

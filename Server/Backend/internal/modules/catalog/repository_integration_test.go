@@ -44,26 +44,30 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT id FROM users ORDER BY id LIMIT 1").Scan(&userID); err != nil {
 		t.Fatalf("isolated catalog database has no seeded user: %v", err)
 	}
+	artistID, albumID, firstTrackID, secondTrackID := insertCatalogFixtures(t, ctx, pool)
 	repository := NewRepository(pool.Pool)
-
-	tracks, err := repository.ListTracks(ctx, ListTracksQuery{
-		UserID: userID, Sort: TrackSortPublishedDesc, Limit: 2,
-	})
-	if err != nil {
-		t.Fatalf("ListTracks: %v", err)
+	service := newTestService(t, repository, &signerStub{})
+	limit := 1
+	input := ListTracksInput{Sort: TrackSortPublishedDesc, AlbumID: albumID, Limit: &limit}
+	first, err := service.ListTracks(ctx, userID, input)
+	if err != nil || len(first.Items) != 1 || first.Items[0].ID != firstTrackID || first.NextCursor == nil {
+		t.Fatalf("first published page = %+v, %v", first, err)
+	}
+	input.Cursor = *first.NextCursor
+	second, err := service.ListTracks(ctx, userID, input)
+	if err != nil || len(second.Items) != 1 || second.Items[0].ID != secondTrackID || second.NextCursor != nil {
+		t.Fatalf("second published page = %+v, %v", second, err)
 	}
 	randomTracks, err := repository.RandomTracks(ctx, userID, 2)
 	if err != nil {
 		t.Fatalf("RandomTracks: %v", err)
 	}
 	assertUniqueRandomIDs(t, "track", randomTracks, 2, func(item TrackRecord) string { return item.ID })
-	if len(tracks) > 0 {
-		if _, err := repository.FindTrack(ctx, userID, tracks[0].ID); err != nil {
-			t.Fatalf("FindTrack: %v", err)
-		}
-		if _, err := repository.FindLyric(ctx, tracks[0].ID); err != nil {
-			t.Fatalf("FindLyric: %v", err)
-		}
+	if _, err := repository.FindTrack(ctx, userID, firstTrackID); err != nil {
+		t.Fatalf("FindTrack: %v", err)
+	}
+	if _, err := repository.FindLyric(ctx, firstTrackID); err != nil {
+		t.Fatalf("FindLyric: %v", err)
 	}
 	cursorTime := time.Now().UTC()
 	cursorTitle := "cursor title"
@@ -80,14 +84,11 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 		}
 	}
 
-	artists, err := repository.ListArtists(ctx, ListArtistsQuery{Sort: ArtistSortNameAsc, Limit: 2})
-	if err != nil {
+	if _, err := repository.ListArtists(ctx, ListArtistsQuery{Sort: ArtistSortNameAsc, Limit: 2}); err != nil {
 		t.Fatalf("ListArtists: %v", err)
 	}
-	if len(artists) > 0 {
-		if _, err := repository.FindArtist(ctx, artists[0].ID); err != nil {
-			t.Fatalf("FindArtist: %v", err)
-		}
+	if _, err := repository.FindArtist(ctx, artistID); err != nil {
+		t.Fatalf("FindArtist: %v", err)
 	}
 	if _, err := repository.ListArtists(ctx, ListArtistsQuery{
 		Sort: ArtistSortNameDesc, After: &SearchCursor{Value: "cursor", ID: "00000000-0000-0000-0000-000000000001"}, Limit: 1,
@@ -95,8 +96,7 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 		t.Fatalf("ListArtists descending cursor: %v", err)
 	}
 
-	albums, err := repository.ListAlbums(ctx, ListAlbumsQuery{Sort: AlbumSortReleaseDateDesc, Limit: 2})
-	if err != nil {
+	if _, err := repository.ListAlbums(ctx, ListAlbumsQuery{Sort: AlbumSortReleaseDateDesc, Limit: 2}); err != nil {
 		t.Fatalf("ListAlbums: %v", err)
 	}
 	randomAlbums, err := repository.RandomAlbums(ctx, 2)
@@ -104,10 +104,8 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 		t.Fatalf("RandomAlbums: %v", err)
 	}
 	assertUniqueRandomIDs(t, "album", randomAlbums, 2, func(item AlbumRecord) string { return item.ID })
-	if len(albums) > 0 {
-		if _, err := repository.FindAlbum(ctx, albums[0].ID); err != nil {
-			t.Fatalf("FindAlbum: %v", err)
-		}
+	if _, err := repository.FindAlbum(ctx, albumID); err != nil {
+		t.Fatalf("FindAlbum: %v", err)
 	}
 	releaseDate := "2026-01-01"
 	albumCursorQueries := []ListAlbumsQuery{
@@ -145,6 +143,71 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	if _, err := repository.SearchAlbums(ctx, trigramSearch); err != nil {
 		t.Fatalf("SearchAlbums trigram cursor: %v", err)
 	}
+}
+
+func insertCatalogFixtures(t *testing.T, ctx context.Context, pool *database.Pool) (artistID, albumID, firstTrackID, secondTrackID string) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+
+	if err := tx.QueryRow(ctx, `INSERT INTO artists (name, normalized_name)
+		VALUES ('Catalog fixture artist', 'catalog fixture artist') RETURNING id`).Scan(&artistID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO albums (title, normalized_title)
+		VALUES ('Catalog fixture album', 'catalog fixture album') RETURNING id`).Scan(&albumID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO album_artists (album_id, artist_id, role, sort_order)
+		VALUES ($1,$2,'PRIMARY',0)`, albumID, artistID); err != nil {
+		t.Fatal(err)
+	}
+	published := time.Date(2026, 1, 1, 12, 0, 0, 789_456_000, time.UTC)
+	insertTrack := func(title string) string {
+		t.Helper()
+		var id string
+		if err := tx.QueryRow(ctx, `INSERT INTO tracks (album_id, title, normalized_title, duration_ms, status, published_at)
+			VALUES ($1,$2::text,lower($2::text),1000,'READY',$3) RETURNING id`, albumID, title, published).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	firstTrackID, secondTrackID = insertTrack("Catalog fixture song 1"), insertTrack("Catalog fixture song 2")
+	if firstTrackID < secondTrackID {
+		firstTrackID, secondTrackID = secondTrackID, firstTrackID
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		tx, err := pool.Begin(cleanup)
+		if err != nil {
+			t.Errorf("begin catalog fixture cleanup: %v", err)
+			return
+		}
+		defer tx.Rollback(context.WithoutCancel(cleanup))
+		if _, err := tx.Exec(cleanup, `DELETE FROM tracks WHERE id IN ($1,$2)`, firstTrackID, secondTrackID); err != nil {
+			t.Errorf("clean up catalog fixture tracks: %v", err)
+			return
+		}
+		if _, err := tx.Exec(cleanup, `DELETE FROM albums WHERE id=$1`, albumID); err != nil {
+			t.Errorf("clean up catalog fixture album: %v", err)
+			return
+		}
+		if _, err := tx.Exec(cleanup, `DELETE FROM artists WHERE id=$1`, artistID); err != nil {
+			t.Errorf("clean up catalog fixture artist: %v", err)
+			return
+		}
+		if err := tx.Commit(cleanup); err != nil {
+			t.Errorf("commit catalog fixture cleanup: %v", err)
+		}
+	})
+	return artistID, albumID, firstTrackID, secondTrackID
 }
 
 func assertUniqueRandomIDs[T any](t *testing.T, label string, items []T, limit int, idOf func(T) string) {

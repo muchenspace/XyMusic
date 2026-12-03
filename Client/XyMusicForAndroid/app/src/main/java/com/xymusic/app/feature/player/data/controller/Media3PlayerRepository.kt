@@ -21,6 +21,7 @@ import com.xymusic.app.feature.player.adapter.media3.playbackMetadataDurationMs
 import com.xymusic.app.feature.player.domain.PlayerEvent
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
+import com.xymusic.app.feature.player.domain.model.PlaybackStartAction
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerConnectionState
 import com.xymusic.app.feature.player.domain.model.PlayerFailure
@@ -225,12 +226,11 @@ constructor(
         it.clearMediaItems()
     }
 
-    override suspend fun play(): PlayerResult<Unit> = withController {
-        if (it.playbackState == Player.STATE_IDLE && it.currentMediaItem != null) it.prepare()
-        it.play()
-    }
+    override suspend fun play(): PlayerResult<Unit> = withController { it.startPlayback() }
 
     override suspend fun pause(): PlayerResult<Unit> = withController { it.pause() }
+
+    override suspend fun togglePlayback(): PlayerResult<Unit> = withController { it.togglePlaybackIntent() }
 
     override suspend fun seekTo(positionMs: Long): PlayerResult<Unit> {
         if (positionMs < 0) return invalidQueue()
@@ -473,13 +473,7 @@ constructor(
                 controllerState =
                 PlayerState(
                     connectionState = PlayerConnectionState.CONNECTED,
-                    playbackState =
-                    when (player.playbackState) {
-                        Player.STATE_BUFFERING -> PlaybackState.BUFFERING
-                        Player.STATE_READY -> PlaybackState.READY
-                        Player.STATE_ENDED -> PlaybackState.ENDED
-                        else -> PlaybackState.IDLE
-                    },
+                    playbackState = player.playbackState.toDomainPlaybackState(),
                     queue = previous.queue,
                     currentQueueItemId = player.currentMediaItem?.mediaId,
                     isPlaying = isPlaying,
@@ -496,6 +490,7 @@ constructor(
                     playbackSpeed = player.playbackParameters.speed,
                     sleepTimerRemainingMs = previous.sleepTimerRemainingMs,
                     failure = player.playerError?.let { PlayerFailure.Unexpected(it.errorCodeName) },
+                    playWhenReady = player.playWhenReady,
                 ),
                 publishedPositionMs = publishedPositionMs,
                 sampledAtElapsedRealtimeMs = sampledAtElapsedRealtimeMs,
@@ -723,6 +718,30 @@ constructor(
         const val SLEEP_TIMER_UPDATE_INTERVAL_MS = 1_000L
         const val MIN_PLAYBACK_SPEED = 0.5f
         const val MAX_PLAYBACK_SPEED = 2f
+    }
+}
+
+private fun Int.toDomainPlaybackState(): PlaybackState = when (this) {
+    Player.STATE_BUFFERING -> PlaybackState.BUFFERING
+    Player.STATE_READY -> PlaybackState.READY
+    Player.STATE_ENDED -> PlaybackState.ENDED
+    else -> PlaybackState.IDLE
+}
+
+internal fun Player.startPlayback() {
+    when (playbackState.toDomainPlaybackState().resolveStartAction(hasCurrentItem = currentMediaItem != null)) {
+        PlaybackStartAction.PREPARE_AND_PLAY -> prepare()
+        PlaybackStartAction.REPLAY_FROM_START -> seekToDefaultPosition()
+        PlaybackStartAction.PLAY -> Unit
+    }
+    play()
+}
+
+internal fun Player.togglePlaybackIntent() {
+    if (playbackState.toDomainPlaybackState().shouldPauseOnToggle(playWhenReady)) {
+        pause()
+    } else {
+        startPlayback()
     }
 }
 
