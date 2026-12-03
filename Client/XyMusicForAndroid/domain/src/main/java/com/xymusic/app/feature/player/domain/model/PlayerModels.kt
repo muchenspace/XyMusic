@@ -45,7 +45,8 @@ enum class PlaybackState {
     IDLE,
     BUFFERING,
     READY,
-    ENDED;
+    ENDED,
+    ;
 
     fun shouldPauseOnToggle(playWhenReady: Boolean): Boolean = playWhenReady && (this == BUFFERING || this == READY)
 

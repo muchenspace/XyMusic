@@ -28,8 +28,8 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
     return adminApi.updateSource(sourceId, input);
   }
 
-  async delete(sourceId: string, expectedVersion: number, archiveCatalog = false): Promise<void> {
-    await adminApi.deleteSource(sourceId, expectedVersion, archiveCatalog);
+  async delete(sourceId: string, expectedVersion: number): Promise<void> {
+    await adminApi.deleteSource(sourceId, expectedVersion);
   }
 
   browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing> {

@@ -148,10 +148,6 @@ class PlaybackServiceQueueRestoreTest {
         val metadata = stored.toPlaybackMediaItem().mediaMetadata
 
         assertThat(metadata.durationMs).isEqualTo(180_000L)
-        // Keep the app-specific copy for queues written by older versions and
-        // for the app's global-position compatibility layer.
-        assertThat(metadata.extras?.getLong(PlaybackMediaMetadata.EXTRA_DURATION_MS))
-            .isEqualTo(180_000L)
     }
 
     private fun queueItem(

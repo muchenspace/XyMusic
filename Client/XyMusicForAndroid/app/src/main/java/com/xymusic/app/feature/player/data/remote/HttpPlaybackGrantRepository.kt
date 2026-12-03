@@ -14,8 +14,6 @@ import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.model.PlayerFailure
 import java.net.URI
 import java.time.Instant
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import javax.inject.Inject
@@ -122,10 +120,7 @@ constructor(
             }
             val dto = response.body()
                 ?: return PlayerResult.Failure(PlayerFailure.PlaybackUnavailable)
-            response
-                .headers()[DATE_HEADER]
-                ?.toHttpDateEpochMillis()
-                ?.let(clock::synchronize)
+            clock.synchronizeFromHttpDate(response.headers()[DATE_HEADER])
             val now = clock.millis()
             val grant = dto.toDomain(
                 expectedTrackId = trackId,
@@ -262,13 +257,6 @@ constructor(
             durationMs = durationMs?.also { require(it > 0) },
         )
     }
-
-    private fun String.toHttpDateEpochMillis(): Long? = runCatching {
-        ZonedDateTime
-            .parse(this, DateTimeFormatter.RFC_1123_DATE_TIME)
-            .toInstant()
-            .toEpochMilli()
-    }.getOrNull()
 
     private companion object {
         const val EXPIRY_SAFETY_MARGIN_MS = 30_000L

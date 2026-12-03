@@ -59,9 +59,7 @@ type CreateAvatarUploadInput struct {
 	ChecksumSHA256 string `json:"checksumSha256"`
 }
 
-type CompleteAvatarUploadInput struct {
-	ObservedETag OptionalString `json:"observedEtag"`
-}
+type CompleteAvatarUploadInput struct{}
 
 type AvatarUploadDTO struct {
 	ID              string            `json:"id"`

@@ -60,6 +60,7 @@ struct DesktopLyricsManagerState {
     desired: DesktopLyricsState,
     applied: Option<DesktopLyricsState>,
     revision: u64,
+    applying: bool,
 }
 
 pub struct DesktopLyricsManager(Mutex<DesktopLyricsManagerState>);
@@ -67,6 +68,16 @@ pub struct DesktopLyricsManager(Mutex<DesktopLyricsManagerState>);
 impl Default for DesktopLyricsManager {
     fn default() -> Self {
         Self(Mutex::new(DesktopLyricsManagerState::default()))
+    }
+}
+
+struct ApplyingReset<'a>(&'a Mutex<DesktopLyricsManagerState>);
+
+impl Drop for ApplyingReset<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.applying = false;
+        }
     }
 }
 
@@ -149,26 +160,49 @@ fn update(
     change: impl FnOnce(&mut DesktopLyricsState),
 ) -> Result<DesktopLyricsWindowState, String> {
     let manager = app.state::<DesktopLyricsManager>();
-    let mut manager_state = manager
-        .0
-        .lock()
-        .map_err(|_| "desktop lyrics state lock is poisoned")?;
-    let mut desired = manager_state.desired;
-    change(&mut desired);
-    let revision = if desired == manager_state.desired {
-        manager_state.revision
-    } else {
-        manager_state.revision.saturating_add(1)
+    let response = {
+        let mut manager_state = manager
+            .0
+            .lock()
+            .map_err(|_| "desktop lyrics state lock is poisoned")?;
+        let mut desired = manager_state.desired;
+        change(&mut desired);
+        if desired != manager_state.desired {
+            manager_state.desired = desired;
+            manager_state.revision = manager_state.revision.saturating_add(1);
+        }
+        let response = public_state(manager_state.desired, manager_state.revision);
+        if manager_state.applying {
+            return Ok(response);
+        }
+        manager_state.applying = true;
+        response
     };
 
-    let plan = native_apply_plan(manager_state.applied, desired, revision);
-    if !plan.is_empty() {
-        apply(app, plan)?;
-        manager_state.applied = Some(desired);
+    let _applying_reset = ApplyingReset(&manager.0);
+    loop {
+        let next = {
+            let mut manager_state = manager
+                .0
+                .lock()
+                .map_err(|_| "desktop lyrics state lock is poisoned")?;
+            let desired = manager_state.desired;
+            let plan = native_apply_plan(manager_state.applied, desired, manager_state.revision);
+            if plan.is_empty() {
+                manager_state.applying = false;
+                break;
+            }
+            (desired, plan)
+        };
+        apply(app, next.1)?;
+        let mut manager_state = manager
+            .0
+            .lock()
+            .map_err(|_| "desktop lyrics state lock is poisoned")?;
+        manager_state.applied = Some(next.0);
     }
-    manager_state.desired = desired;
-    manager_state.revision = revision;
-    Ok(public_state(desired, revision))
+
+    Ok(response)
 }
 
 pub fn synchronize_fullscreen(app: &AppHandle) -> Result<DesktopLyricsWindowState, String> {

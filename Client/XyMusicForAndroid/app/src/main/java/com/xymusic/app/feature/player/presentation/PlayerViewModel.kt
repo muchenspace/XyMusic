@@ -141,9 +141,6 @@ constructor(
                 ),
             )
 
-    /** Backward-compatible public state alias without high-frequency playback samples. */
-    val uiState = structuralUiState
-
     /** The source for the single frame-clock playback position projection. */
     val playbackState = playerUseCases.state
 

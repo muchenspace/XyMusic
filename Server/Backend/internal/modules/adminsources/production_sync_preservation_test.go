@@ -12,82 +12,39 @@ import (
 )
 
 func TestPreserveSourceFailureDistinguishesAnalysisRelocationAndCancellation(t *testing.T) {
-	snapshot := &sourceScanSnapshot{seenSourceIDs: make(map[string]bool)}
+	snapshot := &sourceScanSnapshot{seenSourceIDs: make(map[string]struct{})}
 	ctx := context.WithValue(context.Background(), sourceScanSnapshotContextKey{}, snapshot)
-	legacySource := localSourceRecord{ID: "source-1", SourcePath: "old/song.flac", PathExact: false}
+	relocatedSource := localSourceRecord{ID: "source-1", SourcePath: "old/song.flac"}
 
-	if got := preserveSourceAnalysisFailure(ctx, legacySource, "new/song.flac", context.Canceled); !errors.Is(got, context.Canceled) {
+	if got := preserveSourceAnalysisFailure(ctx, relocatedSource, "new/song.flac", context.Canceled); !errors.Is(got, context.Canceled) {
 		t.Fatalf("canceled analysis error = %v, want context.Canceled", got)
 	}
-	if got := preserveSourceRelocationFailure(ctx, legacySource, "new/song.flac", ErrScanCancelled); !errors.Is(got, ErrScanCancelled) {
+	if got := preserveSourceRelocationFailure(ctx, relocatedSource, "new/song.flac", ErrScanCancelled); !errors.Is(got, ErrScanCancelled) {
 		t.Fatalf("scan canceled relocation error = %v, want ErrScanCancelled", got)
 	}
-	if snapshot.sourceSeen(legacySource.ID) {
+	if snapshot.sourceSeen(relocatedSource.ID) {
 		t.Fatal("cancelled scan must not mark source seen")
 	}
 
 	probeErr := errors.New("corrupt audio container")
-	analysisErr := preserveSourceAnalysisFailure(ctx, legacySource, "old/song.flac", probeErr)
+	analysisErr := preserveSourceAnalysisFailure(ctx, relocatedSource, "new/song.flac", probeErr)
 	var preserved *preservedSourceFailureError
-	if !errors.As(analysisErr, &preserved) || preserved.kind != preservedFailureAnalysis || preserved.sourceID != legacySource.ID {
+	if !errors.As(analysisErr, &preserved) || preserved.kind != preservedFailureAnalysis || preserved.sourceID != relocatedSource.ID {
 		t.Fatalf("analysis error = %#v, want preservedFailureAnalysis", analysisErr)
 	}
-	if !snapshot.sourceSeen(legacySource.ID) {
-		t.Fatal("analysis failure on unverified source must keep existing record out of missing cleanup")
+	if !snapshot.sourceSeen(relocatedSource.ID) {
+		t.Fatal("analysis failure on relocated source must keep existing record out of missing cleanup")
 	}
 	// Wrapping a relocation error later in the pipeline must retain its relocation category.
-	relocationErr := preserveSourceRelocationFailure(ctx, legacySource, "new/song.flac", errors.New("ambiguous legacy file"))
-	reWrapped := preserveSourceAnalysisFailure(ctx, legacySource, "new/song.flac", relocationErr)
+	relocationErr := preserveSourceRelocationFailure(ctx, relocatedSource, "new/song.flac", errors.New("relocation conflict"))
+	reWrapped := preserveSourceAnalysisFailure(ctx, relocatedSource, "new/song.flac", relocationErr)
 	if !errors.As(reWrapped, &preserved) || preserved.kind != preservedFailureRelocation {
 		t.Fatalf("rewrapped relocation error = %#v, want preservedFailureRelocation", reWrapped)
 	}
 
-	exactSamePath := localSourceRecord{ID: "source-exact", SourcePath: "exact/song.flac", PathExact: true}
-	if got := preserveSourceAnalysisFailure(ctx, exactSamePath, "exact/song.flac", probeErr); got != probeErr {
-		t.Fatalf("exact same-path failure = %v, want original unwrapped error", got)
-	}
-}
-
-func TestPreindexLegacyDiscoveryEliminatesSecondWalk(t *testing.T) {
-	legacySource := localSourceRecord{ID: "legacy-1", SourcePath: "album/legacy.flac", NormalizedPath: "album/legacy.flac", PathExact: false}
-	snapshot := &sourceScanSnapshot{
-		rootPath:            `Z:\nonexistent-second-walk-root`,
-		legacySourcesByPath: map[string]*localSourceRecord{"album/legacy.flac": &legacySource},
-	}
-	discovered := make(chan DiscoveredFile, 2)
-	done := make(chan libraryDiscoveryResult, 1)
-	first := DiscoveredFile{RelativePath: "album/legacy.flac", AudioPath: "/tmp/album/legacy.flac"}
-	second := DiscoveredFile{RelativePath: "album/exact.flac", AudioPath: "/tmp/album/exact.flac"}
-	discovered <- second
-	close(discovered)
-	done <- libraryDiscoveryResult{count: 2}
-
-	gotFirst, outFiles, outDone := preindexLegacyDiscovery(snapshot, first, discovered, done)
-	if gotFirst.RelativePath != first.RelativePath {
-		t.Fatalf("first file = %+v", gotFirst)
-	}
-	var drained []DiscoveredFile
-	for file := range outFiles {
-		drained = append(drained, file)
-	}
-	if len(drained) != 1 || drained[0].RelativePath != second.RelativePath {
-		t.Fatalf("drained files = %+v", drained)
-	}
-	if res := <-outDone; res.count != 2 || res.err != nil {
-		t.Fatalf("discovery result = %+v", res)
-	}
-	// Notice snapshot.rootPath does not exist: legacyPathsFor must return the pre-indexed result without walking.
-	candidates, err := snapshot.legacyPathsFor(context.Background(), "album/legacy.flac")
-	if err != nil || len(candidates) != 1 || candidates[0] != "album/legacy.flac" {
-		t.Fatalf("legacyPathsFor(legacy) = %#v, %v", candidates, err)
-	}
-
-	emptySnapshot := &sourceScanSnapshot{rootPath: `Z:\nonexistent-second-walk-root`}
-	if emptySnapshot.hasLegacySources() {
-		t.Fatal("snapshot without legacy rows should not request legacy discovery")
-	}
-	if got, err := emptySnapshot.legacyPathsFor(context.Background(), "anything"); err != nil || len(got) != 0 {
-		t.Fatalf("empty legacyPathsFor = %#v, %v", got, err)
+	samePath := localSourceRecord{ID: "source-exact", SourcePath: "exact/song.flac"}
+	if got := preserveSourceAnalysisFailure(ctx, samePath, "exact/song.flac", probeErr); got != probeErr {
+		t.Fatalf("same-path failure = %v, want original unwrapped error", got)
 	}
 }
 
@@ -107,7 +64,7 @@ func TestPartitionPreparedBatchItemsKeepsExactBatchableFilesTogether(t *testing.
 	}
 
 	f0, i0 := writeTemp("batch1.flac")
-	f1, i1 := writeTemp("legacy.flac")
+	f1, i1 := writeTemp("renamed.flac")
 	f2, i2 := writeTemp("batch2.flac")
 	f3, i3 := writeTemp("reused.flac")
 
@@ -118,14 +75,14 @@ func TestPartitionPreparedBatchItemsKeepsExactBatchableFilesTogether(t *testing.
 			File: f0,
 			Prepared: &preparedStandardFile{
 				Metadata: i0, Probed: probed, ExistingFound: true,
-				Existing: localSourceRecord{PathExact: true, NormalizedPath: sourcePathKey(f0.RelativePath)},
+				Existing: localSourceRecord{NormalizedPath: sourcePathKey(f0.RelativePath)},
 			},
 		},
 		{
 			File: f1,
 			Prepared: &preparedStandardFile{
 				Metadata: i1, Probed: probed, ExistingFound: true,
-				Existing: localSourceRecord{PathExact: false, NormalizedPath: sourcePathKey(f1.RelativePath)},
+				Existing: localSourceRecord{NormalizedPath: "old/renamed.flac"},
 			},
 		},
 		{
@@ -138,7 +95,7 @@ func TestPartitionPreparedBatchItemsKeepsExactBatchableFilesTogether(t *testing.
 			File: f3,
 			Prepared: &preparedStandardFile{
 				Metadata: i3, UnchangedReady: true, ExistingFound: true,
-				Existing: localSourceRecord{PathExact: true, NormalizedPath: sourcePathKey(f3.RelativePath)},
+				Existing: localSourceRecord{NormalizedPath: sourcePathKey(f3.RelativePath)},
 			},
 		},
 	}

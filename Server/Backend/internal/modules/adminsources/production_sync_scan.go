@@ -24,23 +24,15 @@ func (synchronizer *ProductionSynchronizer) FlushScan(
 	}
 	snapshot.seenSourcesMu.Lock()
 	seenIDs := make([]string, 0, len(snapshot.seenSourceIDs))
-	var verifiedIDs []string
-	for id, verifyPath := range snapshot.seenSourceIDs {
-		if verifyPath {
-			verifiedIDs = append(verifiedIDs, id)
-		} else {
-			seenIDs = append(seenIDs, id)
-		}
+	for id := range snapshot.seenSourceIDs {
+		seenIDs = append(seenIDs, id)
 	}
 	snapshot.seenSourcesMu.Unlock()
 
-	if err := synchronizer.flushSeenSources(ctx, rootID, seenIDs, seenAt, false); err != nil {
-		return err
-	}
-	return synchronizer.flushSeenSources(ctx, rootID, verifiedIDs, seenAt, true)
+	return synchronizer.flushSeenSources(ctx, rootID, seenIDs, seenAt)
 }
 
-func (synchronizer *ProductionSynchronizer) flushSeenSources(ctx context.Context, rootID string, ids []string, seenAt time.Time, verifyPath bool) error {
+func (synchronizer *ProductionSynchronizer) flushSeenSources(ctx context.Context, rootID string, ids []string, seenAt time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -50,10 +42,8 @@ func (synchronizer *ProductionSynchronizer) flushSeenSources(ctx context.Context
 		chunk := ids[start:min(start+batchSize, len(ids))]
 		if _, err := synchronizer.database.Exec(ctx, `
 			UPDATE local_music_sources
-			SET last_seen_at=GREATEST(last_seen_at,$2),updated_at=$3,
-				source_path_exact=source_path_exact OR $4
-			WHERE id=ANY($1::uuid[]) AND root_id=$5
-			  AND (last_seen_at < $2 OR ($4 AND NOT source_path_exact))`, chunk, seenAt, now, verifyPath, rootID); err != nil {
+			SET last_seen_at=GREATEST(last_seen_at,$2),updated_at=$3
+			WHERE id=ANY($1::uuid[]) AND root_id=$4 AND last_seen_at < $2`, chunk, seenAt, now, rootID); err != nil {
 			return fmt.Errorf("flush local library seen sources: %w", err)
 		}
 	}
@@ -247,16 +237,13 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 	if err != nil {
 		return localSourceRecord{}, err
 	}
-	if found && !existing.PathExact {
-		relocatingSource = existing
-	}
 	needsArtwork, err := synchronizer.needsArtworkForTrack(ctx, existing.TrackID)
 	if err != nil {
 		return localSourceRecord{}, err
 	}
 	if found && existing.Status == SourceFileReady && existing.TrackID != nil &&
 		!needsArtwork && existing.matchesDiscoveredFile(file, metadata) {
-		snapshot.markSourceSeen(existing.ID, false)
+		snapshot.markSourceSeen(existing.ID)
 		sidecars, needsLyricSync, err := synchronizer.prepareReusedLyrics(ctx, existing.ID, file.AudioPath)
 		if err != nil {
 			return localSourceRecord{}, err
@@ -265,11 +252,8 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 			if err := synchronizer.syncUnchangedSidecars(ctx, existing, sidecars, needsLyricSync, seenAt); err != nil {
 				return localSourceRecord{}, err
 			}
-		} else {
-			snapshot.markSourceSeen(existing.ID, !existing.PathExact)
 		}
 		existing.LastSeenAt = seenAt
-		existing.PathExact = true
 		return existing, nil
 	}
 
@@ -384,7 +368,7 @@ func (synchronizer *ProductionSynchronizer) reuseSourceAtPath(
 		return localSourceRecord{}, preserveSourceRelocationFailure(ctx, locked, file.RelativePath, err)
 	}
 	updated, err := scanLocalSource(tx.QueryRow(ctx, `UPDATE local_music_sources SET
-		source_path=$2,normalized_source_path=$3,size_bytes=$4,modified_at=$5,source_path_exact=true,
+		source_path=$2,normalized_source_path=$3,size_bytes=$4,modified_at=$5,
 		last_seen_at=$6,updated_at=$7,last_error=NULL WHERE id=$1 RETURNING `+localSourceColumns,
 		locked.ID, file.RelativePath, sourcePathKey(file.RelativePath), info.Size(), info.ModTime(), seenAt, synchronizer.now()))
 	if err != nil {
@@ -410,9 +394,8 @@ func (synchronizer *ProductionSynchronizer) syncUnchangedSidecars(
 	seenAt time.Time,
 ) error {
 	const touchSource = `UPDATE local_music_sources
-		SET last_seen_at=GREATEST(last_seen_at,$2),updated_at=$3,source_path_exact=true
-		WHERE id=$1 AND source_path=$4 AND normalized_source_path=$5
-		  AND (last_seen_at < $2 OR NOT source_path_exact)`
+		SET last_seen_at=GREATEST(last_seen_at,$2),updated_at=$3
+		WHERE id=$1 AND source_path=$4 AND normalized_source_path=$5 AND last_seen_at < $2`
 	args := []any{source.ID, seenAt, synchronizer.now(), source.SourcePath, source.NormalizedPath}
 	if !needsLyricSync {
 		_, err := synchronizer.database.Exec(ctx, touchSource, args...)

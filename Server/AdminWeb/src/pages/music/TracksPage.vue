@@ -13,12 +13,14 @@ import AppPagination from "@/components/AppPagination.vue";
 import AudioStatusBadge from "@/components/AudioStatusBadge.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import BatchTagScrapeDialog from "@/components/BatchTagScrapeDialog.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import TagScrapeDialog from "@/components/TagScrapeDialog.vue";
 import TrackStatusDisc from "@/components/TrackStatusDisc.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
+import { useConfirmDialog } from "@/shared/presentation/use-confirm-dialog";
 import type { MusicPage, PermanentDeleteTracksJob, TrackMetadataRecord, TrackSummary, TrackTagPatch } from "@/features/music/domain/models";
 import type { ApplyTagResult } from "@/features/scraping/domain/models";
 import { useMusicAdmin, useTrackMetadataSave } from "@/app/services/music";
@@ -300,10 +302,21 @@ function beforeUnload(event: BeforeUnloadEvent): void {
 }
 onMounted(() => window.addEventListener("beforeunload", beforeUnload));
 onBeforeUnmount(() => window.removeEventListener("beforeunload", beforeUnload));
-onBeforeRouteLeave(() => !editorOpen.value || !editorDirty.value || window.confirm("曲目 Tag 尚未保存，确定离开吗？"));
-function closeEditor(): void {
+const confirmDialog = useConfirmDialog();
+onBeforeRouteLeave(async () => !editorOpen.value || !editorDirty.value || confirmDialog.requestConfirm({
+  title: "放弃未保存修改？",
+  message: "曲目 Tag 尚未保存，确定离开当前页面吗？",
+  confirmLabel: "确定离开",
+  cancelLabel: "继续编辑",
+}));
+async function closeEditor(): Promise<void> {
   if (savingMetadata.value) return;
-  if (editorDirty.value && !window.confirm("曲目 Tag 尚未保存，确定关闭吗？")) return;
+  if (editorDirty.value && !(await confirmDialog.requestConfirm({
+    title: "放弃未保存修改？",
+    message: "曲目 Tag 尚未保存，确定关闭吗？",
+    confirmLabel: "放弃并关闭",
+    cancelLabel: "继续编辑",
+  }))) return;
   editorOpen.value = false;
 }
 
@@ -615,5 +628,6 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
     </BaseDialog>
     <TagScrapeDialog v-model="scrapeOpen" :track="selectedTrack" :expected-version="scrapeMetadata?.version" :writeback-source="scrapeMetadata?.source" @applied="scrapingCompleted" />
     <BatchTagScrapeDialog v-model="batchScrapeOpen" :tracks="[...selectedTracks.values()]" @completed="scrapingCompleted" />
+    <ConfirmDialog :open="confirmDialog.open.value" :options="confirmDialog.options.value" @update:open="confirmDialog.setOpen" @confirm="confirmDialog.confirm" @cancel="confirmDialog.cancel" />
   </div>
 </template>

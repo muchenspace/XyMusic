@@ -508,13 +508,22 @@ const playlistSelectSQL = `
 	SELECT
 		p.id, p.owner_id, p.name, p.description, p.visibility::text,
 		p.version, p.created_at, p.updated_at,
-		(SELECT count(*)::int FROM playlist_tracks counted WHERE counted.playlist_id = p.id) AS track_count,
+		(
+			SELECT count(*)::int
+			FROM playlist_tracks counted
+			JOIN tracks track ON track.id = counted.track_id
+			WHERE counted.playlist_id = p.id
+			  AND track.status = 'READY'
+			  AND track.published_at IS NOT NULL
+		) AS track_count,
 		(
 			SELECT album.cover_asset_id
 			FROM playlist_tracks latest
 			JOIN tracks track ON track.id = latest.track_id
 			LEFT JOIN albums album ON album.id = track.album_id
 			WHERE latest.playlist_id = p.id
+			  AND track.status = 'READY'
+			  AND track.published_at IS NOT NULL
 			ORDER BY latest.added_at DESC, latest.id DESC
 			LIMIT 1
 		) AS cover_asset_id

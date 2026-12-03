@@ -1,6 +1,5 @@
 package com.xymusic.app.feature.player.data.media
 
-import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -24,7 +23,6 @@ import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.core.session.SessionMutationCoordinator
-import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaUri
 import com.xymusic.app.feature.player.domain.PlaybackGrant
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
@@ -55,11 +53,6 @@ class GrantResolvingTimelineTest {
                     MediaMetadata
                         .Builder()
                         .setDurationMs(TRACK_DURATION_MS)
-                        .setExtras(
-                            Bundle().apply {
-                                putLong(PlaybackMediaMetadata.EXTRA_DURATION_MS, TRACK_DURATION_MS)
-                            },
-                        )
                         .build(),
                 )
                 .build()

@@ -116,10 +116,16 @@ func (routes *Routes) eventsStream(c *gin.Context) error {
 		return nil
 	}
 	flusher.Flush()
+	authTicker := time.NewTicker(15 * time.Second)
+	defer authTicker.Stop()
 	for {
 		select {
 		case <-c.Request.Context().Done():
 			return nil
+		case <-authTicker.C:
+			if _, err := adminauth.RequireAdmin(c, routes.identity, false); err != nil {
+				return nil
+			}
 		case frame, open := <-subscription.Frames():
 			if !open {
 				return nil

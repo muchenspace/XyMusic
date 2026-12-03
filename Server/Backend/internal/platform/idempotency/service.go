@@ -106,21 +106,11 @@ func Execute[T any](ctx context.Context, service *Service, input Input, operatio
 
 	result, err := operation()
 	if err != nil {
-		cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedClaimCleanupTimeout)
-		_, cleanupErr := service.pool.Exec(
-			cleanupContext,
-			"delete from idempotency_records where id = $1 and response_status is null and encrypted_response is null",
-			claimID,
-		)
-		cancel()
-		if cleanupErr != nil {
-			return zero, errors.Join(err, fmt.Errorf("release failed idempotency claim: %w", cleanupErr))
-		}
-		return zero, err
+		return zero, service.releasePendingClaim(ctx, claimID, err)
 	}
 	encrypted, err := service.cipher.Encrypt(result.Body)
 	if err != nil {
-		return zero, err
+		return zero, service.releasePendingClaim(ctx, claimID, err)
 	}
 	completedAt := service.now().UTC()
 	command, err := service.pool.Exec(ctx, `
@@ -130,10 +120,14 @@ func Execute[T any](ctx context.Context, service *Service, input Input, operatio
 		  and response_status is null and encrypted_response is null`,
 		result.Status, encrypted, completedAt.Add(input.TTL), claimID, requestHash)
 	if err != nil {
-		return zero, fmt.Errorf("complete idempotency claim: %w", err)
+		return zero, service.releasePendingClaim(ctx, claimID, fmt.Errorf("complete idempotency claim: %w", err))
 	}
 	if command.RowsAffected() != 1 {
-		return zero, apperror.Conflict(apperror.CodeResourceConflict, "幂等请求在操作完成前已过期", nil)
+		return zero, service.releasePendingClaim(
+			ctx,
+			claimID,
+			apperror.Conflict(apperror.CodeResourceConflict, "幂等请求在操作完成前已过期", nil),
+		)
 	}
 	completed, err := service.find(ctx, input.ActorID, input.Scope, input.Key, completedAt)
 	if err != nil {
@@ -199,6 +193,19 @@ func replay[T any](service *Service, existing *record, requestHash string) (Resu
 		return zero, fmt.Errorf("decrypt idempotent response: %w", err)
 	}
 	return Result[T]{Status: *existing.ResponseStatus, Body: body, Replayed: true}, nil
+}
+
+func (service *Service) releasePendingClaim(ctx context.Context, claimID uuid.UUID, cause error) error {
+	cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedClaimCleanupTimeout)
+	defer cancel()
+	if _, cleanupErr := service.pool.Exec(
+		cleanupContext,
+		"delete from idempotency_records where id = $1 and response_status is null and encrypted_response is null",
+		claimID,
+	); cleanupErr != nil {
+		return errors.Join(cause, fmt.Errorf("release failed idempotency claim: %w", cleanupErr))
+	}
+	return cause
 }
 
 // CanonicalJSON matches the legacy stableJson function by sorting every object

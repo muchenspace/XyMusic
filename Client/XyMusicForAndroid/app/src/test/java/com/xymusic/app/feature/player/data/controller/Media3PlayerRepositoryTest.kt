@@ -3,7 +3,6 @@ package com.xymusic.app.feature.player.data.controller
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.google.common.truth.Truth.assertThat
-import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
 import com.xymusic.app.feature.player.domain.isValidPlayerQueue
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerConnectionState
@@ -67,8 +66,6 @@ class Media3PlayerRepositoryTest {
             ).copy(durationMs = 180_000).toMedia3MediaItem()
 
         assertThat(mediaItem.mediaMetadata.durationMs).isEqualTo(180_000L)
-        assertThat(mediaItem.mediaMetadata.extras?.getLong(PlaybackMediaMetadata.EXTRA_DURATION_MS))
-            .isEqualTo(180_000L)
     }
 
     @Test

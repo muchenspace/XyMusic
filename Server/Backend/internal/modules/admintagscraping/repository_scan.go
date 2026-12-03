@@ -40,24 +40,23 @@ type trackMetadataRowValues struct {
 	updatedBy     *string
 	createdAt     time.Time
 	updatedAt     time.Time
-	sourceID        *string
-	rootID          *string
-	sourcePath      *string
-	sourcePathExact *bool
-	sourceStatus    *string
-	checksum        *string
-	rootMode        *string
-	rootEnabled     *bool
-	scanActive      bool
-	trackStatus     *string
-	mappingCount    int
+	sourceID     *string
+	rootID       *string
+	sourcePath   *string
+	sourceStatus *string
+	checksum     *string
+	rootMode     *string
+	rootEnabled  *bool
+	scanActive   bool
+	trackStatus  *string
+	mappingCount int
 }
 
 func (values *trackMetadataRowValues) scanTargets() []any {
 	return []any{
 		&values.trackID, &values.rawJSON, &values.overridesJSON, &values.version,
 		&values.lastScannedAt, &values.updatedBy, &values.createdAt, &values.updatedAt,
-		&values.sourceID, &values.rootID, &values.sourcePath, &values.sourcePathExact, &values.sourceStatus, &values.checksum,
+		&values.sourceID, &values.rootID, &values.sourcePath, &values.sourceStatus, &values.checksum,
 		&values.rootMode, &values.rootEnabled, &values.scanActive, &values.trackStatus,
 		&values.mappingCount,
 	}
@@ -97,8 +96,7 @@ func (values *trackMetadataRowValues) build() (TrackMetadata, error) {
 		eligibility := tagwriteback.Evaluate(tagwriteback.SourceContext{
 			HasSource: true, TrackStatus: trackState, RootMode: mode, RootEnabled: enabled,
 			ScanActive: values.scanActive, SourceStatus: pointerValue(values.sourceStatus),
-			SourcePathExact: boolPointerValue(values.sourcePathExact),
-			SourcePath:      pointerValue(values.sourcePath), MappingCount: values.mappingCount,
+			SourcePath: pointerValue(values.sourcePath), MappingCount: values.mappingCount,
 		})
 		result.Source = &MetadataSource{
 			ID: *values.sourceID, RootID: values.rootID, RelativePath: pointerValue(values.sourcePath),

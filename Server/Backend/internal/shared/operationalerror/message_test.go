@@ -13,13 +13,7 @@ func TestFormatMapsPathAndScanCodes(t *testing.T) {
 			name:    "source path changed",
 			message: "Rescan the music source",
 			code:    "SOURCE_PATH_CHANGED",
-			want:    "源文件相对路径已变化或尚未完成路径核对，请重新扫描后再试。",
-		},
-		{
-			name:    "source path unverified",
-			message: "Rescan required",
-			code:    "SOURCE_PATH_UNVERIFIED",
-			want:    "源文件路径尚未完成核对，请重新扫描后再试。",
+			want:    "源文件相对路径已变化，请重新扫描后再试。",
 		},
 		{
 			name:    "unsafe source path",

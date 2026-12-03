@@ -65,7 +65,6 @@ describe("ArtistArtworkScrapeDialog", () => {
   it("searches supported sources and applies a selected avatar", async () => {
     scraping.searchArtists.mockResolvedValue([candidate()]);
     scraping.applyArtistArtwork.mockResolvedValue({ applied: true, version: 4 });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const wrapper = mountDialog(true);
 
     expect(wrapper.text()).toContain("智能多源");
@@ -83,7 +82,12 @@ describe("ArtistArtworkScrapeDialog", () => {
     await button(wrapper, "应用所选头像").trigger("click");
     await flushPromises();
 
-    expect(confirm).toHaveBeenCalledWith("“测试歌手”已有头像，确定使用所选候选覆盖吗？");
+    expect(wrapper.text()).toContain("“测试歌手”已有头像，确定使用所选候选覆盖吗？");
+    expect(scraping.applyArtistArtwork).not.toHaveBeenCalled();
+
+    await button(wrapper, "确认覆盖").trigger("click");
+    await flushPromises();
+
     expect(scraping.applyArtistArtwork).toHaveBeenCalledWith("artist-1", {
       expectedVersion: 3,
       candidate: candidate(),
@@ -109,12 +113,16 @@ describe("ArtistArtworkScrapeDialog", () => {
 
   it("does not submit an overwrite when the operator rejects confirmation", async () => {
     scraping.searchArtists.mockResolvedValue([candidate()]);
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     const wrapper = mountDialog(true);
 
     await button(wrapper, "搜索头像").trigger("click");
     await flushPromises();
     await button(wrapper, "应用所选头像").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("“测试歌手”已有头像，确定使用所选候选覆盖吗？");
+    await button(wrapper, "取消覆盖").trigger("click");
+    await flushPromises();
 
     expect(scraping.applyArtistArtwork).not.toHaveBeenCalled();
   });

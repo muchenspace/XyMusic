@@ -383,7 +383,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	}
 	if err := repository.DeleteRoot(ctx, DeleteRootCommand{
 		RootID:          rootID,
-		ExpectedVersion: reenabled.Root.Version, ArchiveCatalog: true,
+		ExpectedVersion: reenabled.Root.Version,
 	}); err != nil {
 		t.Fatal(err)
 	}

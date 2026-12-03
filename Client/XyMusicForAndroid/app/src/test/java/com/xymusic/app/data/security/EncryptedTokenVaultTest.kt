@@ -83,6 +83,49 @@ class EncryptedTokenVaultTest {
         assertThat(storage.clearAttempts).isEqualTo(1)
     }
 
+    @Test
+    fun transientStorageReadFailureFailsClosedWithoutErasingStoredTokens() {
+        val storage = MemoryEncryptedStorage()
+        val cipher = ReversingCipher()
+        EncryptedTokenVault(storage, cipher, json).write(tokens())
+        val expected = tokens()
+        storage.nextReadFailure = IllegalStateException("storage temporarily busy")
+        val reloadedVault = EncryptedTokenVault(storage, cipher, json)
+
+        assertThat(reloadedVault.read()).isNull()
+        assertThat(storage.clearAttempts).isEqualTo(0)
+        assertThat(storage.value).isNotNull()
+        assertThat(reloadedVault.read()).isEqualTo(expected)
+    }
+
+    @Test
+    fun transientCipherFailureFailsClosedWithoutErasingStoredTokens() {
+        val storage = MemoryEncryptedStorage()
+        val cipher = ReversingCipher()
+        EncryptedTokenVault(storage, cipher, json).write(tokens())
+        val expected = tokens()
+        cipher.nextDecryptFailure = IllegalStateException("keystore temporarily unavailable")
+        val reloadedVault = EncryptedTokenVault(storage, cipher, json)
+
+        assertThat(reloadedVault.read()).isNull()
+        assertThat(storage.clearAttempts).isEqualTo(0)
+        assertThat(storage.value).isNotNull()
+        assertThat(reloadedVault.read()).isEqualTo(expected)
+    }
+
+    @Test
+    fun aeadTamperingFailureClearsUnreadableStoredTokens() {
+        val storage = MemoryEncryptedStorage()
+        val cipher = ReversingCipher()
+        EncryptedTokenVault(storage, cipher, json).write(tokens())
+        cipher.nextDecryptFailure = javax.crypto.AEADBadTagException("tampered")
+        val reloadedVault = EncryptedTokenVault(storage, cipher, json)
+
+        assertThat(reloadedVault.read()).isNull()
+        assertThat(storage.clearAttempts).isEqualTo(1)
+        assertThat(storage.value).isNull()
+    }
+
     private fun tokens(): SessionTokens = SessionTokens(
         userId = "user-1",
         sessionId = "session-1",
@@ -99,7 +142,15 @@ private class MemoryEncryptedStorage(initialValue: String? = null) : EncryptedTo
     var failNextWriteAfterMutation: Boolean = false
     var clearAttempts: Int = 0
 
-    override fun read(): String? = value
+    var nextReadFailure: Throwable? = null
+
+    override fun read(): String? {
+        nextReadFailure?.let { failure ->
+            nextReadFailure = null
+            throw failure
+        }
+        return value
+    }
 
     override fun write(value: String) {
         this.value = value
@@ -117,10 +168,18 @@ private class MemoryEncryptedStorage(initialValue: String? = null) : EncryptedTo
 }
 
 private class ReversingCipher : TokenCipher {
+    var nextDecryptFailure: Throwable? = null
+
     override fun encrypt(plaintext: ByteArray): EncryptedPayload = EncryptedPayload(
         initializationVector = byteArrayOf(1, 2, 3),
         ciphertext = plaintext.reversedArray(),
     )
 
-    override fun decrypt(payload: EncryptedPayload): ByteArray = payload.ciphertext.reversedArray()
+    override fun decrypt(payload: EncryptedPayload): ByteArray {
+        nextDecryptFailure?.let { failure ->
+            nextDecryptFailure = null
+            throw failure
+        }
+        return payload.ciphertext.reversedArray()
+    }
 }

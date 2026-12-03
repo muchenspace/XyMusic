@@ -118,4 +118,78 @@ class UdpDnsResolverTest {
         val addresses = UdpDnsResolver.parseResponse(ByteArray(5), 5, "example.com")
         assertThat(addresses).isEmpty()
     }
+
+    @Test
+    fun parseResponseRejectsMismatchedIdNonResponseAndMalformedNames() {
+        val responsePacket = sampleAResponse(id = 0x1234, flags = 0x8180)
+        assertThat(
+            UdpDnsResolver.parseResponse(
+                responsePacket,
+                responsePacket.size,
+                "example.com",
+                expectedId = 0x5678,
+            ),
+        ).isEmpty()
+
+        val queryEchoPacket = sampleAResponse(id = 0x1234, flags = 0x0100)
+        assertThat(
+            UdpDnsResolver.parseResponse(
+                queryEchoPacket,
+                queryEchoPacket.size,
+                "example.com",
+                expectedId = 0x1234,
+            ),
+        ).isEmpty()
+
+        val malformedName =
+            ByteArrayOutputStream().apply {
+                DataOutputStream(this).apply {
+                    writeShort(0x1234)
+                    writeShort(0x8180)
+                    writeShort(1)
+                    writeShort(1)
+                    writeShort(0)
+                    writeShort(0)
+                    writeByte(64) // Invalid >63-byte label
+                    writeBytes("abcd")
+                    flush()
+                }
+            }.toByteArray()
+        assertThat(
+            UdpDnsResolver.parseResponse(
+                malformedName,
+                malformedName.size,
+                "example.com",
+                expectedId = 0x1234,
+            ),
+        ).isEmpty()
+    }
+
+    private fun sampleAResponse(id: Int, flags: Int): ByteArray = ByteArrayOutputStream().apply {
+        DataOutputStream(this).apply {
+            writeShort(id)
+            writeShort(flags)
+            writeShort(1)
+            writeShort(1)
+            writeShort(0)
+            writeShort(0)
+            writeByte(7)
+            writeBytes("example")
+            writeByte(3)
+            writeBytes("com")
+            writeByte(0)
+            writeShort(1)
+            writeShort(1)
+            writeShort(0xC00C)
+            writeShort(1)
+            writeShort(1)
+            writeInt(60)
+            writeShort(4)
+            writeByte(93)
+            writeByte(184)
+            writeByte(216)
+            writeByte(34)
+            flush()
+        }
+    }.toByteArray()
 }

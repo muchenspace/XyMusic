@@ -10,7 +10,7 @@ import (
 
 const (
 	accessTokenIssuer   = "xymusic-server"
-	accessTokenAudience = "xymusic-android"
+	accessTokenAudience = "xymusic-client"
 )
 
 var (

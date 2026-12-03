@@ -213,7 +213,7 @@ func (repository *Repository) loadMetadataWith(ctx context.Context, database met
 	return scanMetadataRow(database.QueryRow(ctx, `
 		SELECT metadata.track_id, metadata.raw_tags, metadata.overrides, metadata.version,
 		       metadata.last_scanned_at, metadata.updated_by, metadata.created_at, metadata.updated_at,
-		       source.id, source.root_id, source.source_path, source.source_path_exact, source.status, source.checksum_sha256,
+		       source.id, source.root_id, source.source_path, source.status, source.checksum_sha256,
 		       root.mode, root.enabled, EXISTS (
 			         SELECT 1 FROM library_scan_runs active_scan
 			         WHERE active_scan.root_id = root.id
@@ -279,7 +279,7 @@ func (repository *Repository) MetadataBatch(
 		)
 		SELECT metadata.track_id, metadata.raw_tags, metadata.overrides, metadata.version,
 		       metadata.last_scanned_at, metadata.updated_by, metadata.created_at, metadata.updated_at,
-		       source.id, source.root_id, source.source_path, source.source_path_exact, source.status, source.checksum_sha256,
+		       source.id, source.root_id, source.source_path, source.status, source.checksum_sha256,
 		       root.mode, root.enabled, EXISTS (
 			         SELECT 1 FROM library_scan_runs active_scan
 			         WHERE active_scan.root_id = root.id

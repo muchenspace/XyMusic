@@ -208,6 +208,20 @@ func (s *Service) UploadDirect(
 			nil,
 		)
 	}
+	if !upload.ExpiresAt.IsZero() && !s.clock.Now().UTC().Before(upload.ExpiresAt) {
+		return apperror.Conflict(
+			apperror.CodeInvalidStateTransition,
+			"Upload has expired",
+			nil,
+		)
+	}
+	if contentLength >= 0 && contentLength != upload.ExpectedSize {
+		return apperror.Unprocessable(
+			apperror.CodeMediaUploadMismatch,
+			"Uploaded file size mismatch",
+			nil,
+		)
+	}
 
 	tempPath, err := s.localMedia.ResolveAssetPath(upload.StoragePath)
 	if err != nil {
@@ -274,8 +288,7 @@ func (s *Service) CompleteAvatarUpload(
 
 			inspected, err := s.inspector.Inspect(ctx, claim.Upload)
 			if err != nil {
-				_ = s.repository.FailAvatarCompletion(ctx, uploadID, completionToken, false, err.Error(), s.clock.Now().UTC())
-				return identity.CurrentUserDTO{}, err
+				return identity.CurrentUserDTO{}, s.failCompletion(ctx, uploadID, completionToken, err.Error(), err)
 			}
 
 			finalizeErr := s.repository.FinalizeAvatarCompletion(ctx, FinalizeAvatarParams{
@@ -287,12 +300,29 @@ func (s *Service) CompleteAvatarUpload(
 				Now:             s.clock.Now().UTC(),
 			})
 			if finalizeErr != nil {
-				return identity.CurrentUserDTO{}, finalizeErr
+				return identity.CurrentUserDTO{}, s.failCompletion(ctx, uploadID, completionToken, finalizeErr.Error(), finalizeErr)
 			}
 
 			return s.currentUsers.CurrentUser(ctx, actorID)
 		},
 	)
+}
+
+func (s *Service) failCompletion(
+	ctx context.Context,
+	uploadID string,
+	completionToken string,
+	reason string,
+	cause error,
+) error {
+	cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if cleanupErr := s.repository.FailAvatarCompletion(
+		cleanupContext, uploadID, completionToken, false, reason, s.clock.Now().UTC(),
+	); cleanupErr != nil {
+		return errors.Join(cause, cleanupErr)
+	}
+	return cause
 }
 
 func (s *Service) waitForAvatarCompletion(

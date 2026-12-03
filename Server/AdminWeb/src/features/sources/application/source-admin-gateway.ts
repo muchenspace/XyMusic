@@ -18,7 +18,7 @@ export interface SourceAdminGateway {
   list(query: SourcePageQuery, signal?: AbortSignal): Promise<SourcePage>;
   create(input: LibrarySourceInput): Promise<LibrarySource>;
   update(sourceId: string, input: LibrarySourceInput & { expectedVersion: number }): Promise<LibrarySource>;
-  delete(sourceId: string, expectedVersion: number, archiveCatalog: boolean): Promise<void>;
+  delete(sourceId: string, expectedVersion: number): Promise<void>;
   browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing>;
   startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan>;
   processing(sourceId: string, signal?: AbortSignal): Promise<SourceProcessingSummary>;

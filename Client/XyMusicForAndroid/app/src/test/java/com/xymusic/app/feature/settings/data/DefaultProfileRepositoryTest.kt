@@ -11,7 +11,6 @@ import com.xymusic.app.data.network.ProblemResponseParser
 import com.xymusic.app.data.network.auth.IdempotencyKeyGenerator
 import com.xymusic.app.domain.server.ServerConfigRepository
 import com.xymusic.app.feature.settings.data.remote.AvatarUploadDto
-import com.xymusic.app.feature.settings.data.remote.CompleteAvatarUploadRequestDto
 import com.xymusic.app.feature.settings.data.remote.CreateAvatarUploadRequestDto
 import com.xymusic.app.feature.settings.data.remote.CurrentUserDto
 import com.xymusic.app.feature.settings.data.remote.ProfileApi
@@ -68,13 +67,12 @@ class DefaultProfileRepositoryTest {
     @Test
     fun configuredServerLocalAvatarUploadUsesAuthenticatedApiClient() = runTest {
         val server = MockWebServer()
-        val uploadPath = "/api/v1/users/me/avatar/uploads/22222222-2222-4222-8222-222222222222"
         server.start()
         server.enqueue(MockResponse().setResponseCode(200))
         try {
             val runtime = ServerRuntimeCoordinator()
             val session = MutableSessionProvider(AppSessionState.SignedIn(USER_ID))
-            val api = FakeProfileApi(server).apply { avatarUploadPath = uploadPath }
+            val api = FakeProfileApi(server).apply { avatarUploadPath = LOCAL_UPLOAD_PATH }
             val apiClient =
                 OkHttpClient
                     .Builder()
@@ -86,20 +84,18 @@ class DefaultProfileRepositoryTest {
                                 .build(),
                         )
                     }.build()
-            val mediaClient = OkHttpClient.Builder().build()
             val result =
                 repository(
                     api = api,
                     session = session,
                     runtime = runtime,
                     serverConfigRepository = InMemoryServerConfigRepository.from(server.url("/")),
-                    mediaHttpClient = mediaClient,
                     apiHttpClient = apiClient,
                 ).uploadAvatar(AVATAR)
 
             assertThat(result).isInstanceOf(SettingsResult.Success::class.java)
             val request = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS))
-            assertThat(request.path).isEqualTo(uploadPath)
+            assertThat(request.path).isEqualTo(LOCAL_UPLOAD_PATH)
             assertThat(request.getHeader("Authorization")).isEqualTo("Bearer local-session")
             assertThat(api.completeCalls).isEqualTo(1)
         } finally {
@@ -108,14 +104,49 @@ class DefaultProfileRepositoryTest {
     }
 
     @Test
+    fun offOriginAvatarUploadUrlIsRejectedWithoutExecutingUpload() = runTest {
+        val uploadServer = MockWebServer()
+        val apiServer = MockWebServer()
+        uploadServer.enqueue(MockResponse().setResponseCode(200))
+        uploadServer.start()
+        apiServer.start()
+        try {
+            val runtime = ServerRuntimeCoordinator()
+            val session = MutableSessionProvider(AppSessionState.SignedIn(USER_ID))
+            val api = FakeProfileApi(uploadServer).apply { avatarUploadPath = "/external-upload" }
+            val result =
+                repository(
+                    api = api,
+                    session = session,
+                    runtime = runtime,
+                    serverConfigRepository = InMemoryServerConfigRepository.from(apiServer.url("/")),
+                ).uploadAvatar(AVATAR)
+
+            assertThat(result).isInstanceOf(SettingsResult.Failure::class.java)
+            val failure = result as SettingsResult.Failure
+            assertThat(failure.error).isInstanceOf(com.xymusic.app.domain.error.DomainError.Network::class.java)
+            assertThat(uploadServer.requestCount).isEqualTo(0)
+            assertThat(api.completeCalls).isEqualTo(0)
+        } finally {
+            uploadServer.shutdown()
+            apiServer.shutdown()
+        }
+    }
+
+    @Test
     fun coroutineCancellationStopsInFlightAvatarUpload() = runTest {
         val server = unresponsiveServer()
         val runtime = ServerRuntimeCoordinator()
         val session = MutableSessionProvider(AppSessionState.SignedIn(USER_ID))
-        val api = FakeProfileApi(server)
+        val api = FakeProfileApi(server).apply { avatarUploadPath = LOCAL_UPLOAD_PATH }
         val upload =
             backgroundScope.async(Dispatchers.IO) {
-                repository(api, session, runtime).uploadAvatar(AVATAR)
+                repository(
+                    api = api,
+                    session = session,
+                    runtime = runtime,
+                    serverConfigRepository = InMemoryServerConfigRepository.from(server.url("/")),
+                ).uploadAvatar(AVATAR)
             }
         try {
             assertThat(takeRequest(server)).isNotNull()
@@ -140,10 +171,15 @@ class DefaultProfileRepositoryTest {
         val server = unresponsiveServer()
         val runtime = ServerRuntimeCoordinator()
         val session = MutableSessionProvider(AppSessionState.SignedIn(USER_ID))
-        val api = FakeProfileApi(server)
+        val api = FakeProfileApi(server).apply { avatarUploadPath = LOCAL_UPLOAD_PATH }
         val upload =
             backgroundScope.async(Dispatchers.IO) {
-                repository(api, session, runtime).uploadAvatar(AVATAR)
+                repository(
+                    api = api,
+                    session = session,
+                    runtime = runtime,
+                    serverConfigRepository = InMemoryServerConfigRepository.from(server.url("/")),
+                ).uploadAvatar(AVATAR)
             }
         try {
             assertThat(takeRequest(server)).isNotNull()
@@ -169,10 +205,15 @@ class DefaultProfileRepositoryTest {
         val server = unresponsiveServer()
         val runtime = ServerRuntimeCoordinator()
         val session = MutableSessionProvider(AppSessionState.SignedIn(USER_ID))
-        val api = FakeProfileApi(server)
+        val api = FakeProfileApi(server).apply { avatarUploadPath = LOCAL_UPLOAD_PATH }
         val upload =
             backgroundScope.async(Dispatchers.IO) {
-                repository(api, session, runtime).uploadAvatar(AVATAR)
+                repository(
+                    api = api,
+                    session = session,
+                    runtime = runtime,
+                    serverConfigRepository = InMemoryServerConfigRepository.from(server.url("/")),
+                ).uploadAvatar(AVATAR)
             }
         try {
             assertThat(takeRequest(server)).isNotNull()
@@ -198,13 +239,6 @@ class DefaultProfileRepositoryTest {
         session: AppSessionProvider,
         runtime: ServerRuntimeCoordinator,
         serverConfigRepository: ServerConfigRepository = InMemoryServerConfigRepository(null),
-        mediaHttpClient: OkHttpClient =
-            OkHttpClient
-                .Builder()
-                .readTimeout(1, TimeUnit.DAYS)
-                .writeTimeout(1, TimeUnit.DAYS)
-                .callTimeout(0, TimeUnit.MILLISECONDS)
-                .build(),
         apiHttpClient: OkHttpClient =
             OkHttpClient
                 .Builder()
@@ -222,7 +256,6 @@ class DefaultProfileRepositoryTest {
         profileMemoryCache = ProfileMemoryCache(runtime),
         serverRuntimeCoordinator = runtime,
         serverConfigRepository = serverConfigRepository,
-        mediaHttpClient = mediaHttpClient,
         apiHttpClient = apiHttpClient,
         ioDispatcher = Dispatchers.IO,
     )
@@ -270,7 +303,7 @@ class DefaultProfileRepositoryTest {
         override suspend fun completeAvatarUpload(
             uploadId: String,
             idempotencyKey: String,
-            request: CompleteAvatarUploadRequestDto,
+            request: kotlinx.serialization.json.JsonObject,
         ): Response<CurrentUserDto> {
             completeCalls += 1
             return Response.success(PROFILE)
@@ -280,6 +313,8 @@ class DefaultProfileRepositoryTest {
     }
 
     private companion object {
+        const val LOCAL_UPLOAD_PATH =
+            "/api/v1/users/me/avatar/uploads/22222222-2222-4222-8222-222222222222"
         const val USER_ID = "11111111-1111-4111-8111-111111111111"
         val AVATAR =
             AvatarUploadCommand(

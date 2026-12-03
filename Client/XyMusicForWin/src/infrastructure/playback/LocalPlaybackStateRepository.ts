@@ -1,35 +1,40 @@
 import type { PlaybackStateRepository } from "../../application/ports/PlaybackStateRepository";
 import { QuotaExceededError } from "../../application/ports/PlaybackStateRepository";
 import type { PersistedPlaybackState, PlaybackProgressCheckpoint } from "../../domain/playbackState";
+import { safeLocalStorage } from "../storage/webStorage";
+
+type SnapshotStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export class LocalPlaybackStateRepository implements PlaybackStateRepository {
+  constructor(private readonly storage: SnapshotStorage = safeLocalStorage()) {}
+
   read(ownerKey: string): PersistedPlaybackState | null {
-    const snapshot = readSnapshot(SNAPSHOT_STORAGE_KEY, ownerKey);
+    const snapshot = readSnapshot(this.storage, SNAPSHOT_STORAGE_KEY, ownerKey);
     if (!snapshot) return null;
-    const checkpoint = readCheckpoint(ownerKey);
+    const checkpoint = readCheckpoint(this.storage, ownerKey);
     if (!checkpoint || checkpoint.snapshotSavedAt !== snapshot.savedAt) return snapshot;
     if (checkpoint.currentIndex !== snapshot.currentIndex || snapshot.queue[checkpoint.currentIndex]?.id !== checkpoint.trackId) return snapshot;
     return { ...snapshot, position: checkpoint.position };
   }
 
   write(state: PersistedPlaybackState): void {
-    writeStorage(SNAPSHOT_STORAGE_KEY, JSON.stringify(encodeSnapshot(state)));
-    localStorage.removeItem(CHECKPOINT_STORAGE_KEY);
+    writeStorage(this.storage, SNAPSHOT_STORAGE_KEY, JSON.stringify(encodeSnapshot(state)));
+    this.storage.removeItem(CHECKPOINT_STORAGE_KEY);
   }
 
   writeCheckpoint(checkpoint: PlaybackProgressCheckpoint): void {
-    writeStorage(CHECKPOINT_STORAGE_KEY, JSON.stringify(checkpoint));
+    writeStorage(this.storage, CHECKPOINT_STORAGE_KEY, JSON.stringify(checkpoint));
   }
 
   clear(ownerKey: string): void {
-    removeOwnedValue(SNAPSHOT_STORAGE_KEY, ownerKey);
-    removeOwnedValue(CHECKPOINT_STORAGE_KEY, ownerKey);
+    removeOwnedValue(this.storage, SNAPSHOT_STORAGE_KEY, ownerKey);
+    removeOwnedCheckpoint(this.storage, ownerKey);
   }
 }
 
-function writeStorage(key: string, value: string): void {
+function writeStorage(storage: SnapshotStorage, key: string, value: string): void {
   try {
-    localStorage.setItem(key, value);
+    storage.setItem(key, value);
   } catch (cause) {
     throw isQuotaError(cause) ? new QuotaExceededError(cause instanceof Error ? cause.message : undefined, cause) : cause;
   }
@@ -41,22 +46,11 @@ function isQuotaError(cause: unknown): boolean {
   return error.name === "QuotaExceededError" || error.code === 22 || error.code === 1014;
 }
 
-function readSnapshot(key: string, ownerKey: string): PersistedPlaybackState | null {
+function readSnapshot(storage: SnapshotStorage, key: string, ownerKey: string): PersistedPlaybackState | null {
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null") as Partial<PersistedPlaybackState> | CompactPlaybackState | null;
-    if (isCompactSnapshot(value)) return decodeSnapshot(value, ownerKey);
-    if (!value || value.ownerKey !== ownerKey || !Array.isArray(value.queue)) return null;
-    return {
-      ownerKey,
-      queue: value.queue.filter(isTrack),
-      currentIndex: Number.isInteger(value.currentIndex) ? Number(value.currentIndex) : -1,
-      position: finiteNonNegative(value.position),
-      shuffled: Boolean(value.shuffled),
-      repeat: value.repeatMode === "one" || Boolean(value.repeat),
-      repeatMode: isRepeatMode(value.repeatMode) ? value.repeatMode : Boolean(value.repeat) ? "one" : "off",
-      crossfadeSeconds: Math.min(5, finiteNonNegative(value.crossfadeSeconds)),
-      savedAt: typeof value.savedAt === "string" ? value.savedAt : new Date(0).toISOString(),
-    };
+    const value = JSON.parse(storage.getItem(key) ?? "null") as unknown;
+    if (!isCompactSnapshot(value)) return null;
+    return decodeSnapshot(value, ownerKey);
   } catch {
     return null;
   }
@@ -108,7 +102,6 @@ function decodeSnapshot(value: CompactPlaybackState, ownerKey: string): Persiste
     currentIndex: Number.isInteger(value.i) ? Number(value.i) : -1,
     position: finiteNonNegative(value.p),
     shuffled: Boolean(value.s),
-    repeat: repeatMode === "one",
     repeatMode,
     crossfadeSeconds: Math.min(5, finiteNonNegative(value.c)),
     savedAt: typeof value.a === "string" ? value.a : new Date(0).toISOString(),
@@ -135,9 +128,9 @@ function isCompactTrack(value: unknown): value is CompactTrack {
     && typeof value[9] === "string";
 }
 
-function readCheckpoint(ownerKey: string): PlaybackProgressCheckpoint | null {
+function readCheckpoint(storage: SnapshotStorage, ownerKey: string): PlaybackProgressCheckpoint | null {
   try {
-    const value = JSON.parse(localStorage.getItem(CHECKPOINT_STORAGE_KEY) ?? "null") as Partial<PlaybackProgressCheckpoint> | null;
+    const value = JSON.parse(storage.getItem(CHECKPOINT_STORAGE_KEY) ?? "null") as Partial<PlaybackProgressCheckpoint> | null;
     if (!value || value.ownerKey !== ownerKey || !Number.isInteger(value.currentIndex)) return null;
     if (typeof value.trackId !== "string" || typeof value.savedAt !== "string" || typeof value.snapshotSavedAt !== "string") return null;
     return {
@@ -153,23 +146,26 @@ function readCheckpoint(ownerKey: string): PlaybackProgressCheckpoint | null {
   }
 }
 
-function removeOwnedValue(key: string, ownerKey: string): void {
+function removeOwnedValue(storage: SnapshotStorage, key: string, ownerKey: string): void {
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null") as { ownerKey?: unknown } | CompactPlaybackState | null;
-    if (isCompactSnapshot(value)) {
-      if (value.o === ownerKey) localStorage.removeItem(key);
-      return;
+    const value = JSON.parse(storage.getItem(key) ?? "null") as unknown;
+    if (isCompactSnapshot(value) && value.o === ownerKey) {
+      storage.removeItem(key);
     }
-    if (value && typeof value === "object" && value.ownerKey === ownerKey) localStorage.removeItem(key);
   } catch {
     // Invalid values cannot be attributed safely to the requested owner.
   }
 }
 
-function isTrack(value: unknown): value is PersistedPlaybackState["queue"][number] {
-  if (!value || typeof value !== "object") return false;
-  const track = value as { id?: unknown; title?: unknown };
-  return typeof track.id === "string" && typeof track.title === "string";
+function removeOwnedCheckpoint(storage: SnapshotStorage, ownerKey: string): void {
+  try {
+    const value = JSON.parse(storage.getItem(CHECKPOINT_STORAGE_KEY) ?? "null") as { ownerKey?: unknown } | null;
+    if (value && typeof value === "object" && value.ownerKey === ownerKey) {
+      storage.removeItem(CHECKPOINT_STORAGE_KEY);
+    }
+  } catch {
+    // Invalid values cannot be attributed safely to the requested owner.
+  }
 }
 
 function isRepeatMode(value: unknown): value is PersistedPlaybackState["repeatMode"] {

@@ -1,5 +1,6 @@
 import { ApiError } from "@/shared/application/api-error";
 import { randomUuid } from "@/utils/browser-crypto";
+import { readLocalStorageItem, removeLocalStorageItem, writeLocalStorageItem } from "@/utils/storage";
 import {
   apiConnectionError,
   buildApiUrl,
@@ -208,36 +209,24 @@ async function performAdminSessionRefresh(): Promise<boolean> {
 }
 
 export function currentRefreshIdempotencyKey(): string {
-  try {
-    const stored = window.localStorage.getItem(ADMIN_REFRESH_KEY_STORAGE);
-    if (stored && IDEMPOTENCY_KEY_PATTERN.test(stored)) {
-      refreshIdempotencyKey = stored;
-      return stored;
-    }
-    const created = refreshIdempotencyKey ?? randomUuid();
-    window.localStorage.setItem(ADMIN_REFRESH_KEY_STORAGE, created);
-    const shared = window.localStorage.getItem(ADMIN_REFRESH_KEY_STORAGE);
-    refreshIdempotencyKey = shared && IDEMPOTENCY_KEY_PATTERN.test(shared) ? shared : created;
-  } catch {
-    refreshIdempotencyKey ??= randomUuid();
+  const stored = readLocalStorageItem(ADMIN_REFRESH_KEY_STORAGE);
+  if (stored && IDEMPOTENCY_KEY_PATTERN.test(stored)) {
+    refreshIdempotencyKey = stored;
+    return stored;
   }
+  const created = refreshIdempotencyKey ?? randomUuid();
+  writeLocalStorageItem(ADMIN_REFRESH_KEY_STORAGE, created);
+  const shared = readLocalStorageItem(ADMIN_REFRESH_KEY_STORAGE);
+  refreshIdempotencyKey = shared && IDEMPOTENCY_KEY_PATTERN.test(shared) ? shared : created;
   return refreshIdempotencyKey;
 }
 
 export function rotateRefreshIdempotencyKey(): void {
   refreshIdempotencyKey = randomUuid();
-  try {
-    window.localStorage.setItem(ADMIN_REFRESH_KEY_STORAGE, refreshIdempotencyKey);
-  } catch {
-    // Storage can be unavailable in restricted browser contexts.
-  }
+  writeLocalStorageItem(ADMIN_REFRESH_KEY_STORAGE, refreshIdempotencyKey);
 }
 
 export function clearRefreshIdempotencyKey(): void {
   refreshIdempotencyKey = undefined;
-  try {
-    window.localStorage.removeItem(ADMIN_REFRESH_KEY_STORAGE);
-  } catch {
-    // Storage can be unavailable in restricted browser contexts.
-  }
+  removeLocalStorageItem(ADMIN_REFRESH_KEY_STORAGE);
 }

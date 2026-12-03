@@ -51,7 +51,6 @@ type InstallationDatabase interface {
 type ProvisionInput struct {
 	Administrator AdministratorRecord
 	Source        ValidatedSource
-	ReuseExisting bool
 }
 
 type AdministratorRecord struct {

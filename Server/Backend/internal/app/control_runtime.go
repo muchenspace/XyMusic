@@ -89,7 +89,7 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 	var manager *control.Manager
 	factory := control.RuntimeFactoryFunc(func(buildContext context.Context, candidate config.Config) (control.ManagedRuntime, error) {
 		runtime, err := Bootstrap(buildContext, candidate, Options{
-			RootDirectory: options.RootDirectory, StartBackground: false, Logger: logger,
+			RootDirectory: options.RootDirectory, StartBackground: false, ForwardedFromControl: true, Logger: logger,
 			Administration: &AdministrationOptions{
 				Runtime: manager, Store: settingsStore, Worker: workerMonitor,
 				ConfigurationPath: configurationPath,

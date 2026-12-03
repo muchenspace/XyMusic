@@ -5,8 +5,10 @@ import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref
 import { onBeforeRouteLeave } from "vue-router";
 import { ApiError } from "@/shared/application/api-error";
 import AppButton from "@/components/AppButton.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
+import { useConfirmDialog } from "@/shared/presentation/use-confirm-dialog";
 import type { RuntimeSettings } from "@/features/settings/domain/models";
 import {
   buildRuntimeSettingsUpdate,
@@ -23,12 +25,12 @@ import { formatBytes, formatDuration } from "@/utils/format";
 type Tab = "database" | "storage" | "media" | "library" | "access" | "system";
 const ui = useUiStore();
 const settingsAdmin = useSettingsAdmin();
+const confirmDialog = useConfirmDialog();
 const tab = ref<Tab>("database");
 const actionError = ref("");
 const testMessage = ref("");
 const baseline = ref("");
 const databasePassword = ref("");
-const storageSecret = ref("");
 const proxies = ref("");
 const includePatterns = ref("");
 const excludePatterns = ref("");
@@ -84,7 +86,12 @@ function beforeUnload(event: BeforeUnloadEvent): void {
 }
 onMounted(() => window.addEventListener("beforeunload", beforeUnload));
 onBeforeUnmount(() => window.removeEventListener("beforeunload", beforeUnload));
-onBeforeRouteLeave(() => !dirty.value || window.confirm("系统设置尚未保存，确定离开吗？"));
+onBeforeRouteLeave(async () => !dirty.value || confirmDialog.requestConfirm({
+  title: "放弃未保存设置？",
+  message: "系统设置尚未保存，确定离开当前页面吗？",
+  confirmLabel: "确定离开",
+  cancelLabel: "继续编辑",
+}));
 const tabs = [
   { key: "database", label: "数据库", icon: Database }, { key: "storage", label: "资产存储", icon: HardDrive }, { key: "media", label: "媒体工具", icon: Wrench },
   { key: "library", label: "本地资料库", icon: Library }, { key: "access", label: "注册与安全", icon: ShieldCheck }, { key: "system", label: "系统信息", icon: Info },
@@ -98,10 +105,14 @@ function detailedApiError(error: unknown, fallback: string): string {
   return error.problem.traceId ? `${message}（追踪 ID：${error.problem.traceId}）` : message;
 }
 async function reloadSettings(): Promise<void> {
-  if (dirty.value && !window.confirm("重新读取会放弃当前未保存设置，确定继续吗？")) return;
+  if (dirty.value && !(await confirmDialog.requestConfirm({
+    title: "确认重新读取设置？",
+    message: "重新读取会放弃当前未保存设置，确定继续吗？",
+    confirmLabel: "放弃修改并读取",
+    cancelLabel: "取消",
+  }))) return;
   baseline.value = "";
   databasePassword.value = "";
-  storageSecret.value = "";
   const result = await settingsQuery.refetch();
   if (result.data) applySettings(result.data);
 }
@@ -169,5 +180,6 @@ const SystemItem = defineComponent({ props: { label: { type: String, required: t
         </div></section>
       </div>
     </template>
+    <ConfirmDialog :open="confirmDialog.open.value" :options="confirmDialog.options.value" @update:open="confirmDialog.setOpen" @confirm="confirmDialog.confirm" @cancel="confirmDialog.cancel" />
   </div>
 </template>

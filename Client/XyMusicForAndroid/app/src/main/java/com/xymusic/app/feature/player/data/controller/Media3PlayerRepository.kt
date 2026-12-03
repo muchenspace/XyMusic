@@ -21,6 +21,7 @@ import com.xymusic.app.feature.player.adapter.media3.playbackMetadataDurationMs
 import com.xymusic.app.feature.player.domain.PlayerEvent
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
+import com.xymusic.app.feature.player.domain.isValidPlayerQueue
 import com.xymusic.app.feature.player.domain.model.PlaybackStartAction
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerConnectionState
@@ -28,7 +29,6 @@ import com.xymusic.app.feature.player.domain.model.PlayerFailure
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
-import com.xymusic.app.feature.player.domain.isValidPlayerQueue
 import com.xymusic.app.feature.player.domain.resolveQueueStartPositionMs
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -751,7 +751,6 @@ internal fun PlayerQueueItem.toMedia3MediaItem(): MediaItem {
             putString(PlaybackMediaMetadata.EXTRA_TRACK_ID, trackId)
             putStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS, ArrayList(artistNames))
             putString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY, artworkCacheKey)
-            putLong(PlaybackMediaMetadata.EXTRA_DURATION_MS, durationMs)
         }
     val metadata =
         MediaMetadata

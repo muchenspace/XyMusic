@@ -1,4 +1,5 @@
 import { ApiError } from "./ApiError";
+import { ServerClock } from "./ServerClock";
 
 export interface ApiRequestInit extends RequestInit {
   timeoutMs?: number;
@@ -13,11 +14,17 @@ export interface BufferedHttpResponse {
 }
 
 export class HttpTransport {
+  private readonly clock = new ServerClock();
+
   constructor(
     private readonly defaultTimeoutMs = DEFAULT_TIMEOUT_MS,
     private readonly maxResponseBytes = MAX_RESPONSE_BYTES,
     private readonly maxErrorResponseBytes = MAX_ERROR_RESPONSE_BYTES,
   ) {}
+
+  serverTimeIsoString(): string {
+    return this.clock.nowIsoString();
+  }
 
   async send(input: URL, init: ApiRequestInit = {}): Promise<BufferedHttpResponse> {
     const { timeoutMs = this.defaultTimeoutMs, signal: callerSignal, ...requestInit } = init;
@@ -33,6 +40,7 @@ export class HttpTransport {
 
     try {
       const response = await fetch(input, { ...requestInit, signal: controller.signal });
+      this.clock.observeDateHeader(response.headers.get("Date"));
       const body = await readResponseBody(response, response.ok ? this.maxResponseBytes : this.maxErrorResponseBytes);
       return {
         body,

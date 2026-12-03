@@ -174,7 +174,9 @@ func (platform *ProductionMusicPlatform) Search(ctx context.Context, source Sour
 		}
 		return result, nil
 	}
-	result, err := platform.searchUncached(ctx, source, query)
+	searchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	result, err := platform.searchUncached(searchCtx, source, query)
+	cancel()
 	platform.finishTrackSearch(key, call, result, err)
 	if err != nil {
 		return nil, normalizeUpstreamError(err, ctx)
@@ -233,25 +235,43 @@ func (platform *ProductionMusicPlatform) finishTrackSearch(
 	platform.searchMu.Unlock()
 }
 
-func (platform *ProductionMusicPlatform) trimTrackSearchCache(now time.Time) {
-	for key, call := range platform.searchCalls {
-		if !call.expiresAt.IsZero() && !call.expiresAt.After(now) {
-			delete(platform.searchCalls, key)
+func trimExpiringCache[V any](entries map[string]V, maximum int, now time.Time, expiresAt func(V) time.Time, onRemove func(V)) {
+	for key, entry := range entries {
+		expiry := expiresAt(entry)
+		if !expiry.IsZero() && !expiry.After(now) {
+			if onRemove != nil {
+				onRemove(entry)
+			}
+			delete(entries, key)
 		}
 	}
-	for len(platform.searchCalls) >= searchCacheMaximum {
-		removed := false
-		for key, call := range platform.searchCalls {
-			if !call.expiresAt.IsZero() {
-				delete(platform.searchCalls, key)
-				removed = true
-				break
+	for len(entries) >= maximum {
+		oldestKey := ""
+		var oldestExpiry time.Time
+		for key, entry := range entries {
+			expiry := expiresAt(entry)
+			if expiry.IsZero() {
+				continue
+			}
+			if oldestKey == "" || expiry.Before(oldestExpiry) {
+				oldestKey = key
+				oldestExpiry = expiry
 			}
 		}
-		if !removed {
+		if oldestKey == "" {
 			return
 		}
+		if onRemove != nil {
+			onRemove(entries[oldestKey])
+		}
+		delete(entries, oldestKey)
 	}
+}
+
+func (platform *ProductionMusicPlatform) trimTrackSearchCache(now time.Time) {
+	trimExpiringCache(platform.searchCalls, searchCacheMaximum, now, func(call *trackSearchCall) time.Time {
+		return call.expiresAt
+	}, nil)
 }
 
 func awaitTrackSearch(ctx context.Context, call *trackSearchCall) ([]Candidate, error) {
@@ -298,24 +318,9 @@ func (platform *ProductionMusicPlatform) finishArtistSearch(
 }
 
 func (platform *ProductionMusicPlatform) trimArtistSearchCache(now time.Time) {
-	for key, call := range platform.artistCalls {
-		if !call.expiresAt.IsZero() && !call.expiresAt.After(now) {
-			delete(platform.artistCalls, key)
-		}
-	}
-	for len(platform.artistCalls) >= searchCacheMaximum {
-		removed := false
-		for key, call := range platform.artistCalls {
-			if !call.expiresAt.IsZero() {
-				delete(platform.artistCalls, key)
-				removed = true
-				break
-			}
-		}
-		if !removed {
-			return
-		}
-	}
+	trimExpiringCache(platform.artistCalls, searchCacheMaximum, now, func(call *artistSearchCall) time.Time {
+		return call.expiresAt
+	}, nil)
 }
 
 func awaitArtistSearch(ctx context.Context, call *artistSearchCall) ([]ArtistCandidate, error) {
@@ -448,24 +453,24 @@ func (platform *ProductionMusicPlatform) storeArtworkCacheLocked(
 		delete(platform.artworkCache, rawURL)
 	}
 	now := time.Now()
-	for key, cached := range platform.artworkCache {
-		if !cached.expiresAt.After(now) {
-			platform.artworkBytes -= cached.bytes
-			delete(platform.artworkCache, key)
+	trimExpiringCache(platform.artworkCache, artworkCacheMaximum, now,
+		func(entry artworkCacheEntry) time.Time { return entry.expiresAt },
+		func(entry artworkCacheEntry) { platform.artworkBytes -= entry.bytes },
+	)
+	for platform.artworkBytes+int64(len(result.Bytes)) > artworkCacheMaximumBytes {
+		oldestKey := ""
+		var oldestExpiry time.Time
+		for key, entry := range platform.artworkCache {
+			if oldestKey == "" || entry.expiresAt.Before(oldestExpiry) {
+				oldestKey = key
+				oldestExpiry = entry.expiresAt
+			}
 		}
-	}
-	for len(platform.artworkCache) >= artworkCacheMaximum ||
-		platform.artworkBytes+int64(len(result.Bytes)) > artworkCacheMaximumBytes {
-		removed := false
-		for key, cached := range platform.artworkCache {
-			platform.artworkBytes -= cached.bytes
-			delete(platform.artworkCache, key)
-			removed = true
-			break
-		}
-		if !removed {
+		if oldestKey == "" {
 			return
 		}
+		platform.artworkBytes -= platform.artworkCache[oldestKey].bytes
+		delete(platform.artworkCache, oldestKey)
 	}
 	platform.artworkCache[rawURL] = artworkCacheEntry{
 		result: cloneDownloadedArtwork(result), expiresAt: now.Add(artworkCacheTTL),
@@ -832,7 +837,7 @@ func (platform *ProductionMusicPlatform) lyricKugouVerbatim(ctx context.Context,
 	for k, v := range downloadParams {
 		downloadValues.Set(k, v)
 	}
-	downloadURL := "http://lyrics.kugou.com/download?" + downloadValues.Encode()
+	downloadURL := "https://lyrics.kugou.com/download?" + downloadValues.Encode()
 	downloadData, err := platform.requestJSON(ctx, downloadURL, requestOptions{})
 	if err != nil {
 		return "", err

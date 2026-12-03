@@ -96,12 +96,22 @@ abstract class PlaybackQueueDao {
             "Queue owner and item IDs must not be blank"
         }
         require(resumePositionMs >= 0) { "Resume position must not be negative" }
-        check(updateResumePositionIfPresent(ownerUserId, itemId, resumePositionMs) == 1 || hasItem(ownerUserId, itemId)) {
+        check(
+            updateResumePositionIfPresent(
+                ownerUserId = ownerUserId,
+                itemId = itemId,
+                resumePositionMs = resumePositionMs,
+            ) == 1 ||
+                hasItem(ownerUserId, itemId),
+        ) {
             "Queue item does not exist for the requested owner"
         }
     }
 
-    @Query("UPDATE playback_queue SET is_current = 0 WHERE owner_user_id = :ownerUserId AND is_current = 1 AND item_id <> :itemId")
+    @Query(
+        "UPDATE playback_queue SET is_current = 0 " +
+            "WHERE owner_user_id = :ownerUserId AND is_current = 1 AND item_id <> :itemId",
+    )
     protected abstract suspend fun clearOtherCurrent(ownerUserId: String, itemId: String): Int
 
     @Query(
@@ -126,7 +136,14 @@ abstract class PlaybackQueueDao {
         }
         require(resumePositionMs >= 0) { "Resume position must not be negative" }
         clearOtherCurrent(ownerUserId, itemId)
-        check(setCurrentIfPresent(ownerUserId, itemId, resumePositionMs) == 1 || current(ownerUserId)?.itemId == itemId) {
+        check(
+            setCurrentIfPresent(
+                ownerUserId = ownerUserId,
+                itemId = itemId,
+                resumePositionMs = resumePositionMs,
+            ) == 1 ||
+                current(ownerUserId)?.itemId == itemId,
+        ) {
             "Queue item does not exist for the requested owner"
         }
     }

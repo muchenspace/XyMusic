@@ -3,7 +3,6 @@ package com.xymusic.app.feature.settings.data
 import com.xymusic.app.core.common.IoDispatcher
 import com.xymusic.app.core.data.media.toDomainArtwork
 import com.xymusic.app.core.network.ApiHttpClient
-import com.xymusic.app.core.network.MediaHttpClient
 import com.xymusic.app.core.network.ServerGeneration
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.network.baseUrl
@@ -74,7 +73,6 @@ constructor(
     private val profileMemoryCache: ProfileMemoryCache,
     private val serverRuntimeCoordinator: ServerRuntimeCoordinator,
     private val serverConfigRepository: ServerConfigRepository,
-    @MediaHttpClient private val mediaHttpClient: OkHttpClient,
     @ApiHttpClient private val apiHttpClient: OkHttpClient,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ProfileRepository {
@@ -171,16 +169,10 @@ constructor(
                         .forEach(::header)
                 }.build()
         requireUploadContext(generation, expectedOwner)
-        val uploadClient =
-            if (isLocalAvatarUpload(upload.uploadUrl)) {
-                // The server-local fallback endpoint is authenticated. Use the
-                // API client for this URL so its bearer/session interceptors are
-                // applied; presigned OSS uploads must remain unsigned.
-                apiHttpClient
-            } else {
-                mediaHttpClient
-            }
-        executeAvatarUpload(request, generation, expectedOwner, uploadClient).use { response ->
+        if (!isLocalAvatarUpload(upload.uploadUrl)) {
+            throw IOException("Unsupported off-origin avatar upload URL")
+        }
+        executeAvatarUpload(request, generation, expectedOwner, apiHttpClient).use { response ->
             if (!response.isSuccessful) throw IOException("Avatar upload failed with HTTP ${response.code}")
         }
         requireUploadContext(generation, expectedOwner)

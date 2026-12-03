@@ -19,7 +19,8 @@ object UdpDnsResolver {
 
     fun resolve(hostname: String, serverIp: String, timeoutMs: Int = DEFAULT_TIMEOUT_MS): List<InetAddress> {
         val serverAddr = InetAddress.getByName(serverIp)
-        val query = buildQuery(hostname)
+        val queryId = nextQueryId()
+        val query = buildQuery(hostname, id = queryId)
         DatagramSocket().use { socket ->
             socket.soTimeout = timeoutMs
             val packet = DatagramPacket(query, query.size, serverAddr, DNS_PORT)
@@ -29,11 +30,11 @@ object UdpDnsResolver {
             val response = DatagramPacket(buffer, buffer.size)
             socket.receive(response)
 
-            return parseResponse(buffer, response.length, hostname)
+            return parseResponse(buffer, response.length, hostname, expectedId = queryId)
         }
     }
 
-    internal fun buildQuery(hostname: String, id: Short = (1..32767).random().toShort()): ByteArray {
+    internal fun buildQuery(hostname: String, id: Short = nextQueryId()): ByteArray {
         val baos = ByteArrayOutputStream()
         val dos = DataOutputStream(baos)
 
@@ -60,13 +61,20 @@ object UdpDnsResolver {
         return baos.toByteArray()
     }
 
-    internal fun parseResponse(buffer: ByteArray, length: Int, hostname: String): List<InetAddress> {
-        if (length < DNS_HEADER_BYTES) return emptyList()
+    internal fun parseResponse(
+        buffer: ByteArray,
+        length: Int,
+        hostname: String,
+        expectedId: Short? = null,
+    ): List<InetAddress> {
+        if (length < DNS_HEADER_BYTES || length > buffer.size) return emptyList()
         val byteBuffer = ByteBuffer.wrap(buffer, 0, length)
-        byteBuffer.short // id
+        val responseId = byteBuffer.short
+        if (expectedId != null && responseId != expectedId) return emptyList()
         val flags = byteBuffer.short.toInt() and 0xFFFF
-        val rcode = flags and 0x000F
-        if (rcode != 0) return emptyList()
+        val isResponse = (flags and DNS_QR_RESPONSE_MASK) != 0
+        val rcode = flags and DNS_RCODE_MASK
+        if (!isResponse || rcode != 0) return emptyList()
 
         val qdCount = byteBuffer.short.toInt() and 0xFFFF
         val anCount = byteBuffer.short.toInt() and 0xFFFF
@@ -75,8 +83,9 @@ object UdpDnsResolver {
 
         // Skip Question section
         for (i in 0 until qdCount) {
-            skipName(byteBuffer)
-            if (byteBuffer.remaining() < DNS_QUESTION_TRAILER_BYTES) return emptyList()
+            if (!skipName(byteBuffer) || byteBuffer.remaining() < DNS_QUESTION_TRAILER_BYTES) {
+                return emptyList()
+            }
             byteBuffer.short // qtype
             byteBuffer.short // qclass
         }
@@ -96,8 +105,7 @@ object UdpDnsResolver {
         hostname: String,
         addresses: MutableList<InetAddress>,
     ): Boolean {
-        if (!byteBuffer.hasRemaining()) return false
-        skipName(byteBuffer)
+        if (!skipName(byteBuffer)) return false
         if (byteBuffer.remaining() < DNS_ANSWER_HEADER_BYTES) return false
         val type = byteBuffer.short.toInt() and 0xFFFF
         val clazz = byteBuffer.short.toInt() and 0xFFFF
@@ -117,27 +125,36 @@ object UdpDnsResolver {
         return true
     }
 
-    private fun skipName(buffer: ByteBuffer) {
-        var readingLabels = true
-        while (readingLabels && buffer.hasRemaining()) {
+    private fun skipName(buffer: ByteBuffer): Boolean {
+        var remainingLabels = MAX_NAME_LABELS
+        while (buffer.hasRemaining() && remainingLabels > 0) {
             val len = buffer.get().toInt() and 0xFF
             when {
-                len == 0 -> readingLabels = false
-                (len and 0xC0) == 0xC0 -> {
-                    // Compression offset (2 bytes)
-                    if (buffer.hasRemaining()) buffer.get()
-                    readingLabels = false
-                }
-                else -> {
-                    val target = buffer.position() + len
-                    if (target <= buffer.limit()) {
-                        buffer.position(target)
-                    } else {
-                        buffer.position(buffer.limit())
-                        readingLabels = false
+                len == 0 -> return true
+                (len and DNS_LABEL_MASK) == DNS_POINTER_TAG -> {
+                    // 2-byte compression pointer terminates the name sequence.
+                    val hasTargetByte = buffer.hasRemaining()
+                    if (hasTargetByte) {
+                        buffer.get()
                     }
+                    return hasTargetByte
+                }
+                (len and DNS_LABEL_MASK) != 0 || len > MAX_LABEL_BYTES || len > buffer.remaining() -> return false
+                else -> {
+                    buffer.position(buffer.position() + len)
+                    remainingLabels--
                 }
             }
         }
+        return false
     }
+
+    private fun nextQueryId(): Short = (1..Short.MAX_VALUE.toInt()).random().toShort()
+
+    private const val DNS_QR_RESPONSE_MASK = 0x8000
+    private const val DNS_RCODE_MASK = 0x000F
+    private const val DNS_LABEL_MASK = 0xC0
+    private const val DNS_POINTER_TAG = 0xC0
+    private const val MAX_LABEL_BYTES = 63
+    private const val MAX_NAME_LABELS = 128
 }

@@ -23,8 +23,11 @@ func (stub *mediaCommandRunnerStub) Run(_ context.Context, executable string, ar
 		if strings.Contains(strings.Join(arguments, " "), "a:0") {
 			return CommandResult{Stdout: `{"format":{"duration":"180.5","bit_rate":"320000"},"streams":[{"sample_rate":"44100","channels":2}]}`}, nil
 		}
-		// Image probe
-		return CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"png","width":1000,"height":1000}]}`}, nil
+		if stub.calls >= 3 {
+			return CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":1000,"height":800}]}`}, nil
+		}
+		// Initial image probe
+		return CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"png","width":1000,"height":800}]}`}, nil
 	}
 	if executable == "ffmpeg" {
 		if err := os.WriteFile(arguments[len(arguments)-1], []byte("norm-image"), 0o600); err != nil {

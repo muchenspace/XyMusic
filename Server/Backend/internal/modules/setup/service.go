@@ -165,7 +165,7 @@ func (s *Service) Status() StatusResponse {
 			Generation: runtimeStatus.Generation,
 			StartedAt:  runtimeStatus.StartedAt,
 		},
-		Platform: legacyPlatformName(),
+		Platform: runtime.GOOS,
 	}
 }
 
@@ -598,7 +598,6 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 			created, err := connection.Provision(ctx, ProvisionInput{
 				Administrator: administrator,
 				Source:        source,
-				ReuseExisting: false,
 			})
 			if err == nil {
 				provisioned = &created
@@ -1300,13 +1299,6 @@ func storageFailure(detail string, cause error) error {
 		return cause
 	}
 	return dependencyFailure(detail, cause)
-}
-
-func legacyPlatformName() string {
-	if runtime.GOOS == "windows" {
-		return "win32"
-	}
-	return runtime.GOOS
 }
 
 func normalizeIdentity(value string) string {

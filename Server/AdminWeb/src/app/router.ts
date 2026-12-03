@@ -4,6 +4,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useUiStore } from "@/stores/ui";
 import { ADMIN_AUTH_SYNC_STORAGE_KEY } from "@/shared/application/admin-auth-sync";
 import { clearSetupState, currentSetupState } from "@/app/setup-status";
+import { availableLocalStorage } from "@/utils/storage";
 
 export {
   SETUP_REQUIRED_DEDUP_MS,
@@ -122,7 +123,8 @@ function handleUnauthorized(): void {
 }
 
 async function handleExternalAuthChange(event: StorageEvent): Promise<void> {
-  if (event.key !== ADMIN_AUTH_SYNC_STORAGE_KEY || event.storageArea !== window.localStorage) return;
+  const storage = availableLocalStorage();
+  if (event.key !== ADMIN_AUTH_SYNC_STORAGE_KEY || !storage || event.storageArea !== storage) return;
   const auth = useAuthStore();
   try {
     const session = await auth.ensureSession(true);

@@ -232,6 +232,7 @@ private fun MediaItem.withUri(uri: Uri, mimeType: String? = null): MediaItem = b
 
 private fun String.toUri(): Uri = Uri.parse(this)
 
+@androidx.annotation.OptIn(UnstableApi::class)
 internal fun Timeline.withMediaItem(mediaItem: MediaItem): Timeline = object : ForwardingTimeline(this) {
     override fun getWindow(
         windowIndex: Int,

@@ -37,4 +37,29 @@ describe("VirtualTable", () => {
     expect(wrapper.find("tbody tr[data-row=\"50000\"]").exists()).toBe(true);
     expect(wrapper.find("tbody tr[data-row=\"0\"]").exists()).toBe(false);
   });
+
+  it("preserves scroll position across incremental updates and resets when the leading item changes", async () => {
+    const items = Array.from({ length: 40 }, (_, id) => ({ id }));
+    const wrapper = mount(VirtualTable<{ id: number }>, {
+      props: { items, columns: 1, rowHeight: 40, height: "200px" },
+      slots: {
+        header: "<tr><th>Item</th></tr>",
+        default: ({ item }) => h("tr", { "data-row": item.id }, [h("td", item.id)]),
+      },
+    });
+    const viewport = wrapper.element as HTMLElement;
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1600 });
+    Object.defineProperty(viewport, "scrollTop", { configurable: true, writable: true, value: 320 });
+    await viewport.dispatchEvent(new Event("scroll"));
+    await wrapper.vm.$nextTick();
+
+    await wrapper.setProps({ items: [...items, { id: 40 }] });
+    await wrapper.vm.$nextTick();
+    expect(viewport.scrollTop).toBe(320);
+
+    await wrapper.setProps({ items: Array.from({ length: 40 }, (_, id) => ({ id: id + 500 })) });
+    await wrapper.vm.$nextTick();
+    expect(viewport.scrollTop).toBe(0);
+  });
 });

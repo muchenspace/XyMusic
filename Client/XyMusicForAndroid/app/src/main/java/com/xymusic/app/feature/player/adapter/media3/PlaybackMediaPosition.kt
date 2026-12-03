@@ -5,15 +5,7 @@ import java.util.UUID
 
 internal fun MediaItem.globalPlaybackPositionMs(localPositionMs: Long): Long = localPositionMs.coerceAtLeast(0)
 
-internal fun MediaItem.playbackMetadataDurationMs(): Long {
-    val standardDurationMs = mediaMetadata.durationMs?.takeIf { it > 0 } ?: 0
-    val legacyDurationMs =
-        mediaMetadata.extras
-            ?.getLong(PlaybackMediaMetadata.EXTRA_DURATION_MS)
-            ?.takeIf { it > 0 }
-            ?: 0
-    return maxOf(standardDurationMs, legacyDurationMs)
-}
+internal fun MediaItem.playbackMetadataDurationMs(): Long = mediaMetadata.durationMs?.takeIf { it > 0 } ?: 0
 
 internal fun MediaItem.globalPlaybackDurationMs(localDurationMs: Long): Long {
     val resolvedLocalDurationMs = localDurationMs.coerceAtLeast(0)

@@ -3,7 +3,6 @@ package com.xymusic.app.app.di
 import android.content.Context
 import androidx.room.Room
 import com.xymusic.app.core.database.AccountDataCleaner
-import com.xymusic.app.core.database.DatabaseMigrations
 import com.xymusic.app.core.database.RoomAccountDataCleaner
 import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.database.dao.AccountDataDao
@@ -31,7 +30,6 @@ object DatabaseProviderModule {
     fun provideDatabase(@ApplicationContext context: Context): XyMusicDatabase = Room
         .databaseBuilder(context, XyMusicDatabase::class.java, XyMusicDatabase.NAME)
         .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(*DatabaseMigrations.ALL)
         .build()
 
     @Provides

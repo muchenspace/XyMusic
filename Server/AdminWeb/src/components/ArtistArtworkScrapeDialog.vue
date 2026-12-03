@@ -21,6 +21,7 @@ const selected = ref<ArtistCandidate>();
 const searched = ref(false);
 const searching = ref(false);
 const applying = ref(false);
+const overwriteConfirmOpen = ref(false);
 const error = ref("");
 const notice = ref("");
 let searchController: AbortController | undefined;
@@ -54,6 +55,7 @@ watch(open, (value) => {
   searched.value = false;
   searching.value = false;
   applying.value = false;
+  overwriteConfirmOpen.value = false;
   error.value = "";
   notice.value = "";
 }, { immediate: true });
@@ -63,9 +65,14 @@ watch([source, query], () => {
   cancelSearch();
   candidates.value = [];
   selected.value = undefined;
+  overwriteConfirmOpen.value = false;
   searched.value = false;
   notice.value = "";
   error.value = "";
+});
+
+watch(selected, () => {
+  overwriteConfirmOpen.value = false;
 });
 
 onUnmounted(() => {
@@ -118,12 +125,16 @@ async function search(): Promise<void> {
   }
 }
 
-async function apply(): Promise<void> {
+async function apply(confirmedOverwrite = false): Promise<void> {
   const artist = props.artist;
   const candidate = selected.value;
   if (!artist || !candidate || searching.value) return;
   const overwrite = Boolean(artist.artwork);
-  if (overwrite && !window.confirm(`“${artist.name}”已有头像，确定使用所选候选覆盖吗？`)) return;
+  if (overwrite && !confirmedOverwrite) {
+    overwriteConfirmOpen.value = true;
+    return;
+  }
+  overwriteConfirmOpen.value = false;
 
   const generation = applyGeneration;
   const artistID = artist.id;
@@ -237,12 +248,26 @@ async function apply(): Promise<void> {
       </aside>
     </div>
 
+    <div
+      v-if="overwriteConfirmOpen && artist?.artwork"
+      role="alert"
+      class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
+    >
+      <span class="font-medium text-amber-800 dark:text-amber-200">
+        “{{ artist.name }}”已有头像，确定使用所选候选覆盖吗？
+      </span>
+      <div class="flex gap-2">
+        <AppButton variant="ghost" :disabled="applying" @click="overwriteConfirmOpen = false">取消覆盖</AppButton>
+        <AppButton variant="danger" :loading="applying" @click="apply(true)">确认覆盖</AppButton>
+      </div>
+    </div>
+
     <p v-if="notice" class="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-sm text-[var(--muted)]">{{ notice }}</p>
     <p v-if="error" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ error }}</p>
 
     <template #footer>
       <AppButton :disabled="applying" @click="open = false">关闭</AppButton>
-      <AppButton variant="primary" :loading="applying" :disabled="searching || !selected" @click="apply">
+      <AppButton variant="primary" :loading="applying" :disabled="searching || !selected" @click="apply()">
         <template #icon><Sparkles :size="15" /></template>
         应用所选头像
       </AppButton>

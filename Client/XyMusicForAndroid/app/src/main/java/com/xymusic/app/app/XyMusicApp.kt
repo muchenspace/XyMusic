@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -43,8 +42,8 @@ fun XyMusicApp(
     effects: Flow<AppUiEffect>,
     onDynamicColorChanged: (Boolean) -> Unit,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
-    onDnsSettingsChanged: (DnsSettings) -> Unit = {},
     modifier: Modifier = Modifier,
+    onDnsSettingsChanged: (DnsSettings) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val switchFailureMessage = stringResource(R.string.server_switch_failed)
@@ -130,7 +129,7 @@ private fun ServerSetupContent(onSave: (ServerEndpoint) -> Unit) {
 @Composable
 private fun AppLandscapeSystemBarsEffect() {
     val view = LocalView.current
-    val activity = LocalContext.current as? androidx.activity.ComponentActivity
+    val activity = androidx.activity.compose.LocalActivity.current as? androidx.activity.ComponentActivity
     val orientation = LocalConfiguration.current.orientation
     DisposableEffect(view, activity) {
         val window = activity?.window

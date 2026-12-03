@@ -41,7 +41,6 @@ private fun StoredPlaybackQueueItem.toMediaMetadata(): MediaMetadata {
             putString(PlaybackMediaMetadata.EXTRA_TRACK_ID, trackId)
             putStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS, ArrayList(artistNames))
             putString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY, artworkCacheKey)
-            putLong(PlaybackMediaMetadata.EXTRA_DURATION_MS, durationMs)
         }
     return MediaMetadata
         .Builder()

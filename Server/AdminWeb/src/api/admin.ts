@@ -63,7 +63,7 @@ export const adminApi = {
   sources: (params: Pick<ListQuery, "page" | "pageSize" | "cursor" | "cursorMode">, signal?: AbortSignal) => apiRequest<PageResult<LibrarySource>>("/api/v1/admin/sources", { query: query(params), signal }),
   createSource: (input: LibrarySourceInput) => apiRequest<LibrarySource>("/api/v1/admin/sources", { method: "POST", body: input }),
   updateSource: (id: string, input: Partial<LibrarySourceInput> & { expectedVersion: number }) => apiRequest<LibrarySource>(`/api/v1/admin/sources/${id}`, { method: "PATCH", body: input }),
-  deleteSource: (id: string, expectedVersion: number, archiveCatalog: boolean) => apiRequest<void>(`/api/v1/admin/sources/${id}`, { method: "DELETE", body: { expectedVersion, archiveCatalog } }),
+  deleteSource: (id: string, expectedVersion: number) => apiRequest<void>(`/api/v1/admin/sources/${id}`, { method: "DELETE", body: { expectedVersion } }),
   browseSourceDirectories: (path: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor" | "cursorMode">, signal?: AbortSignal) => apiRequest<DirectoryListing>("/api/v1/admin/sources/browse", { query: query({ path, ...params }), signal }),
   scanSource: (id: string, input?: StartSourceScanInput) => apiRequest<SourceScan>(`/api/v1/admin/sources/${id}/scans`, input
     ? { method: "POST", body: input }

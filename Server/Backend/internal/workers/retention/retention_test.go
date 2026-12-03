@@ -36,6 +36,8 @@ func TestRunIfDueAppliesEveryPolicyInBatchesAndLogsCounts(t *testing.T) {
 	executor.responses[libraryScansStatement] = []executeResult{{rows: 10}}
 	executor.responses[writebacksStatement] = []executeResult{{rows: 11}}
 	executor.responses[trackDeleteBatchesStatement] = []executeResult{{rows: 13}}
+	executor.responses[tagScrapingJobsStatement] = []executeResult{{rows: 14}}
+	executor.responses[artistArtworkScrapingJobsStatement] = []executeResult{{rows: 15}}
 	database := &fakeDatabase{executor: executor}
 	logger := &recordingLogger{}
 	clock := &mutableClock{now: now}
@@ -53,7 +55,9 @@ func TestRunIfDueAppliesEveryPolicyInBatchesAndLogsCounts(t *testing.T) {
 		RefreshTokens: 4, SessionsRevoked: 5, SessionsDeleted: 6,
 		UploadsExpired: 7, UploadsDeleted: 8,
 		LibraryScans: 10, Writebacks: 11,
-		TrackDeleteBatches: 13,
+		TrackDeleteBatches:        13,
+		TagScrapingJobs:           14,
+		ArtistArtworkScrapingJobs: 15,
 	}
 	if !result.Ran || result.Counts != expected {
 		t.Fatalf("result=%+v", result)
@@ -215,6 +219,8 @@ func assertPolicyArguments(t *testing.T, executor *scriptedExecutor, now time.Ti
 		{libraryScansStatement, []any{cutoffs.OperationalJobs}},
 		{writebacksStatement, []any{cutoffs.OperationalJobs}},
 		{trackDeleteBatchesStatement, []any{cutoffs.OperationalJobs}},
+		{tagScrapingJobsStatement, []any{cutoffs.OperationalJobs}},
+		{artistArtworkScrapingJobsStatement, []any{cutoffs.OperationalJobs}},
 	}
 	for _, check := range checks {
 		calls := executor.callsFor(check.statement)

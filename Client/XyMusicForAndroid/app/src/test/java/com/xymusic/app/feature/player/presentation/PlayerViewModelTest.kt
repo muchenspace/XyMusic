@@ -87,16 +87,16 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { viewModel.uiState.collect() }
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
 
         advanceUntilIdle()
 
         assertThat(catalog.refreshedTrackIds).containsExactly("track-1")
         assertThat(
-            viewModel.uiState.value.lyrics
+            viewModel.structuralUiState.value.lyrics
                 .map(PlayerLyricLineUi::text),
         ).containsExactly("First line", "Second line")
-        assertThat(viewModel.uiState.value.synchronizedLyrics).isTrue()
+        assertThat(viewModel.structuralUiState.value.synchronizedLyrics).isTrue()
     }
 
     @Test
@@ -113,12 +113,12 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { viewModel.uiState.collect() }
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
 
         advanceUntilIdle()
 
-        assertThat(viewModel.uiState.value.lyricsTiming).isEqualTo(LyricsTiming.WORD)
-        assertThat(viewModel.uiState.value.lyrics.first().words)
+        assertThat(viewModel.structuralUiState.value.lyricsTiming).isEqualTo(LyricsTiming.WORD)
+        assertThat(viewModel.structuralUiState.value.lyrics.first().words)
             .containsExactly(
                 PlayerLyricWordUi(0, "First ", endTimeMs = 500),
                 PlayerLyricWordUi(500, "line", endTimeMs = 860),
@@ -140,18 +140,18 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { viewModel.uiState.collect() }
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
         advanceUntilIdle()
-        assertThat(viewModel.uiState.value.lyricsTiming).isEqualTo(LyricsTiming.LINE)
+        assertThat(viewModel.structuralUiState.value.lyricsTiming).isEqualTo(LyricsTiming.LINE)
 
         catalog.wordLyrics = true
         viewModel.refreshLyrics()
         advanceUntilIdle()
 
         assertThat(catalog.refreshedTrackIds).containsExactly("track-refresh", "track-refresh").inOrder()
-        assertThat(viewModel.uiState.value.lyricsTiming).isEqualTo(LyricsTiming.WORD)
-        assertThat(viewModel.uiState.value.lyrics).isNotEmpty()
-        assertThat(viewModel.uiState.value.lyrics.all { line -> line.words.isNotEmpty() }).isTrue()
+        assertThat(viewModel.structuralUiState.value.lyricsTiming).isEqualTo(LyricsTiming.WORD)
+        assertThat(viewModel.structuralUiState.value.lyrics).isNotEmpty()
+        assertThat(viewModel.structuralUiState.value.lyrics.all { line -> line.words.isNotEmpty() }).isTrue()
     }
 
     @Test
@@ -169,13 +169,13 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { viewModel.uiState.collect() }
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
 
         runCurrent()
 
         assertThat(catalog.refreshStarted.isCompleted).isTrue()
         assertThat(
-            viewModel.uiState.value.lyrics
+            viewModel.structuralUiState.value.lyrics
                 .map(PlayerLyricLineUi::text),
         ).containsExactly("Cached line")
         catalog.allowRefreshToFinish.complete(Unit)
@@ -220,14 +220,14 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { viewModel.uiState.collect() }
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
 
         advanceUntilIdle()
-        assertThat(viewModel.uiState.value.lyrics.single().text).isEqualTo("First track lyric")
+        assertThat(viewModel.structuralUiState.value.lyrics.single().text).isEqualTo("First track lyric")
 
         player.switchCurrent(second.queueItemId)
         runCurrent()
-        assertThat(viewModel.uiState.value.lyrics).isEmpty()
+        assertThat(viewModel.structuralUiState.value.lyrics).isEmpty()
 
         secondLyrics.value = Lyrics(
             id = "lyrics-second",
@@ -240,7 +240,7 @@ class PlayerViewModelTest {
             updatedAtEpochMillis = 1,
         )
         advanceUntilIdle()
-        assertThat(viewModel.uiState.value.lyrics.single().text).isEqualTo("Second track lyric")
+        assertThat(viewModel.structuralUiState.value.lyrics.single().text).isEqualTo("Second track lyric")
     }
 
     @Test
@@ -258,14 +258,14 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { viewModel.uiState.collect() }
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
         advanceUntilIdle()
-        val parsedLyrics = viewModel.uiState.value.lyrics
+        val parsedLyrics = viewModel.structuralUiState.value.lyrics
 
         player.updatePosition(15_000)
         advanceUntilIdle()
 
-        assertThat(viewModel.uiState.value.lyrics).isSameInstanceAs(parsedLyrics)
+        assertThat(viewModel.structuralUiState.value.lyrics).isSameInstanceAs(parsedLyrics)
         assertThat(player.state.value.positionMs).isEqualTo(15_000)
     }
 
@@ -319,7 +319,7 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { viewModel.uiState.collect() }
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
         runCurrent()
 
         assertThat(player.state.value.shuffleEnabled).isFalse()
@@ -351,13 +351,13 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { firstViewModel.uiState.collect() }
+        backgroundScope.launch { firstViewModel.structuralUiState.collect() }
 
         firstViewModel.setSleepTimer(15)
         advanceUntilIdle()
 
         assertThat(player.sleepTimerRequests).containsExactly(15 * 60_000L)
-        assertThat(firstViewModel.uiState.value.sleepTimerRemainingMs)
+        assertThat(firstViewModel.structuralUiState.value.sleepTimerRemainingMs)
             .isEqualTo(15 * 60_000L)
 
         val recreatedViewModel =
@@ -367,10 +367,10 @@ class PlayerViewModelTest {
                 PlaybackQueueUseCases(EmptyPlaybackQueueStore),
                 mainDispatcherRule.dispatcher,
             )
-        backgroundScope.launch { recreatedViewModel.uiState.collect() }
+        backgroundScope.launch { recreatedViewModel.structuralUiState.collect() }
         advanceUntilIdle()
 
-        assertThat(recreatedViewModel.uiState.value.sleepTimerRemainingMs)
+        assertThat(recreatedViewModel.structuralUiState.value.sleepTimerRemainingMs)
             .isEqualTo(15 * 60_000L)
 
         recreatedViewModel.setSleepTimer(null)
@@ -379,7 +379,7 @@ class PlayerViewModelTest {
         assertThat(player.sleepTimerRequests)
             .containsExactlyElementsIn(listOf(15 * 60_000L, null))
             .inOrder()
-        assertThat(recreatedViewModel.uiState.value.sleepTimerRemainingMs).isNull()
+        assertThat(recreatedViewModel.structuralUiState.value.sleepTimerRemainingMs).isNull()
     }
 
     @Test

@@ -77,22 +77,27 @@ export function parseJsonResponse(body: string): unknown {
   }
 }
 
-export function fallbackProblem(response: Response, detail?: string): ProblemDetails {
+export function fallbackProblem(status: number, statusText: string, detail?: string, fallbackTitle = "请求失败"): ProblemDetails {
   return {
-    title: response.statusText || "请求失败",
-    status: response.status,
+    title: statusText || fallbackTitle,
+    status,
     detail,
   };
 }
 
-export function responseProblem(response: Response, payload: unknown): ProblemDetails {
+export function problemDetailsFromPayload(
+  status: number,
+  statusText: string,
+  payload: unknown,
+  fallbackTitle = "请求失败",
+): ProblemDetails {
   if (!isRecord(payload) || typeof payload.title !== "string") {
-    return fallbackProblem(response, typeof payload === "string" ? payload : undefined);
+    return fallbackProblem(status, statusText, typeof payload === "string" ? payload : undefined, fallbackTitle);
   }
   return {
     ...(typeof payload.type === "string" ? { type: payload.type } : {}),
     title: payload.title,
-    status: response.status,
+    status,
     ...(typeof payload.detail === "string" ? { detail: payload.detail } : {}),
     ...(typeof payload.suggestion === "string" ? { suggestion: payload.suggestion } : {}),
     ...(typeof payload.instance === "string" ? { instance: payload.instance } : {}),
@@ -118,6 +123,10 @@ export function responseProblem(response: Response, payload: unknown): ProblemDe
     ...(typeof payload.conflictType === "string" ? { conflictType: payload.conflictType } : {}),
     ...(duplicateAlbumArray(payload.duplicateAlbums) ? { duplicateAlbums: payload.duplicateAlbums } : {}),
   };
+}
+
+export function responseProblem(response: Response, payload: unknown): ProblemDetails {
+  return problemDetailsFromPayload(response.status, response.statusText, payload);
 }
 
 export function fieldErrorRecord(value: unknown): value is Record<string, string[]> {

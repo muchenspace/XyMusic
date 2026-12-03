@@ -25,8 +25,9 @@ pub fn credential_read(key: String) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub fn credential_write(key: String, value: String) -> Result<(), String> {
-    if value.len() > 32 * 1024 {
-        return Err("credential payload exceeds 32 KiB".into());
+    // Windows CredWriteW enforces CRED_MAX_CREDENTIAL_BLOB_SIZE = 2560 bytes in UTF-16LE.
+    if value.encode_utf16().count() * 2 > 2560 {
+        return Err("credential payload exceeds 2560 UTF-16 bytes".into());
     }
     entry(&key)?
         .set_password(&value)
@@ -46,10 +47,11 @@ mod tests {
     use super::{credential_delete, credential_read, credential_write, validate_key};
 
     #[test]
-    fn credential_keys_are_bounded() {
+    fn credential_keys_and_payloads_are_bounded() {
         assert_eq!(validate_key(" session ").unwrap(), "session");
         assert!(validate_key("").is_err());
         assert!(validate_key(&"x".repeat(129)).is_err());
+        assert!(credential_write("session".into(), "x".repeat(1281)).is_err());
     }
 
     #[cfg(windows)]

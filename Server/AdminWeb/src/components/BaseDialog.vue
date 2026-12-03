@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { X } from "lucide-vue-next";
+import { ref, watch } from "vue";
 import {
   DialogClose,
   DialogContent,
@@ -9,6 +10,7 @@ import {
   DialogRoot,
   DialogTitle,
 } from "reka-ui";
+import AppButton from "@/components/AppButton.vue";
 
 const open = defineModel<boolean>({ required: true });
 const props = withDefaults(defineProps<{
@@ -20,10 +22,25 @@ const props = withDefaults(defineProps<{
   preventClose?: boolean;
 }>(), { side: "center", width: "md" });
 
+const closeConfirmOpen = ref(false);
+
+watch(open, (value) => {
+  if (value) closeConfirmOpen.value = false;
+});
+
 function changeOpen(value: boolean): void {
   if (!value && props.preventClose) return;
-  if (!value && props.confirmClose && !window.confirm(props.confirmClose)) return;
+  if (!value && props.confirmClose) {
+    closeConfirmOpen.value = true;
+    return;
+  }
+  closeConfirmOpen.value = false;
   open.value = value;
+}
+
+function confirmDiscardClose(): void {
+  closeConfirmOpen.value = false;
+  open.value = false;
 }
 </script>
 
@@ -55,6 +72,17 @@ function changeOpen(value: boolean): void {
             <X :size="18" />
           </DialogClose>
         </header>
+        <div
+          v-if="closeConfirmOpen && confirmClose"
+          role="alert"
+          class="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-sm sm:px-6"
+        >
+          <span class="font-medium text-amber-800 dark:text-amber-200">{{ confirmClose }}</span>
+          <div class="flex gap-2">
+            <AppButton variant="ghost" @click="closeConfirmOpen = false">继续编辑</AppButton>
+            <AppButton variant="danger" @click="confirmDiscardClose">放弃并关闭</AppButton>
+          </div>
+        </div>
         <div class="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-5 py-5 sm:px-6">
           <slot />
         </div>

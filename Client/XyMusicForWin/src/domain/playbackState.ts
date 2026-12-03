@@ -8,8 +8,6 @@ export interface PersistedPlaybackState {
   currentIndex: number;
   position: number;
   shuffled: boolean;
-  /** Legacy mirror of `repeatMode === "one"`; never written independently (see encodeSnapshot). */
-  repeat: boolean;
   repeatMode: RepeatMode;
   crossfadeSeconds: number;
   savedAt: string;

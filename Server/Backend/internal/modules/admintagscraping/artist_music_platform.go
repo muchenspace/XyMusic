@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"time"
 )
 
 func (platform *ProductionMusicPlatform) SearchArtists(
@@ -20,7 +21,9 @@ func (platform *ProductionMusicPlatform) SearchArtists(
 		}
 		return result, nil
 	}
-	result, err := platform.searchArtistsUncached(ctx, source, query)
+	searchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	result, err := platform.searchArtistsUncached(searchCtx, source, query)
+	cancel()
 	platform.finishArtistSearch(key, call, result, err)
 	if err != nil {
 		return nil, normalizeUpstreamError(err, ctx)

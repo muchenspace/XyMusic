@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="T">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref } from "vue";
+import { useVirtualViewportSync } from "@/shared/presentation/virtual-scroll";
 
 const props = withDefaults(defineProps<{
   items: readonly T[];
@@ -9,12 +10,14 @@ const props = withDefaults(defineProps<{
   height?: string;
   minWidth?: string;
   rowKey?: (item: T, index: number) => string | number;
+  datasetKey?: string | number;
 }>(), {
   rowHeight: 72,
   overscan: 8,
   height: "min(72vh, 760px)",
   minWidth: "0",
   rowKey: undefined,
+  datasetKey: undefined,
 });
 
 defineSlots<{
@@ -25,7 +28,6 @@ defineSlots<{
 const viewport = ref<HTMLElement>();
 const scrollTop = ref(0);
 const viewportHeight = ref(0);
-let resizeObserver: ResizeObserver | undefined;
 
 const startIndex = computed(() => {
   const firstVisible = Math.floor(scrollTop.value / props.rowHeight);
@@ -54,40 +56,13 @@ function onScroll(event: Event): void {
   }
 }
 
-const datasetMarker = computed(() => {
-  if (!props.items.length) return "0:";
-  const first = props.items[0]!;
-  const key = props.rowKey?.(first, 0) ?? first;
-  return `${props.items.length}:${String(key)}`;
+useVirtualViewportSync({
+  viewport,
+  items: () => props.items,
+  rowKey: () => props.rowKey,
+  datasetKey: () => props.datasetKey,
+  updateMetrics: updateViewportMetrics,
 });
-
-watch(datasetMarker, () => {
-  const element = viewport.value;
-  if (!element) return;
-  // A new page/filter represents a new logical dataset. Do not leave the
-  // virtual viewport scrolled to the old page's middle. Background status
-  // refreshes keep the same marker and therefore preserve the user's scroll.
-  element.scrollTop = 0;
-  updateViewportMetrics();
-});
-
-watch(() => props.items.length, () => {
-  const element = viewport.value;
-  if (!element) return;
-  const maximumScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
-  if (element.scrollTop > maximumScrollTop) element.scrollTop = maximumScrollTop;
-  updateViewportMetrics();
-});
-
-onMounted(() => {
-  updateViewportMetrics();
-  if (typeof ResizeObserver !== "undefined" && viewport.value) {
-    resizeObserver = new ResizeObserver(updateViewportMetrics);
-    resizeObserver.observe(viewport.value);
-  }
-});
-
-onBeforeUnmount(() => resizeObserver?.disconnect());
 </script>
 
 <template>

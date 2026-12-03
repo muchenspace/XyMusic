@@ -74,11 +74,12 @@ type Runtime struct {
 }
 
 type Options struct {
-	RootDirectory   string
-	RegisterRoutes  httpserver.RouteRegistrar
-	Administration  *AdministrationOptions
-	StartBackground bool
-	Logger          *slog.Logger
+	RootDirectory        string
+	RegisterRoutes       httpserver.RouteRegistrar
+	Administration       *AdministrationOptions
+	StartBackground      bool
+	ForwardedFromControl bool
+	Logger               *slog.Logger
 }
 
 type AdministrationOptions struct {
@@ -305,9 +306,6 @@ func (state *assembly) wireCore() error {
 	state.metrics = metrics
 	if err := database.RunMigrations(state.ctx, state.db.Pool, state.resolved.Paths.MigrationsDirectory); err != nil {
 		return fmt.Errorf("run database migrations: %w", err)
-	}
-	if err := database.EnsureLargeLibraryIndexes(state.ctx, state.db.Pool); err != nil {
-		return fmt.Errorf("ensure large-library indexes: %w", err)
 	}
 
 	localMedia, err := localmedia.NewStore(state.resolved.MediaStorage.AssetDirectory, state.resolved.MediaStorage.MaxUploadBytes)
@@ -840,11 +838,6 @@ func (state *assembly) wireAdminAuth() error {
 }
 
 func (state *assembly) wireHTTP() error {
-	if state.resolved.Environment == config.Production {
-		gin.SetMode(gin.ReleaseMode)
-	} else {
-		gin.SetMode(gin.DebugMode)
-	}
 	adminAssets, err := adminweb.New(state.resolved.Paths.AdminWebDirectory)
 	if err != nil {
 		return fmt.Errorf("configure admin web assets: %w", err)
@@ -853,11 +846,12 @@ func (state *assembly) wireHTTP() error {
 	readiness := &dependencyReadiness{database: state.db, localMedia: state.localMedia}
 	state.readiness = readiness
 	engine, err := httpserver.New(httpserver.Options{
-		CORS:           cors,
-		RequestLimits:  httpserver.DefaultRequestLimits(),
-		Readiness:      readiness,
-		Metrics:        state.metrics,
-		TrustedProxies: append([]string(nil), state.resolved.HTTP.TrustedProxyAddresses...),
+		CORS:             cors,
+		RequestLimits:    httpserver.DefaultRequestLimits(),
+		Readiness:        readiness,
+		Metrics:          state.metrics,
+		ForwardedRuntime: state.options.ForwardedFromControl,
+		TrustedProxies:   append([]string(nil), state.resolved.HTTP.TrustedProxyAddresses...),
 		RegisterRoutes: func(engine *gin.Engine) {
 			adminAssets.Register(engine)
 			state.localAssetsRoutes.Register(engine)

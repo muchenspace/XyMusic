@@ -1,6 +1,7 @@
 package com.xymusic.app.feature.player.data.media
 
 import android.net.Uri
+import androidx.core.net.toUri
 import com.xymusic.app.core.session.ActiveSessionIdentity
 import com.xymusic.app.feature.player.domain.PlaybackGrant
 import java.util.UUID
@@ -18,7 +19,7 @@ constructor() {
 
     @Synchronized
     fun register(identity: ActiveSessionIdentity, grant: PlaybackGrant): Boolean {
-        val streamUri = Uri.parse(grant.streamUrl)
+        val streamUri = grant.streamUrl.toUri()
         val request = PlaybackRequest.parse(streamUri) ?: return false
         if (request.trackId != grant.trackId) return false
         val ticket = streamUri.getQueryParameter(TICKET_QUERY_PARAMETER)?.takeIf(String::isNotBlank)

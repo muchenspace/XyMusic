@@ -23,7 +23,7 @@ export class HttpPlaybackRepository implements PlaybackRepository {
       body: JSON.stringify({
         playbackSessionId: sessionId,
         positionMs: Math.max(0, Math.round(positionMs)),
-        occurredAt: new Date().toISOString(),
+        occurredAt: this.api.serverTimeIsoString(),
         event,
       }),
     });

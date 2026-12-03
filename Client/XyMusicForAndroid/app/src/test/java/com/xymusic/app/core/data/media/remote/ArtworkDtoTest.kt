@@ -24,7 +24,7 @@ class ArtworkDtoTest {
 
     private companion object {
         const val STABLE_ARTWORK_URL =
-            "/api/v1/oss/artwork/00000000-0000-4000-8000-000000000001/cover-version"
+            "/api/v1/assets/00000000-0000-4000-8000-000000000001/cover-version"
         const val STABLE_ARTWORK_JSON =
             """{"assetId":"00000000-0000-4000-8000-000000000001","url":"$STABLE_ARTWORK_URL","cacheKey":"asset:cover-version","mimeType":"image/webp"}"""
     }

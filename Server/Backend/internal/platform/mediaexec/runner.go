@@ -7,8 +7,14 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"strings"
 	"time"
+
+	"xymusic/server/internal/platform/processio"
+)
+
+const (
+	maxCommandStdoutBytes = 4 << 20
+	maxCommandStderrBytes = 256 << 10
 )
 
 type CommandResult struct {
@@ -36,17 +42,18 @@ func (OSCommandRunner) Run(
 	commandContext, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	command := exec.CommandContext(commandContext, executable, arguments...)
-	var stdout strings.Builder
-	var stderr strings.Builder
-	command.Stdout = &stdout
-	command.Stderr = &stderr
+	stdout := processio.NewHeadBuffer(maxCommandStdoutBytes)
+	stderr := processio.NewHeadBuffer(maxCommandStderrBytes)
+	command.Stdout = stdout
+	command.Stderr = stderr
 	err := command.Run()
-	result := CommandResult{Stdout: stdout.String(), Stderr: stderr.String()}
 	if errors.Is(commandContext.Err(), context.DeadlineExceeded) {
-		result.TimedOut = true
-		result.ExitCode = -1
-		return result, nil
+		return CommandResult{Stdout: stdout.String(), Stderr: stderr.String(), TimedOut: true, ExitCode: -1}, nil
 	}
+	if stdout.Truncated() {
+		return CommandResult{}, errors.New("media command stdout exceeded buffer limit")
+	}
+	result := CommandResult{Stdout: stdout.String(), Stderr: stderr.String()}
 	if err == nil {
 		return result, nil
 	}

@@ -116,7 +116,6 @@ type UpdateRootInput struct {
 
 type DeleteRootInput struct {
 	ExpectedVersion JSONInteger `json:"expectedVersion"`
-	ArchiveCatalog  *bool       `json:"archiveCatalog"`
 }
 
 func parseJSONInteger(raw []byte) (int, error) {

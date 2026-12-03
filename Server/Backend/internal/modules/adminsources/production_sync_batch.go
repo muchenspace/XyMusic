@@ -21,8 +21,8 @@ func (synchronizer *ProductionSynchronizer) ProcessPreparedFileBatch(
 		return result
 	}
 
-	// Only stable, non-reusable, exact-path standard files share a transaction.
-	// Mixed batches partition out unverified/reusable/changed items instead of
+	// Only stable, non-reusable standard files share a transaction.
+	// Mixed batches partition out reusable/changed items instead of
 	// forcing the entire batch back onto per-file transactions.
 	batchIndices, preparedFiles, individualIndices := synchronizer.partitionPreparedBatchItems(batch)
 	if len(batchIndices) <= 1 {
@@ -44,7 +44,7 @@ func (synchronizer *ProductionSynchronizer) partitionPreparedBatchItems(
 	for index, item := range batch {
 		prepared, ok := item.Prepared.(*preparedStandardFile)
 		if !ok || prepared == nil || prepared.UnchangedReady || prepared.Probed == nil ||
-			(prepared.ExistingFound && (!prepared.Existing.PathExact || prepared.Existing.NormalizedPath != sourcePathKey(item.File.RelativePath))) {
+			(prepared.ExistingFound && prepared.Existing.NormalizedPath != sourcePathKey(item.File.RelativePath)) {
 			individualIndices = append(individualIndices, index)
 			continue
 		}

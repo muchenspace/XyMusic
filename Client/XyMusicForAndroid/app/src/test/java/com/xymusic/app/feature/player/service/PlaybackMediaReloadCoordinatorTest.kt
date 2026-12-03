@@ -192,10 +192,10 @@ class PlaybackMediaReloadCoordinatorTest {
             .setMediaMetadata(
                 MediaMetadata
                     .Builder()
+                    .setDurationMs(TRACK_DURATION_MS)
                     .setExtras(
                         Bundle().apply {
                             putString(PlaybackMediaMetadata.EXTRA_TRACK_ID, TRACK_ID)
-                            putLong(PlaybackMediaMetadata.EXTRA_DURATION_MS, TRACK_DURATION_MS)
                         },
                     ).build(),
             ).build()

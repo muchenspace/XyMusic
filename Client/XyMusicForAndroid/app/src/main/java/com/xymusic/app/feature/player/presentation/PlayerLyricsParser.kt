@@ -136,6 +136,7 @@ private fun parseWordContent(lineContent: String): ParsedWordContent {
 
     val words =
         matches.mapIndexedNotNull { index, match ->
+            val startTimeMs = wordTimes[index] ?: return@mapIndexedNotNull null
             val segmentStart = match.range.last + 1
             val segmentEnd = matches.getOrNull(index + 1)?.range?.first ?: lineContent.length
             val text = lineContent.substring(segmentStart, segmentEnd)
@@ -143,7 +144,7 @@ private fun parseWordContent(lineContent: String): ParsedWordContent {
                 null
             } else {
                 PlayerLyricWordUi(
-                    timeMs = wordTimes[index]!!,
+                    timeMs = startTimeMs,
                     text = text,
                     endTimeMs = wordTimes.getOrNull(index + 1),
                 )

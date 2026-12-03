@@ -52,10 +52,9 @@ func (synchronizer *ProductionSynchronizer) findSource(
 	ctx context.Context,
 	rootID string,
 	pathKey string,
-	exact bool,
 ) (localSourceRecord, bool, error) {
 	if snapshot := sourceScanSnapshotFromContext(ctx); snapshot != nil {
-		source, found := snapshot.findSource(pathKey, exact)
+		source, found := snapshot.findSource(pathKey)
 		return source, found, nil
 	}
 	row := synchronizer.database.QueryRow(ctx, `
@@ -64,7 +63,7 @@ func (synchronizer *ProductionSynchronizer) findSource(
 		LEFT JOIN LATERAL (
 			SELECT track_id FROM local_music_source_tracks WHERE source_id = source.id ORDER BY track_id LIMIT 1
 		) track_link ON true
-		WHERE source.root_id = $1 AND source.normalized_source_path = $2 AND source.source_path_exact = $3`, rootID, pathKey, exact)
+		WHERE source.root_id = $1 AND source.normalized_source_path = $2`, rootID, pathKey)
 	source, err := scanLocalSourceWithTrack(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return localSourceRecord{}, false, nil
@@ -76,12 +75,7 @@ func (synchronizer *ProductionSynchronizer) findSource(
 }
 
 func (synchronizer *ProductionSynchronizer) findDiscoveredSource(ctx context.Context, rootID, relativePath string) (localSourceRecord, bool, error) {
-	source, found, err := synchronizer.findSource(ctx, rootID, sourcePathKey(relativePath), true)
-	if err != nil || found {
-		return source, found, err
-	}
-	source, found, err = synchronizer.findLegacySource(ctx, rootID, relativePath)
-	return source, found, preserveSourceRelocationFailure(ctx, source, relativePath, err)
+	return synchronizer.findSource(ctx, rootID, sourcePathKey(relativePath))
 }
 
 type preservedFailureKind uint8
@@ -128,92 +122,13 @@ func preserveSourceFailure(
 	if errors.As(err, &existingPreserved) {
 		return err
 	}
-	if source.ID == "" || (source.PathExact && source.SourcePath == relativePath) {
+	if source.ID == "" || source.SourcePath == relativePath {
 		return err
 	}
 	// Keep the existing record out of missing-file cleanup while reporting
 	// the failure on that same record.
-	sourceScanSnapshotFromContext(ctx).markSourceSeen(source.ID, false)
+	sourceScanSnapshotFromContext(ctx).markSourceSeen(source.ID)
 	return &preservedSourceFailureError{sourceID: source.ID, kind: kind, cause: err}
-}
-
-// A legacy row may still use the old normalized filename. Match it to a
-// unique physical name, or to a unique byte-for-byte match when the old key
-// was shared by several files.
-func (synchronizer *ProductionSynchronizer) findLegacySource(ctx context.Context, rootID, relativePath string) (localSourceRecord, bool, error) {
-	legacyKey := normalizePlatformPath(relativePath)
-	source, found, err := synchronizer.findSource(ctx, rootID, legacyKey, false)
-	if err != nil || !found {
-		return localSourceRecord{}, false, err
-	}
-	root, err := synchronizer.rootPath(ctx, rootID)
-	if err != nil {
-		return source, false, err
-	}
-	snapshot := sourceScanSnapshotFromContext(ctx)
-	var candidates []string
-	if snapshot != nil {
-		candidates, err = snapshot.legacyPathsFor(ctx, legacyKey)
-	} else {
-		paths, findErr := collectLegacyPaths(ctx, root, func(key string) bool { return key == legacyKey })
-		candidates, err = paths[legacyKey], findErr
-	}
-	if err != nil {
-		return source, false, fmt.Errorf("enumerate legacy source paths: %w", err)
-	}
-	matchedPath, err := matchLegacyPath(ctx, root, candidates, source.Checksum)
-	if err != nil {
-		return source, false, fmt.Errorf("verify legacy source path: %w", err)
-	}
-	if matchedPath == "" {
-		return source, false, errors.New("could not identify a unique file for the old normalized source path")
-	}
-	if matchedPath != relativePath {
-		return localSourceRecord{}, false, nil
-	}
-	return source, true, nil
-}
-
-func collectLegacyPaths(ctx context.Context, root string, keep func(string) bool) (map[string][]string, error) {
-	resolved, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, err
-	}
-	paths := make(map[string][]string)
-	_, err = discoverLibraryFilesStream(ctx, resolved, nil, nil, func(file DiscoveredFile) error {
-		key := normalizePlatformPath(file.RelativePath)
-		if keep(key) {
-			paths[key] = append(paths[key], file.RelativePath)
-		}
-		return nil
-	})
-	return paths, err
-}
-
-func matchLegacyPath(ctx context.Context, root string, candidates []string, checksum string) (string, error) {
-	if len(candidates) == 1 {
-		return candidates[0], nil
-	}
-	if checksum == "" {
-		return "", nil
-	}
-	var matched string
-	for _, candidate := range candidates {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		value, err := fileSHA256(filepath.Join(root, filepath.FromSlash(candidate)))
-		if err != nil {
-			return "", err
-		}
-		if value == checksum {
-			if matched != "" {
-				return "", nil
-			}
-			matched = candidate
-		}
-	}
-	return matched, nil
 }
 
 func (synchronizer *ProductionSynchronizer) findRenameCandidate(ctx context.Context, rootID, relativePath, checksum string, seenAt time.Time) (localSourceRecord, bool, error) {
@@ -221,28 +136,7 @@ func (synchronizer *ProductionSynchronizer) findRenameCandidate(ctx context.Cont
 	if err != nil || len(candidates) != 1 {
 		return localSourceRecord{}, false, err
 	}
-	candidate := candidates[0]
-	if !candidate.PathExact {
-		// Resolve any legacy spellings before reusing a source by checksum.
-		var names []string
-		if snapshot := sourceScanSnapshotFromContext(ctx); snapshot != nil {
-			names, err = snapshot.legacyPathsFor(ctx, candidate.NormalizedPath)
-		} else {
-			root, rootErr := synchronizer.rootPath(ctx, rootID)
-			if rootErr != nil {
-				return localSourceRecord{}, false, rootErr
-			}
-			paths, findErr := collectLegacyPaths(ctx, root, func(key string) bool { return key == candidate.NormalizedPath })
-			names, err = paths[candidate.NormalizedPath], findErr
-		}
-		if err != nil {
-			return localSourceRecord{}, false, preserveSourceRelocationFailure(ctx, candidate, relativePath, err)
-		}
-		if len(names) != 0 {
-			return localSourceRecord{}, false, nil
-		}
-	}
-	return candidate, true, nil
+	return candidates[0], true, nil
 }
 
 func (synchronizer *ProductionSynchronizer) findRenameCandidates(
@@ -301,9 +195,7 @@ func (synchronizer *ProductionSynchronizer) findRenameCandidates(
 	return missing, nil
 }
 
-// A matching checksum can identify a rename or a legacy path that was
-// normalized on insert. It cannot identify a rename if the old file still
-// exists. In particular, a second filename can hold an identical copy.
+// A matching checksum identifies a rename only when the old file no longer exists on disk.
 func sourcePathMissing(rootPath, sourcePath string) bool {
 	if rootPath == "" || sourcePath == "" {
 		return false
@@ -413,8 +305,7 @@ func (synchronizer *ProductionSynchronizer) recordPreservedSourceFailure(
 			rootID, failure.sourceID, message, seenAt, now).Scan(&resultingStatus)
 	} else {
 		err = transaction.QueryRow(ctx, `UPDATE local_music_sources
-			SET last_error=$3,last_seen_at=GREATEST(last_seen_at,$4),updated_at=$5,
-				status=CASE WHEN source_path_exact THEN status ELSE 'FAILED'::source_file_status END
+			SET last_error=$3,last_seen_at=GREATEST(last_seen_at,$4),updated_at=$5
 			WHERE root_id=$1 AND id=$2 RETURNING status::text`,
 			rootID, failure.sourceID, message, seenAt, now).Scan(&resultingStatus)
 	}
@@ -466,7 +357,7 @@ func (synchronizer *ProductionSynchronizer) markSourceFailed(
 	var previousSourceUpdatedAt *time.Time
 	if lookupErr := transaction.QueryRow(ctx, `
 		SELECT updated_at FROM local_music_sources
-		WHERE root_id IS NOT DISTINCT FROM $1 AND normalized_source_path = $2 AND source_path_exact`, rootID, normalizedPath).Scan(&previousSourceUpdatedAt); lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+		WHERE root_id IS NOT DISTINCT FROM $1 AND normalized_source_path = $2`, rootID, normalizedPath).Scan(&previousSourceUpdatedAt); lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
 		return fmt.Errorf("inspect failed local library source: %w", lookupErr)
 	}
 	var sourceID string
@@ -475,7 +366,7 @@ func (synchronizer *ProductionSynchronizer) markSourceFailed(
 			root_id, source_path, normalized_source_path, checksum_sha256, size_bytes,
 			modified_at, status, last_error, last_seen_at, updated_at
 		) VALUES ($1, $2, $3, '', 0, $4, 'FAILED', $5, $6, $4)
-		ON CONFLICT (root_id, normalized_source_path, source_path_exact) DO UPDATE SET
+		ON CONFLICT (root_id, normalized_source_path) DO UPDATE SET
 			status = 'FAILED', last_error = EXCLUDED.last_error,
 			last_seen_at = EXCLUDED.last_seen_at, updated_at = EXCLUDED.updated_at
 		RETURNING id::text`, rootID, sourcePath, normalizedPath, now, errorMessage, seenAt).Scan(&sourceID)

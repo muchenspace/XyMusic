@@ -39,7 +39,7 @@ func (synchronizer *ProductionSynchronizer) PrepareFile(
 	}
 	if unchanged && existing.Status == SourceFileReady && existing.TrackID != nil && !needsArtwork {
 		if snapshot := sourceScanSnapshotFromContext(ctx); snapshot != nil {
-			snapshot.markSourceSeen(existing.ID, false)
+			snapshot.markSourceSeen(existing.ID)
 		}
 		sidecars, needsLyricSync, err := synchronizer.prepareReusedLyrics(ctx, existing.ID, file.AudioPath)
 		if err != nil {
@@ -178,7 +178,7 @@ func (synchronizer *ProductionSynchronizer) ProcessPreparedFile(
 			return errors.New("local library reusable source is missing its source record")
 		}
 		if snapshot := sourceScanSnapshotFromContext(ctx); snapshot != nil && !value.NeedsSidecarSync {
-			snapshot.markSourceSeen(value.Existing.ID, !value.Existing.PathExact)
+			snapshot.markSourceSeen(value.Existing.ID)
 			return nil
 		}
 		err := synchronizer.syncUnchangedSidecars(ctx, value.Existing, value.Sidecars, value.NeedsSidecarSync, seenAt)
@@ -255,7 +255,7 @@ func (synchronizer *ProductionSynchronizer) finishPreparedFileError(
 		if lookupErr != nil {
 			err = errors.Join(err, lookupErr)
 		}
-		if !errors.As(err, &preserved) && source.ID != "" && (!source.PathExact || source.SourcePath != path) {
+		if !errors.As(err, &preserved) && source.ID != "" && source.SourcePath != path {
 			err = preserveSourceAnalysisFailure(ctx, source, path, err)
 		}
 	}

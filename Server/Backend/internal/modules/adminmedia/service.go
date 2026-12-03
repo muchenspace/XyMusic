@@ -175,6 +175,20 @@ func (s *Service) UploadDirect(
 			nil,
 		)
 	}
+	if !upload.ExpiresAt.IsZero() && !s.clock.Now().UTC().Before(upload.ExpiresAt) {
+		return apperror.Conflict(
+			apperror.CodeInvalidStateTransition,
+			"Upload has expired",
+			nil,
+		)
+	}
+	if contentLength >= 0 && contentLength != upload.ExpectedSize {
+		return apperror.Unprocessable(
+			apperror.CodeMediaUploadMismatch,
+			"Uploaded file size mismatch",
+			nil,
+		)
+	}
 
 	tempPath, err := s.localMedia.ResolveAssetPath(upload.StoragePath)
 	if err != nil {

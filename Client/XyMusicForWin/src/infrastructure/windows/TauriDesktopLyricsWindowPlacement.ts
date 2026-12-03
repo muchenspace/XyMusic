@@ -138,7 +138,9 @@ function toMonitorGeometry(monitor: {
 
 function browserStorage(): PlacementStorage | undefined {
   try {
-    return typeof localStorage === "undefined" ? undefined : localStorage;
+    return typeof localStorage !== "undefined" && typeof localStorage.getItem === "function"
+      ? localStorage
+      : undefined;
   } catch {
     return undefined;
   }

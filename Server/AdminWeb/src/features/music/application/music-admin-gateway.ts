@@ -14,7 +14,6 @@ import type {
   PermanentDeleteTracksJob,
   TrackListQuery,
   TrackMetadataRecord,
-  TrackMetadataUpdateTarget,
   TrackMutationTarget,
   TrackSummary,
   TrackTagPatch,
@@ -27,7 +26,7 @@ export interface UpdateTrackMetadataCommand {
 }
 
 export interface BatchUpdateTrackMetadataCommand {
-  items: TrackMetadataUpdateTarget[];
+  items: TrackMutationTarget[];
   patch: TrackTagPatch;
   reason?: string;
 }

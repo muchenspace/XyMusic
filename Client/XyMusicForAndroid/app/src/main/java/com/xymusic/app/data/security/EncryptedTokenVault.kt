@@ -1,5 +1,6 @@
 package com.xymusic.app.data.security
 
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import com.xymusic.app.core.security.AccessToken
 import com.xymusic.app.core.security.EncryptedPayload
 import com.xymusic.app.core.security.EncryptedTokenStorage
@@ -7,10 +8,16 @@ import com.xymusic.app.core.security.RefreshToken
 import com.xymusic.app.core.security.SessionTokens
 import com.xymusic.app.core.security.TokenCipher
 import com.xymusic.app.core.security.TokenVault
+import java.security.InvalidAlgorithmParameterException
+import java.security.InvalidKeyException
+import java.security.UnrecoverableKeyException
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 @Singleton
@@ -32,32 +39,55 @@ constructor(
         val encodedEnvelope =
             try {
                 storage.read()
+            } catch (failure: CancellationException) {
+                throw failure
             } catch (_: Exception) {
-                return discardUnreadableSession()
+                cachedTokens = null
+                loaded = false
+                return null
             }
         if (encodedEnvelope == null) {
             cachedTokens = null
             loaded = true
             return null
         }
-        cachedTokens =
-            try {
-                val envelope = json.decodeFromString<VaultEnvelopeDto>(encodedEnvelope)
-                require(envelope.schemaVersion == CURRENT_SCHEMA_VERSION)
-                val plaintext =
-                    cipher.decrypt(
-                        EncryptedPayload(
-                            initializationVector = decoder.decode(envelope.initializationVector),
-                            ciphertext = decoder.decode(envelope.ciphertext),
-                        ),
-                    )
-                json.decodeFromString<PersistedSessionDto>(plaintext.decodeToString()).toDomain()
-            } catch (_: Exception) {
+        return try {
+            val envelope = json.decodeFromString<VaultEnvelopeDto>(encodedEnvelope)
+            require(envelope.schemaVersion == CURRENT_SCHEMA_VERSION)
+            val plaintext =
+                cipher.decrypt(
+                    EncryptedPayload(
+                        initializationVector = decoder.decode(envelope.initializationVector),
+                        ciphertext = decoder.decode(envelope.ciphertext),
+                    ),
+                )
+            json.decodeFromString<PersistedSessionDto>(plaintext.decodeToString())
+                .toDomain()
+                .also { tokens ->
+                    cachedTokens = tokens
+                    loaded = true
+                }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            if (isPermanentCorruption(failure)) {
                 discardUnreadableSession()
+            } else {
+                // Fail closed on transient keystore/provider errors without wiping storage.
+                cachedTokens = null
+                loaded = false
+                null
             }
-        loaded = true
-        return cachedTokens
+        }
     }
+
+    private fun isPermanentCorruption(failure: Exception): Boolean = failure is SerializationException ||
+        failure is IllegalArgumentException ||
+        failure is KeyPermanentlyInvalidatedException ||
+        failure is AEADBadTagException ||
+        failure is UnrecoverableKeyException ||
+        failure is InvalidKeyException ||
+        failure is InvalidAlgorithmParameterException
 
     @Synchronized
     override fun write(tokens: SessionTokens) {

@@ -29,8 +29,8 @@ export class SourceAdminUseCases {
     return this.gateway.update(sourceId, { ...input, expectedVersion: expectedVersion! });
   }
 
-  delete(sourceId: string, expectedVersion: number, archiveCatalog = false): Promise<void> {
-    return this.gateway.delete(sourceId, expectedVersion, archiveCatalog);
+  delete(sourceId: string, expectedVersion: number): Promise<void> {
+    return this.gateway.delete(sourceId, expectedVersion);
   }
 
   browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing> {

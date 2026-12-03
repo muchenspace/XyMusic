@@ -110,7 +110,6 @@ type SourceRecord struct {
 	RootID         *string
 	RootName       *string
 	RelativePath   string
-	PathExact      bool
 	Status         string
 	LastError      *string
 	ChecksumSHA256 string
