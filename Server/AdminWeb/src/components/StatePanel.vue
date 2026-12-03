@@ -6,14 +6,15 @@ withDefaults(defineProps<{
   title?: string;
   detail?: string;
   compact?: boolean;
-}>(), { compact: false });
+  fill?: boolean;
+}>(), { compact: false, fill: false });
 defineEmits<{ retry: [] }>();
 </script>
 
 <template>
   <div
     class="motion-item flex flex-col items-center justify-center px-5 text-center"
-    :class="compact ? 'py-8' : 'min-h-64 py-14'"
+    :class="fill ? 'min-h-0 flex-1 py-8' : compact ? 'py-8' : 'min-h-64 py-14'"
     :role="state === 'error' ? 'alert' : 'status'"
     :aria-live="state === 'error' ? 'assertive' : 'polite'"
     aria-atomic="true"

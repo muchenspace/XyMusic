@@ -9,6 +9,7 @@ const props = withDefaults(defineProps<{
   gap?: number;
   overscan?: number;
   height?: string;
+  fill?: boolean;
   rowKey?: (item: T, index: number) => string | number;
   datasetKey?: string | number;
 }>(), {
@@ -17,6 +18,7 @@ const props = withDefaults(defineProps<{
   gap: 12,
   overscan: 6,
   height: "min(72vh, 760px)",
+  fill: false,
   rowKey: undefined,
   datasetKey: undefined,
 });
@@ -89,7 +91,8 @@ watch(columns, () => {
   <div
     ref="viewport"
     class="overflow-auto overscroll-contain"
-    :style="{ height, maxHeight: height, willChange: 'scroll-position' }"
+    :class="fill ? 'min-h-0 flex-1' : undefined"
+    :style="fill ? { willChange: 'scroll-position' } : { height, maxHeight: height, willChange: 'scroll-position' }"
     :aria-rowcount="items.length"
     @scroll="onScroll"
   >

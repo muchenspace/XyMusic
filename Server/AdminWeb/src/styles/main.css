@@ -152,7 +152,7 @@ details[open] > summary::after { content: "−"; }
 }
 
 @supports (content-visibility: auto) {
-  main .ui-card {
+  main .ui-card:not(.workspace-card) {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 240px;
   }

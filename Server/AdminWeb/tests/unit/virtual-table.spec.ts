@@ -62,4 +62,36 @@ describe("VirtualTable", () => {
     await wrapper.vm.$nextTick();
     expect(viewport.scrollTop).toBe(0);
   });
+
+  it("removes fixed height limits in fill mode and expands visible rows when container grows", async () => {
+    const items = Array.from({ length: 200 }, (_, id) => ({ id }));
+    const wrapper = mount(VirtualTable<{ id: number }>, {
+      props: {
+        items,
+        columns: 1,
+        rowHeight: 50,
+        overscan: 1,
+        fill: true,
+        rowKey: (item) => item.id,
+      },
+      slots: {
+        header: "<tr><th>Item</th></tr>",
+        default: ({ item }) => h("tr", { "data-row": item.id }, [h("td", item.id)]),
+      },
+    });
+
+    await wrapper.vm.$nextTick();
+
+    const viewport = wrapper.element as HTMLElement;
+    expect(viewport.style.height).toBe("");
+    expect(viewport.style.maxHeight).toBe("");
+    expect(viewport.className).toContain("flex-1");
+    expect(viewport.className).toContain("min-h-0");
+
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 900 });
+    await viewport.dispatchEvent(new Event("scroll"));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.findAll("tbody tr[data-row]").length).toBeGreaterThanOrEqual(18);
+  });
 });

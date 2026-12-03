@@ -69,4 +69,29 @@ describe("VirtualGrid", () => {
     await wrapper.vm.$nextTick();
     expect(viewport.scrollTop).toBe(0);
   });
+
+  it("removes fixed height limits in fill mode and relies on flex container sizing", async () => {
+    const items = Array.from({ length: 120 }, (_, id) => ({ id }));
+    const wrapper = mount(VirtualGrid<{ id: number }>, {
+      props: {
+        items,
+        itemHeight: 120,
+        minItemWidth: 200,
+        overscan: 1,
+        fill: true,
+        rowKey: (item) => item.id,
+      },
+      slots: {
+        default: ({ item }) => h("article", { "data-card": item.id }, String(item.id)),
+      },
+    });
+
+    await wrapper.vm.$nextTick();
+
+    const viewport = wrapper.element as HTMLElement;
+    expect(viewport.style.height).toBe("");
+    expect(viewport.style.maxHeight).toBe("");
+    expect(viewport.className).toContain("flex-1");
+    expect(viewport.className).toContain("min-h-0");
+  });
 });

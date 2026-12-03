@@ -18,6 +18,7 @@ declare module "vue-router" {
   interface RouteMeta {
     title?: string;
     requiresAuth?: boolean;
+    fillViewport?: boolean;
   }
 }
 
@@ -36,12 +37,12 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: "", redirect: "/dashboard" },
       { path: "dashboard", name: "dashboard", component: () => import("@/pages/dashboard/DashboardPage.vue"), meta: { title: "仪表盘", requiresAuth: true } },
-      { path: "users", name: "users", component: () => import("@/pages/users/UsersPage.vue"), meta: { title: "用户管理", requiresAuth: true } },
+      { path: "users", name: "users", component: () => import("@/pages/users/UsersPage.vue"), meta: { title: "用户管理", requiresAuth: true, fillViewport: true } },
       { path: "music", redirect: "/music/tracks" },
-      { path: "music/tracks", name: "tracks", component: () => import("@/pages/music/TracksPage.vue"), meta: { title: "曲目", requiresAuth: true } },
-      { path: "music/albums", name: "albums", component: () => import("@/pages/music/AlbumsPage.vue"), meta: { title: "专辑", requiresAuth: true } },
+      { path: "music/tracks", name: "tracks", component: () => import("@/pages/music/TracksPage.vue"), meta: { title: "曲目", requiresAuth: true, fillViewport: true } },
+      { path: "music/albums", name: "albums", component: () => import("@/pages/music/AlbumsPage.vue"), meta: { title: "专辑", requiresAuth: true, fillViewport: true } },
       { path: "music/albums/:id", name: "album-detail", component: () => import("@/pages/music/AlbumDetailPage.vue"), meta: { title: "专辑详情", requiresAuth: true } },
-      { path: "music/artists", name: "artists", component: () => import("@/pages/music/ArtistsPage.vue"), meta: { title: "艺术家", requiresAuth: true } },
+      { path: "music/artists", name: "artists", component: () => import("@/pages/music/ArtistsPage.vue"), meta: { title: "艺术家", requiresAuth: true, fillViewport: true } },
       { path: "sources", name: "sources", component: () => import("@/pages/sources/SourcesPage.vue"), meta: { title: "音源与扫描", requiresAuth: true } },
       { path: "jobs", name: "jobs", component: () => import("@/pages/jobs/JobsPage.vue"), meta: { title: "后台任务", requiresAuth: true } },
       { path: "settings", name: "settings", component: () => import("@/pages/settings/SettingsPage.vue"), meta: { title: "系统设置", requiresAuth: true } },

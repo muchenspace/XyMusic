@@ -13,6 +13,7 @@ import ArtistArtworkScrapeDialog from "@/components/ArtistArtworkScrapeDialog.vu
 import ArtworkUploadField from "@/components/ArtworkUploadField.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import BatchArtistArtworkScrapeDialog from "@/components/BatchArtistArtworkScrapeDialog.vue";
+import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import type { ArtistSummary, MusicPage } from "@/features/music/domain/models";
@@ -175,39 +176,46 @@ watch(editorOpen, (value) => {
 </script>
 
 <template>
-  <div class="space-y-6 page-enter">
-    <PageHeader title="艺术家" description="维护艺术家名称、简介与头像，查看关联专辑和曲目数量。">
-      <template #eyebrow>音乐资料库</template>
-      <template #actions>
-        <AppButton :loading="query.isFetching.value" @click="query.refetch()">
-          <template #icon><RefreshCw :size="16" /></template>
-          刷新
-        </AppButton>
-      </template>
-    </PageHeader>
+  <CollectionWorkspace
+    :busy="query.isFetching.value"
+    :refreshing="query.isFetching.value && !query.isPending.value"
+  >
+    <template #header>
+      <PageHeader title="艺术家" description="维护艺术家名称、简介与头像，查看关联专辑和曲目数量。">
+        <template #eyebrow>音乐资料库</template>
+        <template #actions>
+          <AppButton :loading="query.isFetching.value" @click="query.refetch()">
+            <template #icon><RefreshCw :size="16" /></template>
+            刷新
+          </AppButton>
+        </template>
+      </PageHeader>
+    </template>
 
-    <nav class="flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1 sm:w-max">
-      <RouterLink class="rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/tracks">曲目</RouterLink>
-      <RouterLink class="rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/albums">专辑</RouterLink>
-      <RouterLink class="rounded-lg bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)] shadow-sm" to="/music/artists">艺术家</RouterLink>
-    </nav>
+    <template #toolbar>
+      <nav class="flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1 sm:w-max">
+        <RouterLink class="rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/tracks">曲目</RouterLink>
+        <RouterLink class="rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/albums">专辑</RouterLink>
+        <RouterLink class="rounded-lg bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)] shadow-sm" to="/music/artists">艺术家</RouterLink>
+      </nav>
 
-    <Transition name="content-swap">
-      <div v-if="selectedIds.size" class="sticky top-[84px] z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-violet-500/25 bg-[var(--surface-solid)] p-3 shadow-xl">
-        <span class="grid h-9 w-9 place-items-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span>
-        <p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 位艺术家</p>
-        <AppButton variant="ghost" :disabled="batchScrapeOpen" @click="clearSelection">
-          <template #icon><X :size="15" /></template>
-          取消
-        </AppButton>
-        <AppButton variant="primary" :disabled="batchScrapeOpen" @click="openBatchScrape">
-          <template #icon><Sparkles :size="15" /></template>
-          批量刮削头像
-        </AppButton>
-      </div>
-    </Transition>
+      <Transition name="content-swap">
+        <div v-if="selectedIds.size" class="flex flex-wrap items-center gap-3 rounded-2xl border border-violet-500/25 bg-[var(--surface-solid)] p-3">
+          <span class="grid h-9 w-9 place-items-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span>
+          <p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 位艺术家</p>
+          <AppButton variant="ghost" :disabled="batchScrapeOpen" @click="clearSelection">
+            <template #icon><X :size="15" /></template>
+            取消
+          </AppButton>
+          <AppButton variant="primary" :disabled="batchScrapeOpen" @click="openBatchScrape">
+            <template #icon><Sparkles :size="15" /></template>
+            批量刮削头像
+          </AppButton>
+        </div>
+      </Transition>
+    </template>
 
-    <section class="ui-card overflow-hidden" :class="{ 'data-refreshing': query.isFetching.value && !query.isPending.value }" :aria-busy="query.isFetching.value">
+    <template #filters>
       <div class="flex items-center gap-3 border-b border-[var(--border)] p-4">
         <label class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]" title="选择当前页">
           <input
@@ -224,20 +232,23 @@ watch(editorOpen, (value) => {
           <input v-model="search" class="ui-input !pl-10" type="search" placeholder="搜索艺术家名称或简介" @input="resetPaging()" />
         </div>
       </div>
-      <StatePanel v-if="query.isPending.value" state="loading" />
-      <StatePanel v-else-if="query.isError.value" state="error" @retry="query.refetch()" />
-      <StatePanel v-else-if="!query.data.value?.items.length" state="empty" title="没有符合条件的艺术家" />
-      <template v-else>
-        <VirtualGrid
-          :items="query.data.value.items"
-          :item-height="120"
-          :min-item-width="280"
-          :gap="1"
-          :overscan="6"
-          :row-key="artistKey"
-        >
-          <template #default="{ item: artist }">
-            <article
+    </template>
+
+    <StatePanel v-if="query.isPending.value" state="loading" fill />
+    <StatePanel v-else-if="query.isError.value" state="error" fill @retry="query.refetch()" />
+    <StatePanel v-else-if="!query.data.value?.items.length" state="empty" fill title="没有符合条件的艺术家" />
+    <template v-else>
+      <VirtualGrid
+        :items="query.data.value.items"
+        :item-height="120"
+        :min-item-width="280"
+        :gap="1"
+        :overscan="6"
+        fill
+        :row-key="artistKey"
+      >
+        <template #default="{ item: artist }">
+          <article
             class="group media-tile relative flex h-full items-center gap-4 bg-[var(--surface-solid)] p-4 hover:bg-[var(--surface-muted)]"
           >
             <label
@@ -267,43 +278,44 @@ watch(editorOpen, (value) => {
               <Pencil :size="15" />
             </button>
           </article>
-          </template>
-        </VirtualGrid>
-        <AppPagination :page="page" :page-size="pageSize" :total="query.data.value.total" :total-pages="query.data.value.totalPages" @change="changePage" @page-size-change="changePageSize" />
-      </template>
-    </section>
+        </template>
+      </VirtualGrid>
+      <AppPagination :page="page" :page-size="pageSize" :total="query.data.value.total" :total-pages="query.data.value.totalPages" @change="changePage" @page-size-change="changePageSize" />
+    </template>
 
-    <BaseDialog v-model="editorOpen" title="编辑艺术家" :description="selected ? `更新于 ${formatDate(selected.updatedAt)}` : ''" width="lg">
-      <div v-if="selected" class="grid gap-6 sm:grid-cols-[120px_1fr]">
-        <ArtworkUploadField
-          :target-id="selected.id"
-          purpose="ARTIST_ARTWORK"
-          :image-url="selected.artwork?.url"
-          :alt="`${selected.name} 头像`"
-          shape="circle"
-          noun="头像"
-          @completed="artworkUploaded"
-        >
-          <Mic2 :size="34" />
-        </ArtworkUploadField>
-        <div class="space-y-5">
-          <div><label class="ui-label">艺术家名称</label><input v-model="form.name" class="ui-input" /></div>
-          <div><label class="ui-label">艺术家简介</label><textarea v-model="form.description" class="ui-textarea min-h-40" /></div>
+    <template #dialogs>
+      <BaseDialog v-model="editorOpen" title="编辑艺术家" :description="selected ? `更新于 ${formatDate(selected.updatedAt)}` : ''" width="lg">
+        <div v-if="selected" class="grid gap-6 sm:grid-cols-[120px_1fr]">
+          <ArtworkUploadField
+            :target-id="selected.id"
+            purpose="ARTIST_ARTWORK"
+            :image-url="selected.artwork?.url"
+            :alt="`${selected.name} 头像`"
+            shape="circle"
+            noun="头像"
+            @completed="artworkUploaded"
+          >
+            <Mic2 :size="34" />
+          </ArtworkUploadField>
+          <div class="space-y-5">
+            <div><label class="ui-label">艺术家名称</label><input v-model="form.name" class="ui-input" /></div>
+            <div><label class="ui-label">艺术家简介</label><textarea v-model="form.description" class="ui-textarea min-h-40" /></div>
+          </div>
         </div>
-      </div>
-      <p v-if="actionError" class="mt-5 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p>
-      <template #footer>
-        <AppButton :disabled="saveMutation.isPending.value" @click="openArtworkScrape">
-          <template #icon><Sparkles :size="15" /></template>
-          在线刮削头像
-        </AppButton>
-        <span class="flex-1" />
-        <AppButton @click="editorOpen = false">取消</AppButton>
-        <AppButton variant="primary" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存艺术家</AppButton>
-      </template>
-    </BaseDialog>
+        <p v-if="actionError" class="mt-5 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p>
+        <template #footer>
+          <AppButton :disabled="saveMutation.isPending.value" @click="openArtworkScrape">
+            <template #icon><Sparkles :size="15" /></template>
+            在线刮削头像
+          </AppButton>
+          <span class="flex-1" />
+          <AppButton @click="editorOpen = false">取消</AppButton>
+          <AppButton variant="primary" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存艺术家</AppButton>
+        </template>
+      </BaseDialog>
 
-    <ArtistArtworkScrapeDialog v-model="scrapeOpen" :artist="selected" @applied="artworkScraped" />
-    <BatchArtistArtworkScrapeDialog v-model="batchScrapeOpen" :artists="[...selectedArtists.values()]" @completed="batchScrapingCompleted" />
-  </div>
+      <ArtistArtworkScrapeDialog v-model="scrapeOpen" :artist="selected" @applied="artworkScraped" />
+      <BatchArtistArtworkScrapeDialog v-model="batchScrapeOpen" :artists="[...selectedArtists.values()]" @completed="batchScrapingCompleted" />
+    </template>
+  </CollectionWorkspace>
 </template>
