@@ -72,38 +72,79 @@ class PlaybackCacheTest {
     }
 
     @Test
-    fun loweringCacheLimitImmediatelyEvictsLeastRecentlyUsedUnpinnedSpan() {
+    fun loweringCacheLimitImmediatelyEvictsLeastRecentlyUsedWholeTrack() {
         val evictor = AdjustableLeastRecentlyUsedCacheEvictor()
         val cache = RecordingCache(evictor)
-        cache.add(cachedSpan(key = "old", length = 60, lastTouchTimestamp = 1))
-        cache.add(cachedSpan(key = "new", length = 60, lastTouchTimestamp = 2))
+        cache.add(cachedSpan(key = "old", position = 0, length = 60, lastTouchTimestamp = 1))
+        cache.add(cachedSpan(key = "new", position = 0, length = 60, lastTouchTimestamp = 2))
 
         evictor.updatePolicy(maxBytes = 200, persistentPins = emptySet())
         evictor.onCacheCreated(cache.delegate)
         assertThat(cache.removedKeys).isEmpty()
 
         evictor.updatePolicy(maxBytes = 100, persistentPins = emptySet())
-        evictor.onCacheCreated(cache.delegate)
+        evictor.evictIfNeeded(cache.delegate)
 
         assertThat(cache.removedKeys).containsExactly("old")
         assertThat(cache.activeKeys).containsExactly("new")
     }
 
     @Test
-    fun cacheLimitUpdateKeepsDownloadedMediaPinnedAndEvictsAnotherSpan() {
+    fun offlineDownloadedTracksDoNotConsumeStreamingCacheBudget() {
         val evictor = AdjustableLeastRecentlyUsedCacheEvictor()
         val cache = RecordingCache(evictor)
-        cache.add(cachedSpan(key = "downloaded", length = 80, lastTouchTimestamp = 1))
-        cache.add(cachedSpan(key = "streamed", length = 40, lastTouchTimestamp = 2))
+        cache.add(cachedSpan(key = "downloaded-1", position = 0, length = 200, lastTouchTimestamp = 1))
+        cache.add(cachedSpan(key = "downloaded-2", position = 0, length = 200, lastTouchTimestamp = 2))
+        cache.add(cachedSpan(key = "streamed", position = 0, length = 80, lastTouchTimestamp = 3))
 
         evictor.updatePolicy(
-            maxBytes = 80,
-            persistentPins = setOf("downloaded"),
+            maxBytes = 100,
+            persistentPins = setOf("downloaded-1", "downloaded-2"),
         )
         evictor.onCacheCreated(cache.delegate)
 
-        assertThat(cache.removedKeys).containsExactly("streamed")
-        assertThat(cache.activeKeys).containsExactly("downloaded")
+        assertThat(cache.removedKeys).isEmpty()
+        assertThat(cache.activeKeys).containsExactly("downloaded-1", "downloaded-2", "streamed")
+
+        evictor.pin("downloading-now")
+        evictor.onStartFile(cache.delegate, "downloading-now", 0, 150)
+
+        assertThat(cache.removedKeys).isEmpty()
+        assertThat(cache.activeKeys).containsExactly("downloaded-1", "downloaded-2", "streamed")
+    }
+
+    @Test
+    fun multiSpanEvictionRemovesWholeOldestTrackAndPreservesNewerTrackOpeningFragment() {
+        val evictor = AdjustableLeastRecentlyUsedCacheEvictor()
+        val cache = RecordingCache(evictor)
+        // Track A's opening fragment (ts=10) is older than Track B's (ts=15),
+        // but Track A was finished more recently (ts=30 > ts=25), so Track B must be evicted whole.
+        cache.add(cachedSpan(key = "track-a", position = 0, length = 40, lastTouchTimestamp = 10))
+        cache.add(cachedSpan(key = "track-a", position = 40, length = 40, lastTouchTimestamp = 30))
+        cache.add(cachedSpan(key = "track-b", position = 0, length = 40, lastTouchTimestamp = 15))
+        cache.add(cachedSpan(key = "track-b", position = 40, length = 40, lastTouchTimestamp = 25))
+
+        evictor.updatePolicy(maxBytes = 100, persistentPins = emptySet())
+        evictor.onCacheCreated(cache.delegate)
+
+        assertThat(cache.activeKeys).containsExactly("track-a")
+        assertThat(cache.activeSpanPositions("track-a")).containsExactly(0L, 40L)
+        assertThat(cache.removedKeys).containsExactly("track-b", "track-b")
+    }
+
+    @Test
+    fun activePlaybackPinProtectsPlayingTrackWhileStillCountingTowardBudget() {
+        val evictor = AdjustableLeastRecentlyUsedCacheEvictor()
+        val cache = RecordingCache(evictor)
+        cache.add(cachedSpan(key = "playing", position = 0, length = 60, lastTouchTimestamp = 1))
+        cache.add(cachedSpan(key = "idle", position = 0, length = 60, lastTouchTimestamp = 2))
+
+        evictor.pinActivePlayback("playing", touchedAtMs = 1)
+        evictor.updatePolicy(maxBytes = 100, persistentPins = emptySet())
+        evictor.onCacheCreated(cache.delegate)
+
+        assertThat(cache.removedKeys).containsExactly("idle")
+        assertThat(cache.activeKeys).containsExactly("playing")
     }
 
     private object EmptySettingsRepository : AppSettingsRepository {
@@ -146,6 +187,8 @@ class PlaybackCacheTest {
         val activeKeys: Set<String>
             get() = spans.mapTo(linkedSetOf(), CacheSpan::key)
 
+        fun activeSpanPositions(key: String): List<Long> = spans.filter { it.key == key }.map(CacheSpan::position)
+
         val delegate: Cache =
             Proxy.newProxyInstance(
                 Cache::class.java.classLoader,
@@ -181,8 +224,8 @@ class PlaybackCacheTest {
     }
 
     private companion object {
-        fun cachedSpan(key: String, length: Long, lastTouchTimestamp: Long): CacheSpan =
-            CacheSpan(key, 0, length, lastTouchTimestamp, File("$key.cache"))
+        fun cachedSpan(key: String, position: Long, length: Long, lastTouchTimestamp: Long): CacheSpan =
+            CacheSpan(key, position, length, lastTouchTimestamp, File("$key.$position.cache"))
 
         fun defaultValue(type: Class<*>): Any? = when (type) {
             java.lang.Boolean.TYPE -> false

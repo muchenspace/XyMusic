@@ -65,7 +65,7 @@ constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : OfflineMediaDownloader {
     override suspend fun download(grant: PlaybackGrant): Long? = runInterruptible(ioDispatcher) {
-        val cacheKey = "track:${grant.trackId}"
+        val cacheKey = PlaybackCacheKeys.forTrack(grant.trackId)
         val builder = DataSpec.Builder()
             .setUri(grant.streamUrl)
             .setKey(cacheKey)
@@ -227,7 +227,7 @@ constructor(
         downloadIdentity: ActiveSessionIdentity,
         ownerUserId: String,
     ): OfflineTrackResult {
-        val cacheKey = "track:${prepared.grant.trackId}"
+        val cacheKey = PlaybackCacheKeys.forTrack(prepared.grant.trackId)
         val claim = offlineMediaStore.createDownloadClaim(cacheKey)
         val operationJob = currentCoroutineContext()[Job]
         return try {

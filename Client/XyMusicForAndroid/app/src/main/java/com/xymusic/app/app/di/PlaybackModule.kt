@@ -7,16 +7,14 @@ import com.xymusic.app.app.integration.CatalogLyricsSource
 import com.xymusic.app.app.integration.LibraryPlaybackEventSink
 import com.xymusic.app.core.database.OfflineAccountDataCleaner
 import com.xymusic.app.core.network.MediaHttpClient
-import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.SessionIdentityProvider
-import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.feature.player.adapter.media3.PlaybackDataSourceFactory
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaSourceFactory
 import com.xymusic.app.feature.player.data.controller.Media3PlayerRepository
 import com.xymusic.app.feature.player.data.local.DataStorePlaybackModeStore
 import com.xymusic.app.feature.player.data.local.RoomPlaybackQueueStore
+import com.xymusic.app.feature.player.data.media.ActivePlaybackCachePort
 import com.xymusic.app.feature.player.data.media.CacheOfflineMediaDownloader
-import com.xymusic.app.feature.player.data.media.GrantResolvingMediaSourceFactory
 import com.xymusic.app.feature.player.data.media.InMemoryPlaybackGrantStore
 import com.xymusic.app.feature.player.data.media.Media3OfflineTrackRepository
 import com.xymusic.app.feature.player.data.media.OfflineMediaCache
@@ -24,9 +22,9 @@ import com.xymusic.app.feature.player.data.media.OfflineMediaDownloader
 import com.xymusic.app.feature.player.data.media.OfflineMediaStore
 import com.xymusic.app.feature.player.data.media.OfflineMediaStorePort
 import com.xymusic.app.feature.player.data.media.PlaybackCache
-import com.xymusic.app.feature.player.data.media.PlaybackGrantRegistry
 import com.xymusic.app.feature.player.data.media.PlaybackGrantStore
 import com.xymusic.app.feature.player.data.media.PlaybackNetworkPolicy
+import com.xymusic.app.feature.player.data.media.TrackMediaSourceFactory
 import com.xymusic.app.feature.player.data.media.playbackDataSourceFactory
 import com.xymusic.app.feature.player.data.remote.HttpPlaybackGrantRepository
 import com.xymusic.app.feature.player.domain.LyricsSource
@@ -88,6 +86,11 @@ abstract class PlaybackBindingModule {
     @Binds
     @Singleton
     @UnstableApi
+    abstract fun bindActivePlaybackCachePort(implementation: PlaybackCache): ActivePlaybackCachePort
+
+    @Binds
+    @Singleton
+    @UnstableApi
     abstract fun bindOfflineMediaStore(implementation: OfflineMediaStore): OfflineMediaStorePort
 
     @Binds
@@ -110,16 +113,16 @@ object PlaybackProviderModule {
     @UnstableApi
     fun providePlaybackDataSourceFactory(
         @MediaHttpClient mediaHttpClient: OkHttpClient,
-        offlineMediaCache: OfflineMediaCache,
-        grantRegistry: PlaybackGrantRegistry,
+        activePlaybackCache: ActivePlaybackCachePort,
+        grantRepository: PlaybackGrantRepository,
         networkPolicy: PlaybackNetworkPolicy,
         sessionIdentityProvider: SessionIdentityProvider,
     ): DataSource.Factory = playbackDataSourceFactory(
-        mediaHttpClient,
-        offlineMediaCache,
-        grantRegistry,
-        networkPolicy,
-        sessionIdentityProvider,
+        mediaHttpClient = mediaHttpClient,
+        activePlaybackCache = activePlaybackCache,
+        grantRepository = grantRepository,
+        networkPolicy = networkPolicy,
+        sessionIdentityProvider = sessionIdentityProvider,
     )
 
     @Provides
@@ -128,19 +131,5 @@ object PlaybackProviderModule {
     @UnstableApi
     fun providePlaybackMediaSourceFactory(
         @PlaybackDataSourceFactory dataSourceFactory: DataSource.Factory,
-        grantRepository: PlaybackGrantRepository,
-        grantRegistry: PlaybackGrantRegistry,
-        offlineMediaStore: OfflineMediaStorePort,
-        sessionProvider: AppSessionProvider,
-        sessionIdentityProvider: SessionIdentityProvider,
-        sessionMutationCoordinator: SessionMutationCoordinator,
-    ): MediaSource.Factory = GrantResolvingMediaSourceFactory(
-        dataSourceFactory = dataSourceFactory,
-        grantRepository = grantRepository,
-        grantRegistry = grantRegistry,
-        offlineMediaStore = offlineMediaStore,
-        sessionProvider = sessionProvider,
-        sessionIdentityProvider = sessionIdentityProvider,
-        sessionMutationCoordinator = sessionMutationCoordinator,
-    )
+    ): MediaSource.Factory = TrackMediaSourceFactory(dataSourceFactory)
 }

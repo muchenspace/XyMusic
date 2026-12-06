@@ -6,7 +6,6 @@ import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.data.network.ProblemResponseParser
 import com.xymusic.app.domain.server.ServerConfigRepository
 import com.xymusic.app.feature.player.data.media.PlaybackGrantKey
-import com.xymusic.app.feature.player.data.media.PlaybackGrantRegistry
 import com.xymusic.app.feature.player.data.media.PlaybackGrantStore
 import com.xymusic.app.feature.player.domain.PlaybackGrant
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
@@ -31,7 +30,6 @@ constructor(
     private val serverConfigRepository: ServerConfigRepository,
     private val sessionIdentityProvider: SessionIdentityProvider,
     private val clock: ServerSynchronizedClock,
-    private val grantRegistry: PlaybackGrantRegistry,
 ) : PlaybackGrantRepository {
     private val grantMutexes = Array(GRANT_MUTEX_COUNT) { Mutex() }
     private val storeLock = Any()
@@ -167,24 +165,19 @@ constructor(
             storeIdentity = null
             store.clear()
         }
-        grantRegistry.clear()
     }
 
-    private fun prepareStoreFor(identity: ActiveSessionIdentity): Boolean {
-        var clearRegistry = false
-        val prepared = synchronized(storeLock) {
-            if (!isCurrentIdentity(identity)) return false
-            if (storeIdentity == identity) return true
+    private fun prepareStoreFor(identity: ActiveSessionIdentity): Boolean = synchronized(storeLock) {
+        if (!isCurrentIdentity(identity)) {
+            false
+        } else if (storeIdentity == identity) {
+            true
+        } else {
             storeGeneration += 1
             storeIdentity = identity
             store.clear()
-            clearRegistry = true
             true
         }
-        if (clearRegistry) {
-            grantRegistry.clear()
-        }
-        return prepared
     }
 
     private fun cachedGrantForRequest(

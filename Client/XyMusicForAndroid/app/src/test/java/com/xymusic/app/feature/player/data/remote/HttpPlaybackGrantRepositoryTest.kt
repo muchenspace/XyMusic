@@ -9,7 +9,6 @@ import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.data.network.ProblemResponseParser
 import com.xymusic.app.feature.player.data.media.InMemoryPlaybackGrantStore
 import com.xymusic.app.feature.player.data.media.PlaybackGrantKey
-import com.xymusic.app.feature.player.data.media.PlaybackGrantRegistry
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.support.InMemoryServerConfigRepository
 import java.time.Clock
@@ -219,7 +218,6 @@ class HttpPlaybackGrantRepositoryTest {
             ServerSynchronizedClock(
                 Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
             ),
-        grantRegistry: PlaybackGrantRegistry = PlaybackGrantRegistry(),
     ) = HttpPlaybackGrantRepository(
         api = api,
         store = store,
@@ -230,7 +228,6 @@ class HttpPlaybackGrantRepositoryTest {
         ),
         sessionIdentityProvider = sessionIdentityProvider,
         clock = clock,
-        grantRegistry = grantRegistry,
     )
 
     private fun grantStripe(trackId: String): Int {
