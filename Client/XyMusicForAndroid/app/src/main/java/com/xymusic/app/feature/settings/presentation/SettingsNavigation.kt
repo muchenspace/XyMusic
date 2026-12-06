@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,11 +35,6 @@ internal enum class SettingsPage(@StringRes val titleRes: Int, @StringRes val su
         titleRes = R.string.settings_server,
         summaryRes = R.string.settings_server_summary,
         icon = Icons.Outlined.Wifi,
-    ),
-    Appearance(
-        titleRes = R.string.settings_appearance,
-        summaryRes = R.string.settings_appearance_summary,
-        icon = Icons.Outlined.Palette,
     ),
     Playback(
         titleRes = R.string.settings_playback,

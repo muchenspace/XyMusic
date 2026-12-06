@@ -14,6 +14,7 @@ import com.xymusic.app.domain.server.ServerProtocol
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.support.InMemoryServerConfigRepository
 import com.xymusic.app.support.MainDispatcherRule
 import dagger.Lazy
@@ -177,7 +178,46 @@ class AppViewModelTest {
     }
 
     @Test
-    fun dynamicColorFailureShowsFailureEffectAndDoesNotPersistSuccess() = runTest {
+    fun toggleThemeSwitchesBetweenLightAndDarkWithoutMessage() = runTest {
+        val settings = InMemorySettingsRepository()
+        val repository = InMemoryServerConfigRepository(null)
+        val viewModel = AppViewModel(
+            sessionProvider = Lazy {
+                object : AppSessionProvider {
+                    override val sessionState = MutableStateFlow<AppSessionState>(AppSessionState.SignedOut)
+                    override suspend fun restoreSession() = Unit
+                }
+            },
+            appSettingsUseCases = Lazy { AppSettingsUseCases(settings) },
+            serverConfigUseCases = Lazy { ServerConfigUseCases(repository) },
+            serverSwitchCoordinator = Lazy {
+                ServerSwitchCoordinator(
+                    serverConfigRepository = repository,
+                    serverRuntimeCoordinator = ServerRuntimeCoordinator(),
+                    sessionMutationCoordinator = SessionMutationCoordinator(),
+                    serverCacheCleaner = Lazy { ServerDataCleaner {} },
+                    ioDispatcher = Dispatchers.Unconfined,
+                )
+            },
+            defaultDispatcher = Dispatchers.Unconfined,
+        )
+
+        viewModel.effects.test {
+            viewModel.toggleTheme()
+            advanceUntilIdle()
+            assertThat(settings.state.value.theme).isEqualTo(ThemePreference.DARK)
+            assertThat(viewModel.uiState.value.themePreference).isEqualTo(ThemePreference.DARK)
+
+            viewModel.toggleTheme()
+            advanceUntilIdle()
+            assertThat(settings.state.value.theme).isEqualTo(ThemePreference.LIGHT)
+            assertThat(viewModel.uiState.value.themePreference).isEqualTo(ThemePreference.LIGHT)
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun toggleThemeFailureShowsFailureEffectAndDoesNotPersistSuccess() = runTest {
         val settings = FailingSettingsRepository()
         val repository = InMemoryServerConfigRepository(null)
         val viewModel = AppViewModel(
@@ -195,17 +235,33 @@ class AppViewModelTest {
                     serverRuntimeCoordinator = ServerRuntimeCoordinator(),
                     sessionMutationCoordinator = SessionMutationCoordinator(),
                     serverCacheCleaner = Lazy { ServerDataCleaner {} },
-                    ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+                    ioDispatcher = Dispatchers.Unconfined,
                 )
             },
             defaultDispatcher = Dispatchers.Unconfined,
         )
 
         viewModel.effects.test {
-            viewModel.setDynamicColorEnabled(true)
+            viewModel.toggleTheme()
             advanceUntilIdle()
             assertThat(awaitItem()).isEqualTo(AppUiEffect.ShowMessage(R.string.settings_save_failed))
-            assertThat(settings.state.value.dynamicColorEnabled).isFalse()
+            assertThat(settings.state.value.theme).isEqualTo(ThemePreference.LIGHT)
+        }
+    }
+
+    private class InMemorySettingsRepository(initial: AppSettings = AppSettings()) : AppSettingsRepository {
+        val state = MutableStateFlow(initial)
+        override val settings = state
+        override suspend fun update(settings: AppSettings) {
+            state.value = settings
+        }
+
+        override suspend fun mutate(transform: (AppSettings) -> AppSettings) {
+            state.value = transform(state.value)
+        }
+
+        override suspend fun reset() {
+            state.value = AppSettings()
         }
     }
 

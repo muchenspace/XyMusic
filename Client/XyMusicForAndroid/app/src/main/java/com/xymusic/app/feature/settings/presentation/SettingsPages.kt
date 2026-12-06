@@ -1,6 +1,5 @@
 package com.xymusic.app.feature.settings.presentation
 
-import android.os.Build
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,7 +8,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -19,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.domain.settings.MobileDataPolicy
-import com.xymusic.app.domain.settings.ThemePreference
 
 internal data class SettingsActions(
     val onEditProfile: () -> Unit,
@@ -35,8 +32,6 @@ internal data class SettingsActions(
 internal fun SettingsPageContent(
     page: SettingsPage,
     uiState: SettingsUiState,
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
     serverEndpoint: ServerEndpoint,
     viewModel: SettingsViewModel,
     actions: SettingsActions,
@@ -50,17 +45,6 @@ internal fun SettingsPageContent(
 
         SettingsPage.Server ->
             ServerSettingsPage(serverEndpoint, uiState, actions, modifier, showHeading, compact)
-
-        SettingsPage.Appearance ->
-            AppearanceSettingsPage(
-                uiState = uiState,
-                dynamicColorEnabled = dynamicColorEnabled,
-                onDynamicColorChanged = onDynamicColorChanged,
-                viewModel = viewModel,
-                modifier = modifier,
-                showHeading = showHeading,
-                compact = compact,
-            )
 
         SettingsPage.Playback ->
             PlaybackSettingsPage(uiState, viewModel, modifier, showHeading, compact)
@@ -125,52 +109,6 @@ private fun ServerSettingsPage(
                 summary = summaryText,
                 position = SettingsRowPosition.Last,
                 onClick = actions.onEditDns,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AppearanceSettingsPage(
-    uiState: SettingsUiState,
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
-    viewModel: SettingsViewModel,
-    modifier: Modifier,
-    showHeading: Boolean,
-    compact: Boolean,
-) {
-    SettingsPageList(SettingsPage.Appearance, modifier, showHeading, compact) {
-        item(key = "theme") {
-            OptionRow(
-                icon = Icons.Outlined.Palette,
-                title = stringResource(R.string.settings_theme),
-                selected = uiState.settings.theme,
-                options = ThemePreference.entries,
-                optionLabel = { stringResource(it.labelRes()) },
-                onSelected = viewModel::setTheme,
-                position = SettingsRowPosition.First,
-            )
-        }
-        item(key = "dynamic-color") {
-            val dynamicColorAvailable =
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    uiState.settings.theme.supportsDynamicColor
-            SettingsToggleItem(
-                icon = Icons.Outlined.Palette,
-                title = stringResource(R.string.settings_dynamic_color),
-                summary =
-                stringResource(
-                    if (uiState.settings.theme.supportsDynamicColor) {
-                        R.string.settings_dynamic_color_summary
-                    } else {
-                        R.string.settings_dynamic_color_fixed_theme_summary
-                    },
-                ),
-                checked = dynamicColorEnabled,
-                enabled = dynamicColorAvailable,
-                onCheckedChange = onDynamicColorChanged,
-                position = SettingsRowPosition.Last,
             )
         }
     }

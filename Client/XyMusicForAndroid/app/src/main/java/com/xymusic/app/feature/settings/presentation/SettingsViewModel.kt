@@ -9,7 +9,6 @@ import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
-import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
 import com.xymusic.app.feature.settings.domain.AvatarImageNormalizer
@@ -141,8 +140,6 @@ constructor(
             mutableEffects.emit(SettingsUiEffect.ShowMessage(messageRes))
         }
     }
-
-    fun setTheme(theme: ThemePreference) = updateSettings { copy(theme = theme) }
 
     fun setWifiOnly(wifiOnly: Boolean) = updateSettings {
         copy(

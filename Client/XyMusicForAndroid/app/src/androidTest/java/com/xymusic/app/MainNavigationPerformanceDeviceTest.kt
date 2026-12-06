@@ -553,7 +553,6 @@ class MainNavigationPerformanceDeviceTest {
         val SETTINGS_PAGES = listOf(
             SettingsPageProbe("settings_page_profile", R.string.settings_profile),
             SettingsPageProbe("settings_page_server", R.string.settings_server),
-            SettingsPageProbe("settings_page_appearance", R.string.settings_appearance),
             SettingsPageProbe("settings_page_playback", R.string.settings_playback),
             SettingsPageProbe("settings_page_account", R.string.settings_account),
         )

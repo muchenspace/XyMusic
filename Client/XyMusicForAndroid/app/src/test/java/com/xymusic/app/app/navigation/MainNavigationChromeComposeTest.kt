@@ -30,7 +30,7 @@ class MainNavigationChromeComposeTest {
     @Test
     fun navigationRailFillsCompactLandscapeHeight() {
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(modifier = Modifier.size(width = 200.dp, height = 240.dp)) {
                     MainNavigationRail(
                         currentDestination = MainDestination.Home,

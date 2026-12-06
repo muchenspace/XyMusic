@@ -39,7 +39,7 @@ class MainNavigationLayoutComposeTest {
         val contentHeights = mutableListOf<Int>()
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 MainNavigationLayout(
                     config = config,
                     chromeState = chromeState,
@@ -85,7 +85,7 @@ class MainNavigationLayoutComposeTest {
         var chromeState by mutableStateOf(homeChrome())
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 MainNavigationLayout(
                     config = config,
                     chromeState = chromeState,
@@ -136,7 +136,7 @@ class MainNavigationLayoutComposeTest {
         var contentClicks = 0
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 MainNavigationLayout(
                     config = config,
                     chromeState = homeChrome(),

@@ -12,7 +12,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,8 +19,8 @@ import com.xymusic.app.app.AppViewModel
 import com.xymusic.app.app.XyMusicApp
 import com.xymusic.app.core.performance.FrameJankMonitor
 import com.xymusic.app.core.session.AppSessionState
+import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.ui.theme.XyMusicTheme
-import com.xymusic.app.ui.theme.resolveDarkTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlin.math.roundToLong
 
@@ -61,17 +60,12 @@ class MainActivity : ComponentActivity() {
             ReportDrawnWhen { uiState.sessionState != AppSessionState.Loading }
             // Compose the loading branch behind the system splash so that Material3 and the
             // application tree are initialized before the first interactive frame is exposed.
-            val systemDarkTheme = isSystemInDarkTheme()
-            val darkTheme = uiState.themePreference.resolveDarkTheme(systemDarkTheme)
-            XyMusicTheme(
-                darkTheme = darkTheme,
-                themePreference = uiState.themePreference,
-                dynamicColor = uiState.dynamicColorEnabled,
-            ) {
+            val darkTheme = uiState.themePreference == ThemePreference.DARK
+            XyMusicTheme(darkTheme = darkTheme) {
                 XyMusicApp(
                     uiState = uiState,
                     effects = viewModel.effects,
-                    onDynamicColorChanged = viewModel::setDynamicColorEnabled,
+                    onToggleTheme = viewModel::toggleTheme,
                     onServerEndpointChanged = viewModel::setServerEndpoint,
                     onDnsSettingsChanged = viewModel::updateDnsSettings,
                 )

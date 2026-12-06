@@ -157,7 +157,7 @@ class PlayerTransitionOverlayComposeTest {
         var contentCompositionCount = 0
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 var visible by remember { mutableStateOf(false) }
                 var dismissRequests by remember { mutableStateOf(0) }
                 setVisible = { visible = it }

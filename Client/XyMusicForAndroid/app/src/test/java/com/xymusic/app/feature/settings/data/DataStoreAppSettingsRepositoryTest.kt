@@ -30,12 +30,12 @@ class DataStoreAppSettingsRepositoryTest {
     }
 
     @Test
-    fun emptyStoreUsesSystemTheme() = runTest {
+    fun emptyStoreUsesLightTheme() = runTest {
         val repository = repository().also { it.reset() }
 
         val settings = repository.settings.first()
 
-        assertThat(settings.theme).isEqualTo(ThemePreference.SYSTEM)
+        assertThat(settings.theme).isEqualTo(ThemePreference.LIGHT)
     }
 
     @Test
@@ -60,8 +60,7 @@ class DataStoreAppSettingsRepositoryTest {
         val repository = repository().also { it.reset() }
         val expected =
             AppSettings(
-                theme = ThemePreference.TWILIGHT_PURPLE,
-                dynamicColorEnabled = true,
+                theme = ThemePreference.DARK,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 4_096,
             )
@@ -76,8 +75,7 @@ class DataStoreAppSettingsRepositoryTest {
         val repository = repository().also { it.reset() }
         repository.update(
             AppSettings(
-                theme = ThemePreference.OCEAN_BLUE,
-                dynamicColorEnabled = true,
+                theme = ThemePreference.DARK,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 2_048,
             ),
@@ -89,10 +87,15 @@ class DataStoreAppSettingsRepositoryTest {
     }
 
     @Test
-    fun unknownEnumsFallBackAndCacheLimitIsClamped() = runTest {
+    fun removedAndUnknownEnumsFallBackAndCacheLimitIsClamped() = runTest {
         val repository = repository().also { it.reset() }
+        listOf("SYSTEM", "PEACH_PINK", "OCEAN_BLUE", "TWILIGHT_PURPLE", "UNKNOWN_THEME").forEach { legacyTheme ->
+            repository.rawDataStore().edit { values ->
+                values[stringPreferencesKey("theme")] = legacyTheme
+            }
+            assertThat(repository.settings.first().theme).isEqualTo(ThemePreference.LIGHT)
+        }
         repository.rawDataStore().edit { values ->
-            values[stringPreferencesKey("theme")] = "UNKNOWN_THEME"
             values[stringPreferencesKey("mobile_data_policy")] = "CELLULAR_ONLY"
             values[intPreferencesKey("cache_limit_mib")] = Int.MIN_VALUE
         }
@@ -113,12 +116,12 @@ class DataStoreAppSettingsRepositoryTest {
 
         listOf(
             async { repository.mutate { it.copy(theme = ThemePreference.DARK) } },
-            async { repository.mutate { it.copy(dynamicColorEnabled = true) } },
+            async { repository.mutate { it.copy(mobileDataPolicy = MobileDataPolicy.WIFI_ONLY) } },
         ).awaitAll()
 
         val settings = repository.settings.first()
         assertThat(settings.theme).isEqualTo(ThemePreference.DARK)
-        assertThat(settings.dynamicColorEnabled).isTrue()
+        assertThat(settings.mobileDataPolicy).isEqualTo(MobileDataPolicy.WIFI_ONLY)
     }
 
     private fun repository(): DataStoreAppSettingsRepository = DataStoreAppSettingsRepository(

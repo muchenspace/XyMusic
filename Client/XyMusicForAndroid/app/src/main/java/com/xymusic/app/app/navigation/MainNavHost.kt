@@ -33,8 +33,8 @@ internal fun MainNavHost(
     navController: NavHostController,
     onTrackPlay: (List<CatalogTrackUi>, CatalogTrackUi) -> Unit,
     onTrackMore: (String) -> Unit,
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     serverEndpoint: ServerEndpoint,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
     layoutConfig: MainNavigationLayoutConfig,
@@ -67,6 +67,8 @@ internal fun MainNavHost(
                             launchSingleTop = true
                         }
                     },
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = onToggleTheme,
                     onProfileClick = {
                         navController.navigateMain(MainDestination.Mine.route)
                     },
@@ -144,8 +146,6 @@ internal fun MainNavHost(
                 chromeInsets = chromeInsets,
             ) {
                 SettingsScreen(
-                    dynamicColorEnabled = dynamicColorEnabled,
-                    onDynamicColorChanged = onDynamicColorChanged,
                     serverEndpoint = serverEndpoint,
                     onServerEndpointChanged = onServerEndpointChanged,
                     onBack = navController::navigateUp,

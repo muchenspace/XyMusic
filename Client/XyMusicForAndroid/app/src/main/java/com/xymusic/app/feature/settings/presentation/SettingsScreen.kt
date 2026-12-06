@@ -86,8 +86,6 @@ private data class SettingsDialogActions(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
     serverEndpoint: ServerEndpoint,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
     modifier: Modifier = Modifier,
@@ -269,8 +267,6 @@ fun SettingsScreen(
                         selectedPage = requireNotNull(activePage),
                         onPageSelected = { selectedPage = it },
                         uiState = uiState,
-                        dynamicColorEnabled = dynamicColorEnabled,
-                        onDynamicColorChanged = onDynamicColorChanged,
                         serverEndpoint = serverEndpoint,
                         viewModel = viewModel,
                         actions = settingsActions,
@@ -282,8 +278,6 @@ fun SettingsScreen(
                         selectedPage = selectedPage,
                         onPageSelected = { selectedPage = it },
                         uiState = uiState,
-                        dynamicColorEnabled = dynamicColorEnabled,
-                        onDynamicColorChanged = onDynamicColorChanged,
                         serverEndpoint = serverEndpoint,
                         viewModel = viewModel,
                         actions = settingsActions,
@@ -300,8 +294,6 @@ private fun NarrowSettingsContent(
     selectedPage: SettingsPage?,
     onPageSelected: (SettingsPage) -> Unit,
     uiState: SettingsUiState,
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
     serverEndpoint: ServerEndpoint,
     viewModel: SettingsViewModel,
     actions: SettingsActions,
@@ -316,8 +308,6 @@ private fun NarrowSettingsContent(
             SettingsPageContent(
                 page = selectedPage,
                 uiState = uiState,
-                dynamicColorEnabled = dynamicColorEnabled,
-                onDynamicColorChanged = onDynamicColorChanged,
                 serverEndpoint = serverEndpoint,
                 viewModel = viewModel,
                 actions = actions,
@@ -331,8 +321,6 @@ private fun SettingsLandscapeContent(
     selectedPage: SettingsPage,
     onPageSelected: (SettingsPage) -> Unit,
     uiState: SettingsUiState,
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
     serverEndpoint: ServerEndpoint,
     viewModel: SettingsViewModel,
     actions: SettingsActions,
@@ -370,8 +358,6 @@ private fun SettingsLandscapeContent(
                 SettingsPageContent(
                     page = selectedPage,
                     uiState = uiState,
-                    dynamicColorEnabled = dynamicColorEnabled,
-                    onDynamicColorChanged = onDynamicColorChanged,
                     serverEndpoint = serverEndpoint,
                     viewModel = viewModel,
                     actions = actions,

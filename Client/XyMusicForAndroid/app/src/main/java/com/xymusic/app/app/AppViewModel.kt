@@ -68,7 +68,6 @@ constructor(
                 ) { sessionState, appSettings, serverEndpoint, serverSwitchState ->
                     AppUiState(
                         sessionState = sessionState,
-                        dynamicColorEnabled = appSettings.dynamicColorEnabled,
                         themePreference = appSettings.theme,
                         serverEndpoint = serverEndpoint,
                         serverSwitchState = serverSwitchState,
@@ -106,30 +105,17 @@ constructor(
         }
     }
 
-    fun setDynamicColorEnabled(enabled: Boolean) {
+    fun toggleTheme() {
         viewModelScope.launch {
             runCatchingPreservingCancellation {
                 withContext(defaultDispatcher) {
                     appSettingsUseCases.get().mutate { settings ->
-                        settings.copy(dynamicColorEnabled = enabled)
+                        settings.copy(theme = settings.theme.toggled())
                     }
                 }
-            }.fold(
-                onSuccess = {
-                    mutableEffects.emit(
-                        AppUiEffect.ShowMessage(
-                            if (enabled) {
-                                R.string.settings_dynamic_color_enabled
-                            } else {
-                                R.string.settings_dynamic_color_disabled
-                            },
-                        ),
-                    )
-                },
-                onFailure = {
-                    mutableEffects.emit(AppUiEffect.ShowMessage(R.string.settings_save_failed))
-                },
-            )
+            }.onFailure {
+                mutableEffects.emit(AppUiEffect.ShowMessage(R.string.settings_save_failed))
+            }
         }
     }
 

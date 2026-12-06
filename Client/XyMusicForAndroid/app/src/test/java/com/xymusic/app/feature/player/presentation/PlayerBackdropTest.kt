@@ -6,9 +6,6 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.ui.theme.DarkXyColors
 import com.xymusic.app.ui.theme.LightXyColors
-import com.xymusic.app.ui.theme.OceanBlueXyColors
-import com.xymusic.app.ui.theme.PeachPinkXyColors
-import com.xymusic.app.ui.theme.TwilightPurpleXyColors
 import org.junit.Test
 
 class PlayerBackdropTest {
@@ -36,9 +33,6 @@ class PlayerBackdropTest {
         listOf(
             DarkXyColors,
             LightXyColors,
-            PeachPinkXyColors,
-            OceanBlueXyColors,
-            TwilightPurpleXyColors,
         ).forEach { themeColors ->
             assertThat(resolvePlayerBackdropColors(themeColors, artworkPalette).end)
                 .isEqualTo(lerp(themeColors.gradientEnd, artworkPalette.secondary, 0.22f))

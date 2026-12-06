@@ -26,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -69,6 +71,7 @@ import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.feature.catalog.presentation.CatalogViewModel
 
 internal object HomeTestTags {
+    const val ThemeToggle = "home_theme_toggle"
     const val Search = "home_search"
     const val Profile = "home_profile"
     const val ProfileAvatar = "home_profile_avatar"
@@ -91,6 +94,8 @@ fun HomeScreen(
     onAlbumClick: (String) -> Unit,
     onTrackPlay: (List<CatalogTrackUi>, CatalogTrackUi) -> Unit,
     modifier: Modifier = Modifier,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     viewModel: CatalogViewModel = hiltViewModel(),
     profileViewModel: HomeProfileViewModel = hiltViewModel(),
@@ -115,7 +120,9 @@ fun HomeScreen(
     HomeContent(
         randomUiState = randomUiState,
         profileUiState = profileUiState,
+        isDarkTheme = isDarkTheme,
         snackbarHostState = snackbarHostState,
+        onToggleTheme = onToggleTheme,
         onSearchClick = onSearchClick,
         onProfileClick = onProfileClick,
         onAlbumClick = onAlbumClick,
@@ -142,6 +149,8 @@ internal fun HomeContent(
     onRetryFeatured: () -> Unit,
     onRetryRecommended: () -> Unit,
     modifier: Modifier = Modifier,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onProfileClick: () -> Unit = {},
     onRefreshFeatured: () -> Unit = {},
@@ -156,6 +165,8 @@ internal fun HomeContent(
         DiscoverContent(
             randomUiState = randomUiState,
             profileUiState = profileUiState,
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onToggleTheme,
             onSearchClick = onSearchClick,
             onProfileClick = onProfileClick,
             onAlbumClick = onAlbumClick,
@@ -181,6 +192,8 @@ internal fun HomeContent(
 private fun DiscoverContent(
     randomUiState: CatalogRandomUiState,
     profileUiState: HomeProfileUiState,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onSearchClick: () -> Unit,
     onProfileClick: () -> Unit,
     onAlbumClick: (String) -> Unit,
@@ -206,6 +219,7 @@ private fun DiscoverContent(
         }
     val actions =
         HomeActions(
+            onToggleTheme = onToggleTheme,
             onSearchClick = onSearchClick,
             onProfileClick = onProfileClick,
             onAlbumClick = onAlbumClick,
@@ -227,6 +241,7 @@ private fun DiscoverContent(
                 recommendedTracks = recommendedTracks,
                 randomUiState = randomUiState,
                 profileUiState = profileUiState,
+                isDarkTheme = isDarkTheme,
                 compact = compactLandscape,
                 actions = actions,
                 modifier = Modifier.fillMaxSize(),
@@ -238,6 +253,7 @@ private fun DiscoverContent(
                 recommendedPages = recommendedPages,
                 randomUiState = randomUiState,
                 profileUiState = profileUiState,
+                isDarkTheme = isDarkTheme,
                 isTablet = isTablet,
                 actions = actions,
                 modifier = Modifier.fillMaxSize(),
@@ -253,6 +269,7 @@ private fun PortraitDiscoverContent(
     recommendedPages: List<List<CatalogTrackUi>>,
     randomUiState: CatalogRandomUiState,
     profileUiState: HomeProfileUiState,
+    isDarkTheme: Boolean,
     isTablet: Boolean,
     actions: HomeActions,
     modifier: Modifier = Modifier,
@@ -265,6 +282,8 @@ private fun PortraitDiscoverContent(
         item(key = "home-header") {
             HomeHeader(
                 profileUiState = profileUiState,
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = actions.onToggleTheme,
                 onSearchClick = actions.onSearchClick,
                 onProfileClick = actions.onProfileClick,
                 isTablet = isTablet,
@@ -405,6 +424,7 @@ private fun LandscapeDiscoverContent(
     recommendedTracks: List<CatalogTrackUi>,
     randomUiState: CatalogRandomUiState,
     profileUiState: HomeProfileUiState,
+    isDarkTheme: Boolean,
     compact: Boolean,
     actions: HomeActions,
     modifier: Modifier = Modifier,
@@ -424,6 +444,8 @@ private fun LandscapeDiscoverContent(
             item(key = "home-header") {
                 HomeHeader(
                     profileUiState = profileUiState,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = actions.onToggleTheme,
                     onSearchClick = actions.onSearchClick,
                     onProfileClick = actions.onProfileClick,
                     compact = compact,
@@ -560,6 +582,8 @@ private fun LandscapeDiscoverContent(
 @Composable
 private fun HomeHeader(
     profileUiState: HomeProfileUiState,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onSearchClick: () -> Unit,
     onProfileClick: () -> Unit,
     compact: Boolean = false,
@@ -599,6 +623,23 @@ private fun HomeHeader(
             style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
         )
+        IconButton(
+            onClick = onToggleTheme,
+            modifier = Modifier.size(44.dp).testTag(HomeTestTags.ThemeToggle),
+        ) {
+            Icon(
+                imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                contentDescription =
+                stringResource(
+                    if (isDarkTheme) {
+                        R.string.home_switch_to_light_theme
+                    } else {
+                        R.string.home_switch_to_dark_theme
+                    },
+                ),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
         IconButton(
             onClick = onSearchClick,
             modifier = Modifier.size(44.dp).testTag(HomeTestTags.Search),
@@ -720,6 +761,7 @@ private val RECOMMENDED_PAGE_HEIGHT = 260.dp
 
 @Immutable
 private data class HomeActions(
+    val onToggleTheme: () -> Unit,
     val onSearchClick: () -> Unit,
     val onProfileClick: () -> Unit,
     val onAlbumClick: (String) -> Unit,

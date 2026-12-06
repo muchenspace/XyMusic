@@ -19,8 +19,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XySlider
-import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import kotlin.math.roundToInt
 
@@ -141,56 +137,6 @@ internal fun ProfileSection(profile: UserProfile?, onEdit: () -> Unit, onAvatarC
                     imageVector = Icons.Outlined.ChevronRight,
                     contentDescription = stringResource(R.string.settings_edit_profile),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun <T> OptionRow(
-    icon: ImageVector,
-    title: String,
-    selected: T,
-    options: List<T>,
-    optionLabel: @Composable (T) -> String,
-    onSelected: (T) -> Unit,
-    position: SettingsRowPosition = SettingsRowPosition.Single,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        SettingsRow(
-            icon = icon,
-            title = title,
-            position = position,
-            onClick = { expanded = true },
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = optionLabel(selected),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            },
-        )
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
-                    onClick = {
-                        expanded = false
-                        onSelected(option)
-                    },
                 )
             }
         }
@@ -440,13 +386,4 @@ private fun settingsRowShape(position: SettingsRowPosition): Shape = when (posit
     SettingsRowPosition.First -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
     SettingsRowPosition.Middle -> RoundedCornerShape(0.dp)
     SettingsRowPosition.Last -> RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)
-}
-
-internal fun ThemePreference.labelRes(): Int = when (this) {
-    ThemePreference.SYSTEM -> R.string.settings_theme_system
-    ThemePreference.LIGHT -> R.string.settings_theme_light
-    ThemePreference.DARK -> R.string.settings_theme_dark
-    ThemePreference.PEACH_PINK -> R.string.settings_theme_peach
-    ThemePreference.OCEAN_BLUE -> R.string.settings_theme_ocean
-    ThemePreference.TWILIGHT_PURPLE -> R.string.settings_theme_twilight
 }

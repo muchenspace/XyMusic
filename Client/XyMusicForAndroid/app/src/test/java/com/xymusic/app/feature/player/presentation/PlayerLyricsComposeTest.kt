@@ -50,7 +50,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -121,7 +121,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -187,7 +187,7 @@ class PlayerLyricsComposeTest {
             )
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -238,7 +238,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -300,7 +300,7 @@ class PlayerLyricsComposeTest {
             )
         val playbackPosition = mutableFloatStateOf(0f)
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -357,7 +357,7 @@ class PlayerLyricsComposeTest {
             ),
         )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier = Modifier
                         .size(width = 360.dp, height = 320.dp)
@@ -407,7 +407,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -462,7 +462,7 @@ class PlayerLyricsComposeTest {
         )
         val playbackPosition = mutableFloatStateOf(0f)
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier = Modifier
                         .size(width = 480.dp, height = 500.dp)
@@ -529,7 +529,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -614,7 +614,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -700,7 +700,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(
                     modifier =
                     Modifier
@@ -760,7 +760,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState.value,
@@ -811,7 +811,7 @@ class PlayerLyricsComposeTest {
                 ),
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState.value,
@@ -850,7 +850,7 @@ class PlayerLyricsComposeTest {
                 synchronizedLyrics = true,
             )
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState,

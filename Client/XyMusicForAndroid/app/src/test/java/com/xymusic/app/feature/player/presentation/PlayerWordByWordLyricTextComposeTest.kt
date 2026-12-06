@@ -39,7 +39,7 @@ class PlayerWordByWordLyricTextComposeTest {
         val text = "逐字歌词"
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 playbackPosition = remember { mutableFloatStateOf(1_000f) }
                 SideEffect { compositionCount++ }
                 WordByWordLyricText(
@@ -77,7 +77,7 @@ class PlayerWordByWordLyricTextComposeTest {
         val text = "שלום עולם ארוך מאוד"
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 WordByWordLyricText(
                     text = text,
                     words = text.mapIndexed { index, character ->

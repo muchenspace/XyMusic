@@ -30,7 +30,7 @@ class MainNavigationEffectsComposeTest {
     fun playerEffectIsRenderedInTheSharedSnackbarHost() {
         val effects = MutableSharedFlow<PlayerUiEffect>(extraBufferCapacity = 1)
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 val snackbarHostState = remember { SnackbarHostState() }
                 Box {
                     SnackbarHost(snackbarHostState)

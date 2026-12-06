@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,6 +39,36 @@ class HomeScreenComposeTest {
 
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun themeToggleDispatchesClickAndUpdatesAccessibilityLabel() {
+        var toggleCount = 0
+        composeRule.setHomeContent(
+            isDarkTheme = false,
+            onToggleTheme = { toggleCount += 1 },
+        )
+
+        composeRule
+            .onNodeWithTag(HomeTestTags.ThemeToggle)
+            .assertIsDisplayed()
+            .performClick()
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.home_switch_to_dark_theme))
+            .assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            assertThat(toggleCount).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun darkThemeToggleShowsSwitchToLightDescription() {
+        composeRule.setHomeContent(isDarkTheme = true)
+
+        composeRule
+            .onNodeWithContentDescription(context.getString(R.string.home_switch_to_light_theme))
+            .assertIsDisplayed()
+    }
 
     @Test
     fun searchCapsuleDispatchesClick() {
@@ -312,6 +343,8 @@ class HomeScreenComposeTest {
         featuredFailed: Boolean = false,
         recommendedFailed: Boolean = false,
         profileUiState: HomeProfileUiState = HomeProfileUiState(),
+        isDarkTheme: Boolean = false,
+        onToggleTheme: () -> Unit = {},
         onSearchClick: () -> Unit = {},
         onProfileClick: () -> Unit = {},
         onAlbumClick: (String) -> Unit = {},
@@ -322,7 +355,7 @@ class HomeScreenComposeTest {
         onRefreshRecommended: () -> Unit = {},
     ) {
         setContent {
-            XyMusicTheme(darkTheme = false) {
+            XyMusicTheme(darkTheme = isDarkTheme) {
                 HomeContent(
                     randomUiState =
                     CatalogRandomUiState(
@@ -334,6 +367,8 @@ class HomeScreenComposeTest {
                         recommendedFailed = recommendedFailed,
                     ),
                     profileUiState = profileUiState,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = onToggleTheme,
                     onSearchClick = onSearchClick,
                     onProfileClick = onProfileClick,
                     onAlbumClick = onAlbumClick,

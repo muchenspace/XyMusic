@@ -1,8 +1,7 @@
 package com.xymusic.app.domain.settings
 
 data class AppSettings(
-    val theme: ThemePreference = ThemePreference.SYSTEM,
-    val dynamicColorEnabled: Boolean = false,
+    val theme: ThemePreference = ThemePreference.LIGHT,
     val mobileDataPolicy: MobileDataPolicy = MobileDataPolicy.ALLOW_STREAMING,
     val cacheLimitMiB: Int = 512,
     val dnsSettings: DnsSettings = DnsSettings(),
@@ -12,13 +11,12 @@ data class AppSettings(
     }
 }
 
-enum class ThemePreference(val supportsDynamicColor: Boolean) {
-    SYSTEM(true),
-    LIGHT(true),
-    DARK(true),
-    PEACH_PINK(false),
-    OCEAN_BLUE(false),
-    TWILIGHT_PURPLE(false),
+enum class ThemePreference {
+    LIGHT,
+    DARK,
+    ;
+
+    fun toggled(): ThemePreference = if (this == DARK) LIGHT else DARK
 }
 
 enum class MobileDataPolicy { ALLOW_STREAMING, WIFI_ONLY }

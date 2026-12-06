@@ -65,6 +65,8 @@
     <string name="navigation_mine">我的</string>
 
     <string name="home_title">首页</string>
+    <string name="home_switch_to_dark_theme">切换到深色主题</string>
+    <string name="home_switch_to_light_theme">切换到浅色主题</string>
     <string name="home_greeting">晚上好</string>
     <string name="home_greeting_morning">早上好，今天想听什么？</string>
     <string name="home_greeting_afternoon">下午好，继续发现好音乐</string>
@@ -187,13 +189,6 @@
     <string name="settings_server">服务器</string>
     <string name="settings_server_summary">查看和修改当前服务器地址</string>
     <string name="settings_server_endpoint">服务端地址</string>
-    <string name="settings_appearance">外观</string>
-    <string name="settings_appearance_summary">主题模式与系统动态配色</string>
-    <string name="settings_dynamic_color">使用系统动态配色</string>
-    <string name="settings_dynamic_color_summary">Android 12 及以上版本可用</string>
-    <string name="settings_dynamic_color_fixed_theme_summary">彩色主题使用固定配色</string>
-    <string name="settings_dynamic_color_enabled">已启用系统动态配色</string>
-    <string name="settings_dynamic_color_disabled">已关闭系统动态配色</string>
     <string name="settings_profile_loading">正在加载个人资料</string>
     <string name="settings_refresh_profile">刷新个人资料</string>
     <string name="settings_edit_profile">编辑个人资料</string>
@@ -205,13 +200,6 @@
     <string name="settings_bio">个人简介</string>
     <string name="settings_profile_saved">个人资料已保存</string>
     <string name="settings_profile_refresh_failed">无法刷新个人资料</string>
-    <string name="settings_theme">主题模式</string>
-    <string name="settings_theme_system">跟随系统</string>
-    <string name="settings_theme_light">浅色</string>
-    <string name="settings_theme_dark">深色</string>
-    <string name="settings_theme_peach">桃粉</string>
-    <string name="settings_theme_ocean">海蓝</string>
-    <string name="settings_theme_twilight">暮紫</string>
     <string name="settings_playback">播放与歌词</string>
     <string name="settings_playback_summary">网络、缓存与歌词显示</string>
     <string name="settings_wifi_only">仅通过 Wi-Fi 播放</string>

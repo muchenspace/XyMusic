@@ -32,6 +32,7 @@ import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.server.ServerSetupScreen
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.domain.settings.DnsSettings
+import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.ui.theme.XyMusicTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -40,7 +41,7 @@ import kotlinx.coroutines.flow.emptyFlow
 fun XyMusicApp(
     uiState: AppUiState,
     effects: Flow<AppUiEffect>,
-    onDynamicColorChanged: (Boolean) -> Unit,
+    onToggleTheme: () -> Unit,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
     modifier: Modifier = Modifier,
     onDnsSettingsChanged: (DnsSettings) -> Unit = {},
@@ -93,8 +94,8 @@ fun XyMusicApp(
                 uiState.sessionState is AppSessionState.SignedIn ->
                     MainContent(
                         snackbarHostState = snackbarHostState,
-                        dynamicColorEnabled = uiState.dynamicColorEnabled,
-                        onDynamicColorChanged = onDynamicColorChanged,
+                        isDarkTheme = uiState.themePreference == ThemePreference.DARK,
+                        onToggleTheme = onToggleTheme,
                         serverEndpoint = serverEndpoint,
                         onServerEndpointChanged = onServerEndpointChanged,
                     )
@@ -175,15 +176,15 @@ private fun AuthContent(
 @Composable
 private fun MainContent(
     snackbarHostState: SnackbarHostState,
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     serverEndpoint: ServerEndpoint,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
 ) {
     MainNavigation(
         snackbarHostState = snackbarHostState,
-        dynamicColorEnabled = dynamicColorEnabled,
-        onDynamicColorChanged = onDynamicColorChanged,
+        isDarkTheme = isDarkTheme,
+        onToggleTheme = onToggleTheme,
         serverEndpoint = serverEndpoint,
         onServerEndpointChanged = onServerEndpointChanged,
     )
@@ -200,7 +201,7 @@ private fun SignedOutPreview() {
                 serverEndpoint = checkNotNull(ServerEndpoint.parse("localhost", "3000")),
             ),
             effects = emptyFlow(),
-            onDynamicColorChanged = {},
+            onToggleTheme = {},
             onServerEndpointChanged = {},
         )
     }
@@ -217,7 +218,7 @@ private fun SignedInPreview() {
                 serverEndpoint = checkNotNull(ServerEndpoint.parse("localhost", "3000")),
             ),
             effects = emptyFlow(),
-            onDynamicColorChanged = {},
+            onToggleTheme = {},
             onServerEndpointChanged = {},
         )
     }

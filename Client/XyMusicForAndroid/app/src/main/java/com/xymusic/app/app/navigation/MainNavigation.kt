@@ -45,8 +45,8 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun MainNavigation(
     snackbarHostState: SnackbarHostState,
-    dynamicColorEnabled: Boolean,
-    onDynamicColorChanged: (Boolean) -> Unit,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     serverEndpoint: ServerEndpoint,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
     modifier: Modifier = Modifier,
@@ -156,8 +156,8 @@ fun MainNavigation(
                     catalogPlaybackViewModel.playQueue(tracks = tracks, startTrack = track)
                 },
                 onTrackMore = trackActionsViewModel::open,
-                dynamicColorEnabled = dynamicColorEnabled,
-                onDynamicColorChanged = onDynamicColorChanged,
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = onToggleTheme,
                 serverEndpoint = serverEndpoint,
                 onServerEndpointChanged = onServerEndpointChanged,
                 layoutConfig = layoutConfig,

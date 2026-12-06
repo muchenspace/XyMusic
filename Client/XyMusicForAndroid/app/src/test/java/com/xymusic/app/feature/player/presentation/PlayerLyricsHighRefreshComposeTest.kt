@@ -60,7 +60,7 @@ class PlayerLyricsHighRefreshComposeTest {
         )
 
         composeRule.setContent {
-            XyMusicTheme(dynamicColor = false) {
+            XyMusicTheme {
                 playbackPosition = remember { mutableFloatStateOf(100f) }
                 WordByWordLyricText(
                     text = text,

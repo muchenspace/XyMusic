@@ -18,8 +18,10 @@ class AppSettingsTest {
     }
 
     @Test
-    fun onlyBaseThemesSupportDynamicColor() {
-        assertThat(ThemePreference.SYSTEM.supportsDynamicColor).isTrue()
-        assertThat(ThemePreference.PEACH_PINK.supportsDynamicColor).isFalse()
+    fun themePreferenceOnlySupportsLightAndDarkAndTogglesBetweenThem() {
+        assertThat(ThemePreference.entries).containsExactly(ThemePreference.LIGHT, ThemePreference.DARK).inOrder()
+        assertThat(AppSettings().theme).isEqualTo(ThemePreference.LIGHT)
+        assertThat(ThemePreference.LIGHT.toggled()).isEqualTo(ThemePreference.DARK)
+        assertThat(ThemePreference.DARK.toggled()).isEqualTo(ThemePreference.LIGHT)
     }
 }

@@ -9,8 +9,7 @@ import com.xymusic.app.domain.settings.ThemePreference
 @Immutable
 data class AppUiState(
     val sessionState: AppSessionState = AppSessionState.Loading,
-    val dynamicColorEnabled: Boolean = false,
-    val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val themePreference: ThemePreference = ThemePreference.LIGHT,
     val serverEndpoint: ServerEndpoint? = null,
     val serverSwitchState: ServerSwitchState = ServerSwitchState.Idle,
     val dnsSettings: DnsSettings = DnsSettings(),

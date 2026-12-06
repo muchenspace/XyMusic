@@ -2,9 +2,6 @@ package com.xymusic.app.feature.settings.presentation
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -20,7 +17,6 @@ import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
-import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.feature.auth.domain.AuthRepository
 import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
@@ -59,11 +55,7 @@ class SettingsScreenComposeTest {
     @Test
     fun rootAndDetailBackActionsAreExposed() {
         var backCount = 0
-        var dynamicColorValue: Boolean? = null
-        composeRule.setSettingsContent(
-            onBack = { backCount += 1 },
-            onDynamicColorChanged = { dynamicColorValue = it },
-        )
+        composeRule.setSettingsContent(onBack = { backCount += 1 })
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(SettingsTestTags.Root).assertIsDisplayed()
@@ -71,14 +63,10 @@ class SettingsScreenComposeTest {
             composeRule.onNodeWithText(context.getString(page.titleRes)).assertIsDisplayed()
         }
         composeRule.onNodeWithContentDescription(context.getString(R.string.common_back)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.settings_appearance)).performClick()
-        composeRule
-            .onNodeWithText(context.getString(R.string.settings_dynamic_color))
-            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
         composeRule.onNodeWithContentDescription(context.getString(R.string.common_back)).performClick()
 
         assertThat(backCount).isEqualTo(1)
-        assertThat(dynamicColorValue).isTrue()
         composeRule.onNodeWithTag(SettingsTestTags.Root).assertIsDisplayed()
     }
 
@@ -87,11 +75,11 @@ class SettingsScreenComposeTest {
         composeRule.setSettingsContent()
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(context.getString(R.string.settings_appearance)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(SettingsTestTags.Root).assertDoesNotExist()
-        composeRule.onNodeWithText(context.getString(R.string.settings_theme)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_wifi_only)).assertIsDisplayed()
     }
 
     @Test
@@ -107,53 +95,6 @@ class SettingsScreenComposeTest {
         composeRule.waitForIdle()
 
         assertThat(settingsRepository.current.mobileDataPolicy).isEqualTo(MobileDataPolicy.WIFI_ONLY)
-    }
-
-    @Test
-    fun themeOptionsUseRequestedOrderAndSelectColorTheme() {
-        assertThat(ThemePreference.entries)
-            .containsExactly(
-                ThemePreference.SYSTEM,
-                ThemePreference.LIGHT,
-                ThemePreference.DARK,
-                ThemePreference.PEACH_PINK,
-                ThemePreference.OCEAN_BLUE,
-                ThemePreference.TWILIGHT_PURPLE,
-            ).inOrder()
-        val settingsRepository = InMemoryAppSettingsRepository()
-        composeRule.setSettingsContent(settingsRepository = settingsRepository)
-
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(context.getString(R.string.settings_appearance)).performClick()
-        composeRule
-            .onNode(
-                hasText(context.getString(R.string.settings_theme_system)) and hasClickAction(),
-            ).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.settings_theme_peach)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.settings_theme_twilight)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.settings_theme_ocean)).performClick()
-        composeRule.waitForIdle()
-
-        assertThat(settingsRepository.current.theme).isEqualTo(ThemePreference.OCEAN_BLUE)
-    }
-
-    @Test
-    fun fixedColorThemeDisablesSystemDynamicColor() {
-        val settingsRepository =
-            InMemoryAppSettingsRepository(
-                AppSettings(theme = ThemePreference.PEACH_PINK),
-            )
-        composeRule.setSettingsContent(settingsRepository = settingsRepository)
-
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(context.getString(R.string.settings_appearance)).performClick()
-        composeRule
-            .onNodeWithText(context.getString(R.string.settings_dynamic_color))
-            .assertIsNotEnabled()
-        composeRule
-            .onNodeWithText(
-                context.getString(R.string.settings_dynamic_color_fixed_theme_summary),
-            ).assertIsDisplayed()
     }
 
     @Test
@@ -233,7 +174,6 @@ class SettingsScreenComposeTest {
     private fun ComposeContentTestRule.setSettingsContent(
         settingsRepository: InMemoryAppSettingsRepository = InMemoryAppSettingsRepository(),
         onBack: () -> Unit = {},
-        onDynamicColorChanged: (Boolean) -> Unit = {},
     ) {
         val viewModel =
             SettingsViewModel(
@@ -253,8 +193,6 @@ class SettingsScreenComposeTest {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 SettingsScreen(
-                    dynamicColorEnabled = false,
-                    onDynamicColorChanged = onDynamicColorChanged,
                     serverEndpoint = checkNotNull(ServerEndpoint.parse("localhost", "3000")),
                     onServerEndpointChanged = {},
                     onBack = onBack,
