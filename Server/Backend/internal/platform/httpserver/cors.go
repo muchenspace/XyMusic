@@ -89,6 +89,9 @@ func CORS(config CORSConfig) (gin.HandlerFunc, error) {
 	}
 
 	return func(c *gin.Context) {
+		if compiled.allowAll || len(compiled.origins) > 0 {
+			addVary(c.Writer.Header(), "Origin")
+		}
 		origin := strings.TrimSpace(c.GetHeader("Origin"))
 		if origin == "" {
 			c.Next()

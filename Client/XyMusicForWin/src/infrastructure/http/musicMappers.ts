@@ -13,6 +13,7 @@ export function mapTrack(value: TrackDto): Track {
     album: value.album?.title || "未知专辑",
     ...(value.album?.id ? { albumId: value.album.id } : {}),
     coverUrl: value.artwork?.url ?? "",
+    ...(value.artwork?.cacheKey ? { coverCacheKey: value.artwork.cacheKey } : {}),
     duration: Number.isFinite(value.durationMs) ? Math.max(0, Math.round(value.durationMs / 1000)) : 0,
     liked: Boolean(value.isFavorite),
     publishedAt: value.publishedAt ?? "",

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, provide, ref, type Ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, type Ref, watch } from "vue";
 import { Languages, Minus, Plus, RotateCcw } from "@lucide/vue";
+import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
+import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { LyricLine, Track } from "../../domain/music";
 import {
   resolveLyricPlaybackPosition,
   resolveLyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
+import { usePlaybackBackdrop } from "../composables/usePlaybackBackdrop";
 import { useSmoothLyricsPlaybackPosition } from "../composables/useSmoothLyricsPlaybackPosition";
 import { useLyricsStore } from "../stores/lyricsStore";
 import { usePlayerStore } from "../stores/playerStore";
@@ -36,9 +39,30 @@ import {
 } from "./lyricsTransition";
 
 const player = usePlayerStore();
-const props = withDefaults(defineProps<{ fullscreen?: boolean }>(), { fullscreen: false });
+const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme }>(), {
+  fullscreen: false,
+  theme: "dark",
+});
 const emit = defineEmits<{ favorite: [track: Track] }>();
 const lyricsStore = useLyricsStore();
+const playbackBackdrop = usePlaybackBackdrop({
+  active: () => player.lyricsOpen && Boolean(player.currentTrack),
+  coverUrl: () => player.currentTrack?.coverUrl,
+  coverCacheKey: () => player.currentTrack?.coverCacheKey,
+  theme: () => props.theme,
+});
+const usesDefaultDarkLyricText = computed(
+  () => lyricsStore.colors.dark.textColor.toLowerCase() === DEFAULT_PLAYBACK_LYRICS_COLORS.dark.textColor,
+);
+const usesDefaultDarkLyricHighlight = computed(
+  () => lyricsStore.colors.dark.highlightColor.toLowerCase() === DEFAULT_PLAYBACK_LYRICS_COLORS.dark.highlightColor,
+);
+const usesDefaultLightLyricText = computed(
+  () => lyricsStore.colors.light.textColor.toLowerCase() === DEFAULT_PLAYBACK_LYRICS_COLORS.light.textColor,
+);
+const usesDefaultLightLyricHighlight = computed(
+  () => lyricsStore.colors.light.highlightColor.toLowerCase() === DEFAULT_PLAYBACK_LYRICS_COLORS.light.highlightColor,
+);
 const lineTransitionActive = ref(false);
 const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
   currentTime: () => player.currentTime,
@@ -1070,7 +1094,18 @@ function monotonicNow(): number {
 
 <template>
   <Transition name="lyrics-view">
-    <section v-if="player.lyricsOpen && player.currentTrack" ref="viewElement" class="lyrics-view" role="dialog" aria-modal="true" aria-label="歌词全屏视图" tabindex="-1" @keydown="trapFocus">
+    <section
+      v-if="player.lyricsOpen && player.currentTrack"
+      ref="viewElement"
+      class="lyrics-view"
+      :class="{ 'has-album-backdrop': playbackBackdrop.hasAlbumBackdrop.value }"
+      :style="playbackBackdrop.style.value"
+      role="dialog"
+      aria-modal="true"
+      aria-label="歌词全屏视图"
+      tabindex="-1"
+      @keydown="trapFocus"
+    >
       <div v-if="props.fullscreen" class="lyrics-titlebar-drag-region" aria-hidden="true"></div>
       <div v-else class="lyrics-titlebar-drag-region" data-tauri-drag-region aria-hidden="true" @dblclick="toggleMaximizeWindow"></div>
       <div class="lyrics-stage">
@@ -1087,7 +1122,14 @@ function monotonicNow(): number {
             v-else-if="lyricsStore.lyrics?.lines.length"
             ref="lyricsScrollElement"
             class="lyrics-scroll"
-            :class="{ plain: !lyricsStore.lyrics.synchronized, dragging: draggingLyrics }"
+            :class="{
+              plain: !lyricsStore.lyrics.synchronized,
+              dragging: draggingLyrics,
+              'uses-default-dark-text': usesDefaultDarkLyricText,
+              'uses-default-dark-highlight': usesDefaultDarkLyricHighlight,
+              'uses-default-light-text': usesDefaultLightLyricText,
+              'uses-default-light-highlight': usesDefaultLightLyricHighlight,
+            }"
             :style="{
               '--lyric-scale': lyricsStore.fontScale,
               '--playback-lyric-text-dark': lyricsStore.colors.dark.textColor,

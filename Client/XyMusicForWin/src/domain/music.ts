@@ -10,6 +10,7 @@ export interface Track {
   album: string;
   albumId?: string;
   coverUrl: string;
+  coverCacheKey?: string;
   duration: number;
   liked: boolean;
   publishedAt: string;

@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ArtworkPaletteExtractor } from "../src/application/ports/ArtworkPaletteExtractor";
+import { ArtworkPaletteService } from "../src/application/services/ArtworkPaletteService";
+import type { ArtworkPalette } from "../src/domain/artworkPalette";
+
+const RED_PALETTE: ArtworkPalette = {
+  primary: { r: 192, g: 48, b: 56 },
+  secondary: { r: 112, g: 30, b: 44 },
+  highlight: { r: 232, g: 118, b: 96 },
+};
+
+const BLUE_PALETTE: ArtworkPalette = {
+  primary: { r: 42, g: 98, b: 184 },
+  secondary: { r: 28, g: 58, b: 122 },
+  highlight: { r: 108, g: 164, b: 236 },
+};
+
+const GREEN_PALETTE: ArtworkPalette = {
+  primary: { r: 40, g: 146, b: 94 },
+  secondary: { r: 26, g: 92, b: 68 },
+  highlight: { r: 104, g: 204, b: 146 },
+};
+
+describe("artwork palette service", () => {
+  it("caches palettes by stable cacheKey and evicts the least recently used entry", async () => {
+    const extract = vi.fn(async (url: string) => {
+      if (url.includes("a")) return RED_PALETTE;
+      if (url.includes("b")) return BLUE_PALETTE;
+      return GREEN_PALETTE;
+    });
+    const service = new ArtworkPaletteService({ extract }, 2);
+
+    expect(await service.load("https://music.test/a.jpg", "asset-a:1")).toEqual({ kind: "resolved", palette: RED_PALETTE });
+    expect(await service.load("https://music.test/a-rehosted.jpg", "asset-a:1")).toEqual({ kind: "resolved", palette: RED_PALETTE });
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    await service.load("https://music.test/b.jpg", "asset-b:1");
+    expect(service.peek("https://music.test/a.jpg", "asset-a:1")).toEqual(RED_PALETTE);
+
+    await service.load("https://music.test/c.jpg", "asset-c:1");
+    expect(service.peek("https://music.test/b.jpg", "asset-b:1")).toBeNull();
+    expect(service.peek("https://music.test/a.jpg", "asset-a:1")).toEqual(RED_PALETTE);
+    expect(service.peek("https://music.test/c.jpg", "asset-c:1")).toEqual(GREEN_PALETTE);
+  });
+
+  it("deduplicates concurrent loads for the same artwork identity", async () => {
+    let resolvePending!: (palette: ArtworkPalette | null) => void;
+    const extract = vi.fn(() => new Promise<ArtworkPalette | null>((resolve) => {
+      resolvePending = resolve;
+    }));
+    const service = new ArtworkPaletteService({ extract });
+
+    const first = service.load("https://music.test/cover.jpg", "asset-1:v1");
+    const second = service.load("https://music.test/cover.jpg", "asset-1:v1");
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    resolvePending(BLUE_PALETTE);
+    expect(await Promise.all([first, second])).toEqual([
+      { kind: "resolved", palette: BLUE_PALETTE },
+      { kind: "resolved", palette: BLUE_PALETTE },
+    ]);
+  });
+
+  it("aborts superseded requests and marks them stale during rapid track skipping", async () => {
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<(palette: ArtworkPalette | null) => void> = [];
+    const extractor: ArtworkPaletteExtractor = {
+      extract: vi.fn((_url, signal) => {
+        if (signal) signals.push(signal);
+        return new Promise<ArtworkPalette | null>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }),
+    };
+    const service = new ArtworkPaletteService(extractor);
+
+    const first = service.load("https://music.test/first.jpg", "k1");
+    const second = service.load("https://music.test/second.jpg", "k2");
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+
+    resolvers[0]!(RED_PALETTE);
+    resolvers[1]!(BLUE_PALETTE);
+
+    expect(await first).toEqual({ kind: "stale" });
+    expect(await second).toEqual({ kind: "resolved", palette: BLUE_PALETTE });
+    expect(service.peek("https://music.test/first.jpg", "k1")).toBeNull();
+  });
+
+  it("does not permanently cache transient extraction failures and clears cache on server switch", async () => {
+    let attempts = 0;
+    const extract = vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("network hiccup");
+      return RED_PALETTE;
+    });
+    const service = new ArtworkPaletteService({ extract });
+
+    expect(await service.load("https://music.test/cover.jpg", "k1")).toEqual({ kind: "resolved", palette: null });
+    expect(await service.load("https://music.test/cover.jpg", "k1")).toEqual({ kind: "resolved", palette: RED_PALETTE });
+    expect(extract).toHaveBeenCalledTimes(2);
+
+    service.clear();
+    expect(service.peek("https://music.test/cover.jpg", "k1")).toBeNull();
+  });
+});

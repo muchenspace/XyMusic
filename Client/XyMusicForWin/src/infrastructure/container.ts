@@ -13,12 +13,14 @@ import { DesktopLyricsController } from "../application/services/DesktopLyricsCo
 import { HomeFeedService } from "../application/services/HomeFeedService";
 import { LibraryBrowserService } from "../application/services/LibraryBrowserService";
 import { LyricsCacheService } from "../application/services/LyricsCacheService";
+import { ArtworkPaletteService } from "../application/services/ArtworkPaletteService";
 import { LyricsPreferencePersistence } from "../application/services/LyricsPreferencePersistence";
 import { PlaybackStatePersistence } from "../application/services/PlaybackStatePersistence";
 import { PlaybackPreferences } from "../application/services/PlaybackPreferences";
 import { PlaybackSession } from "../application/services/PlaybackSession";
 import { SessionUseCases } from "../application/use-cases/SessionUseCases";
 import { HtmlAudioPlayer } from "./audio/HtmlAudioPlayer";
+import { BrowserArtworkPaletteExtractor } from "./media/BrowserArtworkPaletteExtractor";
 import { WindowsMediaBridge } from "./windows/WindowsMediaBridge";
 import { TauriDesktopWindow } from "./windows/TauriDesktopWindow";
 import { TauriDesktopLyrics } from "./windows/TauriDesktopLyrics";
@@ -86,6 +88,7 @@ export function createApplicationServices(): ApplicationServices {
     homeFeed: new HomeFeedService(catalogUseCases, scheduler),
     libraryBrowser: new LibraryBrowserService(playlistUseCases),
     lyricsCache: new LyricsCacheService(catalog),
+    artworkPalette: new ArtworkPaletteService(new BrowserArtworkPaletteExtractor()),
     queueLoading: new QueueLoadingUseCases(playbackSession, catalogUseCases, playlistUseCases),
     favorites: new FavoriteUseCases(libraryUseCases),
   };

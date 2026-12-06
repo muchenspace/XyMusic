@@ -191,6 +191,12 @@ func TestCORSUnrestrictedCredentialsReflectAnyValidOrigin(t *testing.T) {
 	invalid.Header.Set("Access-Control-Request-Method", http.MethodPost)
 	invalidResponse := execute(engine, invalid)
 	assertProblem(t, invalidResponse, http.StatusForbidden, "CORS_ORIGIN_FORBIDDEN")
+
+	sameOrigin := request(t, http.MethodGet, "/health/live", nil)
+	sameOriginResponse := execute(engine, sameOrigin)
+	if vary := strings.Join(sameOriginResponse.Header().Values("Vary"), ","); !strings.Contains(vary, "Origin") {
+		t.Fatalf("response without Origin header is missing Vary: Origin: %q", vary)
+	}
 }
 
 func TestCORSRejectsUntrustedOrUnsupportedPreflight(t *testing.T) {

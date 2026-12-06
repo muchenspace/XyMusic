@@ -378,7 +378,7 @@ function playCurrentCollection(): void {
         <template #player><PlayerBar v-if="!player.lyricsOpen" @favorite="toggleFavorite" /></template>
         <template #overlays>
           <QueuePanel />
-          <LyricsView :fullscreen="windowFullscreen" @favorite="toggleFavorite" />
+          <LyricsView :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />
           <PlaylistDialog :open="playlistDialogOpen" :playlist="editingPlaylist" :busy="dialogBusy" :error="dialogError" @close="playlistDialogOpen = false" @save="savePlaylist" />
           <AddToPlaylistDialog :track="addTrack" :playlists="addPlaylists" :busy="dialogBusy" :loading="addPlaylistsLoading" :retry-available="addPlaylistsRetryAvailable" :has-more="addPlaylistsHasMore" :error="addDialogError" @close="closeAddToPlaylist" @load-more="loadMoreAddPlaylists" @retry="retryAddPlaylists" @select="addToPlaylist" />
           <ToastHost :toasts="toast.messages" @dismiss="id => toast.dismiss(String(id))" />

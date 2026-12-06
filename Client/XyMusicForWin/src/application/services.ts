@@ -3,6 +3,7 @@ import type { DesktopWindowController } from "./ports/DesktopWindowController";
 import type { Diagnostics } from "./ports/Diagnostics";
 import type { PlaybackSession } from "./ports/PlaybackSession";
 import type { UserInterfacePreferences } from "./ports/UserInterfacePreferences";
+import type { ArtworkPaletteService } from "./services/ArtworkPaletteService";
 import type { HomeFeedService } from "./services/HomeFeedService";
 import type { LibraryBrowserService } from "./services/LibraryBrowserService";
 import type { LyricsCacheService } from "./services/LyricsCacheService";
@@ -28,6 +29,7 @@ export interface ApplicationServices {
   homeFeed: HomeFeedService;
   libraryBrowser: LibraryBrowserService;
   lyricsCache: LyricsCacheService;
+  artworkPalette: ArtworkPaletteService;
   queueLoading: QueueLoadingUseCases;
   favorites: FavoriteUseCases;
 }
