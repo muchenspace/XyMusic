@@ -118,8 +118,8 @@ describe("playback page album backdrop integration", () => {
 
       const expectedLight = resolvePlaybackBackdropTheme(SLATE_PALETTE, "light");
       expect(section.attributes("style")).toContain(`--lyrics-backdrop-start: ${expectedLight.start}`);
-      expect(section.attributes("style")).toContain("--lyrics-backdrop-controls: rgba(255, 255, 255, 0.24)");
-      expect(relativeLuminance(hexToRgb(expectedLight.start)!)).toBeGreaterThan(0.56);
+      expect(section.attributes("style")).toContain(`--lyrics-backdrop-controls: ${resolvePlaybackSurfaceTint(SLATE_PALETTE, "light")}`);
+      expect(relativeLuminance(hexToRgb(expectedLight.start)!)).toBeGreaterThan(0.54);
 
       await wrapper.setProps({ theme: "dark" });
       await nextTick();
@@ -152,7 +152,7 @@ describe("playback page album backdrop integration", () => {
     }
   });
 
-  it("tints PlayerBar and MiniPlayer uniformly from shared palette cache and stays neutral on monochrome covers", async () => {
+  it("tints PlayerBar and MiniPlayer uniformly from shared palette cache including neutral monochrome covers and clears tint when coverless", async () => {
     const monoPalette: ArtworkPalette = {
       primary: { r: 22, g: 22, b: 24 },
       secondary: { r: 22, g: 22, b: 24 },
@@ -161,10 +161,10 @@ describe("playback page album backdrop integration", () => {
     const extract = vi.fn(async (url: string) => (url.includes("mono") ? monoPalette : CRIMSON_PALETTE));
     const chromaticTrack = createTrack("track-1", "https://music.test/crimson.jpg", "asset-crimson:v1");
     const monoTrack = createTrack("track-2", "https://music.test/mono.jpg", "asset-mono:v1");
+    const coverlessTrack = createTrack("track-3", "", undefined);
     const playbackSession = new FakePlaybackSession({
       state: {
-        currentTrack: chromaticTrack,
-        queue: [chromaticTrack, monoTrack],
+        queue: [chromaticTrack, monoTrack, coverlessTrack],
         currentIndex: 0,
         duration: 240,
       },
@@ -229,7 +229,19 @@ describe("playback page album backdrop integration", () => {
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
       );
 
-      playbackSession.update({ currentTrack: monoTrack, currentIndex: 1 });
+      playbackSession.update({ currentIndex: 1 });
+      await flushPromises();
+      await nextTick();
+
+      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-tint");
+      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
+        `--player-surface-tint: ${resolvePlaybackSurfaceTint(monoPalette, "dark")}`,
+      );
+      expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
+        `--player-surface-tint: ${resolvePlaybackSurfaceTint(monoPalette, "light")}`,
+      );
+
+      playbackSession.update({ currentIndex: 2 });
       await flushPromises();
       await nextTick();
 
@@ -238,6 +250,143 @@ describe("playback page album backdrop integration", () => {
     } finally {
       barWrapper.unmount();
       miniWrapper.unmount();
+    }
+  });
+
+  it("never lets a closed LyricsView cancel PlayerBar track-switch palette extraction and emits randomized backdrop path vars", async () => {
+    const tealPalette: ArtworkPalette = {
+      primary: { r: 38, g: 168, b: 152 },
+      secondary: { r: 24, g: 120, b: 132 },
+      highlight: { r: 108, g: 214, b: 204 },
+    };
+    const abortedUrls: string[] = [];
+    const extract = vi.fn((url: string, signal?: AbortSignal) => new Promise<ArtworkPalette | null>((resolve) => {
+      signal?.addEventListener("abort", () => {
+        abortedUrls.push(url);
+        resolve(null);
+      }, { once: true });
+      queueMicrotask(() => {
+        if (signal?.aborted) return;
+        resolve(url.includes("teal") ? tealPalette : CRIMSON_PALETTE);
+      });
+    }));
+
+    const firstTrack = createTrack("track-1", "https://music.test/crimson.jpg", "asset-crimson:v1");
+    const secondTrack = createTrack("track-2", "https://music.test/teal.jpg", "asset-teal:v1");
+    const sameAlbumTrack = createTrack("track-3", "https://music.test/teal.jpg", "asset-teal:v1");
+    const playbackSession = new FakePlaybackSession({
+      state: {
+        queue: [firstTrack, secondTrack, sameAlbumTrack],
+        currentIndex: 0,
+        duration: 240,
+      },
+    });
+    const pinia = createPinia();
+    const uiPreferences = createUiPreferences();
+    const artworkPalette = new ArtworkPaletteService({ extract });
+    const services = {
+      playbackSession,
+      uiPreferences,
+      lyricsPreferencePersistence: createTestLyricsPreferencePersistence(uiPreferences),
+      lyricsCache: new LyricsCacheService({ getLyrics: vi.fn(async () => null) }),
+      artworkPalette,
+      desktopLyricsController: {
+        state: () => ({
+          visible: false,
+          actuallyVisible: false,
+          locked: false,
+          hiddenForFullscreen: false,
+          fullscreenBehavior: "show" as const,
+          fontScale: 1,
+          textColor: "#ffffff",
+          highlightColor: "#ffffff",
+        }),
+        subscribe: () => () => undefined,
+        dispose: () => undefined,
+        toggleVisible: () => undefined,
+      },
+      desktopWindowController: {
+        state: () => ({ maximized: false, fullscreen: false, miniMode: false }),
+        subscribe: () => () => undefined,
+        setMiniMode: vi.fn(async () => undefined),
+        toggleMaximize: vi.fn(async () => undefined),
+      },
+    } as unknown as ApplicationServices;
+
+    const barWrapper = mount(PlayerBar, {
+      props: { theme: "light" },
+      global: {
+        plugins: [pinia],
+        provide: { [applicationServicesKey as symbol]: services },
+        stubs: { ArtworkImage: { template: "<div />" } },
+      },
+    });
+    const lyricsWrapper = mount(LyricsView, {
+      props: { theme: "light" },
+      global: {
+        plugins: [pinia],
+        provide: { [applicationServicesKey as symbol]: services },
+        stubs: {
+          ArtworkImage: { template: "<div />" },
+          LyricsPlayerControls: { template: "<footer class='lyrics-player-controls' />" },
+        },
+      },
+    });
+
+    try {
+      await flushPromises();
+      await nextTick();
+      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
+        `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
+      );
+
+      // Switch track on Home while LyricsView remains closed; PlayerBar must update cleanly.
+      playbackSession.update({ currentIndex: 1 });
+      await flushPromises();
+      await nextTick();
+
+      expect(abortedUrls).toEqual([]);
+      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
+        `--player-surface-tint: ${resolvePlaybackSurfaceTint(tealPalette, "light")}`,
+      );
+
+      // Opening LyricsView hits cache and outputs randomized angle + 2 start-side orb anchors.
+      const player = usePlayerStore(pinia);
+      player.lyricsOpen = true;
+      await flushPromises();
+      await nextTick();
+
+      expect(extract).toHaveBeenCalledTimes(2);
+      const firstOpenStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
+      const firstAngle = /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(firstOpenStyle)?.[1];
+      expect(firstAngle).toBeTruthy();
+      expect(firstOpenStyle).toContain("--lyrics-orb-1-x:");
+      expect(firstOpenStyle).toContain("--lyrics-orb-2-x:");
+
+      // Closing and reopening on the exact same song must re-randomize the gradient direction.
+      player.lyricsOpen = false;
+      await nextTick();
+      player.lyricsOpen = true;
+      await flushPromises();
+      await nextTick();
+
+      const reopenStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
+      const reopenAngle = /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(reopenStyle)?.[1];
+      expect(reopenAngle).toBeTruthy();
+      expect(reopenAngle).not.toBe(firstAngle);
+
+      // Switching to another track from the same album (identical cover URL/key) also re-randomizes.
+      playbackSession.update({ currentIndex: 2 });
+      await flushPromises();
+      await nextTick();
+
+      const sameAlbumStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
+      const sameAlbumAngle = /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(sameAlbumStyle)?.[1];
+      expect(sameAlbumAngle).toBeTruthy();
+      expect(sameAlbumAngle).not.toBe(reopenAngle);
+    } finally {
+      barWrapper.unmount();
+      lyricsWrapper.unmount();
     }
   });
 });

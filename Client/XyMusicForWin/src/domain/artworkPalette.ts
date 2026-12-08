@@ -22,6 +22,14 @@ export interface PlaybackBackdropColors {
   readonly glow: string;
 }
 
+export interface PlaybackBackdropLayout {
+  readonly angleDeg: number;
+  readonly orb1X: number;
+  readonly orb1Y: number;
+  readonly orb2X: number;
+  readonly orb2Y: number;
+}
+
 export interface OklchColor {
   readonly l: number;
   readonly c: number;
@@ -93,22 +101,26 @@ const ANALOGOUS_HIGHLIGHT_SHIFT_DEG = 38;
 const YELLOW_ZONE_MIN_DEG = 66;
 const YELLOW_ZONE_MAX_DEG = 128;
 
-const LIGHT_BACKDROP_START: OklchStopConfig = { lightness: 0.87, chromaScale: 0.72, maxChroma: 0.1 };
-const LIGHT_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.93, chromaScale: 0.44, maxChroma: 0.052 };
-const LIGHT_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.895, chromaScale: 0.6, maxChroma: 0.084 };
-const LIGHT_BACKDROP_END: OklchStopConfig = { lightness: 0.98, chromaScale: 0.14, maxChroma: 0.012 };
+const LIGHT_BACKDROP_START: OklchStopConfig = { lightness: 0.835, chromaScale: 0.88, maxChroma: 0.115 };
+const LIGHT_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.925, chromaScale: 0.42, maxChroma: 0.048 };
+const LIGHT_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.875, chromaScale: 0.74, maxChroma: 0.095 };
+const LIGHT_BACKDROP_END: OklchStopConfig = { lightness: 0.99, chromaScale: 0.08, maxChroma: 0.008 };
 
-const DARK_BACKDROP_START: OklchStopConfig = { lightness: 0.42, chromaScale: 0.84, maxChroma: 0.12 };
-const DARK_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.255, chromaScale: 0.62, maxChroma: 0.082 };
-const DARK_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.355, chromaScale: 0.76, maxChroma: 0.108 };
-const DARK_BACKDROP_END: OklchStopConfig = { lightness: 0.13, chromaScale: 0.3, maxChroma: 0.032 };
+const DARK_BACKDROP_START: OklchStopConfig = { lightness: 0.425, chromaScale: 0.88, maxChroma: 0.125 };
+const DARK_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.24, chromaScale: 0.56, maxChroma: 0.072 };
+const DARK_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.36, chromaScale: 0.78, maxChroma: 0.11 };
+const DARK_BACKDROP_END: OklchStopConfig = { lightness: 0.11, chromaScale: 0.22, maxChroma: 0.022 };
 
-const SURFACE_TINT_DARK_LIGHTNESS = 0.215;
-const SURFACE_TINT_DARK_CHROMA_SCALE = 0.3;
-const SURFACE_TINT_DARK_MAX_CHROMA = 0.036;
-const SURFACE_TINT_LIGHT_LIGHTNESS = 0.95;
-const SURFACE_TINT_LIGHT_CHROMA_SCALE = 0.24;
-const SURFACE_TINT_LIGHT_MAX_CHROMA = 0.028;
+const SURFACE_TINT_DARK_LIGHTNESS = 0.225;
+const SURFACE_TINT_DARK_CHROMA_SCALE = 0.32;
+const SURFACE_TINT_DARK_MAX_CHROMA = 0.04;
+const SURFACE_TINT_LIGHT_LIGHTNESS = 0.942;
+const SURFACE_TINT_LIGHT_CHROMA_SCALE = 0.28;
+const SURFACE_TINT_LIGHT_MAX_CHROMA = 0.036;
+const SURFACE_MONO_DARK_MIN_L = 0.185;
+const SURFACE_MONO_DARK_MAX_L = 0.245;
+const SURFACE_MONO_LIGHT_MIN_L = 0.918;
+const SURFACE_MONO_LIGHT_MAX_L = 0.954;
 
 /**
  * Extracts perceptually true ambient colors from raw RGBA pixels in OKLCH space.
@@ -206,6 +218,9 @@ export function resolvePlaybackBackdropTheme(
   const secondaryOklch = harmonizeAnalogousHue(anchor, rawSecondary, ANALOGOUS_SECONDARY_SHIFT_DEG);
   const highlightOklch = harmonizeAnalogousHue(anchor, rawHighlight, ANALOGOUS_HIGHLIGHT_SHIFT_DEG);
 
+  const controls = resolvePlaybackSurfaceTint(palette, scheme)
+    ?? (scheme === "dark" ? "#161616" : "#eceef2");
+
   if (scheme === "dark") {
     const start = mapOklchStop(anchor, "dark", DARK_BACKDROP_START);
     const center = mapOklchStop(secondaryOklch, "dark", DARK_BACKDROP_CENTER);
@@ -218,7 +233,7 @@ export function resolvePlaybackBackdropTheme(
       center: rgbToHex(center),
       highlight: rgbToHex(highlight),
       end: rgbToHex(end),
-      controls: "rgba(0, 0, 0, 0.16)",
+      controls,
       glow: rgbToRgba(start, 0.56),
     };
   }
@@ -234,14 +249,16 @@ export function resolvePlaybackBackdropTheme(
     center: rgbToHex(center),
     highlight: rgbToHex(highlight),
     end: rgbToHex(end),
-    controls: "rgba(255, 255, 255, 0.24)",
+    controls,
     glow: rgbToRgba(start, 0.54),
   };
 }
 
 /**
- * Resolves a single uniform, restrained cover-tinted surface color for docked/mini playback bars.
- * Returns null for monochrome covers so the UI stays cleanly on its native neutral surface token.
+ * Resolves a single uniform, restrained cover-tinted surface color shared by docked playback bars,
+ * mini-player windows, and the full-screen lyrics control footer so bar color stays pixel-identical
+ * before and after entering the playback view. Monochrome covers map to clean neutral silver/graphite
+ * scaled by artwork lightness rather than falling back flatly to the page background.
  */
 export function resolvePlaybackSurfaceTint(
   palette: ArtworkPalette | null | undefined,
@@ -249,7 +266,13 @@ export function resolvePlaybackSurfaceTint(
 ): string | null {
   if (!palette) return null;
   const anchor = resolveChromaticAnchor(palette, MIN_CHROMATIC_SWATCH_CHROMA);
-  if (!anchor) return null;
+  if (!anchor) {
+    const primaryL = clamp(rgbToOklch(palette.primary).l, 0, 1);
+    const neutralL = scheme === "dark"
+      ? SURFACE_MONO_DARK_MIN_L + (SURFACE_MONO_DARK_MAX_L - SURFACE_MONO_DARK_MIN_L) * primaryL
+      : SURFACE_MONO_LIGHT_MIN_L + (SURFACE_MONO_LIGHT_MAX_L - SURFACE_MONO_LIGHT_MIN_L) * primaryL;
+    return rgbToHex(oklchToSrgb({ l: neutralL, c: 0, h: 0 }));
+  }
 
   const perceptualChroma = effectiveChroma(anchor);
   const hue = scheme === "dark" ? warmShiftDarkYellowHue(anchor.h) : anchor.h;
@@ -265,6 +288,47 @@ export function resolvePlaybackSurfaceTint(
       h: hue,
     });
   return rgbToHex(tinted);
+}
+
+/**
+ * Generates an organic randomized gradient path whose accent light pools stay anchored to the
+ * colorful `start` hemisphere while keeping the opposite `end` pole clean and unobstructed.
+ * When `previousAngleDeg` is provided, the new axis rotates by 85..275 deg so every open or
+ * track change produces a visibly fresh gradient sweep.
+ */
+export function createPlaybackBackdropLayout(
+  previousAngleDeg?: number | null,
+  random: () => number = Math.random,
+): PlaybackBackdropLayout {
+  const sample = (): number => clamp(random(), 0, 0.999999);
+  const angleDeg = typeof previousAngleDeg === "number" && Number.isFinite(previousAngleDeg)
+    ? Math.round(((previousAngleDeg + 85 + sample() * 190) % 360 + 360) % 360)
+    : Math.round(sample() * 360) % 360;
+
+  // In CSS linear-gradient(A deg, start 0%, end 100%), the 0% start pole sits at
+  // (-sin(A), +cos(A)) from canvas center. Keep both glows on the start hemisphere.
+  const placeOnStartSide = (deg: number, minRadius: number, maxRadius: number): readonly [number, number] => {
+    const rad = (deg * Math.PI) / 180;
+    const radius = minRadius + sample() * (maxRadius - minRadius);
+    const x = Math.round(clamp(50 - Math.sin(rad) * radius, 8, 92));
+    const y = Math.round(clamp(50 + Math.cos(rad) * radius, 10, 90));
+    return [x, y];
+  };
+
+  const primaryDeg = angleDeg + (sample() * 36 - 18);
+  const sideSign = sample() < 0.5 ? -1 : 1;
+  const companionDeg = angleDeg + sideSign * (52 + sample() * 18);
+
+  const [orb1X, orb1Y] = placeOnStartSide(primaryDeg, 32, 44);
+  const [orb2X, orb2Y] = placeOnStartSide(companionDeg, 30, 42);
+
+  return {
+    angleDeg,
+    orb1X,
+    orb1Y,
+    orb2X,
+    orb2Y,
+  };
 }
 
 export function rgbToOklch(color: RgbColor): OklchColor {

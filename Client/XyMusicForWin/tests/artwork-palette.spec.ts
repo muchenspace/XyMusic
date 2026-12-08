@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   contrastRatio,
+  createPlaybackBackdropLayout,
   extractArtworkPaletteFromPixels,
   hexToRgb,
   relativeLuminance,
@@ -58,7 +59,7 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     const sepiaPalette = extractArtworkPaletteFromPixels(vintageSepiaPixels, 16, 16)!;
 
     const darkSepia = resolvePlaybackBackdropTheme(sepiaPalette, "dark");
-    expect(darkSepia.controls).toBe("rgba(0, 0, 0, 0.16)");
+    expect(darkSepia.controls).toBe(resolvePlaybackSurfaceTint(sepiaPalette, "dark"));
     const darkStart = hexToRgb(darkSepia.start)!;
     const darkStartOklch = rgbToOklch(darkStart);
     expect(darkStart.r).toBeGreaterThan(darkStart.b);
@@ -71,7 +72,7 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     }
 
     const lightSepia = resolvePlaybackBackdropTheme(sepiaPalette, "light");
-    expect(lightSepia.controls).toBe("rgba(255, 255, 255, 0.24)");
+    expect(lightSepia.controls).toBe(resolvePlaybackSurfaceTint(sepiaPalette, "light"));
     const lightStart = hexToRgb(lightSepia.start)!;
     expect(lightStart.r).toBeGreaterThan(lightStart.b);
     expect(rgbToOklch(lightStart).c).toBeGreaterThanOrEqual(0.008);
@@ -109,7 +110,7 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
 
     for (const sample of extremeSamplePalettes()) {
       const backdrop = resolvePlaybackBackdropTheme(sample.palette, "dark");
-      expect(backdrop.controls).toBe("rgba(0, 0, 0, 0.16)");
+      expect(backdrop.controls).toBe(resolvePlaybackSurfaceTint(sample.palette, "dark"));
       const startOklch = rgbToOklch(hexToRgb(backdrop.start)!);
 
       for (const stopHex of [backdrop.base, backdrop.start, backdrop.center, backdrop.highlight, backdrop.end]) {
@@ -118,7 +119,7 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
         expect(relativeLuminance(stopRgb)).toBeLessThanOrEqual(0.1);
         expect(contrastRatio(stopRgb, white)).toBeGreaterThanOrEqual(7.0);
         expect(contrastRatio(stopRgb, darkText)).toBeGreaterThanOrEqual(6.4);
-        expect(stopOklch.c).toBeLessThanOrEqual(0.125);
+        expect(stopOklch.c).toBeLessThanOrEqual(0.13);
         if (sample.chromatic && startOklch.c >= 0.02 && stopOklch.c >= 0.02) {
           expect(hueDistance(startOklch.h, stopOklch.h)).toBeLessThanOrEqual(55);
         }
@@ -137,17 +138,17 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
 
     for (const sample of extremeSamplePalettes()) {
       const backdrop = resolvePlaybackBackdropTheme(sample.palette, "light");
-      expect(backdrop.controls).toBe("rgba(255, 255, 255, 0.24)");
+      expect(backdrop.controls).toBe(resolvePlaybackSurfaceTint(sample.palette, "light"));
       const startOklch = rgbToOklch(hexToRgb(backdrop.start)!);
 
       for (const stopHex of [backdrop.base, backdrop.start, backdrop.center, backdrop.highlight, backdrop.end]) {
         const stopRgb = hexToRgb(stopHex)!;
         const stopOklch = rgbToOklch(stopRgb);
-        expect(relativeLuminance(stopRgb)).toBeGreaterThanOrEqual(0.56);
-        expect(relativeLuminance(stopRgb)).toBeLessThanOrEqual(0.97);
+        expect(relativeLuminance(stopRgb)).toBeGreaterThanOrEqual(0.54);
+        expect(relativeLuminance(stopRgb)).toBeLessThanOrEqual(0.99);
         expect(contrastRatio(stopRgb, lightText)).toBeGreaterThanOrEqual(10.0);
         expect(contrastRatio(stopRgb, lightHighlightLyric)).toBeGreaterThanOrEqual(5.8);
-        expect(stopOklch.c).toBeLessThanOrEqual(0.105);
+        expect(stopOklch.c).toBeLessThanOrEqual(0.12);
       }
 
       if (sample.chromatic) {
@@ -201,8 +202,11 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
       { ratio: 0.03, color: { r: 216, g: 164, b: 136 } },
     ]);
     const monoPalette = extractArtworkPaletteFromPixels(monochromePortraitWithSmallRose, 20, 20)!;
-    expect(resolvePlaybackSurfaceTint(monoPalette, "dark")).toBeNull();
-    expect(resolvePlaybackSurfaceTint(monoPalette, "light")).toBeNull();
+    const monoDarkTint = hexToRgb(resolvePlaybackSurfaceTint(monoPalette, "dark")!)!;
+    const monoLightTint = hexToRgb(resolvePlaybackSurfaceTint(monoPalette, "light")!)!;
+    expect(rgbToOklch(monoDarkTint).c).toBeLessThan(0.005);
+    expect(rgbToOklch(monoLightTint).c).toBeLessThan(0.005);
+    expect(relativeLuminance(monoLightTint)).toBeLessThan(relativeLuminance(hexToRgb("#f8fafc")!));
 
     const muddyWallWithComparableAzureSubject = buildColorRegions(20, 20, [
       { ratio: 0.37, color: { r: 30, g: 31, b: 34 } },
@@ -230,6 +234,28 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     expect(lightTint.b).toBeGreaterThan(lightTint.r);
     expect(contrastRatio(lightTint, lightText)).toBeGreaterThanOrEqual(14.0);
     expect(resolvePlaybackSurfaceTint(null, "dark")).toBeNull();
+  });
+
+  it("generates fresh randomized backdrop paths rotated at least 85 deg while keeping glows on the start hemisphere", () => {
+    const first = createPlaybackBackdropLayout(null, () => 0.15);
+    const second = createPlaybackBackdropLayout(first.angleDeg, () => 0.25);
+
+    expect(hueDistance(first.angleDeg, second.angleDeg)).toBeGreaterThanOrEqual(85);
+    for (const layout of [first, second]) {
+      expect(layout.angleDeg).toBeGreaterThanOrEqual(0);
+      expect(layout.angleDeg).toBeLessThan(360);
+      const rad = (layout.angleDeg * Math.PI) / 180;
+      const startDirX = -Math.sin(rad);
+      const startDirY = Math.cos(rad);
+      for (const [x, y] of [[layout.orb1X, layout.orb1Y], [layout.orb2X, layout.orb2Y]] as const) {
+        expect(x).toBeGreaterThanOrEqual(8);
+        expect(x).toBeLessThanOrEqual(92);
+        expect(y).toBeGreaterThanOrEqual(10);
+        expect(y).toBeLessThanOrEqual(90);
+        // Dot product with the start-pole direction stays positive (never washes over the end pole).
+        expect((x - 50) * startDirX + (y - 50) * startDirY).toBeGreaterThan(0);
+      }
+    }
   });
 });
 

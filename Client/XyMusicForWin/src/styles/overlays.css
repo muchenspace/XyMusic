@@ -69,6 +69,11 @@
   --lyrics-backdrop-end: var(--bg);
   --lyrics-backdrop-controls: var(--bg);
   --lyrics-backdrop-glow: transparent;
+  --lyrics-backdrop-angle: 145deg;
+  --lyrics-orb-1-x: 20%;
+  --lyrics-orb-1-y: 22%;
+  --lyrics-orb-2-x: 78%;
+  --lyrics-orb-2-y: 26%;
   position: fixed;
   z-index: 215;
   top: 0;
@@ -81,29 +86,27 @@
   outline: 0;
   background-color: var(--lyrics-backdrop-base);
   background-image:
-    radial-gradient(54% 66% at 18% 22%, var(--lyrics-backdrop-glow) 0%, transparent 72%),
-    radial-gradient(52% 62% at 86% 34%, color-mix(in srgb, var(--lyrics-backdrop-highlight) 78%, transparent) 0%, transparent 70%),
+    radial-gradient(54% 64% at var(--lyrics-orb-1-x) var(--lyrics-orb-1-y), var(--lyrics-backdrop-glow) 0%, transparent 72%),
+    radial-gradient(50% 60% at var(--lyrics-orb-2-x) var(--lyrics-orb-2-y), color-mix(in srgb, var(--lyrics-backdrop-highlight) 78%, transparent) 0%, transparent 70%),
     linear-gradient(
-      180deg,
-      transparent 56%,
-      color-mix(in srgb, var(--lyrics-backdrop-end) 76%, transparent) 84%,
-      var(--lyrics-backdrop-end) 100%
-    ),
-    linear-gradient(
-      155deg,
+      var(--lyrics-backdrop-angle),
       var(--lyrics-backdrop-start) 0%,
       var(--lyrics-backdrop-center) 46%,
-      var(--lyrics-backdrop-end) 88%,
       var(--lyrics-backdrop-end) 100%
     );
   transition:
-    --lyrics-backdrop-base 420ms var(--ease-emphasized),
-    --lyrics-backdrop-start 420ms var(--ease-emphasized),
-    --lyrics-backdrop-center 420ms var(--ease-emphasized),
-    --lyrics-backdrop-highlight 420ms var(--ease-emphasized),
-    --lyrics-backdrop-end 420ms var(--ease-emphasized),
-    --lyrics-backdrop-controls 420ms var(--ease-emphasized),
-    --lyrics-backdrop-glow 420ms var(--ease-emphasized);
+    --lyrics-backdrop-base 480ms var(--ease-emphasized),
+    --lyrics-backdrop-start 480ms var(--ease-emphasized),
+    --lyrics-backdrop-center 480ms var(--ease-emphasized),
+    --lyrics-backdrop-highlight 480ms var(--ease-emphasized),
+    --lyrics-backdrop-end 480ms var(--ease-emphasized),
+    --lyrics-backdrop-controls 480ms var(--ease-emphasized),
+    --lyrics-backdrop-glow 480ms var(--ease-emphasized),
+    --lyrics-backdrop-angle 680ms var(--ease-emphasized),
+    --lyrics-orb-1-x 680ms var(--ease-emphasized),
+    --lyrics-orb-1-y 680ms var(--ease-emphasized),
+    --lyrics-orb-2-x 680ms var(--ease-emphasized),
+    --lyrics-orb-2-y 680ms var(--ease-emphasized);
 }
 .lyrics-view.has-album-backdrop {
   --line: rgba(255, 255, 255, 0.11);

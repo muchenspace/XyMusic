@@ -47,6 +47,7 @@ const emit = defineEmits<{ favorite: [track: Track] }>();
 const lyricsStore = useLyricsStore();
 const playbackBackdrop = usePlaybackBackdrop({
   active: () => player.lyricsOpen && Boolean(player.currentTrack),
+  trackKey: () => player.currentTrack?.id,
   coverUrl: () => player.currentTrack?.coverUrl,
   coverCacheKey: () => player.currentTrack?.coverCacheKey,
   theme: () => props.theme,

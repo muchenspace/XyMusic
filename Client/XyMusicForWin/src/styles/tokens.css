@@ -46,6 +46,36 @@
   initial-value: transparent;
 }
 
+@property --lyrics-backdrop-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 145deg;
+}
+
+@property --lyrics-orb-1-x {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 20%;
+}
+
+@property --lyrics-orb-1-y {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 22%;
+}
+
+@property --lyrics-orb-2-x {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 84%;
+}
+
+@property --lyrics-orb-2-y {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 36%;
+}
+
 @property --player-surface-tint {
   syntax: "<color>";
   inherits: true;
