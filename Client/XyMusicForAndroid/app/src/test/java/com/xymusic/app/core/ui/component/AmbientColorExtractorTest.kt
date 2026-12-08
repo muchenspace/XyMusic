@@ -97,6 +97,40 @@ class AmbientColorExtractorTest {
     }
 
     @Test
+    fun extractArtworkAmbientColorFindsChromaticSubjectInsideWhiteBorderedCover() = runTest {
+        val cacheKey = "artwork:track-white-border:v1"
+        val bitmap =
+            Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(AndroidColor.rgb(0xF6, 0xF6, 0xF6))
+                for (y in 16 until 48) {
+                    for (x in 16 until 48) {
+                        setPixel(x, y, AndroidColor.rgb(0xE0, 0x3A, 0x4A))
+                    }
+                }
+            }
+
+        val palette =
+            requireNotNull(
+                extractArtworkAmbientColor(
+                    artworkUrl = "https://media.example.test/white-border.jpg",
+                    cacheKey = cacheKey,
+                    artworkIdentity = cacheKey,
+                    context = context,
+                    resources = context.resources,
+                    executeImageRequest = { request ->
+                        SuccessResult(
+                            image = bitmap.asImage(),
+                            request = request,
+                            dataSource = DataSource.NETWORK,
+                        )
+                    },
+                ),
+            )
+
+        assertThat(palette.primary.red - palette.primary.blue).isAtLeast(0.35f)
+    }
+
+    @Test
     fun serverCacheCleanerEvictsAmbientPaletteCache() = runTest {
         val cacheKey = "artwork:server-old:v1"
         val cachedPalette =

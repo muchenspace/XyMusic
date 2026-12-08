@@ -17,9 +17,51 @@ data class AmbientBackdropStops(val start: Color, val center: Color, val highlig
 @Immutable
 data class EditorialOverlayTone(val scrimMid: Color, val scrimBottom: Color)
 
+@Immutable
+data class ColorSwatchSample(val color: Color, val population: Int)
+
+@Immutable
+data class SelectedAmbientColors(val primary: Color, val secondary: Color, val highlight: Color)
+
+/**
+ * Selects perceptually true ambient colors from raw artwork swatches in OKLCH space.
+ * Nearby hues are clustered before scoring so smooth backgrounds (e.g. pastel skies or studio
+ * backdrops split across multiple median-cut bins) remain dominant over small contrasting accents,
+ * while large white/black borders are skipped and monochrome covers stay cleanly neutral.
+ */
+fun selectPerceptualAmbientPalette(swatches: List<ColorSwatchSample>): SelectedAmbientColors? {
+    val valid = swatches.filter { it.population > 0 }
+    if (valid.isEmpty()) return null
+    val totalPopulation = valid.sumOf { it.population.toLong() }.coerceAtLeast(1L).toFloat()
+    val samples =
+        valid.map { swatch ->
+            SwatchSampleOklch(
+                color = swatch.color,
+                oklch = swatch.color.toOklch(),
+                proportion = swatch.population / totalPopulation,
+            )
+        }
+    val chromaticSamples = samples.filter { it.oklch.chroma >= MIN_CHROMATIC_SWATCH_CHROMA }
+    val clusters = clusterChromaticSwatches(chromaticSamples)
+    val meaningfulClusters = clusters.filter { it.proportion >= MIN_CHROMATIC_CLUSTER_PROPORTION }
+    if (meaningfulClusters.isEmpty()) {
+        val dominant = samples.maxBy(SwatchSampleOklch::proportion).color
+        return SelectedAmbientColors(primary = dominant, secondary = dominant, highlight = dominant)
+    }
+    val scoredClusters = scoreClusters(meaningfulClusters)
+    val primaryCluster = scoredClusters.maxBy(HueCluster::score)
+    val secondaryCluster = selectSecondaryCluster(primaryCluster, scoredClusters)
+    val highlightSwatch = selectHighlightSwatch(primaryCluster, secondaryCluster)
+    return SelectedAmbientColors(
+        primary = primaryCluster.representative.color,
+        secondary = (secondaryCluster ?: primaryCluster).representative.color,
+        highlight = highlightSwatch.color,
+    )
+}
+
 /**
  * Derives perceptually balanced full-screen player backdrop stops in OKLCH space with automatic
- * analogous hue separation so light and dark backdrops show rich living aurora depth while keeping
+ * analogous hue separation so light and dark backdrops show rich living depth while keeping
  * text contrast comfortably above WCAG AAA.
  */
 fun resolveAmbientBackdropStops(
@@ -28,22 +70,24 @@ fun resolveAmbientBackdropStops(
     secondary: Color,
     highlight: Color,
 ): AmbientBackdropStops {
-    val primaryOklch = primary.toOklch()
-    val secondaryOklch = harmonizeAnalogousHue(primaryOklch, secondary.toOklch(), ANALOGOUS_SECONDARY_SHIFT_RAD)
-    val highlightOklch = harmonizeAnalogousHue(primaryOklch, highlight.toOklch(), ANALOGOUS_HIGHLIGHT_SHIFT_RAD)
+    val anchor = resolvePrimaryAnchor(primary, secondary, highlight)
+    val rawSecondary = secondary.toOklch()
+    val rawHighlight = highlight.toOklch()
+    val secondaryOklch = harmonizeAnalogousHue(anchor, rawSecondary, ANALOGOUS_SECONDARY_SHIFT_RAD)
+    val highlightOklch = harmonizeAnalogousHue(anchor, rawHighlight, ANALOGOUS_HIGHLIGHT_SHIFT_RAD)
     return if (themeColors.isLight) {
         AmbientBackdropStops(
-            start = mapOklchStop(primaryOklch, LIGHT_BACKDROP_START),
+            start = mapOklchStop(anchor, LIGHT_BACKDROP_START),
             center = mapOklchStop(secondaryOklch, LIGHT_BACKDROP_CENTER),
             highlight = mapOklchStop(highlightOklch, LIGHT_BACKDROP_HIGHLIGHT),
             end = mapOklchStop(secondaryOklch, LIGHT_BACKDROP_END),
         )
     } else {
         AmbientBackdropStops(
-            start = mapOklchStop(primaryOklch, DARK_BACKDROP_START),
+            start = mapOklchStop(anchor, DARK_BACKDROP_START),
             center = mapOklchStop(secondaryOklch, DARK_BACKDROP_CENTER),
             highlight = mapOklchStop(highlightOklch, DARK_BACKDROP_HIGHLIGHT),
-            end = mapOklchStop(secondaryOklch, DARK_BACKDROP_END),
+            end = mapOklchStop(anchor, DARK_BACKDROP_END),
         )
     }
 }
@@ -51,32 +95,42 @@ fun resolveAmbientBackdropStops(
 fun resolveAmbientArtworkShadow(themeColors: XyColors, primary: Color?): Color {
     if (primary == null) return Color.Unspecified
     val oklch = primary.toOklch()
-    val chroma = minOf(oklch.chroma * SHADOW_CHROMA_SCALE, SHADOW_MAX_CHROMA)
+    val chroma =
+        if (oklch.chroma < ACHROMATIC_CHROMA_THRESHOLD) {
+            0f
+        } else {
+            minOf(effectiveChroma(oklch) * SHADOW_CHROMA_SCALE, SHADOW_MAX_CHROMA)
+        }
     val lightness = if (themeColors.isLight) LIGHT_SHADOW_LIGHTNESS else DARK_SHADOW_LIGHTNESS
     return oklchToColor(lightness = lightness, chroma = chroma, hue = oklch.hue)
         .copy(alpha = if (themeColors.isLight) LIGHT_SHADOW_ALPHA else DARK_SHADOW_ALPHA)
 }
 
 /**
- * Keeps dark and achromatic artwork crisp white in light mode instead of muddying the floating
- * mini player capsule, while giving chromatic covers an airy luminous wash.
+ * Resolves a single uniform, cover-tinted floating mini-bar capsule surface anchored to the
+ * artwork's primary hue. Monochrome covers remain crisp neutral without muddying the capsule.
  */
-fun resolveFloatingCapsuleSurface(themeColors: XyColors, primary: Color?, highlight: Color?): Color {
+fun resolveFloatingCapsuleSurface(
+    themeColors: XyColors,
+    primary: Color?,
+    highlight: Color?,
+    secondary: Color? = null,
+): Color {
     val base = themeColors.floatingSurface
-    val chosen = mostChromaticOklch(primary, highlight) ?: return base
-    if (chosen.chroma < CAPSULE_CHROMATIC_THRESHOLD) return base
+    val anchor = resolveChromaticAnchor(primary, secondary, highlight, CAPSULE_CHROMATIC_THRESHOLD) ?: return base
+    val perceptualChroma = effectiveChroma(anchor)
     val tinted =
         if (themeColors.isLight) {
             oklchToColor(
                 lightness = CAPSULE_LIGHT_LIGHTNESS,
-                chroma = minOf(chosen.chroma * CAPSULE_LIGHT_CHROMA_SCALE, CAPSULE_LIGHT_MAX_CHROMA),
-                hue = chosen.hue,
+                chroma = minOf(perceptualChroma * CAPSULE_LIGHT_CHROMA_SCALE, CAPSULE_LIGHT_MAX_CHROMA),
+                hue = anchor.hue,
             )
         } else {
             oklchToColor(
                 lightness = CAPSULE_DARK_LIGHTNESS,
-                chroma = minOf(chosen.chroma * CAPSULE_DARK_CHROMA_SCALE, CAPSULE_DARK_MAX_CHROMA),
-                hue = chosen.hue,
+                chroma = minOf(perceptualChroma * CAPSULE_DARK_CHROMA_SCALE, CAPSULE_DARK_MAX_CHROMA),
+                hue = anchor.hue,
             )
         }
     return tinted.copy(alpha = base.alpha)
@@ -87,24 +141,165 @@ fun resolveFloatingCapsuleSurface(themeColors: XyColors, primary: Color?, highli
  * white typography always achieves crisp readability while preserving each cover's color mood.
  */
 fun resolveEditorialOverlayTone(primary: Color?, secondary: Color?): EditorialOverlayTone {
-    val chosen = mostChromaticOklch(primary, secondary)
-    if (chosen == null || chosen.chroma < OVERLAY_CHROMATIC_THRESHOLD) {
-        return NEUTRAL_EDITORIAL_OVERLAY
-    }
+    val chosen = resolveChromaticAnchor(primary, secondary, null, OVERLAY_CHROMATIC_THRESHOLD)
+        ?: return NEUTRAL_EDITORIAL_OVERLAY
+    val perceptualChroma = effectiveChroma(chosen)
     return EditorialOverlayTone(
         scrimMid =
         oklchToColor(
             lightness = OVERLAY_MID_LIGHTNESS,
-            chroma = minOf(chosen.chroma * OVERLAY_MID_CHROMA_SCALE, OVERLAY_MID_MAX_CHROMA),
+            chroma = minOf(perceptualChroma * OVERLAY_MID_CHROMA_SCALE, OVERLAY_MID_MAX_CHROMA),
             hue = chosen.hue,
         ),
         scrimBottom =
         oklchToColor(
             lightness = OVERLAY_BOTTOM_LIGHTNESS,
-            chroma = minOf(chosen.chroma * OVERLAY_BOTTOM_CHROMA_SCALE, OVERLAY_BOTTOM_MAX_CHROMA),
+            chroma = minOf(perceptualChroma * OVERLAY_BOTTOM_CHROMA_SCALE, OVERLAY_BOTTOM_MAX_CHROMA),
             hue = chosen.hue,
         ),
     )
+}
+
+private fun clusterChromaticSwatches(samples: List<SwatchSampleOklch>): List<HueCluster> {
+    if (samples.isEmpty()) return emptyList()
+    val groups = mutableListOf<MutableList<SwatchSampleOklch>>()
+    val anchors = mutableListOf<Float>()
+    samples.sortedByDescending(SwatchSampleOklch::proportion).forEach { sample ->
+        var matchedIndex = -1
+        var bestDistance = Float.MAX_VALUE
+        for (index in anchors.indices) {
+            val distance = abs(shortestHueDeltaRad(anchors[index], sample.oklch.hue))
+            if (distance <= CLUSTER_HUE_RADIUS_RAD && distance < bestDistance) {
+                bestDistance = distance
+                matchedIndex = index
+            }
+        }
+        if (matchedIndex >= 0) {
+            groups[matchedIndex].add(sample)
+        } else {
+            anchors.add(sample.oklch.hue)
+            groups.add(mutableListOf(sample))
+        }
+    }
+    return groups.mapIndexed { index, members ->
+        val clusterProportion = members.sumOf { it.proportion.toDouble() }.toFloat()
+        val representative = weightedClusterRepresentative(members, clusterProportion)
+        HueCluster(
+            anchorHue = anchors[index],
+            members = members,
+            proportion = clusterProportion,
+            representative = representative,
+            score = 0f,
+        )
+    }
+}
+
+private fun weightedClusterRepresentative(
+    members: List<SwatchSampleOklch>,
+    clusterProportion: Float,
+): SwatchSampleOklch {
+    if (members.size == 1) return members.first()
+    var sumL = 0.0
+    var sumA = 0.0
+    var sumB = 0.0
+    var weightSum = 0.0
+    members.forEach { member ->
+        val weight = member.proportion.toDouble()
+        val chroma = member.oklch.chroma.toDouble()
+        val hue = member.oklch.hue.toDouble()
+        sumL += member.oklch.lightness * weight
+        sumA += chroma * cos(hue) * weight
+        sumB += chroma * sin(hue) * weight
+        weightSum += weight
+    }
+    val invWeight = 1.0 / weightSum.coerceAtLeast(1e-6)
+    val meanL = (sumL * invWeight).toFloat().coerceIn(0f, 1f)
+    val meanA = (sumA * invWeight).toFloat()
+    val meanB = (sumB * invWeight).toFloat()
+    val meanOklch =
+        OklchColor(
+            lightness = meanL,
+            chroma = hypot(meanA, meanB),
+            hue = atan2(meanB, meanA),
+        )
+    return SwatchSampleOklch(
+        color = oklchToColor(meanOklch.lightness, meanOklch.chroma, meanOklch.hue),
+        oklch = meanOklch,
+        proportion = clusterProportion,
+    )
+}
+
+private fun scoreClusters(clusters: List<HueCluster>): List<HueCluster> {
+    val totalChromaticProportion = clusters.sumOf { it.proportion.toDouble() }.coerceAtLeast(1e-6).toFloat()
+    return clusters.map { cluster ->
+        val chromaticShare = (cluster.proportion / totalChromaticProportion).coerceIn(0f, 1f)
+        cluster.copy(score = additiveClusterScore(cluster.representative.oklch, chromaticShare))
+    }
+}
+
+private fun selectSecondaryCluster(primary: HueCluster, clusters: List<HueCluster>): HueCluster? = clusters
+    .filter { candidate ->
+        if (candidate === primary) return@filter false
+        val hueDelta = abs(shortestHueDeltaRad(primary.anchorHue, candidate.anchorHue))
+        val meetsBaseShare =
+            candidate.proportion >= SECONDARY_MIN_PROPORTION &&
+                candidate.proportion >= primary.proportion * SECONDARY_MIN_PRIMARY_RATIO
+        val isHarmoniousOrLargeSplit =
+            hueDelta <= SECONDARY_HARMONIOUS_MAX_DELTA_RAD ||
+                candidate.proportion >= SECONDARY_OPPOSING_MIN_PROPORTION
+        meetsBaseShare && hueDelta >= SECONDARY_HUE_DELTA_RAD && isHarmoniousOrLargeSplit
+    }.maxByOrNull(HueCluster::score)
+
+private fun selectHighlightSwatch(primary: HueCluster, secondary: HueCluster?): SwatchSampleOklch {
+    val pool =
+        if (secondary != null) {
+            primary.members + secondary.members
+        } else {
+            primary.members
+        }
+    return pool.maxBy { member ->
+        member.proportion * (0.70f + member.oklch.lightness * 0.65f)
+    }
+}
+
+private fun additiveClusterScore(oklch: OklchColor, chromaticShare: Float): Float {
+    val perceptualChroma = effectiveChroma(oklch)
+    val chromaScore =
+        if (perceptualChroma <= TARGET_EFFECTIVE_CHROMA) {
+            (perceptualChroma / TARGET_EFFECTIVE_CHROMA) * CHROMA_SCORE_AT_TARGET
+        } else {
+            val excessRatio = ((perceptualChroma - TARGET_EFFECTIVE_CHROMA) / TARGET_EFFECTIVE_CHROMA).coerceIn(0f, 1f)
+            CHROMA_SCORE_AT_TARGET + excessRatio * (1f - CHROMA_SCORE_AT_TARGET)
+        }
+    return SCORE_PROPORTION_WEIGHT * chromaticShare + SCORE_CHROMA_WEIGHT * chromaScore
+}
+
+/**
+ * Normalizes raw OKLCH chroma relative to the approximate sRGB gamut envelope at the swatch's
+ * original lightness so pastel covers (e.g. bright mint-cyan near L=0.88) retain their true
+ * perceived vividness when remapped into darker or lighter UI tones.
+ */
+private fun effectiveChroma(oklch: OklchColor): Float {
+    if (oklch.chroma < ACHROMATIC_CHROMA_THRESHOLD) return 0f
+    val gamutEnvelope = (4f * oklch.lightness * (1f - oklch.lightness)).coerceIn(MIN_GAMUT_ENVELOPE, 1f)
+    return (oklch.chroma / gamutEnvelope).coerceAtMost(MAX_EFFECTIVE_CHROMA)
+}
+
+private fun resolvePrimaryAnchor(primary: Color, secondary: Color, highlight: Color): OklchColor {
+    val rawPrimary = primary.toOklch()
+    if (rawPrimary.chroma >= MIN_CHROMATIC_SWATCH_CHROMA) return rawPrimary
+    return mostChromaticOklch(primary, secondary, highlight) ?: rawPrimary
+}
+
+private fun resolveChromaticAnchor(
+    primary: Color?,
+    secondary: Color?,
+    highlight: Color?,
+    threshold: Float,
+): OklchColor? {
+    val rawPrimary = primary?.toOklch()
+    if (rawPrimary != null && rawPrimary.chroma >= threshold) return rawPrimary
+    return mostChromaticOklch(primary, secondary, highlight)?.takeIf { it.chroma >= threshold }
 }
 
 private fun harmonizeAnalogousHue(anchor: OklchColor, candidate: OklchColor, fallbackShiftRad: Float): OklchColor {
@@ -123,36 +318,28 @@ private fun harmonizeAnalogousHue(anchor: OklchColor, candidate: OklchColor, fal
             fallbackShiftRad
         }
     return OklchColor(
-        lightness = candidate.lightness,
-        chroma = maxOf(candidate.chroma, anchor.chroma * 0.85f),
+        lightness = anchor.lightness,
+        chroma = maxOf(candidate.chroma, anchor.chroma * 0.90f),
         hue = anchor.hue + directionAdjustedShift,
     )
 }
 
 private fun shortestHueDeltaRad(from: Float, to: Float): Float {
-    var diff = (to - from) % (2.0 * PI).toFloat()
-    if (diff > PI.toFloat()) diff -= (2.0 * PI).toFloat()
-    if (diff < -PI.toFloat()) diff += (2.0 * PI).toFloat()
+    var diff = (to - from) % TWO_PI
+    if (diff > PI.toFloat()) diff -= TWO_PI
+    if (diff < -PI.toFloat()) diff += TWO_PI
     return diff
 }
 
-private fun mostChromaticOklch(first: Color?, second: Color?): OklchColor? {
-    val firstOklch = first?.toOklch()
-    val secondOklch = second?.toOklch()
-    return when {
-        firstOklch == null -> secondOklch
-        secondOklch == null -> firstOklch
-        secondOklch.chroma > firstOklch.chroma -> secondOklch
-        else -> firstOklch
-    }
-}
+private fun mostChromaticOklch(first: Color?, second: Color?, third: Color? = null): OklchColor? =
+    listOfNotNull(first, second, third).map { it.toOklch() }.maxByOrNull(OklchColor::chroma)
 
 private fun mapOklchStop(oklch: OklchColor, stop: OklchToneStop): Color {
     val chroma =
         if (oklch.chroma < ACHROMATIC_CHROMA_THRESHOLD) {
             0f
         } else {
-            minOf(oklch.chroma * stop.chromaScale, stop.maxChroma)
+            minOf(effectiveChroma(oklch) * stop.chromaScale, stop.maxChroma)
         }
     return oklchToColor(
         lightness = stop.lightness,
@@ -160,6 +347,16 @@ private fun mapOklchStop(oklch: OklchColor, stop: OklchToneStop): Color {
         hue = oklch.hue,
     )
 }
+
+private data class SwatchSampleOklch(val color: Color, val oklch: OklchColor, val proportion: Float)
+
+private data class HueCluster(
+    val anchorHue: Float,
+    val members: List<SwatchSampleOklch>,
+    val proportion: Float,
+    val representative: SwatchSampleOklch,
+    val score: Float,
+)
 
 private data class OklchColor(val lightness: Float, val chroma: Float, val hue: Float)
 
@@ -219,22 +416,36 @@ private fun linearToSrgb(channel: Float): Float {
     return encoded.toFloat().coerceIn(0f, 1f)
 }
 
+private const val MIN_CHROMATIC_SWATCH_CHROMA = 0.018f
+private const val MIN_CHROMATIC_CLUSTER_PROPORTION = 0.08f
+private const val SCORE_PROPORTION_WEIGHT = 0.70f
+private const val SCORE_CHROMA_WEIGHT = 0.30f
+private const val TARGET_EFFECTIVE_CHROMA = 0.16f
+private const val CHROMA_SCORE_AT_TARGET = 0.85f
+private const val CLUSTER_HUE_RADIUS_RAD = 0.38f
+private const val SECONDARY_HUE_DELTA_RAD = 0.44f
+private const val SECONDARY_HARMONIOUS_MAX_DELTA_RAD = 1.66f
+private const val SECONDARY_MIN_PROPORTION = 0.12f
+private const val SECONDARY_MIN_PRIMARY_RATIO = 0.35f
+private const val SECONDARY_OPPOSING_MIN_PROPORTION = 0.22f
+private const val MIN_GAMUT_ENVELOPE = 0.38f
+private const val MAX_EFFECTIVE_CHROMA = 0.32f
 private const val ACHROMATIC_CHROMA_THRESHOLD = 0.012f
-private const val CAPSULE_CHROMATIC_THRESHOLD = 0.04f
-private const val OVERLAY_CHROMATIC_THRESHOLD = 0.025f
-private const val MIN_HUE_SEPARATION_RAD = 0.45f
-private const val ANALOGOUS_SECONDARY_SHIFT_RAD = 0.68f
-private const val ANALOGOUS_HIGHLIGHT_SHIFT_RAD = -0.56f
+private const val CAPSULE_CHROMATIC_THRESHOLD = 0.018f
+private const val OVERLAY_CHROMATIC_THRESHOLD = 0.018f
+private const val MIN_HUE_SEPARATION_RAD = 0.42f
+private const val ANALOGOUS_SECONDARY_SHIFT_RAD = 0.42f
+private const val ANALOGOUS_HIGHLIGHT_SHIFT_RAD = 0.66f
 private const val TWO_PI = (2.0 * PI).toFloat()
 private const val YELLOW_ZONE_MIN_RAD = 1.15f
 private const val YELLOW_ZONE_MAX_RAD = 2.25f
 
-private const val CAPSULE_LIGHT_LIGHTNESS = 0.974f
-private const val CAPSULE_LIGHT_CHROMA_SCALE = 0.20f
-private const val CAPSULE_LIGHT_MAX_CHROMA = 0.020f
-private const val CAPSULE_DARK_LIGHTNESS = 0.19f
-private const val CAPSULE_DARK_CHROMA_SCALE = 0.25f
-private const val CAPSULE_DARK_MAX_CHROMA = 0.032f
+private const val CAPSULE_LIGHT_LIGHTNESS = 0.942f
+private const val CAPSULE_LIGHT_CHROMA_SCALE = 0.28f
+private const val CAPSULE_LIGHT_MAX_CHROMA = 0.036f
+private const val CAPSULE_DARK_LIGHTNESS = 0.245f
+private const val CAPSULE_DARK_CHROMA_SCALE = 0.34f
+private const val CAPSULE_DARK_MAX_CHROMA = 0.044f
 
 private const val OVERLAY_MID_LIGHTNESS = 0.25f
 private const val OVERLAY_MID_CHROMA_SCALE = 0.55f
@@ -256,12 +467,12 @@ private val NEUTRAL_EDITORIAL_OVERLAY =
         scrimBottom = Color(0xFF0E1015),
     )
 
-private val LIGHT_BACKDROP_START = OklchToneStop(lightness = 0.885f, chromaScale = 0.62f, maxChroma = 0.088f)
-private val LIGHT_BACKDROP_CENTER = OklchToneStop(lightness = 0.915f, chromaScale = 0.56f, maxChroma = 0.074f)
-private val LIGHT_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.945f, chromaScale = 0.42f, maxChroma = 0.048f)
-private val LIGHT_BACKDROP_END = OklchToneStop(lightness = 0.986f, chromaScale = 0.14f, maxChroma = 0.014f)
+private val LIGHT_BACKDROP_START = OklchToneStop(lightness = 0.870f, chromaScale = 0.74f, maxChroma = 0.105f)
+private val LIGHT_BACKDROP_CENTER = OklchToneStop(lightness = 0.928f, chromaScale = 0.46f, maxChroma = 0.054f)
+private val LIGHT_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.892f, chromaScale = 0.64f, maxChroma = 0.088f)
+private val LIGHT_BACKDROP_END = OklchToneStop(lightness = 0.985f, chromaScale = 0.14f, maxChroma = 0.012f)
 
-private val DARK_BACKDROP_START = OklchToneStop(lightness = 0.31f, chromaScale = 0.72f, maxChroma = 0.115f)
-private val DARK_BACKDROP_CENTER = OklchToneStop(lightness = 0.24f, chromaScale = 0.62f, maxChroma = 0.095f)
-private val DARK_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.20f, chromaScale = 0.54f, maxChroma = 0.082f)
-private val DARK_BACKDROP_END = OklchToneStop(lightness = 0.10f, chromaScale = 0.28f, maxChroma = 0.032f)
+private val DARK_BACKDROP_START = OklchToneStop(lightness = 0.42f, chromaScale = 0.84f, maxChroma = 0.125f)
+private val DARK_BACKDROP_CENTER = OklchToneStop(lightness = 0.255f, chromaScale = 0.62f, maxChroma = 0.085f)
+private val DARK_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.355f, chromaScale = 0.76f, maxChroma = 0.112f)
+private val DARK_BACKDROP_END = OklchToneStop(lightness = 0.125f, chromaScale = 0.30f, maxChroma = 0.032f)

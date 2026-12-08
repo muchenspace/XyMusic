@@ -47,7 +47,7 @@ import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 @Composable
@@ -420,54 +420,49 @@ private fun PlayerAmbientBackdrop(
                 val amplitude = driftAmplitude.value
                 val baseWash =
                     Brush.verticalGradient(
-                        0f to backdropColors.highlight,
-                        0.58f to backdropColors.end,
+                        0f to backdropColors.start,
+                        0.44f to backdropColors.center,
+                        0.86f to backdropColors.end,
                         1f to backdropColors.end,
                     )
                 drawRect(baseWash)
 
-                val majorRadius = max(size.width, size.height) * 0.74f
+                val orbBaseRadius = min(size.width, size.height) * 1.05f
                 val orbOneCenter =
                     Offset(
-                        x = size.width * (0.18f + 0.10f * amplitude * cos(angle)),
-                        y = size.height * (0.16f + 0.08f * amplitude * sin(angle)),
+                        x = size.width * (0.14f + 0.10f * amplitude * cos(angle)),
+                        y = size.height * (0.12f + 0.07f * amplitude * sin(angle)),
                     )
                 val orbTwoCenter =
                     Offset(
-                        x = size.width * (0.86f + 0.08f * amplitude * sin(angle * 0.85f)),
-                        y = size.height * (0.44f + 0.09f * amplitude * cos(angle * 0.85f)),
+                        x = size.width * (0.90f + 0.08f * amplitude * sin(angle * 0.85f)),
+                        y = size.height * (0.34f + 0.08f * amplitude * cos(angle * 0.85f)),
                     )
-                val orbThreeCenter =
-                    Offset(
-                        x = size.width * (0.30f - 0.08f * amplitude * sin(angle + 1.4f)),
-                        y = size.height * (0.76f + 0.07f * amplitude * cos(angle + 1.4f)),
-                    )
-                val orbAlpha = if (themeColors.isLight) 0.92f else 0.70f
+                val orbAlpha = if (themeColors.isLight) 0.88f else 0.86f
 
                 drawRect(
                     Brush.radialGradient(
                         0f to backdropColors.start.copy(alpha = orbAlpha),
-                        0.55f to backdropColors.start.copy(alpha = orbAlpha * 0.42f),
+                        0.48f to backdropColors.start.copy(alpha = orbAlpha * 0.38f),
                         1f to Color.Transparent,
                         center = orbOneCenter,
-                        radius = majorRadius,
+                        radius = orbBaseRadius,
                     ),
                 )
                 drawRect(
                     Brush.radialGradient(
-                        0f to backdropColors.center.copy(alpha = orbAlpha * 0.90f),
-                        0.55f to backdropColors.center.copy(alpha = orbAlpha * 0.36f),
+                        0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.92f),
+                        0.48f to backdropColors.highlight.copy(alpha = orbAlpha * 0.34f),
                         1f to Color.Transparent,
                         center = orbTwoCenter,
-                        radius = majorRadius * 0.84f,
+                        radius = orbBaseRadius * 0.96f,
                     ),
                 )
                 drawRect(
-                    Brush.radialGradient(
-                        0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.68f),
-                        1f to Color.Transparent,
-                        center = orbThreeCenter,
-                        radius = majorRadius * 0.76f,
+                    Brush.verticalGradient(
+                        0.56f to Color.Transparent,
+                        0.84f to backdropColors.end.copy(alpha = 0.72f),
+                        1f to backdropColors.end,
                     ),
                 )
             },

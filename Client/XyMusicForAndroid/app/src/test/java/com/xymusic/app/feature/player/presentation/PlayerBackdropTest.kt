@@ -114,8 +114,24 @@ class PlayerBackdropTest {
         assertThat(resolveMiniBarCapsuleSurface(LightXyColors, blackArtwork)).isEqualTo(LightXyColors.floatingSurface)
 
         val tintedLight = resolveMiniBarCapsuleSurface(LightXyColors, blueArtwork)
-        assertThat(tintedLight.luminance()).isAtLeast(0.88f)
-        assertThat(tintedLight.blue).isGreaterThan(tintedLight.red)
+        assertThat(tintedLight.luminance()).isAtLeast(0.74f)
+        assertThat(contrastRatio(LightColors.onBackground, tintedLight)).isAtLeast(12f)
+        assertThat(tintedLight.blue - tintedLight.red).isAtLeast(0.05f)
+    }
+
+    @Test
+    fun miniBarCapsuleUsesSecondaryColorWhenPrimaryAndHighlightAreNeutral() {
+        val whiteBorderedRedArtwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFFF4F4F5),
+                secondary = Color(0xFFE13452),
+                highlight = Color(0xFFE9E9EB),
+            )
+
+        val capsule = resolveMiniBarCapsuleSurface(LightXyColors, whiteBorderedRedArtwork)
+
+        assertThat(capsule.red - capsule.blue).isAtLeast(0.04f)
+        assertThat(contrastRatio(LightColors.onBackground, capsule)).isAtLeast(12f)
     }
 
     private fun contrastRatio(foreground: Color, background: Color): Float {

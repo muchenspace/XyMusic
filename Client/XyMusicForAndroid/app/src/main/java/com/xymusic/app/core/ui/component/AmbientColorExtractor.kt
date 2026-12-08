@@ -19,6 +19,8 @@ import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import com.xymusic.app.core.common.runCatchingPreservingCancellation
+import com.xymusic.app.ui.theme.ColorSwatchSample
+import com.xymusic.app.ui.theme.selectPerceptualAmbientPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -97,34 +99,38 @@ internal suspend fun extractArtworkAmbientColor(
         }
     bitmap?.let { artworkBitmap ->
         withContext(Dispatchers.Default) {
-            val palette = Palette.from(artworkBitmap).generate()
-            val primarySwatch =
-                palette.dominantSwatch
-                    ?: palette.vibrantSwatch
-                    ?: palette.darkVibrantSwatch
-                    ?: palette.darkMutedSwatch
-                    ?: palette.mutedSwatch
-            val secondarySwatch =
-                palette.vibrantSwatch
-                    ?: palette.darkVibrantSwatch
-                    ?: palette.lightVibrantSwatch
-                    ?: palette.mutedSwatch
-                    ?: primarySwatch
-            val highlightSwatch =
-                palette.lightVibrantSwatch
-                    ?: palette.lightMutedSwatch
-                    ?: palette.vibrantSwatch
-                    ?: secondarySwatch
-            primarySwatch?.let {
-                ArtworkAmbientPalette(
-                    primary = Color(it.rgb),
-                    secondary = Color(secondarySwatch?.rgb ?: it.rgb),
-                    highlight = Color(highlightSwatch?.rgb ?: it.rgb),
-                ).also { colors -> cacheArtworkAmbientPalette(artworkIdentity, colors) }
-            }
+            val palette =
+                Palette
+                    .from(artworkBitmap)
+                    .maximumColorCount(AMBIENT_PALETTE_COLOR_COUNT)
+                    .clearFilters()
+                    .generate()
+            val selected =
+                selectPerceptualAmbientPalette(
+                    palette.swatches.map { swatch ->
+                        ColorSwatchSample(
+                            color = Color(swatch.rgb),
+                            population = swatch.population,
+                        )
+                    },
+                )
+            val resolved =
+                selected?.let { colors ->
+                    ArtworkAmbientPalette(
+                        primary = colors.primary,
+                        secondary = colors.secondary,
+                        highlight = colors.highlight,
+                    )
+                } ?: palette.dominantSwatch?.let { swatch ->
+                    val fallback = Color(swatch.rgb)
+                    ArtworkAmbientPalette(primary = fallback, secondary = fallback, highlight = fallback)
+                }
+            resolved?.also { colors -> cacheArtworkAmbientPalette(artworkIdentity, colors) }
         }
     }
 }.getOrNull()
+
+private const val AMBIENT_PALETTE_COLOR_COUNT = 24
 
 // Sized for a full listening session: a small cache made fast track skipping
 // re-decode and re-quantize the same artwork.

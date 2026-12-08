@@ -36,4 +36,5 @@ internal fun resolveMiniBarCapsuleSurface(themeColors: XyColors, ambientPalette:
         themeColors = themeColors,
         primary = ambientPalette?.primary,
         highlight = ambientPalette?.highlight,
+        secondary = ambientPalette?.secondary,
     )
