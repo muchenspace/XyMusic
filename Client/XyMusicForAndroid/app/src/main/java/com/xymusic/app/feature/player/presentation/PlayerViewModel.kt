@@ -53,6 +53,7 @@ constructor(
     private val mutableEffects = MutableSharedFlow<PlayerUiEffect>(extraBufferCapacity = 1)
     private val lyricsRefreshMutex = Mutex()
     private val playbackSessionStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val backdropPathTracker = PlayerBackdropPathTracker()
     val effects = mutableEffects.asSharedFlow()
 
     private val selectedLyrics =
@@ -130,7 +131,7 @@ constructor(
             structuralPlayerState,
             parsedLyrics,
         ) { player, lyrics ->
-            buildPlayerUiState(player, lyrics)
+            buildPlayerUiState(player, lyrics, backdropPathTracker)
         }
             .stateIn(
                 scope = viewModelScope,
@@ -138,6 +139,7 @@ constructor(
                 initialValue = buildPlayerUiState(
                     playerUseCases.state.value.withoutPlaybackPosition(),
                     parsedLyrics.value,
+                    backdropPathTracker,
                 ),
             )
 
@@ -269,12 +271,17 @@ constructor(
     }
 }
 
-private fun buildPlayerUiState(player: PlayerState, parsedLyrics: ParsedLyricsForTrack): PlayerUiState {
+private fun buildPlayerUiState(
+    player: PlayerState,
+    parsedLyrics: ParsedLyricsForTrack,
+    backdropPathTracker: PlayerBackdropPathTracker,
+): PlayerUiState {
     val lyrics =
         parsedLyrics.lyrics.takeIf {
             parsedLyrics.trackId != null && parsedLyrics.trackId == player.currentItem?.trackId
         }
             ?: ParsedPlayerLyrics.Empty
+    val trackKey = player.currentItem?.let { item -> item.queueItemId.ifBlank { item.trackId } }
     return PlayerUiState(
         player = player,
         lyrics = lyrics.lines,
@@ -282,6 +289,7 @@ private fun buildPlayerUiState(player: PlayerState, parsedLyrics: ParsedLyricsFo
         synchronizedLyrics = lyrics.synchronized,
         lyricsTiming = lyrics.timing,
         sleepTimerRemainingMs = player.sleepTimerRemainingMs,
+        backdropPath = backdropPathTracker.resolveForTrack(trackKey),
     )
 }
 

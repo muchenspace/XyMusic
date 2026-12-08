@@ -25,8 +25,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
+import com.xymusic.app.ui.theme.AmbientBackdropPath
 import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
 import kotlin.math.PI
@@ -175,6 +178,7 @@ fun PlayerScreen(
         ) {
             PlayerAmbientBackdrop(
                 ambientPalette = ambientPalette ?: PlayerFallbackAmbientPalette,
+                backdropPath = uiState.backdropPath,
                 isPlaying = uiState.player.shouldPauseOnToggle,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -362,6 +366,7 @@ private fun LandscapeKeepScreenOnEffect(enabled: Boolean) {
 @Composable
 private fun PlayerAmbientBackdrop(
     ambientPalette: ArtworkAmbientPalette,
+    backdropPath: AmbientBackdropPath,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -381,6 +386,43 @@ private fun PlayerAmbientBackdrop(
         animationSpec = PlayerAmbientColorAnimationSpec,
         label = "playerAmbientHighlight",
     )
+    var targetAngleDeg by remember { mutableFloatStateOf(backdropPath.angleDeg) }
+    LaunchedEffect(backdropPath.angleDeg) {
+        val delta = shortestBackdropAngleDelta(targetAngleDeg, backdropPath.angleDeg)
+        if (delta != 0f) {
+            targetAngleDeg += delta
+        }
+    }
+    val animatedAngleDeg =
+        animateFloatAsState(
+            targetValue = targetAngleDeg,
+            animationSpec = PlayerAmbientPathAnimationSpec,
+            label = "playerAmbientAngle",
+        )
+    val animatedOrb1X =
+        animateFloatAsState(
+            targetValue = backdropPath.orb1XFraction,
+            animationSpec = PlayerAmbientPathAnimationSpec,
+            label = "playerAmbientOrb1X",
+        )
+    val animatedOrb1Y =
+        animateFloatAsState(
+            targetValue = backdropPath.orb1YFraction,
+            animationSpec = PlayerAmbientPathAnimationSpec,
+            label = "playerAmbientOrb1Y",
+        )
+    val animatedOrb2X =
+        animateFloatAsState(
+            targetValue = backdropPath.orb2XFraction,
+            animationSpec = PlayerAmbientPathAnimationSpec,
+            label = "playerAmbientOrb2X",
+        )
+    val animatedOrb2Y =
+        animateFloatAsState(
+            targetValue = backdropPath.orb2YFraction,
+            animationSpec = PlayerAmbientPathAnimationSpec,
+            label = "playerAmbientOrb2Y",
+        )
     val driftTransition = rememberInfiniteTransition(label = "playerAmbientDrift")
     val driftProgress =
         driftTransition.animateFloat(
@@ -404,8 +446,8 @@ private fun PlayerAmbientBackdrop(
         modifier
             .background(themeColors.nowPlayingBg)
             .drawBehind {
-                // Read animated palette and drift strictly during draw so the fluid orbs
-                // animate at full refresh rate without recomposing the player tree.
+                // Read animated palette, randomized path, and drift strictly during draw so the
+                // fluid backdrop animates at full refresh rate without recomposing the player tree.
                 val backdropColors =
                     resolvePlayerBackdropColors(
                         themeColors = themeColors,
@@ -418,32 +460,39 @@ private fun PlayerAmbientBackdrop(
                     )
                 val angle = (driftProgress.value * 2.0 * PI).toFloat()
                 val amplitude = driftAmplitude.value
+                val endpoints =
+                    resolveAmbientLinearGradientEndpoints(
+                        width = size.width,
+                        height = size.height,
+                        angleDeg = animatedAngleDeg.value,
+                    )
                 val baseWash =
-                    Brush.verticalGradient(
+                    Brush.linearGradient(
                         0f to backdropColors.start,
-                        0.44f to backdropColors.center,
-                        0.86f to backdropColors.end,
+                        0.46f to backdropColors.center,
                         1f to backdropColors.end,
+                        start = endpoints.start,
+                        end = endpoints.end,
                     )
                 drawRect(baseWash)
 
-                val orbBaseRadius = min(size.width, size.height) * 1.05f
+                val orbBaseRadius = min(size.width, size.height) * 1.02f
                 val orbOneCenter =
                     Offset(
-                        x = size.width * (0.14f + 0.10f * amplitude * cos(angle)),
-                        y = size.height * (0.12f + 0.07f * amplitude * sin(angle)),
+                        x = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle)),
+                        y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle)),
                     )
                 val orbTwoCenter =
                     Offset(
-                        x = size.width * (0.90f + 0.08f * amplitude * sin(angle * 0.85f)),
-                        y = size.height * (0.34f + 0.08f * amplitude * cos(angle * 0.85f)),
+                        x = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(angle * 0.85f)),
+                        y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(angle * 0.85f)),
                     )
-                val orbAlpha = if (themeColors.isLight) 0.88f else 0.86f
+                val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
 
                 drawRect(
                     Brush.radialGradient(
                         0f to backdropColors.start.copy(alpha = orbAlpha),
-                        0.48f to backdropColors.start.copy(alpha = orbAlpha * 0.38f),
+                        0.48f to backdropColors.start.copy(alpha = orbAlpha * 0.36f),
                         1f to Color.Transparent,
                         center = orbOneCenter,
                         radius = orbBaseRadius,
@@ -451,18 +500,11 @@ private fun PlayerAmbientBackdrop(
                 )
                 drawRect(
                     Brush.radialGradient(
-                        0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.92f),
-                        0.48f to backdropColors.highlight.copy(alpha = orbAlpha * 0.34f),
+                        0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.90f),
+                        0.48f to backdropColors.highlight.copy(alpha = orbAlpha * 0.32f),
                         1f to Color.Transparent,
                         center = orbTwoCenter,
-                        radius = orbBaseRadius * 0.96f,
-                    ),
-                )
-                drawRect(
-                    Brush.verticalGradient(
-                        0.56f to Color.Transparent,
-                        0.84f to backdropColors.end.copy(alpha = 0.72f),
-                        1f to backdropColors.end,
+                        radius = orbBaseRadius * 0.94f,
                     ),
                 )
             },
@@ -470,9 +512,15 @@ private fun PlayerAmbientBackdrop(
 }
 
 private const val AMBIENT_DRIFT_CYCLE_MS = 22_000
+private const val AMBIENT_PATH_TRANSITION_MS = 680
 
 private val PlayerAmbientColorAnimationSpec = tween<Color>(
     durationMillis = XyMotion.Emphasized,
+    easing = XyMotion.EaseOutQuart,
+)
+
+private val PlayerAmbientPathAnimationSpec = tween<Float>(
+    durationMillis = AMBIENT_PATH_TRANSITION_MS,
     easing = XyMotion.EaseOutQuart,
 )
 

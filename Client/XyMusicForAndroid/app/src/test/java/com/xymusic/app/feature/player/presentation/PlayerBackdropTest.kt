@@ -8,6 +8,11 @@ import com.xymusic.app.ui.theme.DarkColors
 import com.xymusic.app.ui.theme.DarkXyColors
 import com.xymusic.app.ui.theme.LightColors
 import com.xymusic.app.ui.theme.LightXyColors
+import com.xymusic.app.ui.theme.createAmbientBackdropPath
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import org.junit.Test
 
 class PlayerBackdropTest {
@@ -132,6 +137,75 @@ class PlayerBackdropTest {
 
         assertThat(capsule.red - capsule.blue).isAtLeast(0.04f)
         assertThat(contrastRatio(LightColors.onBackground, capsule)).isAtLeast(12f)
+    }
+
+    @Test
+    fun randomizedBackdropPathRotatesByAtLeast85DegreesAndKeepsOrbsOnStartHemisphere() {
+        val first = createAmbientBackdropPath(previousAngleDeg = null) { 0.15f }
+        val second = createAmbientBackdropPath(previousAngleDeg = first.angleDeg) { 0.25f }
+
+        assertThat(abs(shortestBackdropAngleDelta(first.angleDeg, second.angleDeg))).isAtLeast(85f)
+        listOf(first, second).forEach { path ->
+            assertThat(path.angleDeg).isAtLeast(0f)
+            assertThat(path.angleDeg).isLessThan(360f)
+            val rad = path.angleDeg * (PI / 180.0)
+            val startDirX = (-sin(rad)).toFloat()
+            val startDirY = cos(rad).toFloat()
+            listOf(
+                path.orb1XFraction to path.orb1YFraction,
+                path.orb2XFraction to path.orb2YFraction,
+            ).forEach { (x, y) ->
+                assertThat(x).isAtLeast(0.08f)
+                assertThat(x).isAtMost(0.92f)
+                assertThat(y).isAtLeast(0.10f)
+                assertThat(y).isAtMost(0.90f)
+                assertThat((x - 0.5f) * startDirX + (y - 0.5f) * startDirY).isGreaterThan(0f)
+            }
+        }
+    }
+
+    @Test
+    fun linearGradientEndpointsMatchCardinalAnglesAndShortestDeltaAvoidsLongSpin() {
+        val bottomToTop = resolveAmbientLinearGradientEndpoints(width = 400f, height = 800f, angleDeg = 0f)
+        assertThat(bottomToTop.start.x).isWithin(0.01f).of(200f)
+        assertThat(bottomToTop.start.y).isWithin(0.01f).of(800f)
+        assertThat(bottomToTop.end.x).isWithin(0.01f).of(200f)
+        assertThat(bottomToTop.end.y).isWithin(0.01f).of(0f)
+
+        val leftToRight = resolveAmbientLinearGradientEndpoints(width = 400f, height = 800f, angleDeg = 90f)
+        assertThat(leftToRight.start.x).isWithin(0.01f).of(0f)
+        assertThat(leftToRight.start.y).isWithin(0.01f).of(400f)
+        assertThat(leftToRight.end.x).isWithin(0.01f).of(400f)
+        assertThat(leftToRight.end.y).isWithin(0.01f).of(400f)
+
+        assertThat(shortestBackdropAngleDelta(350f, 20f)).isWithin(0.01f).of(30f)
+        assertThat(shortestBackdropAngleDelta(20f, 350f)).isWithin(0.01f).of(-30f)
+        assertThat(shortestBackdropAngleDelta(1000f, 20f)).isWithin(0.01f).of(100f)
+    }
+
+    @Test
+    fun backdropPathTrackerReRandomizesOnlyWhenTrackChanges() {
+        val generatedAngles = mutableListOf<Float?>()
+        val tracker =
+            PlayerBackdropPathTracker { previous ->
+                generatedAngles += previous
+                createAmbientBackdropPath(previous) { 0.25f }
+            }
+
+        val first = tracker.resolveForTrack("queue-1")
+        assertThat(tracker.resolveForTrack("queue-1")).isEqualTo(first)
+        assertThat(generatedAngles).containsExactly(null)
+
+        val second = tracker.resolveForTrack("queue-2")
+        assertThat(second).isNotEqualTo(first)
+        assertThat(abs(shortestBackdropAngleDelta(first.angleDeg, second.angleDeg))).isAtLeast(85f)
+        assertThat(generatedAngles).containsExactly(null, first.angleDeg).inOrder()
+
+        // Clearing current track preserves last angle memory and assigns a fresh rotated path on next track.
+        tracker.resolveForTrack(null)
+        val third = tracker.resolveForTrack("queue-1")
+        assertThat(third).isNotEqualTo(second)
+        assertThat(abs(shortestBackdropAngleDelta(second.angleDeg, third.angleDeg))).isAtLeast(85f)
     }
 
     private fun contrastRatio(foreground: Color, background: Color): Float {

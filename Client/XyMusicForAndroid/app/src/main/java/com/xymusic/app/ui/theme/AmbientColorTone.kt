@@ -9,10 +9,30 @@ import kotlin.math.cbrt
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 @Immutable
 data class AmbientBackdropStops(val start: Color, val center: Color, val highlight: Color, val end: Color)
+
+@Immutable
+data class AmbientBackdropPath(
+    val angleDeg: Float,
+    val orb1XFraction: Float,
+    val orb1YFraction: Float,
+    val orb2XFraction: Float,
+    val orb2YFraction: Float,
+)
+
+val DefaultAmbientBackdropPath =
+    AmbientBackdropPath(
+        angleDeg = 145f,
+        orb1XFraction = 0.20f,
+        orb1YFraction = 0.22f,
+        orb2XFraction = 0.78f,
+        orb2YFraction = 0.26f,
+    )
 
 @Immutable
 data class EditorialOverlayTone(val scrimMid: Color, val scrimBottom: Color)
@@ -90,6 +110,49 @@ fun resolveAmbientBackdropStops(
             end = mapOklchStop(anchor, DARK_BACKDROP_END),
         )
     }
+}
+
+/**
+ * Generates an organic randomized gradient path whose accent orbs stay anchored on the colorful
+ * `start` hemisphere while keeping the opposite `end` pole clean and unobstructed. When
+ * `previousAngleDeg` is provided, the new axis rotates by 85..275 deg so every track switch
+ * produces a visibly fresh gradient sweep.
+ */
+fun createAmbientBackdropPath(
+    previousAngleDeg: Float? = null,
+    random: () -> Float = { Random.nextFloat() },
+): AmbientBackdropPath {
+    fun sample(): Float = random().let { if (it.isFinite()) it.coerceIn(0f, 0.999999f) else 0f }
+
+    val angleDeg =
+        if (previousAngleDeg != null && previousAngleDeg.isFinite()) {
+            (((previousAngleDeg + 85f + sample() * 190f) % 360f + 360f) % 360f).roundToInt().toFloat() % 360f
+        } else {
+            (sample() * 360f).roundToInt().toFloat() % 360f
+        }
+
+    fun placeOnStartSide(deg: Float, minRadius: Float, maxRadius: Float): Pair<Float, Float> {
+        val rad = deg * (PI / 180.0)
+        val radius = minRadius + sample() * (maxRadius - minRadius)
+        val x = (0.5f - sin(rad).toFloat() * radius).coerceIn(0.08f, 0.92f)
+        val y = (0.5f + cos(rad).toFloat() * radius).coerceIn(0.10f, 0.90f)
+        return x to y
+    }
+
+    val primaryDeg = angleDeg + (sample() * 36f - 18f)
+    val sideSign = if (sample() < 0.5f) -1f else 1f
+    val companionDeg = angleDeg + sideSign * (52f + sample() * 18f)
+
+    val (orb1X, orb1Y) = placeOnStartSide(primaryDeg, 0.32f, 0.44f)
+    val (orb2X, orb2Y) = placeOnStartSide(companionDeg, 0.30f, 0.42f)
+
+    return AmbientBackdropPath(
+        angleDeg = angleDeg,
+        orb1XFraction = orb1X,
+        orb1YFraction = orb1Y,
+        orb2XFraction = orb2X,
+        orb2YFraction = orb2Y,
+    )
 }
 
 fun resolveAmbientArtworkShadow(themeColors: XyColors, primary: Color?): Color {

@@ -33,6 +33,7 @@ import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.support.MainDispatcherRule
+import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -448,6 +449,62 @@ class PlayerViewModelTest {
 
             expectNoEvents()
         }
+    }
+
+    @Test
+    fun backdropPathChangesOnEveryTrackSwitchAndStaysStableAcrossPauseOrResubscription() = runTest {
+        val first = queueItem("track-1")
+        val second = queueItem("track-2")
+        val duplicateOfSecond = second.copy(queueItemId = "queue-track-2-second-entry")
+        val player =
+            FakePlayerRepository(
+                PlayerState(
+                    queue = listOf(first, second, duplicateOfSecond),
+                    currentQueueItemId = first.queueItemId,
+                    isPlaying = true,
+                    playWhenReady = true,
+                ),
+            )
+        val viewModel =
+            PlayerViewModel(
+                PlayerUseCases(player),
+                lyricsSource(RefreshingCatalogRepository()),
+                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
+                mainDispatcherRule.dispatcher,
+            )
+
+        val firstSubscription = backgroundScope.launch { viewModel.structuralUiState.collect() }
+        advanceUntilIdle()
+        val firstPath = viewModel.structuralUiState.value.backdropPath
+
+        // Playback mode and position changes on the same track must not re-randomize the backdrop path.
+        viewModel.cyclePlaybackMode()
+        player.updatePosition(12_000L)
+        advanceUntilIdle()
+        assertThat(viewModel.structuralUiState.value.backdropPath).isEqualTo(firstPath)
+
+        // Unsubscribing past WhileSubscribed timeout and re-collecting on the same track keeps the exact same path.
+        firstSubscription.cancel()
+        advanceTimeBy(6_000L)
+        val secondSubscription = backgroundScope.launch { viewModel.structuralUiState.collect() }
+        advanceUntilIdle()
+        assertThat(viewModel.structuralUiState.value.backdropPath).isEqualTo(firstPath)
+
+        // Switching to a new track immediately computes a fresh rotated backdrop path.
+        player.switchCurrent(second.queueItemId)
+        advanceUntilIdle()
+        val secondPath = viewModel.structuralUiState.value.backdropPath
+        assertThat(secondPath).isNotEqualTo(firstPath)
+        assertThat(abs(shortestBackdropAngleDelta(firstPath.angleDeg, secondPath.angleDeg))).isAtLeast(85f)
+
+        // Switching to another queue occurrence (even same track/artwork) also computes a fresh rotated path.
+        player.switchCurrent(duplicateOfSecond.queueItemId)
+        advanceUntilIdle()
+        val thirdPath = viewModel.structuralUiState.value.backdropPath
+        assertThat(thirdPath).isNotEqualTo(secondPath)
+        assertThat(abs(shortestBackdropAngleDelta(secondPath.angleDeg, thirdPath.angleDeg))).isAtLeast(85f)
+
+        secondSubscription.cancel()
     }
 
     private fun queueItem(trackId: String) = PlayerQueueItem(

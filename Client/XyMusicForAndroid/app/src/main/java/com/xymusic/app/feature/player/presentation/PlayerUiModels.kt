@@ -10,6 +10,8 @@ import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
+import com.xymusic.app.ui.theme.AmbientBackdropPath
+import com.xymusic.app.ui.theme.DefaultAmbientBackdropPath
 
 @Immutable
 data class PlayerLyricWordUi(val timeMs: Long, val text: String, val endTimeMs: Long? = null)
@@ -88,6 +90,7 @@ data class PlayerUiState(
     val synchronizedLyrics: Boolean = false,
     val lyricsTiming: LyricsTiming = LyricsTiming.LINE,
     val sleepTimerRemainingMs: Long? = null,
+    val backdropPath: AmbientBackdropPath = DefaultAmbientBackdropPath,
 )
 
 /**
