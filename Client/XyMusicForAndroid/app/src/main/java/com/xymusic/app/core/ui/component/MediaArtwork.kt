@@ -3,6 +3,7 @@ package com.xymusic.app.core.ui.component
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.DefaultShadowColor
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -44,19 +47,34 @@ fun MediaArtwork(
     fallbackTint: Color? = null,
     imageModifier: Modifier = Modifier,
     elevation: Dp = 0.dp,
+    ambientShadowColor: Color = Color.Unspecified,
+    spotShadowColor: Color = Color.Unspecified,
+    showEdgeBorder: Boolean = shape != RectangleShape,
 ) {
     require(fallbackIconFraction in 0f..1f) { "fallbackIconFraction must be between 0 and 1" }
     val request = rememberArtworkImageRequest(url, cacheKey)
     val surface = MaterialTheme.colorScheme.surfaceContainer
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val edgeColor = MaterialTheme.xyColors.artworkEdge
     val gradientBg =
         remember(surface, surfaceHigh) {
             Brush.verticalGradient(colors = listOf(surface, surfaceHigh))
         }
+    val shadowModifier =
+        if (elevation > 0.dp) {
+            Modifier.shadow(
+                elevation = elevation,
+                shape = shape,
+                ambientColor = if (ambientShadowColor != Color.Unspecified) ambientShadowColor else DefaultShadowColor,
+                spotColor = if (spotShadowColor != Color.Unspecified) spotShadowColor else DefaultShadowColor,
+            )
+        } else {
+            Modifier
+        }
     Box(
         modifier =
         modifier
-            .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape) else Modifier)
+            .then(shadowModifier)
             .clip(shape)
             .background(gradientBg),
         contentAlignment = Alignment.Center,
@@ -91,6 +109,14 @@ fun MediaArtwork(
                     .fillMaxSize()
                     .then(imageModifier),
                 contentScale = contentScale,
+            )
+        }
+        if (showEdgeBorder) {
+            Box(
+                modifier =
+                Modifier
+                    .matchParentSize()
+                    .border(width = 0.5.dp, color = edgeColor, shape = shape),
             )
         }
     }

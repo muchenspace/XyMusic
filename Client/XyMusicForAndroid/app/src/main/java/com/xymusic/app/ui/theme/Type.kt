@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.sp
 
 private val SystemSans = FontFamily.SansSerif
 
-// Compact type hierarchy using the Android system sans family.
+// Refined modern editorial type hierarchy using the Android system sans family.
 val Typography =
     Typography(
         displayLarge =
@@ -17,15 +17,15 @@ val Typography =
             fontWeight = FontWeight.Bold,
             fontSize = 40.sp,
             lineHeight = 46.sp,
-            letterSpacing = 0.sp,
+            letterSpacing = (-0.6).sp,
         ),
         displayMedium =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Bold,
             fontSize = 34.sp,
-            lineHeight = 41.sp,
-            letterSpacing = 0.sp,
+            lineHeight = 40.sp,
+            letterSpacing = (-0.5).sp,
         ),
         displaySmall =
         TextStyle(
@@ -33,15 +33,15 @@ val Typography =
             fontWeight = FontWeight.SemiBold,
             fontSize = 28.sp,
             lineHeight = 34.sp,
-            letterSpacing = 0.sp,
+            letterSpacing = (-0.3).sp,
         ),
         headlineLarge =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Bold,
-            fontSize = 34.sp,
-            lineHeight = 41.sp,
-            letterSpacing = 0.sp,
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
+            letterSpacing = (-0.45).sp,
         ),
         headlineMedium =
         TextStyle(
@@ -49,86 +49,86 @@ val Typography =
             fontWeight = FontWeight.Bold,
             fontSize = 22.sp,
             lineHeight = 28.sp,
-            letterSpacing = 0.sp,
+            letterSpacing = (-0.25).sp,
         ),
         headlineSmall =
         TextStyle(
             fontFamily = SystemSans,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            lineHeight = 25.sp,
-            letterSpacing = 0.sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
+            letterSpacing = (-0.2).sp,
         ),
         titleLarge =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            lineHeight = 25.sp,
-            letterSpacing = 0.sp,
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
+            letterSpacing = (-0.15).sp,
         ),
         titleMedium =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 17.sp,
+            fontSize = 16.sp,
             lineHeight = 22.sp,
-            letterSpacing = 0.sp,
+            letterSpacing = (-0.1).sp,
         ),
         titleSmall =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
+            fontSize = 14.5.sp,
+            lineHeight = 19.sp,
             letterSpacing = 0.sp,
         ),
         bodyLarge =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Normal,
-            fontSize = 17.sp,
-            lineHeight = 22.sp,
+            fontSize = 15.5.sp,
+            lineHeight = 21.sp,
             letterSpacing = 0.sp,
         ),
         bodyMedium =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Normal,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
+            fontSize = 13.5.sp,
+            lineHeight = 18.sp,
             letterSpacing = 0.sp,
         ),
         bodySmall =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Normal,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            letterSpacing = 0.sp,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.05.sp,
         ),
         labelLarge =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 17.sp,
-            lineHeight = 22.sp,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
             letterSpacing = 0.sp,
         ),
         labelMedium =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            letterSpacing = 0.sp,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.05.sp,
         ),
         labelSmall =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Medium,
-            fontSize = 10.sp,
-            lineHeight = 12.sp,
-            letterSpacing = 0.1.sp,
+            fontSize = 10.5.sp,
+            lineHeight = 13.sp,
+            letterSpacing = 0.15.sp,
         ),
     )

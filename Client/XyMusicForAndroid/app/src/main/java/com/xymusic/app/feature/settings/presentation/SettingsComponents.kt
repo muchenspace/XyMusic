@@ -63,8 +63,8 @@ internal fun ProfileSection(profile: UserProfile?, onEdit: () -> Unit, onAvatarC
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
@@ -168,10 +168,12 @@ internal fun SettingsToggleItem(
                 enabled = enabled,
                 colors =
                 SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onSurface,
-                    checkedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    uncheckedBorderColor = Color.Transparent,
                 ),
             )
         },
@@ -328,9 +330,9 @@ private fun SettingsRow(
             }
             if (position == SettingsRowPosition.First || position == SettingsRowPosition.Middle) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
+                    modifier = Modifier.padding(start = 52.dp, end = 16.dp),
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
                 )
             }
         }
@@ -349,7 +351,7 @@ private fun SettingsRowContainer(
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
         shape = settingsRowShape(position),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         content = content,
@@ -358,32 +360,22 @@ private fun SettingsRowContainer(
 
 @Composable
 private fun SettingsIcon(icon: ImageVector, tint: Color) {
-    val backgroundColor =
-        if (tint == MaterialTheme.colorScheme.error) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        }
     Box(
-        modifier =
-        Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(backgroundColor),
+        modifier = Modifier.size(26.dp),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(17.dp),
+            modifier = Modifier.size(21.dp),
         )
     }
 }
 
 private fun settingsRowShape(position: SettingsRowPosition): Shape = when (position) {
-    SettingsRowPosition.Single -> RoundedCornerShape(8.dp)
-    SettingsRowPosition.First -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+    SettingsRowPosition.Single -> RoundedCornerShape(18.dp)
+    SettingsRowPosition.First -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     SettingsRowPosition.Middle -> RoundedCornerShape(0.dp)
-    SettingsRowPosition.Last -> RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)
+    SettingsRowPosition.Last -> RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
 }

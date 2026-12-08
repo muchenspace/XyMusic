@@ -1,8 +1,10 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -19,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,7 +32,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.domain.model.RepeatMode
+import com.xymusic.app.ui.theme.xyColors
 
 @Composable
 internal fun PlayerPlaybackModeButton(
@@ -42,15 +47,21 @@ internal fun PlayerPlaybackModeButton(
     val visual = playbackModeVisual(shuffleEnabled, repeatMode)
     val modeDescription = stringResource(visual.labelRes)
     val actionDescription = stringResource(R.string.player_playback_mode)
+    val interactionSource = remember { MutableInteractionSource() }
     if (showLabel) {
         Row(
             modifier =
             modifier
                 .height(48.dp)
                 .widthIn(min = 112.dp)
+                .pressScale(interactionSource, pressedScale = 0.95f)
                 .clip(RoundedCornerShape(21.dp))
-                .background(PlayerSubtleContent)
-                .clickable(onClick = onClick)
+                .background(MaterialTheme.xyColors.playerGlassAction)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick,
+                )
                 .padding(horizontal = 16.dp)
                 .semantics {
                     contentDescription = actionDescription
@@ -77,9 +88,11 @@ internal fun PlayerPlaybackModeButton(
             onClick = {
                 onClick()
             },
+            interactionSource = interactionSource,
             modifier =
             modifier
                 .size(48.dp)
+                .pressScale(interactionSource, pressedScale = 0.9f)
                 .semantics {
                     contentDescription = actionDescription
                     stateDescription = modeDescription

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
@@ -31,6 +32,7 @@ internal fun LandscapeNowPlayingContent(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    artworkShadowTint: Color = Color.Unspecified,
     leftPaneModifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
@@ -61,6 +63,8 @@ internal fun LandscapeNowPlayingContent(
                 ) {
                     PlayerArtwork(
                         item = item,
+                        isPlaying = uiState.player.shouldPauseOnToggle,
+                        shadowTint = artworkShadowTint,
                         modifier = Modifier.size(artworkSize).testTag(PlayerTestTags.LandscapeArtwork),
                     )
                     Spacer(modifier = Modifier.height(sectionSpacing))

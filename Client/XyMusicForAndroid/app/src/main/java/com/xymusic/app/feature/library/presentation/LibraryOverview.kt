@@ -1,6 +1,7 @@
 package com.xymusic.app.feature.library.presentation
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,9 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
 
 @Composable
@@ -78,7 +80,7 @@ internal fun LibraryOverview(
     ) {
         item(key = "library-categories") {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 Column {
@@ -188,14 +190,14 @@ private fun LandscapeLibraryOverview(
                         Modifier
                             .weight(1f)
                             .clickable(role = Role.Button) { onTabSelected(tab) },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -250,23 +252,27 @@ internal fun LibraryCategoryRow(icon: ImageVector, title: String, onClick: () ->
         Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            modifier = Modifier.size(32.dp),
-            shape = RoundedCornerShape(7.dp),
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = Color.White,
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.padding(6.dp))
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+        )
         Icon(
             imageVector = Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(19.dp),
         )
     }
 }
@@ -274,24 +280,39 @@ internal fun LibraryCategoryRow(icon: ImageVector, title: String, onClick: () ->
 @Composable
 internal fun LibraryCategoryDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 58.dp),
+        modifier = Modifier.padding(start = 54.dp, end = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
     )
 }
 
 @Composable
 internal fun LibraryPlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.clickable(role = Role.Button, onClick = onClick)) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shadowColor = MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier =
+        modifier
+            .pressScale(interactionSource, pressedScale = 0.965f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
         MediaArtwork(
             url = playlist.cover?.url,
             cacheKey = playlist.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-            shape = RoundedCornerShape(9.dp),
+            shape = RoundedCornerShape(14.dp),
+            elevation = 5.dp,
+            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
+            spotShadowColor = shadowColor.copy(alpha = 0.22f),
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = playlist.name,
             maxLines = 1,

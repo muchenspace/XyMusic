@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.XySlider
+import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import java.util.Locale
@@ -84,10 +86,12 @@ internal fun PlaybackControls(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
+                val previousInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = onPrevious,
                     enabled = availability.canPrevious,
-                    modifier = Modifier.size(skipSize),
+                    interactionSource = previousInteraction,
+                    modifier = Modifier.size(skipSize).pressScale(previousInteraction, pressedScale = 0.88f),
                     colors =
                     IconButtonDefaults.iconButtonColors(
                         contentColor = PlayerPrimaryContent,
@@ -105,9 +109,15 @@ internal fun PlaybackControls(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
+                val toggleInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = onTogglePlayback,
-                    modifier = Modifier.size(playSize).testTag(PlayerTestTags.TogglePlayback),
+                    interactionSource = toggleInteraction,
+                    modifier =
+                    Modifier
+                        .size(playSize)
+                        .pressScale(toggleInteraction, pressedScale = 0.88f)
+                        .testTag(PlayerTestTags.TogglePlayback),
                     colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerPrimaryContent),
                 ) {
                     PlaybackToggleContent(
@@ -123,10 +133,12 @@ internal fun PlaybackControls(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterEnd,
             ) {
+                val nextInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = onNext,
                     enabled = availability.canNext,
-                    modifier = Modifier.size(skipSize),
+                    interactionSource = nextInteraction,
+                    modifier = Modifier.size(skipSize).pressScale(nextInteraction, pressedScale = 0.88f),
                     colors =
                     IconButtonDefaults.iconButtonColors(
                         contentColor = PlayerPrimaryContent,

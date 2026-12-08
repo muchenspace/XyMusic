@@ -1,8 +1,10 @@
 package com.xymusic.app.core.ui.media
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +32,6 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -60,6 +61,7 @@ import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.pressScale
 
 @Composable
 internal fun CatalogTrackRow(
@@ -81,165 +83,146 @@ internal fun CatalogTrackRow(
         } else {
             modifier
         }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-            rowModifier
-                .fillMaxWidth()
-                .clickable(
-                    role = Role.Button,
-                    onClick = onPlayClick ?: onClick,
-                )
-                .padding(start = 20.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Row(
+        modifier =
+        rowModifier
+            .fillMaxWidth()
+            .clickable(
+                role = Role.Button,
+                onClick = onPlayClick ?: onClick,
+            )
+            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showArtwork) {
+            CatalogArtwork(
+                artwork = track.artwork,
+                fallbackIcon = Icons.Outlined.MusicNote,
+                size = 50.dp,
+                shape = RoundedCornerShape(9.dp),
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (showArtwork) {
-                CatalogArtwork(
-                    artwork = track.artwork,
-                    fallbackIcon = Icons.Outlined.MusicNote,
-                    size = 50.dp,
-                    shape = RoundedCornerShape(6.dp),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                Text(
-                    text = track.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text =
-                    remember(artistLine, track.album?.title) {
-                        buildString {
-                            append(artistLine)
-                            track.album?.title?.takeIf(String::isNotBlank)?.let { album ->
-                                append(" · ").append(album)
-                            }
+            Text(
+                text = track.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text =
+                remember(artistLine, track.album?.title) {
+                    buildString {
+                        append(artistLine)
+                        track.album?.title?.takeIf(String::isNotBlank)?.let { album ->
+                            append(" · ").append(album)
                         }
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
+                    }
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        onMoreClick?.let { more ->
+            IconButton(onClick = more, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    imageVector = Icons.Default.MoreHoriz,
+                    contentDescription = stringResource(R.string.common_more_actions),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            onMoreClick?.let { more ->
-                IconButton(onClick = more, modifier = Modifier.size(44.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.MoreHoriz,
-                        contentDescription = stringResource(R.string.common_more_actions),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = if (showArtwork) 82.dp else 20.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-        )
     }
 }
 
 @Composable
 internal fun CatalogAlbumRow(album: CatalogAlbumUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-            modifier
-                .fillMaxWidth()
-                .clickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CatalogArtwork(
-                artwork = album.cover,
-                fallbackIcon = Icons.Outlined.Album,
-                size = 62.dp,
-                shape = RoundedCornerShape(8.dp),
+    Row(
+        modifier =
+        modifier
+            .fillMaxWidth()
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
             )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = album.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text =
-                    album.artistNames().ifBlank {
-                        stringResource(R.string.catalog_unknown_artist)
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                val trackCountLabel = stringResource(R.string.catalog_track_count, album.trackCount)
-                Text(
-                    text =
-                    remember(album.releaseDate, trackCountLabel) {
-                        listOfNotNull(album.releaseDate, trackCountLabel).joinToString(" · ")
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 94.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+            .padding(horizontal = 20.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CatalogArtwork(
+            artwork = album.cover,
+            fallbackIcon = Icons.Outlined.Album,
+            size = 62.dp,
+            shape = RoundedCornerShape(11.dp),
         )
-    }
-}
-
-@Composable
-internal fun CatalogArtistRow(artist: CatalogArtistUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-            modifier
-                .fillMaxWidth()
-                .clickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CatalogArtwork(
-                artwork = artist.artwork,
-                fallbackIcon = Icons.Outlined.Person,
-                size = 58.dp,
-                shape = CircleShape,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = artist.name,
-                modifier = Modifier.weight(1f),
+                text = album.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
             )
+            Text(
+                text =
+                album.artistNames().ifBlank {
+                    stringResource(R.string.catalog_unknown_artist)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val trackCountLabel = stringResource(R.string.catalog_track_count, album.trackCount)
+            Text(
+                text =
+                remember(album.releaseDate, trackCountLabel) {
+                    listOfNotNull(album.releaseDate, trackCountLabel).joinToString(" · ")
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 90.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+    }
+}
+
+@Composable
+internal fun CatalogArtistRow(artist: CatalogArtistUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier =
+        modifier
+            .fillMaxWidth()
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 20.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CatalogArtwork(
+            artwork = artist.artwork,
+            fallbackIcon = Icons.Outlined.Person,
+            size = 58.dp,
+            shape = CircleShape,
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = artist.name,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -269,19 +252,30 @@ internal fun CatalogAlbumShelfCard(
     modifier: Modifier = Modifier,
     width: Dp = 168.dp,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier =
         modifier
             .then(if (width.isSpecified) Modifier.width(width) else Modifier)
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .pressScale(interactionSource, pressedScale = 0.965f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         MediaArtwork(
             url = album.cover?.url,
             cacheKey = album.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Album,
-            shape = RoundedCornerShape(9.dp),
+            shape = RoundedCornerShape(14.dp),
+            elevation = 6.dp,
+            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
+            spotShadowColor = shadowColor.copy(alpha = 0.22f),
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Text(
@@ -308,13 +302,21 @@ internal fun CatalogArtistShelfCard(
     modifier: Modifier = Modifier,
     width: Dp = 140.dp,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier =
         modifier
             .width(width)
-            .clickable(role = Role.Button, onClick = onClick),
+            .pressScale(interactionSource, pressedScale = 0.965f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         MediaArtwork(
             url = artist.artwork?.url,
@@ -322,6 +324,9 @@ internal fun CatalogArtistShelfCard(
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Person,
             shape = CircleShape,
+            elevation = 5.dp,
+            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
+            spotShadowColor = shadowColor.copy(alpha = 0.20f),
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Text(
@@ -342,24 +347,33 @@ internal fun CatalogTrackShelfCard(
     onMoreClick: (() -> Unit)? = null,
     width: Dp = 160.dp,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
-        modifier = modifier.width(width),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier.width(width).pressScale(interactionSource, pressedScale = 0.965f),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
             modifier =
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(9.dp))
-                .clickable(role = Role.Button, onClick = onClick),
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
         ) {
             MediaArtwork(
                 url = track.artwork?.url,
                 cacheKey = track.artwork?.cacheKey,
                 contentDescription = null,
                 fallbackIcon = Icons.Outlined.MusicNote,
-                shape = RoundedCornerShape(9.dp),
+                shape = RoundedCornerShape(14.dp),
+                elevation = 5.dp,
+                ambientShadowColor = shadowColor.copy(alpha = 0.14f),
+                spotShadowColor = shadowColor.copy(alpha = 0.22f),
                 modifier = Modifier.fillMaxSize(),
             )
         }

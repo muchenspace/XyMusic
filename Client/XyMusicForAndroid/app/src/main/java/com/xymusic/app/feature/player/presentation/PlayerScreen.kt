@@ -4,6 +4,12 @@ package com.xymusic.app.feature.player.presentation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,7 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -39,6 +45,10 @@ import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
 import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
 
 @Composable
 fun PlayerScreen(
@@ -143,6 +153,12 @@ fun PlayerScreen(
                 onDismiss = { showSleepTimerDialog = false },
             )
         }
+        val ambientPalette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
+        val artworkShadowTint by animateColorAsState(
+            targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, ambientPalette),
+            animationSpec = PlayerAmbientColorAnimationSpec,
+            label = "playerArtworkShadowTint",
+        )
         Box(
             modifier =
             Modifier
@@ -158,8 +174,8 @@ fun PlayerScreen(
                 ),
         ) {
             PlayerAmbientBackdrop(
-                artworkUrl = current?.artworkUrl,
-                artworkCacheKey = current?.artworkCacheKey,
+                ambientPalette = ambientPalette ?: PlayerFallbackAmbientPalette,
+                isPlaying = uiState.player.shouldPauseOnToggle,
                 modifier = Modifier.fillMaxSize(),
             )
             if (isLandscape) {
@@ -190,6 +206,7 @@ fun PlayerScreen(
                                     onTogglePlayback = onTogglePlayback,
                                     onPrevious = onPrevious,
                                     onNext = onNext,
+                                    artworkShadowTint = artworkShadowTint,
                                     leftPaneModifier = dismissGestureModifier,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -266,6 +283,8 @@ fun PlayerScreen(
                                         PlayerContentTab.Artwork ->
                                             NowPlayingContent(
                                                 item = current,
+                                                isPlaying = uiState.player.shouldPauseOnToggle,
+                                                artworkShadowTint = artworkShadowTint,
                                                 shuffleEnabled = uiState.player.shuffleEnabled,
                                                 repeatMode = uiState.player.repeatMode,
                                                 onCyclePlaybackMode = onCyclePlaybackMode,
@@ -341,32 +360,52 @@ private fun LandscapeKeepScreenOnEffect(enabled: Boolean) {
 }
 
 @Composable
-private fun PlayerAmbientBackdrop(artworkUrl: String?, artworkCacheKey: String?, modifier: Modifier = Modifier) {
+private fun PlayerAmbientBackdrop(
+    ambientPalette: ArtworkAmbientPalette,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val themeColors = MaterialTheme.xyColors
-    val targetPalette = rememberArtworkAmbientPalette(artworkUrl, artworkCacheKey)
-        ?: PlayerFallbackAmbientPalette
     val animatedPrimary = animateColorAsState(
-        targetValue = targetPalette.primary,
+        targetValue = ambientPalette.primary,
         animationSpec = PlayerAmbientColorAnimationSpec,
         label = "playerAmbientPrimary",
     )
     val animatedSecondary = animateColorAsState(
-        targetValue = targetPalette.secondary,
+        targetValue = ambientPalette.secondary,
         animationSpec = PlayerAmbientColorAnimationSpec,
         label = "playerAmbientSecondary",
     )
     val animatedHighlight = animateColorAsState(
-        targetValue = targetPalette.highlight,
+        targetValue = ambientPalette.highlight,
         animationSpec = PlayerAmbientColorAnimationSpec,
         label = "playerAmbientHighlight",
     )
+    val driftTransition = rememberInfiniteTransition(label = "playerAmbientDrift")
+    val driftProgress =
+        driftTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = AMBIENT_DRIFT_CYCLE_MS, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "playerAmbientDriftProgress",
+        )
+    val driftAmplitude =
+        animateFloatAsState(
+            targetValue = if (isPlaying) 1f else 0f,
+            animationSpec = tween(durationMillis = XyMotion.Slow, easing = XyMotion.EaseOutQuart),
+            label = "playerAmbientDriftAmplitude",
+        )
     Box(
         modifier =
         modifier
             .background(themeColors.nowPlayingBg)
-            .drawWithCache {
-                // Read the animated colors from draw so palette interpolation invalidates only
-                // this backdrop instead of recomposing the full player tree every frame.
+            .drawBehind {
+                // Read animated palette and drift strictly during draw so the fluid orbs
+                // animate at full refresh rate without recomposing the player tree.
                 val backdropColors =
                     resolvePlayerBackdropColors(
                         themeColors = themeColors,
@@ -377,22 +416,63 @@ private fun PlayerAmbientBackdrop(artworkUrl: String?, artworkCacheKey: String?,
                             highlight = animatedHighlight.value,
                         ),
                     )
-                val background =
-                    Brush.linearGradient(
-                        colorStops =
-                        arrayOf(
-                            0f to backdropColors.start.copy(alpha = 0.88f),
-                            0.38f to backdropColors.center.copy(alpha = 0.78f),
-                            0.70f to backdropColors.highlight.copy(alpha = 0.74f),
-                            1f to backdropColors.end.copy(alpha = 0.90f),
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, size.height),
+                val angle = (driftProgress.value * 2.0 * PI).toFloat()
+                val amplitude = driftAmplitude.value
+                val baseWash =
+                    Brush.verticalGradient(
+                        0f to backdropColors.start,
+                        0.55f to backdropColors.center,
+                        1f to backdropColors.end,
                     )
-                onDrawBehind { drawRect(background) }
+                drawRect(baseWash)
+
+                val majorRadius = max(size.width, size.height) * 0.78f
+                val orbOneCenter =
+                    Offset(
+                        x = size.width * (0.20f + 0.08f * amplitude * cos(angle)),
+                        y = size.height * (0.18f + 0.06f * amplitude * sin(angle)),
+                    )
+                val orbTwoCenter =
+                    Offset(
+                        x = size.width * (0.84f + 0.07f * amplitude * sin(angle * 0.85f)),
+                        y = size.height * (0.46f + 0.08f * amplitude * cos(angle * 0.85f)),
+                    )
+                val orbThreeCenter =
+                    Offset(
+                        x = size.width * (0.34f - 0.07f * amplitude * sin(angle + 1.4f)),
+                        y = size.height * (0.76f + 0.06f * amplitude * cos(angle + 1.4f)),
+                    )
+                val orbAlpha = if (themeColors.isLight) 0.72f else 0.62f
+
+                drawRect(
+                    Brush.radialGradient(
+                        0f to backdropColors.start.copy(alpha = orbAlpha),
+                        1f to Color.Transparent,
+                        center = orbOneCenter,
+                        radius = majorRadius,
+                    ),
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.88f),
+                        1f to Color.Transparent,
+                        center = orbTwoCenter,
+                        radius = majorRadius * 0.86f,
+                    ),
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        0f to backdropColors.center.copy(alpha = orbAlpha * 0.75f),
+                        1f to Color.Transparent,
+                        center = orbThreeCenter,
+                        radius = majorRadius * 0.80f,
+                    ),
+                )
             },
     )
 }
+
+private const val AMBIENT_DRIFT_CYCLE_MS = 22_000
 
 private val PlayerAmbientColorAnimationSpec = tween<Color>(
     durationMillis = XyMotion.Emphasized,

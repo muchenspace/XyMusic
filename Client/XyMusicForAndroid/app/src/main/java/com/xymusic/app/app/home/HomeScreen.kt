@@ -1,6 +1,7 @@
 package com.xymusic.app.app.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +61,7 @@ import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isMediumOrExpandedWidth
 import com.xymusic.app.core.ui.layout.isWideLandscape
@@ -623,9 +626,15 @@ private fun HomeHeader(
             style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
         )
+        val themeInteraction = remember { MutableInteractionSource() }
         IconButton(
             onClick = onToggleTheme,
-            modifier = Modifier.size(44.dp).testTag(HomeTestTags.ThemeToggle),
+            interactionSource = themeInteraction,
+            modifier =
+            Modifier
+                .size(44.dp)
+                .pressScale(themeInteraction, pressedScale = 0.88f)
+                .testTag(HomeTestTags.ThemeToggle),
         ) {
             Icon(
                 imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
@@ -637,25 +646,34 @@ private fun HomeHeader(
                         R.string.home_switch_to_dark_theme
                     },
                 ),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurface,
             )
         }
+        val searchInteraction = remember { MutableInteractionSource() }
         IconButton(
             onClick = onSearchClick,
-            modifier = Modifier.size(44.dp).testTag(HomeTestTags.Search),
+            interactionSource = searchInteraction,
+            modifier =
+            Modifier
+                .size(44.dp)
+                .pressScale(searchInteraction, pressedScale = 0.88f)
+                .testTag(HomeTestTags.Search),
         ) {
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = stringResource(R.string.navigation_search),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurface,
             )
         }
         val profileDescription = stringResource(R.string.navigation_mine)
+        val profileInteraction = remember { MutableInteractionSource() }
         IconButton(
             onClick = onProfileClick,
+            interactionSource = profileInteraction,
             modifier =
             Modifier
                 .size(44.dp)
+                .pressScale(profileInteraction, pressedScale = 0.9f)
                 .testTag(HomeTestTags.Profile)
                 .semantics { contentDescription = profileDescription },
         ) {
@@ -665,7 +683,7 @@ private fun HomeHeader(
                 contentDescription = null,
                 fallbackIcon = Icons.Default.AccountCircle,
                 fallbackIconFraction = 1f,
-                fallbackTint = MaterialTheme.colorScheme.primary,
+                fallbackTint = MaterialTheme.colorScheme.onSurface,
                 fallbackModifier = Modifier.testTag(HomeTestTags.ProfilePlaceholder),
                 imageModifier = Modifier.testTag(HomeTestTags.ProfileImage),
                 shape = CircleShape,
@@ -708,6 +726,10 @@ private fun HomeSectionHeader(
             TextButton(
                 onClick = onRefresh,
                 enabled = !refreshing,
+                colors =
+                ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
                 modifier =
                 Modifier
                     .heightIn(min = 36.dp)
@@ -731,7 +753,7 @@ private fun HomeSectionHeader(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
@@ -757,7 +779,7 @@ internal fun HomeEmptyContent(modifier: Modifier = Modifier) {
 
 private const val RECOMMENDED_TRACK_LIMIT = 16
 private const val RECOMMENDED_TRACKS_PER_PAGE = 4
-private val RECOMMENDED_PAGE_HEIGHT = 260.dp
+private val RECOMMENDED_PAGE_HEIGHT = 272.dp
 
 @Immutable
 private data class HomeActions(

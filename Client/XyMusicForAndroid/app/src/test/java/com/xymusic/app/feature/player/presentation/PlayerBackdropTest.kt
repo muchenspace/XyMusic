@@ -1,41 +1,105 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
+import com.xymusic.app.ui.theme.DarkColors
 import com.xymusic.app.ui.theme.DarkXyColors
+import com.xymusic.app.ui.theme.LightColors
 import com.xymusic.app.ui.theme.LightXyColors
 import org.junit.Test
 
 class PlayerBackdropTest {
-    private val artworkPalette =
-        ArtworkAmbientPalette(
-            primary = Color(0xFF9A3E67),
-            secondary = Color(0xFF287A84),
-            highlight = Color(0xFFF0C66A),
-        )
-
     @Test
-    fun artworkColorsAreBlendedIntoThemeGradientStops() {
-        val backdrop = resolvePlayerBackdropColors(LightXyColors, artworkPalette)
+    fun lightBackdropStaysLuminousAndHighContrastEvenForDarkArtwork() {
+        val darkArtwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFF140D0A),
+                secondary = Color(0xFF0A1018),
+                highlight = Color(0xFF21171D),
+            )
 
-        assertThat(backdrop.start)
-            .isEqualTo(lerp(LightXyColors.nowPlayingBg, artworkPalette.primary, 0.56f))
-        assertThat(backdrop.center)
-            .isEqualTo(lerp(LightXyColors.gradientStart, artworkPalette.secondary, 0.48f))
-        assertThat(backdrop.highlight)
-            .isEqualTo(lerp(LightXyColors.gradientEnd, artworkPalette.highlight, 0.40f))
+        val backdrop = resolvePlayerBackdropColors(LightXyColors, darkArtwork)
+        val stops = listOf(backdrop.start, backdrop.center, backdrop.highlight, backdrop.end)
+
+        stops.forEach { stop ->
+            assertThat(stop.luminance()).isAtLeast(0.72f)
+            assertThat(contrastRatio(LightColors.onBackground, stop)).isAtLeast(10f)
+        }
+        assertThat(backdrop.end.luminance()).isGreaterThan(backdrop.start.luminance())
     }
 
     @Test
-    fun gradientEndStillUsesTheSelectedThemeAsItsBase() {
-        listOf(
-            DarkXyColors,
-            LightXyColors,
-        ).forEach { themeColors ->
-            assertThat(resolvePlayerBackdropColors(themeColors, artworkPalette).end)
-                .isEqualTo(lerp(themeColors.gradientEnd, artworkPalette.secondary, 0.22f))
+    fun lightBackdropPreservesArtworkChromaticDirectionAcrossHues() {
+        val warmArtwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFFD93B5E),
+                secondary = Color(0xFFE07A5F),
+                highlight = Color(0xFFF2CC8F),
+            )
+        val coolArtwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFF1E6BD6),
+                secondary = Color(0xFF2A9D8F),
+                highlight = Color(0xFF72C8E8),
+            )
+
+        val warmBackdrop = resolvePlayerBackdropColors(LightXyColors, warmArtwork)
+        val coolBackdrop = resolvePlayerBackdropColors(LightXyColors, coolArtwork)
+
+        assertThat(warmBackdrop.start.red).isGreaterThan(warmBackdrop.start.blue)
+        assertThat(coolBackdrop.start.blue).isGreaterThan(coolBackdrop.start.red)
+        assertThat(warmBackdrop.start.luminance()).isAtLeast(0.72f)
+        assertThat(coolBackdrop.start.luminance()).isAtLeast(0.72f)
+    }
+
+    @Test
+    fun darkBackdropStaysDeepAndHighContrastEvenForBrightArtwork() {
+        val brightArtwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFFFFEE58),
+                secondary = Color(0xFF80DEEA),
+                highlight = Color(0xFFFFFFFF),
+            )
+
+        val backdrop = resolvePlayerBackdropColors(DarkXyColors, brightArtwork)
+        val stops = listOf(backdrop.start, backdrop.center, backdrop.highlight, backdrop.end)
+
+        stops.forEach { stop ->
+            assertThat(stop.luminance()).isAtMost(0.12f)
+            assertThat(contrastRatio(DarkColors.onBackground, stop)).isAtLeast(7f)
         }
+        assertThat(backdrop.start.luminance()).isGreaterThan(backdrop.end.luminance())
+    }
+
+    @Test
+    fun artworkShadowTintAdaptsToThemeAndFallsBackWhenAbsent() {
+        val artwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFF2D6CDF),
+                secondary = Color(0xFF45A29E),
+                highlight = Color(0xFF90CAF9),
+            )
+
+        assertThat(resolvePlayerArtworkShadowTint(LightXyColors, null)).isEqualTo(Color.Unspecified)
+        assertThat(resolvePlayerArtworkShadowTint(DarkXyColors, null)).isEqualTo(Color.Unspecified)
+
+        val lightShadow = resolvePlayerArtworkShadowTint(LightXyColors, artwork)
+        val darkShadow = resolvePlayerArtworkShadowTint(DarkXyColors, artwork)
+
+        assertThat(lightShadow.alpha).isGreaterThan(0f)
+        assertThat(lightShadow.alpha).isLessThan(1f)
+        assertThat(lightShadow.blue).isGreaterThan(lightShadow.red)
+        assertThat(darkShadow.alpha).isGreaterThan(0f)
+        assertThat(darkShadow.alpha).isLessThan(1f)
+    }
+
+    private fun contrastRatio(foreground: Color, background: Color): Float {
+        val fg = foreground.luminance()
+        val bg = background.luminance()
+        val lighter = maxOf(fg, bg)
+        val darker = minOf(fg, bg)
+        return (lighter + 0.05f) / (darker + 0.05f)
     }
 }

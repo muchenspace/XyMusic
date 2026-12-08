@@ -1,6 +1,10 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,9 +27,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,12 +42,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.RepeatMode
+import com.xymusic.app.ui.theme.XyMotion
+import com.xymusic.app.ui.theme.xyColors
 
 @Composable
 internal fun NowPlayingContent(
     item: PlayerQueueItem,
+    isPlaying: Boolean,
+    artworkShadowTint: Color,
     shuffleEnabled: Boolean,
     repeatMode: RepeatMode,
     onCyclePlaybackMode: () -> Unit,
@@ -55,7 +68,12 @@ internal fun NowPlayingContent(
                 horizontalArrangement = Arrangement.spacedBy(36.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlayerArtwork(item = item, modifier = Modifier.size(artworkSize))
+                PlayerArtwork(
+                    item = item,
+                    isPlaying = isPlaying,
+                    shadowTint = artworkShadowTint,
+                    modifier = Modifier.size(artworkSize),
+                )
                 ArtworkDetails(
                     item = item,
                     shuffleEnabled = shuffleEnabled,
@@ -85,7 +103,12 @@ internal fun NowPlayingContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(modifier = Modifier.weight(1f))
-                PlayerArtwork(item = item, modifier = Modifier.size(artworkSize))
+                PlayerArtwork(
+                    item = item,
+                    isPlaying = isPlaying,
+                    shadowTint = artworkShadowTint,
+                    modifier = Modifier.size(artworkSize),
+                )
                 Spacer(modifier = Modifier.height(if (compactLayout) 8.dp else 18.dp))
                 ArtworkDetails(
                     item = item,
@@ -136,7 +159,7 @@ private fun ArtworkDetails(
         }
         Row(
             modifier = Modifier.padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerPlaybackModeButton(
@@ -145,19 +168,22 @@ private fun ArtworkDetails(
                 onClick = onCyclePlaybackMode,
                 showLabel = false,
             )
+            val addPlaylistInteraction = remember { MutableInteractionSource() }
             IconButton(
                 onClick = onAddToPlaylist,
+                interactionSource = addPlaylistInteraction,
                 modifier =
                 Modifier
                     .size(48.dp)
+                    .pressScale(addPlaylistInteraction, pressedScale = 0.9f)
                     .clip(CircleShape)
-                    .background(PlayerSubtleContent),
+                    .background(MaterialTheme.xyColors.playerGlassAction),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
                     contentDescription = stringResource(R.string.playlist_add_track),
                     tint = PlayerPrimaryContent,
-                    modifier = Modifier.size(23.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
@@ -165,21 +191,51 @@ private fun ArtworkDetails(
 }
 
 @Composable
-internal fun PlayerArtwork(item: PlayerQueueItem, modifier: Modifier = Modifier) {
-    MediaArtwork(
-        url = item.artworkUrl,
-        cacheKey = item.artworkCacheKey,
-        contentDescription = item.title,
-        fallbackImageRes = R.drawable.xymusic_compact,
-        modifier =
-        modifier
-            .aspectRatio(1f),
-        shape = RoundedCornerShape(18.dp),
-        imageModifier = Modifier.testTag(PlayerTestTags.ArtworkImage),
-        fallbackModifier = Modifier.testTag(PlayerTestTags.ArtworkPlaceholder),
-        elevation = 24.dp,
+internal fun PlayerArtwork(
+    item: PlayerQueueItem,
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
+    shadowTint: Color = Color.Unspecified,
+) {
+    val artworkScale =
+        animateFloatAsState(
+            targetValue = if (isPlaying) 1f else PAUSED_ARTWORK_SCALE,
+            animationSpec = XyMotion.InteractiveSpring,
+            label = "playerArtworkScale",
+        )
+    val artworkElevation by animateDpAsState(
+        targetValue = if (isPlaying) 26.dp else 10.dp,
+        animationSpec = tween(durationMillis = XyMotion.Emphasized, easing = XyMotion.EaseOutQuart),
+        label = "playerArtworkElevation",
     )
+    Box(
+        modifier = modifier.aspectRatio(1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        MediaArtwork(
+            url = item.artworkUrl,
+            cacheKey = item.artworkCacheKey,
+            contentDescription = item.title,
+            fallbackImageRes = R.drawable.xymusic_compact,
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val scale = artworkScale.value
+                    scaleX = scale
+                    scaleY = scale
+                },
+            shape = RoundedCornerShape(22.dp),
+            imageModifier = Modifier.testTag(PlayerTestTags.ArtworkImage),
+            fallbackModifier = Modifier.testTag(PlayerTestTags.ArtworkPlaceholder),
+            elevation = artworkElevation,
+            ambientShadowColor = shadowTint,
+            spotShadowColor = shadowTint,
+        )
+    }
 }
+
+private const val PAUSED_ARTWORK_SCALE = 0.89f
 
 @Composable
 internal fun EmptyPlayer(modifier: Modifier = Modifier) {

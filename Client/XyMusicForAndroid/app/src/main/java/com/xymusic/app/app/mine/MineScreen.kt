@@ -2,8 +2,8 @@ package com.xymusic.app.app.mine
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -67,6 +66,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
 import com.xymusic.app.core.ui.media.toPlaylistVisibility
@@ -369,14 +369,20 @@ private fun AccountHeader(onOpenSettings: () -> Unit, compact: Boolean = false) 
             style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
         )
+        val settingsInteraction = remember { MutableInteractionSource() }
         IconButton(
             onClick = onOpenSettings,
-            modifier = Modifier.size(44.dp).testTag(MineTestTags.Settings),
+            interactionSource = settingsInteraction,
+            modifier =
+            Modifier
+                .size(44.dp)
+                .pressScale(settingsInteraction, pressedScale = 0.88f)
+                .testTag(MineTestTags.Settings),
         ) {
             Icon(
                 imageVector = Icons.Default.Settings,
                 contentDescription = stringResource(R.string.settings_title),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -397,6 +403,9 @@ private fun AccountProfile(profile: UserProfile?, compact: Boolean = false) {
             contentDescription = null,
             fallbackIcon = Icons.Outlined.AccountCircle,
             shape = CircleShape,
+            elevation = 4.dp,
+            ambientShadowColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+            spotShadowColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
             modifier = Modifier.size(if (compact) 58.dp else 76.dp),
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -411,7 +420,7 @@ private fun AccountProfile(profile: UserProfile?, compact: Boolean = false) {
             profile?.let {
                 Text(
                     text = "@${it.username}",
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -449,7 +458,7 @@ private fun MineSectionTitle(title: String, compact: Boolean = false) {
 private fun LibraryLinks(onOpenLibrary: (LibraryTab) -> Unit) {
     Surface(
         modifier = Modifier.padding(horizontal = 20.dp),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column {
@@ -538,20 +547,20 @@ private fun LandscapeLibraryLink(
         modifier
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(testTag),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
             horizontalAlignment = Alignment.Start,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(21.dp),
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
@@ -570,30 +579,27 @@ private fun AccountLinkRow(icon: ImageVector, label: String, testTag: String, on
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(testTag)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(text = label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+        )
         Icon(
             imageVector = Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(19.dp),
         )
     }
 }
@@ -601,9 +607,9 @@ private fun AccountLinkRow(icon: ImageVector, label: String, testTag: String, on
 @Composable
 private fun AccountDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 58.dp),
+        modifier = Modifier.padding(start = 54.dp, end = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
     )
 }
 
@@ -658,10 +664,18 @@ private fun PlaylistHeader(
 
 @Composable
 private fun PlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier =
         modifier
-            .clickable(role = Role.Button, onClick = onClick)
+            .pressScale(interactionSource, pressedScale = 0.965f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .testTag(MineTestTags.playlist(playlist.id)),
     ) {
         MediaArtwork(
@@ -669,10 +683,13 @@ private fun PlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifie
             cacheKey = playlist.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-            shape = RoundedCornerShape(9.dp),
+            shape = RoundedCornerShape(14.dp),
+            elevation = 5.dp,
+            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
+            spotShadowColor = shadowColor.copy(alpha = 0.22f),
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = playlist.name,
             style = MaterialTheme.typography.bodyMedium,

@@ -1,6 +1,10 @@
 package com.xymusic.app.app.navigation
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,21 +28,28 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.presentation.PlayerMiniBar
 import com.xymusic.app.feature.player.presentation.PlayerUiState
+import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.spacing
 
 internal val MainNavigationBarHeight = 56.5.dp
@@ -53,8 +64,6 @@ internal object MainNavigationTestTags {
         MainDestination.Mine -> Mine
     }
 }
-
-private val MainNavigationBarDividerHeight = 0.5.dp
 
 private val PRIMARY_DESTINATIONS =
     listOf(
@@ -89,27 +98,28 @@ internal fun GlassNavigationBar(
     currentDestination: MainDestination?,
     onDestinationSelected: (MainDestination) -> Unit,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val surface = MaterialTheme.colorScheme.surface
+    val fadeBackdrop =
+        remember(surface) {
+            Brush.verticalGradient(
+                0f to surface.copy(alpha = 0f),
+                0.24f to surface.copy(alpha = 0.88f),
+                1f to surface.copy(alpha = 0.98f),
+            )
+        }
 
     Column(
         modifier =
         Modifier
             .fillMaxWidth()
-            .background(colorScheme.surface.copy(alpha = 0.94f))
+            .background(fadeBackdrop)
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
-        Box(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(MainNavigationBarDividerHeight)
-                .background(colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        )
         Row(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .height(MainNavigationBarHeight - MainNavigationBarDividerHeight)
+                .height(MainNavigationBarHeight)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +136,7 @@ internal fun GlassNavigationBar(
                         Icon(
                             imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
                             contentDescription = null,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(23.dp),
                         )
                     },
                     label = label,
@@ -149,14 +159,28 @@ private fun BottomNavItem(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val contentColor = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant
+    val interactionSource = remember { MutableInteractionSource() }
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
+        label = "bottomNavContentColor",
+    )
+    val iconScale =
+        animateFloatAsState(
+            targetValue = if (selected) 1.07f else 1f,
+            animationSpec = XyMotion.PressSpring,
+            label = "bottomNavIconScale",
+        )
 
     Column(
         modifier =
         modifier
             .fillMaxHeight()
+            .pressScale(interactionSource, pressedScale = 0.92f)
             .selectable(
                 selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
                 role = Role.Tab,
                 onClick = onClick,
             ).semantics(mergeDescendants = true) {},
@@ -164,13 +188,22 @@ private fun BottomNavItem(
         verticalArrangement = Arrangement.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
-            icon()
-            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                modifier =
+                Modifier.graphicsLayer {
+                    val scale = iconScale.value
+                    scaleX = scale
+                    scaleY = scale
+                },
+            ) {
+                icon()
+            }
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
                 style =
                 MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
             )
         }
@@ -217,10 +250,18 @@ internal fun MainNavigationRail(
                         Icon(
                             imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
                             contentDescription = null,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(23.dp),
                         )
                     },
                     label = { Text(label) },
+                    colors =
+                    NavigationRailItemDefaults.colors(
+                        indicatorColor = Color.Transparent,
+                        selectedIconColor = colorScheme.primary,
+                        selectedTextColor = colorScheme.primary,
+                        unselectedIconColor = colorScheme.onSurfaceVariant,
+                        unselectedTextColor = colorScheme.onSurfaceVariant,
+                    ),
                     modifier =
                     Modifier
                         .padding(vertical = MaterialTheme.spacing.extraSmall)
