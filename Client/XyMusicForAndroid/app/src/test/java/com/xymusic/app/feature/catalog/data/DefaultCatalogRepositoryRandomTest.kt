@@ -22,6 +22,8 @@ import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
 import com.xymusic.app.feature.catalog.domain.model.ArtistQuery
 import com.xymusic.app.feature.catalog.domain.model.TrackQuery
+import com.xymusic.app.feature.catalog.domain.model.TrackSort
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -204,6 +206,57 @@ class DefaultCatalogRepositoryRandomTest {
         assertThat(repo.observeAlbum(ALBUM_ID_1).first()?.description).isEqualTo("Updated album notes")
     }
 
+    @Test
+    fun albumTracksFetchesAllPagesInAlbumOrderAndCachesResults() = runTest {
+        remote.trackPages[null] = RemotePage(items = listOf(track(TRACK_ID_1, trackNumber = 1)), nextCursor = "page-2")
+        remote.trackPages["page-2"] = RemotePage(items = listOf(track(TRACK_ID_2, trackNumber = 2)), nextCursor = null)
+
+        val result = repository().albumTracks(ALBUM_ID_1)
+
+        val returned =
+            when (result) {
+                is CatalogResult.Success -> result.value
+                is CatalogResult.Failure -> error("Album tracks failed: ${result.error}")
+            }
+        assertThat(returned.map { it.id }).containsExactly(TRACK_ID_1, TRACK_ID_2).inOrder()
+        assertThat(remote.lastTrackQuery).isEqualTo(TrackQuery(albumId = ALBUM_ID_1, sort = TrackSort.ALBUM_ORDER_ASC))
+        assertThat(database.catalogDao().tracksForAlbum(ALBUM_ID_1).map { it.track.id })
+            .containsExactly(TRACK_ID_1, TRACK_ID_2)
+            .inOrder()
+    }
+
+    @Test
+    fun albumTracksFallsBackToLocalCacheOnNetworkFailure() = runTest {
+        val local = RoomCatalogLocalDataSource(database.catalogDao())
+        local.mergeTrackSummaries(
+            listOf(
+                track(TRACK_ID_2, trackNumber = 2),
+                track(TRACK_ID_1, trackNumber = 1),
+            ),
+            cachedAtEpochMs = clock.millis(),
+        )
+        remote.tracksFailure = IOException("offline")
+
+        val result = repository().albumTracks(ALBUM_ID_1)
+
+        val returned =
+            when (result) {
+                is CatalogResult.Success -> result.value
+                is CatalogResult.Failure -> error("Expected cached fallback, got ${result.error}")
+            }
+        assertThat(returned.map { it.id }).containsExactly(TRACK_ID_1, TRACK_ID_2).inOrder()
+    }
+
+    @Test
+    fun albumTracksRejectsDuplicateIdsAsProtocolFailure() = runTest {
+        remote.trackPages[null] = RemotePage(items = listOf(track(TRACK_ID_1), track(TRACK_ID_1)), nextCursor = null)
+
+        val result = repository().albumTracks(ALBUM_ID_1)
+
+        assertThat(result).isInstanceOf(CatalogResult.Failure::class.java)
+        assertThat((result as CatalogResult.Failure).error).isInstanceOf(DomainError.Protocol::class.java)
+    }
+
     private fun repository(): DefaultCatalogRepository {
         val runtime = ServerRuntimeCoordinator()
         return DefaultCatalogRepository(
@@ -231,14 +284,14 @@ class DefaultCatalogRepositoryRandomTest {
         trackCount = 8,
     )
 
-    private fun track(id: String) = TrackSummaryDto(
+    private fun track(id: String, trackNumber: Int = 1) = TrackSummaryDto(
         id = id,
         title = "Track $id",
         artists = listOf(ArtistReferenceDto(ARTIST_ID, "Artist")),
         album = AlbumReferenceDto(ALBUM_ID_1, "Album"),
         artwork = null,
         durationMs = 180_000,
-        trackNumber = 1,
+        trackNumber = trackNumber,
         discNumber = 1,
         isFavorite = false,
         publishedAt = "2026-07-13T00:00:00Z",
@@ -247,6 +300,9 @@ class DefaultCatalogRepositoryRandomTest {
     private class FakeCatalogRemoteDataSource : CatalogRemoteDataSource {
         var randomAlbumsResponse: List<AlbumSummaryDto> = emptyList()
         var randomTracksResponse: List<TrackSummaryDto> = emptyList()
+        val trackPages = mutableMapOf<String?, RemotePage<TrackSummaryDto>>()
+        var tracksFailure: Exception? = null
+        var lastTrackQuery: TrackQuery? = null
         var artistDetailResponse: ArtistDetailDto? = null
         var albumDetailResponse: AlbumDetailDto? = null
         var randomAlbumCalls = 0
@@ -260,8 +316,11 @@ class DefaultCatalogRepositoryRandomTest {
 
         override suspend fun randomTracks(limit: Int): List<TrackSummaryDto> = randomTracksResponse
 
-        override suspend fun tracks(cursor: String?, limit: Int, query: TrackQuery): RemotePage<TrackSummaryDto> =
-            error("unused")
+        override suspend fun tracks(cursor: String?, limit: Int, query: TrackQuery): RemotePage<TrackSummaryDto> {
+            lastTrackQuery = query
+            tracksFailure?.let { throw it }
+            return trackPages[cursor] ?: RemotePage(emptyList(), null)
+        }
 
         override suspend fun artists(cursor: String?, limit: Int, query: ArtistQuery): RemotePage<ArtistSummaryDto> =
             error("unused")

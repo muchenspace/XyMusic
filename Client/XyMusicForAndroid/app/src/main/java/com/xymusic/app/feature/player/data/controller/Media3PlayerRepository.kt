@@ -420,9 +420,7 @@ constructor(
         if (controller == null || controller !== expectedController) return false
         stopPositionUpdates()
         clearSleepTimerTracking()
-        queueMappingJob?.cancel()
-        queueMappingJob = null
-        queueMappingGeneration++
+        cancelPendingQueueMapping()
         controller.removeListener(listener)
         attachedController = null
         return true
@@ -463,8 +461,19 @@ constructor(
         positionDiscontinuity: Boolean = false,
         publishedPositionMs: Long? = null,
     ) {
-        if (rebuildQueue) scheduleQueueMapping(player)
         val previous = mutableState.value
+        val currentMediaItem = player.currentMediaItem
+        val currentQueueItemId = currentMediaItem?.mediaId
+        val queue =
+            resolveQueueSnapshot(
+                mediaItemCount = player.mediaItemCount,
+                itemAt = { index -> player.getMediaItemAt(index).toPlayerQueueItem() },
+                previousQueue = previous.queue,
+                currentItem = currentMediaItem?.toPlayerQueueItem(),
+                rebuildQueue = rebuildQueue,
+                onSyncRebuild = ::cancelPendingQueueMapping,
+                onAsyncRebuild = { scheduleQueueMapping(player) },
+            )
         val isPlaying = player.isPlaying
         val sampledAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
         mutableState.value =
@@ -474,8 +483,8 @@ constructor(
                 PlayerState(
                     connectionState = PlayerConnectionState.CONNECTED,
                     playbackState = player.playbackState.toDomainPlaybackState(),
-                    queue = previous.queue,
-                    currentQueueItemId = player.currentMediaItem?.mediaId,
+                    queue = queue,
+                    currentQueueItemId = currentQueueItemId,
                     isPlaying = isPlaying,
                     positionMs = player.globalPlaybackPositionMs(player.currentPosition),
                     positionAnchorElapsedRealtimeMs = sampledAtElapsedRealtimeMs,
@@ -601,13 +610,19 @@ constructor(
         }
     }
 
+    private fun cancelPendingQueueMapping() {
+        queueMappingJob?.cancel()
+        queueMappingJob = null
+        queueMappingGeneration++
+    }
+
     private fun scheduleQueueMapping(player: Player) {
         val mediaItems = List(player.mediaItemCount, player::getMediaItemAt)
         val generation = ++queueMappingGeneration
         queueMappingJob?.cancel()
         queueMappingJob =
             scope.launch(defaultDispatcher) {
-                val queue = mediaItems.map(::fromMediaItem)
+                val queue = mediaItems.map(MediaItem::toPlayerQueueItem)
                 withContext(Dispatchers.Main.immediate) {
                     if (generation == queueMappingGeneration && player === attachedController) {
                         mutableState.value = mutableState.value.copy(queue = queue)
@@ -680,27 +695,6 @@ constructor(
         positionUpdateJob = null
     }
 
-    private fun fromMediaItem(item: MediaItem): PlayerQueueItem {
-        val extras = item.mediaMetadata.extras
-        val trackId =
-            extras?.getString(PlaybackMediaMetadata.EXTRA_TRACK_ID) ?: runCatching {
-                PlaybackMediaUri.trackId(requireNotNull(item.localConfiguration).uri)
-            }.getOrDefault("")
-        return PlayerQueueItem(
-            queueItemId = item.mediaId,
-            trackId = trackId,
-            title =
-            item.mediaMetadata.title
-                ?.toString()
-                .orEmpty(),
-            artistNames = extras?.getStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS).orEmpty(),
-            albumTitle = item.mediaMetadata.albumTitle?.toString(),
-            artworkUrl = item.mediaMetadata.artworkUri?.toString(),
-            artworkCacheKey = extras?.getString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY),
-            durationMs = item.playbackMetadataDurationMs(),
-        )
-    }
-
     private fun indexOf(player: Player, queueItemId: String): Int = (0 until player.mediaItemCount).firstOrNull {
         player.getMediaItemAt(it).mediaId == queueItemId
     } ?: -1
@@ -719,6 +713,37 @@ constructor(
         const val MIN_PLAYBACK_SPEED = 0.5f
         const val MAX_PLAYBACK_SPEED = 2f
     }
+}
+
+internal const val SYNC_QUEUE_MAP_THRESHOLD = 200
+
+internal fun resolveQueueSnapshot(
+    mediaItemCount: Int,
+    itemAt: (Int) -> PlayerQueueItem,
+    previousQueue: List<PlayerQueueItem>,
+    currentItem: PlayerQueueItem?,
+    rebuildQueue: Boolean,
+    onSyncRebuild: () -> Unit,
+    onAsyncRebuild: () -> Unit,
+): List<PlayerQueueItem> {
+    if (!rebuildQueue) {
+        return ensureQueueContainsCurrentItem(previousQueue, currentItem)
+    }
+    if (mediaItemCount <= SYNC_QUEUE_MAP_THRESHOLD) {
+        onSyncRebuild()
+        return List(mediaItemCount, itemAt)
+    }
+    onAsyncRebuild()
+    return ensureQueueContainsCurrentItem(previousQueue, currentItem)
+}
+
+internal fun ensureQueueContainsCurrentItem(
+    queue: List<PlayerQueueItem>,
+    currentItem: PlayerQueueItem?,
+): List<PlayerQueueItem> {
+    if (currentItem == null) return queue
+    if (queue.any { it.queueItemId == currentItem.queueItemId }) return queue
+    return queue + currentItem
 }
 
 private fun Int.toDomainPlaybackState(): PlaybackState = when (this) {
@@ -745,10 +770,35 @@ internal fun Player.togglePlaybackIntent() {
     }
 }
 
+internal fun MediaItem.toPlayerQueueItem(): PlayerQueueItem {
+    val extras = mediaMetadata.extras
+    val trackId =
+        extras?.getString(PlaybackMediaMetadata.EXTRA_TRACK_ID) ?: runCatching {
+            PlaybackMediaUri.trackId(requireNotNull(localConfiguration).uri)
+        }.getOrDefault("")
+    return PlayerQueueItem(
+        queueItemId = mediaId,
+        trackId = trackId,
+        title =
+        mediaMetadata.title
+            ?.toString()
+            .orEmpty(),
+        artistNames = extras?.getStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS).orEmpty(),
+        albumTitle = mediaMetadata.albumTitle?.toString(),
+        artworkUrl = mediaMetadata.artworkUri?.toString(),
+        artworkCacheKey = extras?.getString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY),
+        durationMs = playbackMetadataDurationMs(),
+        albumId = extras?.getString(PlaybackMediaMetadata.EXTRA_ALBUM_ID)?.takeIf(String::isNotBlank),
+    )
+}
+
 internal fun PlayerQueueItem.toMedia3MediaItem(): MediaItem {
     val extras =
         Bundle().apply {
             putString(PlaybackMediaMetadata.EXTRA_TRACK_ID, trackId)
+            albumId?.takeIf(String::isNotBlank)?.let { id ->
+                putString(PlaybackMediaMetadata.EXTRA_ALBUM_ID, id)
+            }
             putStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS, ArrayList(artistNames))
             putString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY, artworkCacheKey)
         }

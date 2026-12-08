@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -69,6 +71,8 @@ internal fun CatalogTrackRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     showArtwork: Boolean = true,
+    isActive: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(start = 20.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
     onPlayClick: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
 ) {
@@ -91,30 +95,43 @@ internal fun CatalogTrackRow(
                 role = Role.Button,
                 onClick = onPlayClick ?: onClick,
             )
-            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showArtwork) {
             CatalogArtwork(
                 artwork = track.artwork,
                 fallbackIcon = Icons.Outlined.MusicNote,
-                size = 50.dp,
-                shape = RoundedCornerShape(9.dp),
+                size = 48.dp,
+                shape = RoundedCornerShape(10.dp),
             )
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
         }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = track.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (isActive) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Text(
+                    text = track.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
             Text(
                 text =
                 remember(artistLine, track.album?.title) {
@@ -132,11 +149,12 @@ internal fun CatalogTrackRow(
             )
         }
         onMoreClick?.let { more ->
-            IconButton(onClick = more, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = more, modifier = Modifier.size(40.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreHoriz,
                     contentDescription = stringResource(R.string.common_more_actions),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -253,7 +271,6 @@ internal fun CatalogAlbumShelfCard(
     width: Dp = 168.dp,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier =
         modifier
@@ -273,9 +290,9 @@ internal fun CatalogAlbumShelfCard(
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Album,
             shape = RoundedCornerShape(14.dp),
-            elevation = 6.dp,
-            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
-            spotShadowColor = shadowColor.copy(alpha = 0.22f),
+            elevation = 8.dp,
+            ambientShadowColor = SHELF_AMBIENT_SHADOW,
+            spotShadowColor = SHELF_SPOT_SHADOW,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Text(
@@ -303,7 +320,6 @@ internal fun CatalogArtistShelfCard(
     width: Dp = 140.dp,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier =
         modifier
@@ -324,9 +340,9 @@ internal fun CatalogArtistShelfCard(
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Person,
             shape = CircleShape,
-            elevation = 5.dp,
-            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
-            spotShadowColor = shadowColor.copy(alpha = 0.20f),
+            elevation = 7.dp,
+            ambientShadowColor = SHELF_AMBIENT_SHADOW,
+            spotShadowColor = SHELF_SPOT_SHADOW,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Text(
@@ -348,7 +364,6 @@ internal fun CatalogTrackShelfCard(
     width: Dp = 160.dp,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier = modifier.width(width).pressScale(interactionSource, pressedScale = 0.965f),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -371,9 +386,9 @@ internal fun CatalogTrackShelfCard(
                 contentDescription = null,
                 fallbackIcon = Icons.Outlined.MusicNote,
                 shape = RoundedCornerShape(14.dp),
-                elevation = 5.dp,
-                ambientShadowColor = shadowColor.copy(alpha = 0.14f),
-                spotShadowColor = shadowColor.copy(alpha = 0.22f),
+                elevation = 7.dp,
+                ambientShadowColor = SHELF_AMBIENT_SHADOW,
+                spotShadowColor = SHELF_SPOT_SHADOW,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -605,6 +620,8 @@ internal fun <T : Any> CatalogPagedList(
 }
 
 private const val CATALOG_ITEM_CONTENT_TYPE = "catalog-item"
+private val SHELF_AMBIENT_SHADOW = Color(0x380E172A)
+private val SHELF_SPOT_SHADOW = Color(0x540E172A)
 
 @Composable
 internal fun formatDuration(durationMs: Long): String {

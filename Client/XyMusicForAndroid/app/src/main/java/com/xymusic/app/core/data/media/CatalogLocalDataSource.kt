@@ -28,6 +28,8 @@ interface CatalogLocalDataSource {
 
     fun observeAlbum(albumId: String): Flow<AlbumReadModel?>
 
+    suspend fun tracksForAlbum(albumId: String): List<TrackSummaryReadModel>
+
     suspend fun mergeTrackSummaries(items: List<TrackSummaryDto>, cachedAtEpochMs: Long)
 
     suspend fun mergeArtistSummaries(items: List<ArtistSummaryDto>, cachedAtEpochMs: Long)
@@ -65,6 +67,9 @@ constructor(private val catalogDao: CatalogDao) : CatalogLocalDataSource {
     override fun observeArtist(artistId: String): Flow<ArtistEntity?> = catalogDao.observeArtist(artistId)
 
     override fun observeAlbum(albumId: String): Flow<AlbumReadModel?> = catalogDao.observeAlbum(albumId)
+
+    override suspend fun tracksForAlbum(albumId: String): List<TrackSummaryReadModel> =
+        catalogDao.tracksForAlbum(albumId)
 
     override suspend fun mergeTrackSummaries(items: List<TrackSummaryDto>, cachedAtEpochMs: Long) {
         val writeModels =

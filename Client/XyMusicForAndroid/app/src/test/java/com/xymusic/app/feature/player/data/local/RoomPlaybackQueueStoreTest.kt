@@ -2,6 +2,7 @@ package com.xymusic.app.feature.player.data.local
 
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.database.dao.PlaybackQueueDao
+import com.xymusic.app.core.database.dao.PlaybackQueueItemWithAlbum
 import com.xymusic.app.core.database.entity.PlaybackQueueEntity
 import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.AppSessionState
@@ -104,6 +105,8 @@ private class RecordingPlaybackQueueDao : PlaybackQueueDao() {
     }
 
     override fun observe(ownerUserId: String): Flow<List<PlaybackQueueEntity>> = flowOf(emptyList())
+
+    override fun observeWithAlbum(ownerUserId: String): Flow<List<PlaybackQueueItemWithAlbum>> = flowOf(emptyList())
 
     override suspend fun snapshot(ownerUserId: String): List<PlaybackQueueEntity> = emptyList()
 

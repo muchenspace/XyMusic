@@ -371,6 +371,8 @@ private class RecordingCatalogRepository(
         return randomTrackResults.removeFirstResult("track")
     }
 
+    override suspend fun albumTracks(albumId: String): CatalogResult<List<Track>> = CatalogResult.Success(emptyList())
+
     override suspend fun refreshTrack(trackId: String): CatalogResult<Unit> {
         cancelIfRequested()
         return CatalogResult.Success(Unit)

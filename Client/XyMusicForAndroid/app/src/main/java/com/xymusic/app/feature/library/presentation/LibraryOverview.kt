@@ -23,10 +23,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.outlined.DownloadDone
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -85,25 +87,25 @@ internal fun LibraryOverview(
             ) {
                 Column {
                     LibraryCategoryRow(
-                        icon = Icons.Outlined.Favorite,
+                        icon = Icons.Rounded.FavoriteBorder,
                         title = stringResource(R.string.library_favorites),
                         onClick = { onTabSelected(LibraryTab.Favorites) },
                     )
                     LibraryCategoryDivider()
                     LibraryCategoryRow(
-                        icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
                         title = stringResource(R.string.library_playlists),
                         onClick = { onTabSelected(LibraryTab.Playlists) },
                     )
                     LibraryCategoryDivider()
                     LibraryCategoryRow(
-                        icon = Icons.Outlined.History,
+                        icon = Icons.Rounded.History,
                         title = stringResource(R.string.library_history),
                         onClick = { onTabSelected(LibraryTab.History) },
                     )
                     LibraryCategoryDivider()
                     LibraryCategoryRow(
-                        icon = Icons.Outlined.DownloadDone,
+                        icon = Icons.Rounded.DownloadDone,
                         title = stringResource(R.string.offline_downloads),
                         onClick = { onTabSelected(LibraryTab.Downloads) },
                     )
@@ -170,10 +172,10 @@ private fun LandscapeLibraryOverview(
 ) {
     val categories =
         listOf(
-            Triple(Icons.Outlined.Favorite, R.string.library_favorites, LibraryTab.Favorites),
-            Triple(Icons.AutoMirrored.Outlined.PlaylistPlay, R.string.library_playlists, LibraryTab.Playlists),
-            Triple(Icons.Outlined.History, R.string.library_history, LibraryTab.History),
-            Triple(Icons.Outlined.DownloadDone, R.string.offline_downloads, LibraryTab.Downloads),
+            Triple(Icons.Rounded.FavoriteBorder, R.string.library_favorites, LibraryTab.Favorites),
+            Triple(Icons.AutoMirrored.Rounded.QueueMusic, R.string.library_playlists, LibraryTab.Playlists),
+            Triple(Icons.Rounded.History, R.string.library_history, LibraryTab.History),
+            Triple(Icons.Rounded.DownloadDone, R.string.offline_downloads, LibraryTab.Downloads),
         )
     LazyVerticalGrid(
         columns = GridCells.Adaptive(160.dp),
@@ -282,14 +284,13 @@ internal fun LibraryCategoryDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = 54.dp, end = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
     )
 }
 
 @Composable
 internal fun LibraryPlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier =
         modifier
@@ -307,9 +308,9 @@ internal fun LibraryPlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit,
             contentDescription = null,
             fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
             shape = RoundedCornerShape(14.dp),
-            elevation = 5.dp,
-            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
-            spotShadowColor = shadowColor.copy(alpha = 0.22f),
+            elevation = 7.dp,
+            ambientShadowColor = LIBRARY_TILE_AMBIENT_SHADOW,
+            spotShadowColor = LIBRARY_TILE_SPOT_SHADOW,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Spacer(modifier = Modifier.height(7.dp))
@@ -328,3 +329,6 @@ internal fun LibraryPlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit,
         )
     }
 }
+
+private val LIBRARY_TILE_AMBIENT_SHADOW = Color(0x380E172A)
+private val LIBRARY_TILE_SPOT_SHADOW = Color(0x540E172A)

@@ -3,14 +3,17 @@ package com.xymusic.app.feature.player.presentation
 import androidx.annotation.StringRes
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Repeat
@@ -25,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -84,6 +88,8 @@ internal fun PlayerPlaybackModeButton(
             )
         }
     } else {
+        val xyColors = MaterialTheme.xyColors
+        val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
         IconButton(
             onClick = {
                 onClick()
@@ -98,12 +104,22 @@ internal fun PlayerPlaybackModeButton(
                     stateDescription = modeDescription
                 },
         ) {
-            Icon(
-                imageVector = visual.icon,
-                contentDescription = null,
-                tint = PlayerPrimaryContent,
-                modifier = Modifier.size(24.dp),
-            )
+            Box(
+                modifier =
+                Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(xyColors.playerGlassAction)
+                    .border(0.5.dp, rimColor, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = visual.icon,
+                    contentDescription = null,
+                    tint = PlayerPrimaryContent,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
     }
 }

@@ -234,6 +234,7 @@ class Media3OfflineTrackRepositoryTest {
         override fun pagedAlbums(query: AlbumQuery): PagedStream<Album> = error("Not used")
         override suspend fun randomAlbums(limit: Int): CatalogResult<List<Album>> = error("Not used")
         override suspend fun randomTracks(limit: Int): CatalogResult<List<Track>> = error("Not used")
+        override suspend fun albumTracks(albumId: String): CatalogResult<List<Track>> = error("Not used")
         override fun observeTrack(trackId: String): Flow<TrackDetail?> = flowOf(null)
         override fun observeArtist(artistId: String): Flow<Artist?> = flowOf(null)
         override fun observeAlbum(albumId: String): Flow<Album?> = flowOf(null)

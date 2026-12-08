@@ -22,6 +22,8 @@ interface CatalogRepository {
 
     suspend fun randomTracks(limit: Int): CatalogResult<List<Track>>
 
+    suspend fun albumTracks(albumId: String): CatalogResult<List<Track>>
+
     fun observeTrack(trackId: String): Flow<TrackDetail?>
 
     fun observeArtist(artistId: String): Flow<Artist?>

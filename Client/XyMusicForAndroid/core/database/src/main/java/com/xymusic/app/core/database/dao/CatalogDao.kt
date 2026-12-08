@@ -303,6 +303,16 @@ abstract class CatalogDao {
     abstract suspend fun tracks(trackIds: List<String>): List<TrackSummaryReadModel>
 
     @Transaction
+    @Query(
+        """
+        SELECT * FROM tracks
+        WHERE album_id = :albumId
+        ORDER BY disc_number ASC, COALESCE(track_number, 2147483647) ASC, title ASC, id ASC
+        """,
+    )
+    abstract suspend fun tracksForAlbum(albumId: String): List<TrackSummaryReadModel>
+
+    @Transaction
     open suspend fun tracksInBatches(trackIds: List<String>): List<TrackSummaryReadModel> {
         if (trackIds.isEmpty()) return emptyList()
         return trackIds

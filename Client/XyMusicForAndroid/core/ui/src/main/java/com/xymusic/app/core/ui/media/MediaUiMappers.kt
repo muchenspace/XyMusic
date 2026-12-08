@@ -52,6 +52,7 @@ fun CatalogTrackUi.toPlayerQueueItem(queueItemId: String): PlayerQueueItem = Pla
     artworkUrl = artwork?.url,
     artworkCacheKey = artwork?.cacheKey,
     durationMs = durationMs,
+    albumId = album?.id?.takeIf(String::isNotBlank),
 )
 
 fun PlaylistVisibility.toPlaylistEditorOption(): PlaylistVisibilityOption = when (this) {

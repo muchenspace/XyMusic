@@ -81,7 +81,6 @@ internal fun MainNavigationLayout(
         content(chromeMotion.insets)
         MainNavigationChrome(
             motion = chromeMotion,
-            chromeZIndex = INTERACTIVE_CHROME_Z_INDEX,
             navigationRail = navigationRail,
             bottomNavigation = bottomNavigation,
             miniPlayer = miniPlayer,
@@ -168,7 +167,6 @@ private fun rememberMainNavigationChromeMotion(
 @Composable
 private fun BoxScope.MainNavigationChrome(
     motion: MainNavigationChromeMotion,
-    chromeZIndex: Float,
     navigationRail: @Composable () -> Unit,
     bottomNavigation: @Composable () -> Unit,
     miniPlayer: @Composable (Modifier) -> Unit,
@@ -177,24 +175,10 @@ private fun BoxScope.MainNavigationChrome(
         Box(
             modifier =
             Modifier
-                .zIndex(chromeZIndex)
+                .zIndex(NAVIGATION_CHROME_Z_INDEX)
                 .graphicsLayer { alpha = motion.navigationAlpha.value },
         ) {
             navigationRail()
-        }
-    }
-    if (motion.showMiniPlayer) {
-        Box(
-            modifier =
-            Modifier
-                .align(Alignment.BottomCenter)
-                .zIndex(chromeZIndex)
-                .graphicsLayer {
-                    alpha = motion.miniPlayerAlpha.value
-                    translationY = -motion.miniPlayerBottomOffset.value.toPx()
-                },
-        ) {
-            miniPlayer(Modifier.mainNavigationMiniPlayerModifier(motion.miniPlayerStartPadding))
         }
     }
     if (motion.showBottomNavigation) {
@@ -202,10 +186,24 @@ private fun BoxScope.MainNavigationChrome(
             modifier =
             Modifier
                 .align(Alignment.BottomCenter)
-                .zIndex(chromeZIndex)
+                .zIndex(NAVIGATION_CHROME_Z_INDEX)
                 .graphicsLayer { alpha = motion.navigationAlpha.value },
         ) {
             bottomNavigation()
+        }
+    }
+    if (motion.showMiniPlayer) {
+        Box(
+            modifier =
+            Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(MINI_PLAYER_Z_INDEX)
+                .graphicsLayer {
+                    alpha = motion.miniPlayerAlpha.value
+                    translationY = -motion.miniPlayerBottomOffset.value.toPx()
+                },
+        ) {
+            miniPlayer(Modifier.mainNavigationMiniPlayerModifier(motion.miniPlayerStartPadding))
         }
     }
 }
@@ -240,7 +238,11 @@ internal fun MainNavigationRouteLayout(
         when (layout) {
             MainNavigationContentLayout.Primary ->
                 Modifier
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        ),
+                    )
                     .padding(
                         start = chromeInsets.primaryStartPadding,
                         bottom = chromeInsets.primaryBottomPadding,
@@ -351,5 +353,6 @@ private data class MainNavigationChromeVisibility(
 )
 
 private const val PRIMARY_CONTENT_Z_INDEX = 1f
-private const val INTERACTIVE_CHROME_Z_INDEX = 2f
+private const val NAVIGATION_CHROME_Z_INDEX = 2f
+private const val MINI_PLAYER_Z_INDEX = 2.5f
 private const val SNACKBAR_Z_INDEX = 3f

@@ -3,6 +3,7 @@ package com.xymusic.app.feature.player.data.controller
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
 import com.xymusic.app.feature.player.domain.isValidPlayerQueue
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerConnectionState
@@ -339,6 +340,93 @@ class Media3PlayerRepositoryTest {
         assertThat(resolveQueueStartPositionMs(listOf(track), 0, 179_000)).isEqualTo(0)
         assertThat(resolveQueueStartPositionMs(listOf(track), 0, 180_000)).isEqualTo(0)
         assertThat(resolveQueueStartPositionMs(listOf(track), 0, 185_000)).isEqualTo(0)
+    }
+
+    @Test
+    fun toMedia3MediaItemPreservesAlbumIdExtra() {
+        val itemWithAlbum =
+            queueItem("item-1", "00000000-0000-0000-0000-000000000001")
+                .copy(albumId = "album-42")
+        val itemWithoutAlbum = queueItem("item-2", "00000000-0000-0000-0000-000000000002")
+
+        val mediaWithAlbum = itemWithAlbum.toMedia3MediaItem()
+        val mediaWithoutAlbum = itemWithoutAlbum.toMedia3MediaItem()
+
+        assertThat(mediaWithAlbum.mediaMetadata.extras?.getString(PlaybackMediaMetadata.EXTRA_ALBUM_ID))
+            .isEqualTo("album-42")
+        assertThat(mediaWithoutAlbum.mediaMetadata.extras?.getString(PlaybackMediaMetadata.EXTRA_ALBUM_ID))
+            .isNull()
+    }
+
+    @Test
+    fun resolveQueueSnapshotRebuildsSmallQueueSynchronouslyWithoutNullCurrentItemGap() {
+        val oldItem = queueItem("old-queue-id", "00000000-0000-0000-0000-000000000001")
+        val newFirst = queueItem("new-queue-id-1", "00000000-0000-0000-0000-000000000002")
+        val newSecond = queueItem("new-queue-id-2", "00000000-0000-0000-0000-000000000003")
+        val newItems = listOf(newFirst, newSecond)
+        var syncRebuilds = 0
+        var asyncRebuilds = 0
+
+        val resolved =
+            resolveQueueSnapshot(
+                mediaItemCount = newItems.size,
+                itemAt = newItems::get,
+                previousQueue = listOf(oldItem),
+                currentItem = newSecond,
+                rebuildQueue = true,
+                onSyncRebuild = { syncRebuilds += 1 },
+                onAsyncRebuild = { asyncRebuilds += 1 },
+            )
+        val state = PlayerState(queue = resolved, currentQueueItemId = newSecond.queueItemId)
+
+        assertThat(syncRebuilds).isEqualTo(1)
+        assertThat(asyncRebuilds).isEqualTo(0)
+        assertThat(resolved).containsExactly(newFirst, newSecond).inOrder()
+        assertThat(state.currentItem).isEqualTo(newSecond)
+    }
+
+    @Test
+    fun resolveQueueSnapshotPreservesNonNullCurrentItemDuringAsyncLargeQueueRebuild() {
+        val oldItem = queueItem("old-queue-id", "00000000-0000-0000-0000-000000000001")
+        val newCurrent = queueItem("new-large-current", "00000000-0000-0000-0000-000000000002")
+        var syncRebuilds = 0
+        var asyncRebuilds = 0
+
+        val resolved =
+            resolveQueueSnapshot(
+                mediaItemCount = SYNC_QUEUE_MAP_THRESHOLD + 50,
+                itemAt = { error("Should map asynchronously for large queues") },
+                previousQueue = listOf(oldItem),
+                currentItem = newCurrent,
+                rebuildQueue = true,
+                onSyncRebuild = { syncRebuilds += 1 },
+                onAsyncRebuild = { asyncRebuilds += 1 },
+            )
+        val state = PlayerState(queue = resolved, currentQueueItemId = newCurrent.queueItemId)
+
+        assertThat(syncRebuilds).isEqualTo(0)
+        assertThat(asyncRebuilds).isEqualTo(1)
+        assertThat(state.currentItem).isEqualTo(newCurrent)
+    }
+
+    @Test
+    fun resolveQueueSnapshotClearsQueueSynchronouslyWhenEmpty() {
+        val oldItem = queueItem("old-queue-id", "00000000-0000-0000-0000-000000000001")
+        var syncRebuilds = 0
+
+        val resolved =
+            resolveQueueSnapshot(
+                mediaItemCount = 0,
+                itemAt = { error("Empty queue has no items") },
+                previousQueue = listOf(oldItem),
+                currentItem = null,
+                rebuildQueue = true,
+                onSyncRebuild = { syncRebuilds += 1 },
+                onAsyncRebuild = { error("Empty queue should not map asynchronously") },
+            )
+
+        assertThat(syncRebuilds).isEqualTo(1)
+        assertThat(resolved).isEmpty()
     }
 
     private class TogglePlayer(private val playbackState: Int, var playWhenReady: Boolean) {

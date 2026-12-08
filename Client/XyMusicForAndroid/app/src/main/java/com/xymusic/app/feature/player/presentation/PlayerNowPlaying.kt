@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -158,8 +159,8 @@ private fun ArtworkDetails(
             )
         }
         Row(
-            modifier = Modifier.padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerPlaybackModeButton(
@@ -168,6 +169,8 @@ private fun ArtworkDetails(
                 onClick = onCyclePlaybackMode,
                 showLabel = false,
             )
+            val xyColors = MaterialTheme.xyColors
+            val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
             val addPlaylistInteraction = remember { MutableInteractionSource() }
             IconButton(
                 onClick = onAddToPlaylist,
@@ -175,16 +178,24 @@ private fun ArtworkDetails(
                 modifier =
                 Modifier
                     .size(48.dp)
-                    .pressScale(addPlaylistInteraction, pressedScale = 0.9f)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.xyColors.playerGlassAction),
+                    .pressScale(addPlaylistInteraction, pressedScale = 0.9f),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                    contentDescription = stringResource(R.string.playlist_add_track),
-                    tint = PlayerPrimaryContent,
-                    modifier = Modifier.size(22.dp),
-                )
+                Box(
+                    modifier =
+                    Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(xyColors.playerGlassAction)
+                        .border(0.5.dp, rimColor, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                        contentDescription = stringResource(R.string.playlist_add_track),
+                        tint = PlayerPrimaryContent,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
             }
         }
     }
@@ -235,7 +246,7 @@ internal fun PlayerArtwork(
     }
 }
 
-private const val PAUSED_ARTWORK_SCALE = 0.89f
+private const val PAUSED_ARTWORK_SCALE = 0.94f
 
 @Composable
 internal fun EmptyPlayer(modifier: Modifier = Modifier) {

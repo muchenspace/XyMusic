@@ -15,6 +15,8 @@ class CatalogUseCases(private val repository: CatalogRepository) {
 
     suspend fun randomTracks(limit: Int) = repository.randomTracks(limit)
 
+    suspend fun albumTracks(albumId: String) = repository.albumTracks(albumId)
+
     fun observeTrack(trackId: String) = repository.observeTrack(trackId)
 
     fun observeArtist(artistId: String) = repository.observeArtist(artistId)

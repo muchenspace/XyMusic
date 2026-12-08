@@ -25,6 +25,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.xymusic.app.app.playback.CatalogPlaybackUiEffect
 import com.xymusic.app.app.playback.CatalogPlaybackViewModel
 import com.xymusic.app.app.trackactions.TrackActionsSheet
 import com.xymusic.app.app.trackactions.TrackActionsUiEffect
@@ -64,6 +65,7 @@ fun MainNavigation(
     val catalogPlaybackViewModel: CatalogPlaybackViewModel = hiltViewModel()
     val trackActionsViewModel: TrackActionsViewModel = hiltViewModel()
     val playerUiState by playerViewModel.structuralUiState.collectAsStateWithLifecycle()
+    val loadingAlbumId by catalogPlaybackViewModel.loadingAlbumId.collectAsStateWithLifecycle()
     var playerPresented by rememberSaveable { mutableStateOf(false) }
     // The expanded player and lyrics need VSync; the collapsed mini bar only draws a
     // thin progress line and is served by a coarse tick.
@@ -80,6 +82,15 @@ fun MainNavigation(
     }
 
     PlayerEffectSnackbar(playerViewModel.effects, snackbarHostState)
+    LaunchedEffect(catalogPlaybackViewModel, snackbarHostState, resources) {
+        catalogPlaybackViewModel.effects.collect { effect ->
+            when (effect) {
+                is CatalogPlaybackUiEffect.ShowMessage -> {
+                    snackbarHostState.showSnackbar(resources.getString(effect.messageRes))
+                }
+            }
+        }
+    }
     LaunchedEffect(trackActionsViewModel, snackbarHostState, resources) {
         trackActionsViewModel.effects.collect { effect ->
             when (effect) {
@@ -155,6 +166,8 @@ fun MainNavigation(
                 onTrackPlay = { tracks, track ->
                     catalogPlaybackViewModel.playQueue(tracks = tracks, startTrack = track)
                 },
+                onAlbumPlay = catalogPlaybackViewModel::toggleOrPlayAlbum,
+                loadingAlbumId = loadingAlbumId,
                 onTrackMore = trackActionsViewModel::open,
                 isDarkTheme = isDarkTheme,
                 onToggleTheme = onToggleTheme,
@@ -162,6 +175,11 @@ fun MainNavigation(
                 onServerEndpointChanged = onServerEndpointChanged,
                 layoutConfig = layoutConfig,
                 chromeInsets = chromeInsets,
+                activeTrackId = playerUiState.player.currentItem?.trackId,
+                playingAlbumId =
+                playerUiState.player.currentItem
+                    ?.albumId
+                    ?.takeIf { playerUiState.player.shouldPauseOnToggle },
                 modifier = Modifier.fillMaxSize(),
             )
         }

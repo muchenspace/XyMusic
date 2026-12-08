@@ -103,8 +103,8 @@ internal fun GlassNavigationBar(
         remember(surface) {
             Brush.verticalGradient(
                 0f to surface.copy(alpha = 0f),
-                0.24f to surface.copy(alpha = 0.88f),
-                1f to surface.copy(alpha = 0.98f),
+                0.18f to surface.copy(alpha = 0.94f),
+                1f to surface,
             )
         }
 
@@ -136,7 +136,7 @@ internal fun GlassNavigationBar(
                         Icon(
                             imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
                             contentDescription = null,
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     },
                     label = label,
@@ -250,7 +250,7 @@ internal fun MainNavigationRail(
                         Icon(
                             imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
                             contentDescription = null,
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     },
                     label = { Text(label) },

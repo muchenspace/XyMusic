@@ -1,7 +1,9 @@
 package com.xymusic.app.core.database.dao
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -9,6 +11,11 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.xymusic.app.core.database.entity.PlaybackQueueEntity
 import kotlinx.coroutines.flow.Flow
+
+data class PlaybackQueueItemWithAlbum(
+    @Embedded val entity: PlaybackQueueEntity,
+    @ColumnInfo(name = "album_id") val albumId: String?,
+)
 
 @Dao
 abstract class PlaybackQueueDao {
@@ -66,6 +73,17 @@ abstract class PlaybackQueueDao {
 
     @Query("SELECT * FROM playback_queue WHERE owner_user_id = :ownerUserId ORDER BY position, item_id")
     abstract fun observe(ownerUserId: String): Flow<List<PlaybackQueueEntity>>
+
+    @Query(
+        """
+        SELECT playback_queue.*, tracks.album_id AS album_id
+        FROM playback_queue
+        LEFT JOIN tracks ON tracks.id = playback_queue.track_id
+        WHERE playback_queue.owner_user_id = :ownerUserId
+        ORDER BY playback_queue.position, playback_queue.item_id
+        """,
+    )
+    abstract fun observeWithAlbum(ownerUserId: String): Flow<List<PlaybackQueueItemWithAlbum>>
 
     @Query("SELECT * FROM playback_queue WHERE owner_user_id = :ownerUserId ORDER BY position, item_id")
     abstract suspend fun snapshot(ownerUserId: String): List<PlaybackQueueEntity>

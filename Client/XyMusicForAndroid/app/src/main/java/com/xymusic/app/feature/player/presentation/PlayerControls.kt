@@ -1,14 +1,18 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -18,19 +22,25 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.XySlider
 import com.xymusic.app.core.ui.component.pressScale
@@ -80,77 +90,81 @@ internal fun PlaybackControls(
         Spacer(modifier = Modifier.height(layoutSpec.controlsSectionSpacing))
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
+            val previousInteraction = remember { MutableInteractionSource() }
+            IconButton(
+                onClick = onPrevious,
+                enabled = availability.canPrevious,
+                interactionSource = previousInteraction,
+                modifier = Modifier.size(skipSize).pressScale(previousInteraction, pressedScale = 0.88f),
+                colors =
+                IconButtonDefaults.iconButtonColors(
+                    contentColor = PlayerPrimaryContent,
+                    disabledContentColor = PlayerMutedContent,
+                ),
             ) {
-                val previousInteraction = remember { MutableInteractionSource() }
-                IconButton(
-                    onClick = onPrevious,
-                    enabled = availability.canPrevious,
-                    interactionSource = previousInteraction,
-                    modifier = Modifier.size(skipSize).pressScale(previousInteraction, pressedScale = 0.88f),
-                    colors =
-                    IconButtonDefaults.iconButtonColors(
-                        contentColor = PlayerPrimaryContent,
-                        disabledContentColor = PlayerMutedContent,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = stringResource(R.string.player_previous),
-                        modifier = Modifier.size(layoutSpec.skipIconSize),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.SkipPrevious,
+                    contentDescription = stringResource(R.string.player_previous),
+                    modifier = Modifier.size(layoutSpec.skipIconSize),
+                )
             }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.Center,
+            val toggleInteraction = remember { MutableInteractionSource() }
+            val heroSize = if (layoutSpec.compactControls) 56.dp else 66.dp
+            val discColor = PlayerPrimaryContent
+            val discShadow = discColor.copy(alpha = 0.30f)
+            IconButton(
+                onClick = onTogglePlayback,
+                interactionSource = toggleInteraction,
+                modifier =
+                Modifier
+                    .size(playSize.coerceAtLeast(heroSize))
+                    .pressScale(toggleInteraction, pressedScale = 0.90f)
+                    .testTag(PlayerTestTags.TogglePlayback),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerInverseContent),
             ) {
-                val toggleInteraction = remember { MutableInteractionSource() }
-                IconButton(
-                    onClick = onTogglePlayback,
-                    interactionSource = toggleInteraction,
+                Box(
                     modifier =
                     Modifier
-                        .size(playSize)
-                        .pressScale(toggleInteraction, pressedScale = 0.88f)
-                        .testTag(PlayerTestTags.TogglePlayback),
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerPrimaryContent),
+                        .size(heroSize)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = CircleShape,
+                            ambientColor = discShadow,
+                            spotColor = discShadow,
+                        )
+                        .clip(CircleShape)
+                        .background(discColor),
+                    contentAlignment = Alignment.Center,
                 ) {
                     PlaybackToggleContent(
                         shouldPause = uiState.player.shouldPauseOnToggle,
                         isBuffering = uiState.player.playbackState == PlaybackState.BUFFERING,
-                        iconSize = layoutSpec.playIconSize,
+                        iconSize = if (layoutSpec.compactControls) 30.dp else 34.dp,
                         bufferingSize = layoutSpec.bufferingSize,
-                        color = PlayerPrimaryContent,
+                        color = PlayerInverseContent,
                     )
                 }
             }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterEnd,
+            val nextInteraction = remember { MutableInteractionSource() }
+            IconButton(
+                onClick = onNext,
+                enabled = availability.canNext,
+                interactionSource = nextInteraction,
+                modifier = Modifier.size(skipSize).pressScale(nextInteraction, pressedScale = 0.88f),
+                colors =
+                IconButtonDefaults.iconButtonColors(
+                    contentColor = PlayerPrimaryContent,
+                    disabledContentColor = PlayerMutedContent,
+                ),
             ) {
-                val nextInteraction = remember { MutableInteractionSource() }
-                IconButton(
-                    onClick = onNext,
-                    enabled = availability.canNext,
-                    interactionSource = nextInteraction,
-                    modifier = Modifier.size(skipSize).pressScale(nextInteraction, pressedScale = 0.88f),
-                    colors =
-                    IconButtonDefaults.iconButtonColors(
-                        contentColor = PlayerPrimaryContent,
-                        disabledContentColor = PlayerMutedContent,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = stringResource(R.string.player_next),
-                        modifier = Modifier.size(layoutSpec.skipIconSize),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.SkipNext,
+                    contentDescription = stringResource(R.string.player_next),
+                    modifier = Modifier.size(layoutSpec.skipIconSize),
+                )
             }
         }
     }
@@ -249,19 +263,43 @@ private fun PlaybackTimelineSlider(
     compact: Boolean,
 ) {
     val sliderValue = draggedPosition ?: interactionPosition.value
-    XySlider(
-        value = sliderValue.coerceIn(0f, durationMs.coerceAtLeast(1).toFloat()),
-        onValueChange = onPositionChange,
-        onValueChangeFinished = onPositionChangeFinished,
-        valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
-        enabled = durationMs > 0,
-        compact = compact,
-        thumbSize = if (compact) 7f else 8f,
-        trackHeight = 3f,
-        activeColor = PlayerPrimaryContent,
-        inactiveColor = PlayerSubtleContent,
-        visualValue = draggedPosition?.let { null } ?: visualPosition,
-    )
+    val displayedMs = sliderValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+    Column(modifier = Modifier.fillMaxWidth()) {
+        XySlider(
+            value = sliderValue.coerceIn(0f, durationMs.coerceAtLeast(1).toFloat()),
+            onValueChange = onPositionChange,
+            onValueChangeFinished = onPositionChangeFinished,
+            valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
+            enabled = durationMs > 0,
+            compact = compact,
+            thumbSize = if (compact) 7f else 9f,
+            trackHeight = 4f,
+            activeColor = PlayerPrimaryContent,
+            inactiveColor = PlayerSubtleContent,
+            visualValue = draggedPosition?.let { null } ?: visualPosition,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().offset(y = (-8).dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val timeStyle =
+                MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                )
+            Text(
+                text = formatPlaybackTime(displayedMs),
+                style = timeStyle,
+                color = PlayerSecondaryContent,
+            )
+            Text(
+                text = formatPlaybackTime(durationMs),
+                style = timeStyle,
+                color = PlayerSecondaryContent,
+            )
+        }
+    }
 }
 
 internal fun formatPlaybackTime(durationMs: Long): String {

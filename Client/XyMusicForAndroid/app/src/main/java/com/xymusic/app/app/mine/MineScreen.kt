@@ -4,11 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -28,13 +32,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.DownloadDone
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +59,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -62,10 +69,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.TopStatusBarScrim
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
@@ -141,6 +150,7 @@ fun MineScreen(
     Scaffold(
         modifier = modifier.background(MaterialTheme.colorScheme.surface),
         containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { contentPadding ->
         MineContent(
@@ -165,28 +175,31 @@ internal fun MineContent(
     onCreatePlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        if (isWideLandscape(maxWidth, maxHeight)) {
-            LandscapeMineContent(
-                settingsUiState = settingsUiState,
-                libraryUiState = libraryUiState,
-                onPlaylistClick = onPlaylistClick,
-                onOpenLibrary = onOpenLibrary,
-                onOpenSettings = onOpenSettings,
-                onCreatePlaylist = onCreatePlaylist,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            PortraitMineContent(
-                settingsUiState = settingsUiState,
-                libraryUiState = libraryUiState,
-                onPlaylistClick = onPlaylistClick,
-                onOpenLibrary = onOpenLibrary,
-                onOpenSettings = onOpenSettings,
-                onCreatePlaylist = onCreatePlaylist,
-                modifier = Modifier.fillMaxSize(),
-            )
+    Box(modifier = modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            if (isWideLandscape(maxWidth, maxHeight)) {
+                LandscapeMineContent(
+                    settingsUiState = settingsUiState,
+                    libraryUiState = libraryUiState,
+                    onPlaylistClick = onPlaylistClick,
+                    onOpenLibrary = onOpenLibrary,
+                    onOpenSettings = onOpenSettings,
+                    onCreatePlaylist = onCreatePlaylist,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                PortraitMineContent(
+                    settingsUiState = settingsUiState,
+                    libraryUiState = libraryUiState,
+                    onPlaylistClick = onPlaylistClick,
+                    onOpenLibrary = onOpenLibrary,
+                    onOpenSettings = onOpenSettings,
+                    onCreatePlaylist = onCreatePlaylist,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
+        TopStatusBarScrim(modifier = Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -200,12 +213,13 @@ private fun PortraitMineContent(
     onCreatePlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     LazyColumn(
         modifier =
         modifier
             .background(MaterialTheme.colorScheme.surface)
             .testTag(MineTestTags.Root),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(top = statusTop, bottom = 16.dp),
     ) {
         item(key = "account-header") {
             AccountHeader(onOpenSettings = onOpenSettings)
@@ -242,7 +256,7 @@ private fun PortraitMineContent(
             item(key = "playlist-row") {
                 LazyRow(
                     modifier = Modifier.testTag(MineTestTags.PlaylistsRow),
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(
@@ -272,6 +286,7 @@ private fun LandscapeMineContent(
     onCreatePlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Row(
         modifier =
         modifier
@@ -286,7 +301,7 @@ private fun LandscapeMineContent(
                 .weight(0.82f)
                 .fillMaxHeight()
                 .testTag(MineTestTags.LandscapeAccountPane),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(top = statusTop, bottom = 16.dp),
         ) {
             item(key = "account-header") {
                 AccountHeader(onOpenSettings = onOpenSettings, compact = true)
@@ -308,7 +323,7 @@ private fun LandscapeMineContent(
                 .weight(1.18f)
                 .fillMaxHeight()
                 .testTag(MineTestTags.LandscapePlaylistPane),
-            contentPadding = PaddingValues(start = 4.dp, end = 8.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = 4.dp, top = statusTop, end = 8.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -366,7 +381,12 @@ private fun AccountHeader(onOpenSettings: () -> Unit, compact: Boolean = false) 
         Text(
             text = stringResource(R.string.navigation_mine),
             modifier = Modifier.weight(1f),
-            style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
+            style =
+            if (compact) {
+                MaterialTheme.typography.headlineMedium
+            } else {
+                MaterialTheme.typography.headlineLarge.copy(fontSize = 27.sp, lineHeight = 33.sp)
+            },
             fontWeight = FontWeight.Bold,
         )
         val settingsInteraction = remember { MutableInteractionSource() }
@@ -379,11 +399,21 @@ private fun AccountHeader(onOpenSettings: () -> Unit, compact: Boolean = false) 
                 .pressScale(settingsInteraction, pressedScale = 0.88f)
                 .testTag(MineTestTags.Settings),
         ) {
-            Icon(
-                imageVector = Icons.Default.Settings,
-                contentDescription = stringResource(R.string.settings_title),
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
+            Box(
+                modifier =
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.settings_title),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
     }
 }
@@ -463,28 +493,28 @@ private fun LibraryLinks(onOpenLibrary: (LibraryTab) -> Unit) {
     ) {
         Column {
             AccountLinkRow(
-                icon = Icons.Outlined.Favorite,
+                icon = Icons.Rounded.FavoriteBorder,
                 label = stringResource(R.string.library_favorites),
                 testTag = MineTestTags.Favorites,
                 onClick = { onOpenLibrary(LibraryTab.Favorites) },
             )
             AccountDivider()
             AccountLinkRow(
-                icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
                 label = stringResource(R.string.library_playlists),
                 testTag = MineTestTags.Playlists,
                 onClick = { onOpenLibrary(LibraryTab.Playlists) },
             )
             AccountDivider()
             AccountLinkRow(
-                icon = Icons.Outlined.History,
+                icon = Icons.Rounded.History,
                 label = stringResource(R.string.library_history),
                 testTag = MineTestTags.History,
                 onClick = { onOpenLibrary(LibraryTab.History) },
             )
             AccountDivider()
             AccountLinkRow(
-                icon = Icons.Outlined.DownloadDone,
+                icon = Icons.Rounded.DownloadDone,
                 label = stringResource(R.string.offline_downloads),
                 testTag = MineTestTags.Downloads,
                 onClick = { onOpenLibrary(LibraryTab.Downloads) },
@@ -501,14 +531,14 @@ private fun LandscapeLibraryLinks(onOpenLibrary: (LibraryTab) -> Unit) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LandscapeLibraryLink(
-                icon = Icons.Outlined.Favorite,
+                icon = Icons.Rounded.FavoriteBorder,
                 label = stringResource(R.string.library_favorites),
                 testTag = MineTestTags.Favorites,
                 onClick = { onOpenLibrary(LibraryTab.Favorites) },
                 modifier = Modifier.weight(1f),
             )
             LandscapeLibraryLink(
-                icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
                 label = stringResource(R.string.library_playlists),
                 testTag = MineTestTags.Playlists,
                 onClick = { onOpenLibrary(LibraryTab.Playlists) },
@@ -517,14 +547,14 @@ private fun LandscapeLibraryLinks(onOpenLibrary: (LibraryTab) -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LandscapeLibraryLink(
-                icon = Icons.Outlined.History,
+                icon = Icons.Rounded.History,
                 label = stringResource(R.string.library_history),
                 testTag = MineTestTags.History,
                 onClick = { onOpenLibrary(LibraryTab.History) },
                 modifier = Modifier.weight(1f),
             )
             LandscapeLibraryLink(
-                icon = Icons.Outlined.DownloadDone,
+                icon = Icons.Rounded.DownloadDone,
                 label = stringResource(R.string.offline_downloads),
                 testTag = MineTestTags.Downloads,
                 onClick = { onOpenLibrary(LibraryTab.Downloads) },
@@ -609,7 +639,7 @@ private fun AccountDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = 54.dp, end = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
     )
 }
 
@@ -656,7 +686,12 @@ private fun PlaylistHeader(
         TextButton(onClick = onOpenLibrary) {
             Text(
                 stringResource(R.string.search_view_all),
-                color = MaterialTheme.colorScheme.primary,
+                color =
+                if (count > 0) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
     }
@@ -665,7 +700,6 @@ private fun PlaylistHeader(
 @Composable
 private fun PlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shadowColor = MaterialTheme.colorScheme.onSurface
     Column(
         modifier =
         modifier
@@ -684,9 +718,9 @@ private fun PlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifie
             contentDescription = null,
             fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
             shape = RoundedCornerShape(14.dp),
-            elevation = 5.dp,
-            ambientShadowColor = shadowColor.copy(alpha = 0.14f),
-            spotShadowColor = shadowColor.copy(alpha = 0.22f),
+            elevation = 7.dp,
+            ambientShadowColor = TILE_AMBIENT_SHADOW,
+            spotShadowColor = TILE_SPOT_SHADOW,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Spacer(modifier = Modifier.height(7.dp))
@@ -708,32 +742,44 @@ private fun PlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifie
 
 @Composable
 private fun EmptyPlaylists(onCreatePlaylist: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.Start,
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Text(
-            text = stringResource(R.string.playlist_empty_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = stringResource(R.string.playlist_empty_message),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        TextButton(onClick = onCreatePlaylist, contentPadding = PaddingValues(0.dp)) {
-            Icon(
-                Icons.Default.Add,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(4.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
             Text(
-                stringResource(R.string.playlist_create),
-                color = MaterialTheme.colorScheme.primary,
+                text = stringResource(R.string.playlist_empty_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.playlist_empty_message),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(onClick = onCreatePlaylist, contentPadding = PaddingValues(0.dp)) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    stringResource(R.string.playlist_create),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
         }
     }
 }
+
+private val TILE_AMBIENT_SHADOW = Color(0x380E172A)
+private val TILE_SPOT_SHADOW = Color(0x540E172A)

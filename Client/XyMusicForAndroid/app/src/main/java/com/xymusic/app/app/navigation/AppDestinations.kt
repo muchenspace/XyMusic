@@ -2,10 +2,10 @@ package com.xymusic.app.app.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xymusic.app.R
 import com.xymusic.app.feature.catalog.presentation.CatalogRouteArgs
@@ -83,14 +83,14 @@ enum class MainDestination(
     Home(
         route = "main/home",
         labelRes = R.string.navigation_home,
-        selectedIcon = Icons.Filled.Home,
+        selectedIcon = Icons.Rounded.Home,
         unselectedIcon = Icons.Outlined.Home,
     ),
     Mine(
         route = "main/mine",
         labelRes = R.string.navigation_mine,
-        selectedIcon = Icons.Filled.AccountCircle,
-        unselectedIcon = Icons.Outlined.AccountCircle,
+        selectedIcon = Icons.Rounded.Person,
+        unselectedIcon = Icons.Outlined.Person,
     ),
     ;
 

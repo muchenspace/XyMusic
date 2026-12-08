@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -96,16 +97,30 @@ internal fun PlayerTopBar(
 
 @Composable
 private fun PlayerDismissButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val xyColors = MaterialTheme.xyColors
+    val interactionSource = remember { MutableInteractionSource() }
+    val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(48.dp),
+        interactionSource = interactionSource,
+        modifier = modifier.size(48.dp).pressScale(interactionSource, pressedScale = 0.88f),
     ) {
-        Icon(
-            imageVector = Icons.Default.KeyboardArrowDown,
-            contentDescription = stringResource(R.string.common_back),
-            tint = PlayerPrimaryContent,
-            modifier = Modifier.size(30.dp),
-        )
+        Box(
+            modifier =
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(xyColors.playerGlassAction)
+                .border(0.5.dp, rimColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.common_back),
+                tint = PlayerPrimaryContent,
+                modifier = Modifier.size(26.dp),
+            )
+        }
     }
 }
 
@@ -206,7 +221,9 @@ private fun PlayerTopBarActions(
 
 @Composable
 private fun PlayerFavoriteButton(isFavorite: Boolean, onClick: () -> Unit) {
+    val xyColors = MaterialTheme.xyColors
     val interactionSource = remember { MutableInteractionSource() }
+    val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
     IconButton(
         onClick = onClick,
         interactionSource = interactionSource,
@@ -214,40 +231,59 @@ private fun PlayerFavoriteButton(isFavorite: Boolean, onClick: () -> Unit) {
         Modifier
             .size(48.dp)
             .pressScale(interactionSource, pressedScale = 0.88f)
-            .clip(CircleShape)
-            .background(MaterialTheme.xyColors.playerGlassAction)
             .testTag(PlayerTestTags.Favorite),
     ) {
-        Icon(
-            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-            contentDescription =
-            stringResource(
-                if (isFavorite) R.string.library_remove_favorite else R.string.library_add_favorite,
-            ),
-            tint = if (isFavorite) MaterialTheme.xyColors.favoriteAccent else PlayerPrimaryContent,
-            modifier = Modifier.size(22.dp),
-        )
+        Box(
+            modifier =
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(xyColors.playerGlassAction)
+                .border(0.5.dp, rimColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                contentDescription =
+                stringResource(
+                    if (isFavorite) R.string.library_remove_favorite else R.string.library_add_favorite,
+                ),
+                tint = if (isFavorite) xyColors.favoriteAccent else PlayerPrimaryContent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun PlayerOverflowButton(onClick: () -> Unit) {
+    val xyColors = MaterialTheme.xyColors
     val interactionSource = remember { MutableInteractionSource() }
+    val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
     IconButton(
         onClick = onClick,
         interactionSource = interactionSource,
         modifier =
         Modifier
             .size(48.dp)
-            .pressScale(interactionSource, pressedScale = 0.88f)
-            .clip(CircleShape)
-            .background(MaterialTheme.xyColors.playerGlassAction),
+            .pressScale(interactionSource, pressedScale = 0.88f),
     ) {
-        Icon(
-            imageVector = Icons.Default.MoreVert,
-            contentDescription = stringResource(R.string.common_more_actions),
-            tint = PlayerPrimaryContent,
-        )
+        Box(
+            modifier =
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(xyColors.playerGlassAction)
+                .border(0.5.dp, rimColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.common_more_actions),
+                tint = PlayerPrimaryContent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

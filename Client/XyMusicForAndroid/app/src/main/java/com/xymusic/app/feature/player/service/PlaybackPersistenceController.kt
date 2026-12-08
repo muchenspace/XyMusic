@@ -348,6 +348,9 @@ internal class PlaybackPersistenceController(
             artworkCacheKey = mediaItem.mediaMetadata.extras
                 ?.getString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY),
             durationMs = mediaItem.playbackMetadataDurationMs(),
+            albumId = mediaItem.mediaMetadata.extras
+                ?.getString(PlaybackMediaMetadata.EXTRA_ALBUM_ID)
+                ?.takeIf(String::isNotBlank),
         )
     }
 

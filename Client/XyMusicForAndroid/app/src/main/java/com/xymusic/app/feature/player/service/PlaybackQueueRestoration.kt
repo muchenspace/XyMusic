@@ -39,6 +39,9 @@ private fun StoredPlaybackQueueItem.toMediaMetadata(): MediaMetadata {
     val extras =
         Bundle().apply {
             putString(PlaybackMediaMetadata.EXTRA_TRACK_ID, trackId)
+            albumId?.takeIf(String::isNotBlank)?.let { id ->
+                putString(PlaybackMediaMetadata.EXTRA_ALBUM_ID, id)
+            }
             putStringArrayList(PlaybackMediaMetadata.EXTRA_ARTISTS, ArrayList(artistNames))
             putString(PlaybackMediaMetadata.EXTRA_ARTWORK_CACHE_KEY, artworkCacheKey)
         }

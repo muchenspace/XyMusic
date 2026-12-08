@@ -1,6 +1,10 @@
 package com.xymusic.app.app.home
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -148,6 +152,96 @@ class HomeScreenComposeTest {
         composeRule.runOnIdle {
             assertThat(openedAlbum).isEqualTo("album-1")
         }
+    }
+
+    @Test
+    fun featuredAlbumPlayButtonPlaysAlbumWithoutOpeningDetail() {
+        var openedAlbum: String? = null
+        var playedAlbum: String? = null
+        composeRule.setHomeContent(
+            onAlbumClick = { openedAlbum = it },
+            onAlbumPlay = { playedAlbum = it },
+        )
+
+        composeRule
+            .onNodeWithTag(HomeTestTags.featuredAlbumPlay("album-1"), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.runOnIdle {
+            assertThat(playedAlbum).isEqualTo("album-1")
+            assertThat(openedAlbum).isNull()
+        }
+    }
+
+    @Test
+    fun featuredAlbumShowsPlayingStateAndDispatchesToggleWithoutOpeningDetail() {
+        var openedAlbum: String? = null
+        var toggledAlbum: String? = null
+        composeRule.setHomeContent(
+            playingAlbumId = "album-1",
+            onAlbumClick = { openedAlbum = it },
+            onAlbumPlay = { toggledAlbum = it },
+        )
+
+        composeRule
+            .onNodeWithTag(HomeTestTags.featuredAlbumPlay("album-1"), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals(context.getString(R.string.catalog_pause_album, "Album One"))
+            .performClick()
+        composeRule
+            .onNodeWithTag(HomeTestTags.featuredAlbumPlay("album-2"), useUnmergedTree = true)
+            .assertContentDescriptionEquals(context.getString(R.string.catalog_play_album, "Album Two"))
+        composeRule.runOnIdle {
+            assertThat(toggledAlbum).isEqualTo("album-1")
+            assertThat(openedAlbum).isNull()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h600dp-port")
+    fun activeTrackStateUpdatePreservesDiscoverListScrollPosition() {
+        var activeTrackId by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            XyMusicTheme {
+                HomeContent(
+                    randomUiState =
+                    CatalogRandomUiState(
+                        featuredAlbums = listOf(album("album-1", "Album One"), album("album-2", "Album Two")),
+                        recommendedTracks =
+                        listOf(
+                            track("track-1", "Track One"),
+                            track("track-2", "Track Two"),
+                            track("track-3", "Track Three"),
+                            track("track-4", "Track Four"),
+                        ),
+                    ),
+                    profileUiState = HomeProfileUiState(),
+                    activeTrackId = activeTrackId,
+                    onSearchClick = {},
+                    onAlbumClick = {},
+                    onRecommendedTrackPlay = { activeTrackId = it.id },
+                    onTrackMore = {},
+                    onRetryFeatured = {},
+                    onRetryRecommended = {},
+                )
+            }
+        }
+
+        val trackFourNode =
+            composeRule.onNodeWithContentDescription(
+                context.getString(R.string.player_play_track, "Track Four"),
+            )
+        composeRule.onNodeWithTag(HomeTestTags.DiscoverList).performScrollToIndex(4)
+        composeRule.waitForIdle()
+        trackFourNode.assertIsDisplayed()
+        val topBefore = trackFourNode.fetchSemanticsNode().boundsInRoot.top
+
+        trackFourNode.performClick()
+        composeRule.waitForIdle()
+
+        val topAfter = trackFourNode.fetchSemanticsNode().boundsInRoot.top
+        assertThat(activeTrackId).isEqualTo("track-4")
+        assertThat(topAfter).isWithin(2f).of(topBefore)
     }
 
     @Test
@@ -348,6 +442,9 @@ class HomeScreenComposeTest {
         onSearchClick: () -> Unit = {},
         onProfileClick: () -> Unit = {},
         onAlbumClick: (String) -> Unit = {},
+        onAlbumPlay: (String) -> Unit = {},
+        loadingAlbumId: String? = null,
+        playingAlbumId: String? = null,
         onTrackPlay: (CatalogTrackUi) -> Unit = {},
         onRetryFeatured: () -> Unit = {},
         onRetryRecommended: () -> Unit = {},
@@ -372,6 +469,9 @@ class HomeScreenComposeTest {
                     onSearchClick = onSearchClick,
                     onProfileClick = onProfileClick,
                     onAlbumClick = onAlbumClick,
+                    onAlbumPlay = onAlbumPlay,
+                    loadingAlbumId = loadingAlbumId,
+                    playingAlbumId = playingAlbumId,
                     onRecommendedTrackPlay = onTrackPlay,
                     onTrackMore = {},
                     onRetryFeatured = onRetryFeatured,

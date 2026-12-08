@@ -15,6 +15,7 @@ data class StoredPlaybackQueueItem(
     val artworkUrl: String?,
     val artworkCacheKey: String?,
     val durationMs: Long,
+    val albumId: String? = null,
 )
 
 interface PlaybackQueueStore {

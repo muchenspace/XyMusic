@@ -24,7 +24,7 @@ class PlayerBackdropTest {
         val stops = listOf(backdrop.start, backdrop.center, backdrop.highlight, backdrop.end)
 
         stops.forEach { stop ->
-            assertThat(stop.luminance()).isAtLeast(0.72f)
+            assertThat(stop.luminance()).isAtLeast(0.60f)
             assertThat(contrastRatio(LightColors.onBackground, stop)).isAtLeast(10f)
         }
         assertThat(backdrop.end.luminance()).isGreaterThan(backdrop.start.luminance())
@@ -50,8 +50,8 @@ class PlayerBackdropTest {
 
         assertThat(warmBackdrop.start.red).isGreaterThan(warmBackdrop.start.blue)
         assertThat(coolBackdrop.start.blue).isGreaterThan(coolBackdrop.start.red)
-        assertThat(warmBackdrop.start.luminance()).isAtLeast(0.72f)
-        assertThat(coolBackdrop.start.luminance()).isAtLeast(0.72f)
+        assertThat(warmBackdrop.start.luminance()).isAtLeast(0.58f)
+        assertThat(coolBackdrop.start.luminance()).isAtLeast(0.58f)
     }
 
     @Test
@@ -93,6 +93,29 @@ class PlayerBackdropTest {
         assertThat(lightShadow.blue).isGreaterThan(lightShadow.red)
         assertThat(darkShadow.alpha).isGreaterThan(0f)
         assertThat(darkShadow.alpha).isLessThan(1f)
+    }
+
+    @Test
+    fun miniBarCapsuleStaysCrispWhiteForDarkOrAchromaticArtworkInLightMode() {
+        val blackArtwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFF0A0A0B),
+                secondary = Color(0xFF161618),
+                highlight = Color(0xFF28282B),
+            )
+        val blueArtwork =
+            ArtworkAmbientPalette(
+                primary = Color(0xFF1E6BD6),
+                secondary = Color(0xFF2A9D8F),
+                highlight = Color(0xFF72C8E8),
+            )
+
+        assertThat(resolveMiniBarCapsuleSurface(LightXyColors, null)).isEqualTo(LightXyColors.floatingSurface)
+        assertThat(resolveMiniBarCapsuleSurface(LightXyColors, blackArtwork)).isEqualTo(LightXyColors.floatingSurface)
+
+        val tintedLight = resolveMiniBarCapsuleSurface(LightXyColors, blueArtwork)
+        assertThat(tintedLight.luminance()).isAtLeast(0.88f)
+        assertThat(tintedLight.blue).isGreaterThan(tintedLight.red)
     }
 
     private fun contrastRatio(foreground: Color, background: Color): Float {

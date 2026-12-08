@@ -1,11 +1,18 @@
 package com.xymusic.app.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.createGraph
 import androidx.navigation.navArgument
 import com.xymusic.app.app.home.HomeScreen
 import com.xymusic.app.app.mine.MineScreen
@@ -40,175 +47,257 @@ internal fun MainNavHost(
     layoutConfig: MainNavigationLayoutConfig,
     chromeInsets: MainNavigationChromeInsets,
     modifier: Modifier = Modifier,
+    activeTrackId: String? = null,
+    playingAlbumId: String? = null,
+    onAlbumPlay: (String) -> Unit = {},
+    loadingAlbumId: String? = null,
 ) {
+    val hostState =
+        remember {
+            MainNavHostState(
+                onTrackPlay = onTrackPlay,
+                onAlbumPlay = onAlbumPlay,
+                onTrackMore = onTrackMore,
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = onToggleTheme,
+                serverEndpoint = serverEndpoint,
+                onServerEndpointChanged = onServerEndpointChanged,
+                layoutConfig = layoutConfig,
+                chromeInsets = chromeInsets,
+                activeTrackId = activeTrackId,
+                playingAlbumId = playingAlbumId,
+                loadingAlbumId = loadingAlbumId,
+            )
+        }.apply {
+            this.onTrackPlay = onTrackPlay
+            this.onAlbumPlay = onAlbumPlay
+            this.onTrackMore = onTrackMore
+            this.isDarkTheme = isDarkTheme
+            this.onToggleTheme = onToggleTheme
+            this.serverEndpoint = serverEndpoint
+            this.onServerEndpointChanged = onServerEndpointChanged
+            this.layoutConfig = layoutConfig
+            this.chromeInsets = chromeInsets
+            this.activeTrackId = activeTrackId
+            this.playingAlbumId = playingAlbumId
+            this.loadingAlbumId = loadingAlbumId
+        }
+    val graph =
+        remember(navController, hostState) {
+            buildMainNavGraph(navController = navController, hostState = hostState)
+        }
     NavHost(
         navController = navController,
-        startDestination = MainDestination.Home.route,
+        graph = graph,
         modifier = modifier,
         enterTransition = { fadeInto() },
         exitTransition = { fadeOutOf() },
         popEnterTransition = { fadeBackInto() },
         popExitTransition = { fadeBackOutOf() },
-    ) {
-        composable(route = MainDestination.Home.route) {
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.Primary,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                HomeScreen(
-                    onTrackMore = onTrackMore,
-                    onTrackPlay = onTrackPlay,
-                    onAlbumClick = { albumId ->
-                        navController.navigate(CatalogDestination.AlbumDetail.createRoute(albumId))
-                    },
-                    onSearchClick = {
-                        navController.navigate(MainSecondaryDestination.Search.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    isDarkTheme = isDarkTheme,
-                    onToggleTheme = onToggleTheme,
-                    onProfileClick = {
-                        navController.navigateMain(MainDestination.Mine.route)
-                    },
-                )
-            }
-        }
-        composable(route = MainSecondaryDestination.Search.route) {
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.Secondary,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                SearchScreen(
-                    onTrackMore = onTrackMore,
-                    onTrackPlay = onTrackPlay,
-                    onAlbumClick = { navController.navigate(CatalogDestination.AlbumDetail.createRoute(it)) },
-                    onArtistClick = { navController.navigate(CatalogDestination.ArtistDetail.createRoute(it)) },
-                    onBack = navController::navigateUp,
-                )
-            }
-        }
-        composable(
-            route = LIBRARY_ROUTE,
-            arguments =
-            listOf(
-                navArgument(LIBRARY_TAB_ARGUMENT) {
-                    type = NavType.StringType
-                    defaultValue = LibraryTab.Favorites.name
+    )
+}
+
+private fun buildMainNavGraph(navController: NavHostController, hostState: MainNavHostState) =
+    navController.createGraph(startDestination = MainDestination.Home.route) {
+        addPrimaryRoutes(navController = navController, hostState = hostState)
+        addSecondaryRoutes(navController = navController, hostState = hostState)
+    }
+
+private fun NavGraphBuilder.addPrimaryRoutes(navController: NavHostController, hostState: MainNavHostState) {
+    composable(route = MainDestination.Home.route) {
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.Primary,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            HomeScreen(
+                onTrackMore = { trackId -> hostState.onTrackMore(trackId) },
+                onTrackPlay = { tracks, track -> hostState.onTrackPlay(tracks, track) },
+                onAlbumClick = { albumId ->
+                    navController.navigate(CatalogDestination.AlbumDetail.createRoute(albumId))
                 },
-            ),
-        ) { entry ->
-            val initialTab =
-                entry.arguments
-                    ?.getString(LIBRARY_TAB_ARGUMENT)
-                    ?.let { value -> LibraryTab.entries.firstOrNull { it.name == value } }
-                    ?: LibraryTab.Favorites
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.Secondary,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                LibraryScreen(
-                    onTrackMore = onTrackMore,
-                    onPlaylistClick = { navController.navigate(PlaylistDestination.Detail.createRoute(it)) },
-                    onBack = navController::navigateUp,
-                    initialTab = initialTab,
-                )
-            }
-        }
-        composable(route = MainDestination.Mine.route) {
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.Primary,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                MineScreen(
-                    onPlaylistClick = { navController.navigate(PlaylistDestination.Detail.createRoute(it)) },
-                    onOpenLibrary = { tab ->
-                        navController.navigate(libraryRoute(tab)) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onOpenSettings = {
-                        navController.navigate(MainSecondaryDestination.Settings.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                )
-            }
-        }
-        composable(route = MainSecondaryDestination.Settings.route) {
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.Secondary,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                SettingsScreen(
-                    serverEndpoint = serverEndpoint,
-                    onServerEndpointChanged = onServerEndpointChanged,
-                    onBack = navController::navigateUp,
-                )
-            }
-        }
-        composable(
-            route = PlaylistDestination.Detail.route,
-            arguments = listOf(navArgument(PlaylistRouteArgs.PlaylistId) { type = NavType.StringType }),
-        ) {
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.EdgeToEdge,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                PlaylistRoute(
-                    onBack = navController::navigateUp,
-                    onDeleted = navController::navigateUp,
-                    onTrackMore = onTrackMore,
-                )
-            }
-        }
-        composable(
-            route = CatalogDestination.AlbumDetail.route,
-            arguments =
-            listOf(
-                navArgument(CatalogDestination.AlbumDetail.argumentName) { type = NavType.StringType },
-            ),
-        ) {
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.Secondary,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                AlbumDetailRoute(
-                    onBack = navController::navigateUp,
-                    onTrackMore = onTrackMore,
-                    onArtistClick = { navController.navigate(CatalogDestination.ArtistDetail.createRoute(it)) },
-                    onTrackPlay = onTrackPlay,
-                )
-            }
-        }
-        composable(
-            route = CatalogDestination.ArtistDetail.route,
-            arguments =
-            listOf(
-                navArgument(CatalogDestination.ArtistDetail.argumentName) { type = NavType.StringType },
-            ),
-        ) {
-            MainNavigationRouteLayout(
-                layout = MainNavigationContentLayout.Secondary,
-                config = layoutConfig,
-                chromeInsets = chromeInsets,
-            ) {
-                ArtistDetailRoute(
-                    onBack = navController::navigateUp,
-                    onTrackMore = onTrackMore,
-                    onAlbumClick = { navController.navigate(CatalogDestination.AlbumDetail.createRoute(it)) },
-                    onTrackPlay = onTrackPlay,
-                )
-            }
+                onAlbumPlay = { albumId -> hostState.onAlbumPlay(albumId) },
+                loadingAlbumId = hostState.loadingAlbumId,
+                playingAlbumId = hostState.playingAlbumId,
+                onSearchClick = {
+                    navController.navigate(MainSecondaryDestination.Search.route) {
+                        launchSingleTop = true
+                    }
+                },
+                isDarkTheme = hostState.isDarkTheme,
+                onToggleTheme = { hostState.onToggleTheme() },
+                activeTrackId = hostState.activeTrackId,
+                onProfileClick = {
+                    navController.navigateMain(MainDestination.Mine.route)
+                },
+            )
         }
     }
+    composable(route = MainDestination.Mine.route) {
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.Primary,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            MineScreen(
+                onPlaylistClick = { navController.navigate(PlaylistDestination.Detail.createRoute(it)) },
+                onOpenLibrary = { tab ->
+                    navController.navigate(libraryRoute(tab)) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenSettings = {
+                    navController.navigate(MainSecondaryDestination.Settings.route) {
+                        launchSingleTop = true
+                    }
+                },
+            )
+        }
+    }
+}
+
+private fun NavGraphBuilder.addSecondaryRoutes(navController: NavHostController, hostState: MainNavHostState) {
+    composable(route = MainSecondaryDestination.Search.route) {
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.Secondary,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            SearchScreen(
+                onTrackMore = { trackId -> hostState.onTrackMore(trackId) },
+                onTrackPlay = { tracks, track -> hostState.onTrackPlay(tracks, track) },
+                onAlbumClick = { navController.navigate(CatalogDestination.AlbumDetail.createRoute(it)) },
+                onArtistClick = { navController.navigate(CatalogDestination.ArtistDetail.createRoute(it)) },
+                onBack = navController::navigateUp,
+            )
+        }
+    }
+    composable(
+        route = LIBRARY_ROUTE,
+        arguments =
+        listOf(
+            navArgument(LIBRARY_TAB_ARGUMENT) {
+                type = NavType.StringType
+                defaultValue = LibraryTab.Favorites.name
+            },
+        ),
+    ) { entry ->
+        val initialTab =
+            entry.arguments
+                ?.getString(LIBRARY_TAB_ARGUMENT)
+                ?.let { value -> LibraryTab.entries.firstOrNull { it.name == value } }
+                ?: LibraryTab.Favorites
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.Secondary,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            LibraryScreen(
+                onTrackMore = { trackId -> hostState.onTrackMore(trackId) },
+                onPlaylistClick = { navController.navigate(PlaylistDestination.Detail.createRoute(it)) },
+                onBack = navController::navigateUp,
+                initialTab = initialTab,
+            )
+        }
+    }
+    composable(route = MainSecondaryDestination.Settings.route) {
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.Secondary,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            SettingsScreen(
+                serverEndpoint = hostState.serverEndpoint,
+                onServerEndpointChanged = { endpoint -> hostState.onServerEndpointChanged(endpoint) },
+                onBack = navController::navigateUp,
+            )
+        }
+    }
+    composable(
+        route = PlaylistDestination.Detail.route,
+        arguments = listOf(navArgument(PlaylistRouteArgs.PlaylistId) { type = NavType.StringType }),
+    ) {
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.EdgeToEdge,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            PlaylistRoute(
+                onBack = navController::navigateUp,
+                onDeleted = navController::navigateUp,
+                onTrackMore = { trackId -> hostState.onTrackMore(trackId) },
+            )
+        }
+    }
+    composable(
+        route = CatalogDestination.AlbumDetail.route,
+        arguments =
+        listOf(
+            navArgument(CatalogDestination.AlbumDetail.argumentName) { type = NavType.StringType },
+        ),
+    ) {
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.Secondary,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            AlbumDetailRoute(
+                onBack = navController::navigateUp,
+                onTrackMore = { trackId -> hostState.onTrackMore(trackId) },
+                onArtistClick = { navController.navigate(CatalogDestination.ArtistDetail.createRoute(it)) },
+                onTrackPlay = { tracks, track -> hostState.onTrackPlay(tracks, track) },
+            )
+        }
+    }
+    composable(
+        route = CatalogDestination.ArtistDetail.route,
+        arguments =
+        listOf(
+            navArgument(CatalogDestination.ArtistDetail.argumentName) { type = NavType.StringType },
+        ),
+    ) {
+        MainNavigationRouteLayout(
+            layout = MainNavigationContentLayout.Secondary,
+            config = hostState.layoutConfig,
+            chromeInsets = hostState.chromeInsets,
+        ) {
+            ArtistDetailRoute(
+                onBack = navController::navigateUp,
+                onTrackMore = { trackId -> hostState.onTrackMore(trackId) },
+                onAlbumClick = { navController.navigate(CatalogDestination.AlbumDetail.createRoute(it)) },
+                onTrackPlay = { tracks, track -> hostState.onTrackPlay(tracks, track) },
+            )
+        }
+    }
+}
+
+@Stable
+private class MainNavHostState(
+    onTrackPlay: (List<CatalogTrackUi>, CatalogTrackUi) -> Unit,
+    onAlbumPlay: (String) -> Unit,
+    onTrackMore: (String) -> Unit,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    serverEndpoint: ServerEndpoint,
+    onServerEndpointChanged: (ServerEndpoint) -> Unit,
+    layoutConfig: MainNavigationLayoutConfig,
+    chromeInsets: MainNavigationChromeInsets,
+    activeTrackId: String?,
+    playingAlbumId: String?,
+    loadingAlbumId: String?,
+) {
+    var onTrackPlay by mutableStateOf(onTrackPlay)
+    var onAlbumPlay by mutableStateOf(onAlbumPlay)
+    var onTrackMore by mutableStateOf(onTrackMore)
+    var isDarkTheme by mutableStateOf(isDarkTheme)
+    var onToggleTheme by mutableStateOf(onToggleTheme)
+    var serverEndpoint by mutableStateOf(serverEndpoint)
+    var onServerEndpointChanged by mutableStateOf(onServerEndpointChanged)
+    var layoutConfig by mutableStateOf(layoutConfig)
+    var chromeInsets by mutableStateOf(chromeInsets)
+    var activeTrackId by mutableStateOf(activeTrackId)
+    var playingAlbumId by mutableStateOf(playingAlbumId)
+    var loadingAlbumId by mutableStateOf(loadingAlbumId)
 }
 
 private fun libraryRoute(tab: LibraryTab): String =

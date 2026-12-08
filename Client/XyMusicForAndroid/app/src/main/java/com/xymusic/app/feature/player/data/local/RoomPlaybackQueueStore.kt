@@ -2,6 +2,7 @@ package com.xymusic.app.feature.player.data.local
 
 import com.xymusic.app.core.common.DefaultDispatcher
 import com.xymusic.app.core.database.dao.PlaybackQueueDao
+import com.xymusic.app.core.database.dao.PlaybackQueueItemWithAlbum
 import com.xymusic.app.core.database.entity.PlaybackQueueEntity
 import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.AppSessionState
@@ -41,9 +42,9 @@ constructor(
             when (session) {
                 is AppSessionState.SignedIn ->
                     playbackQueueDao
-                        .observe(session.userId)
-                        .map { entities ->
-                            withContext(defaultDispatcher) { entities.map(::toDomain) }
+                        .observeWithAlbum(session.userId)
+                        .map { rows ->
+                            withContext(defaultDispatcher) { rows.map(::toDomain) }
                         }.catch { failure ->
                             if (failure is CancellationException) throw failure
                             emit(emptyList())
@@ -114,23 +115,27 @@ constructor(
         }
     }
 
-    private fun toDomain(entity: PlaybackQueueEntity): StoredPlaybackQueueItem = StoredPlaybackQueueItem(
-        queueItemId = entity.itemId,
-        position = entity.position,
-        trackId = entity.trackId,
-        resumePositionMs = entity.resumePositionMs,
-        isCurrent = entity.isCurrent,
-        enqueuedAtEpochMillis = entity.enqueuedAtEpochMs,
-        title = entity.title.ifBlank { entity.trackId },
-        artistNames =
-        runCatching {
-            json.decodeFromString<List<String>>(entity.artistNamesJson)
-        }.getOrDefault(emptyList()),
-        albumTitle = entity.albumTitle,
-        artworkUrl = entity.artworkUrl,
-        artworkCacheKey = entity.artworkCacheKey,
-        durationMs = entity.durationMs,
-    )
+    private fun toDomain(row: PlaybackQueueItemWithAlbum): StoredPlaybackQueueItem {
+        val entity = row.entity
+        return StoredPlaybackQueueItem(
+            queueItemId = entity.itemId,
+            position = entity.position,
+            trackId = entity.trackId,
+            resumePositionMs = entity.resumePositionMs,
+            isCurrent = entity.isCurrent,
+            enqueuedAtEpochMillis = entity.enqueuedAtEpochMs,
+            title = entity.title.ifBlank { entity.trackId },
+            artistNames =
+            runCatching {
+                json.decodeFromString<List<String>>(entity.artistNamesJson)
+            }.getOrDefault(emptyList()),
+            albumTitle = entity.albumTitle,
+            artworkUrl = entity.artworkUrl,
+            artworkCacheKey = entity.artworkCacheKey,
+            durationMs = entity.durationMs,
+            albumId = row.albumId?.takeIf(String::isNotBlank),
+        )
+    }
 }
 
 private fun StoredPlaybackQueueItem.toEntity(ownerUserId: String, json: Json): PlaybackQueueEntity =

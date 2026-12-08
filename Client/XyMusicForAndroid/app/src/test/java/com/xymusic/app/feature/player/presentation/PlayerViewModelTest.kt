@@ -544,6 +544,8 @@ private class RefreshingCatalogRepository(var wordLyrics: Boolean = false) : Cat
 
     override suspend fun randomTracks(limit: Int): CatalogResult<List<Track>> = CatalogResult.Success(emptyList())
 
+    override suspend fun albumTracks(albumId: String): CatalogResult<List<Track>> = CatalogResult.Success(emptyList())
+
     override fun observeArtist(artistId: String): Flow<Artist?> = flowOf(null)
 
     override fun observeAlbum(albumId: String): Flow<Album?> = flowOf(null)
@@ -607,6 +609,8 @@ private class BlockingRefreshCatalogRepository(trackId: String) : CatalogReposit
     override suspend fun randomAlbums(limit: Int): CatalogResult<List<Album>> = CatalogResult.Success(emptyList())
 
     override suspend fun randomTracks(limit: Int): CatalogResult<List<Track>> = CatalogResult.Success(emptyList())
+
+    override suspend fun albumTracks(albumId: String): CatalogResult<List<Track>> = CatalogResult.Success(emptyList())
 
     override fun observeArtist(artistId: String): Flow<Artist?> = flowOf(null)
 

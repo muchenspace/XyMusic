@@ -48,11 +48,11 @@ val DarkColors =
 
 val LightColors =
     lightColorScheme(
-        primary = Color(0xFF111216),
+        primary = Color(0xFFFA2D48),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFEEF0F4),
-        onPrimaryContainer = Color(0xFF111216),
-        inversePrimary = Color(0xFFD6DAE2),
+        primaryContainer = Color(0xFFFFEBEF),
+        onPrimaryContainer = Color(0xFF8C1427),
+        inversePrimary = Color(0xFFFFB2BC),
         secondary = Color(0xFF5E6470),
         onSecondary = Color(0xFFFFFFFF),
         secondaryContainer = Color(0xFFF4F5F8),
@@ -120,8 +120,8 @@ internal val LightXyColors =
         nowPlayingBg = Color(0xFFF9FAFC),
         favoriteAccent = Color(0xFFFA2D48),
         artworkEdge = Color(0x0D000000),
-        floatingSurface = Color(0xF7FFFFFF),
-        floatingBorder = Color(0x0F000000),
+        floatingSurface = Color(0xFAFFFFFF),
+        floatingBorder = Color(0x120E172A),
         playerGlassAction = Color(0x73FFFFFF),
     )
 

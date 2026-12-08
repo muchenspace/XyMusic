@@ -109,6 +109,10 @@
     <string name="catalog_minutes_seconds">%1$d:%2$02d</string>
     <string name="catalog_open_artist">查看歌手 %1$s</string>
     <string name="catalog_open_album">查看专辑 %1$s</string>
+    <string name="catalog_play_album">播放专辑 %1$s</string>
+    <string name="catalog_pause_album">暂停专辑 %1$s</string>
+    <string name="catalog_album_play_failed">无法播放该专辑，请重试</string>
+    <string name="catalog_album_play_empty">该专辑暂无可播放曲目</string>
     <string name="search_hint">搜索歌曲、专辑或音乐人</string>
     <string name="search_empty_title">开始搜索</string>
     <string name="search_empty_message">输入名称查找你的音乐</string>

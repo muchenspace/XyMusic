@@ -26,6 +26,7 @@ import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.paging.asPagedStream
+import com.xymusic.app.domain.error.DomainError
 import com.xymusic.app.domain.paging.PagedStream
 import com.xymusic.app.feature.catalog.data.remote.CatalogRemoteDataSource
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
@@ -33,6 +34,7 @@ import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
 import com.xymusic.app.feature.catalog.domain.model.ArtistQuery
 import com.xymusic.app.feature.catalog.domain.model.TrackQuery
+import com.xymusic.app.feature.catalog.domain.model.TrackSort
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -146,9 +148,58 @@ constructor(
             },
             persist = { items, cachedAt ->
                 local.mergeTrackSummaries(items, cachedAt)
-                items.map(TrackSummaryDto::toRandomDomain)
+                items.map(TrackSummaryDto::toDomainTrack)
             },
         )
+    }
+
+    override suspend fun albumTracks(albumId: String): CatalogResult<List<Track>> {
+        require(albumId.isNotBlank()) { "Album ID must not be blank" }
+        val result =
+            refreshExecutor.execute(
+                request = { fetchAlbumTrackDtos(albumId) },
+                persist = { items, cachedAt ->
+                    if (items.isNotEmpty()) {
+                        local.mergeTrackSummaries(items, cachedAt)
+                    }
+                    items.map(TrackSummaryDto::toDomainTrack)
+                },
+            )
+        if (result is CatalogResult.Failure && result.error.supportsOfflineAlbumFallback()) {
+            val cached = local.tracksForAlbum(albumId).map { it.toDomain() }
+            if (cached.isNotEmpty()) {
+                return CatalogResult.Success(cached)
+            }
+        }
+        return result
+    }
+
+    private suspend fun fetchAlbumTrackDtos(albumId: String): List<TrackSummaryDto> {
+        val query = TrackQuery(albumId = albumId, sort = TrackSort.ALBUM_ORDER_ASC)
+        val collected = mutableListOf<TrackSummaryDto>()
+        val seenTrackIds = mutableSetOf<String>()
+        val seenCursors = mutableSetOf<String>()
+        var cursor: String? = null
+        var pagesFetched = 0
+        while (pagesFetched < MAX_ALBUM_TRACK_PAGES) {
+            val page = remote.tracks(cursor = cursor, limit = ALBUM_TRACKS_PAGE_LIMIT, query = query)
+            if (page.items.size > ALBUM_TRACKS_PAGE_LIMIT) {
+                throw CatalogProtocolException("Album track page exceeds requested limit")
+            }
+            page.items.forEach { item ->
+                if (!seenTrackIds.add(item.id)) {
+                    throw CatalogProtocolException("Album track list contains duplicate track IDs")
+                }
+                collected += item
+            }
+            val nextCursor = page.nextCursor?.takeIf(String::isNotBlank) ?: break
+            if (!seenCursors.add(nextCursor)) {
+                throw CatalogProtocolException("Album track pagination cursor repeated")
+            }
+            cursor = nextCursor
+            pagesFetched += 1
+        }
+        return collected
     }
 
     override fun observeTrack(trackId: String): Flow<TrackDetail?> = local.observeTrack(trackId).map { it?.toDomain() }
@@ -226,8 +277,13 @@ constructor(
 
         /** How long a cached album or artist detail is served without a refetch. */
         const val DETAIL_CACHE_TTL_MS = 5L * 60L * 1_000L
+        const val ALBUM_TRACKS_PAGE_LIMIT = 100
+        const val MAX_ALBUM_TRACK_PAGES = 20
     }
 }
+
+private fun DomainError.supportsOfflineAlbumFallback(): Boolean =
+    this is DomainError.Network || this is DomainError.ServiceUnavailable
 
 private fun requireRandomLimit(limit: Int) {
     require(limit in MIN_RANDOM_LIMIT..MAX_RANDOM_LIMIT) {
@@ -262,7 +318,7 @@ private fun AlbumSummaryDto.toRandomDomain(): Album = Album(
     description = null,
 )
 
-private fun TrackSummaryDto.toRandomDomain(): Track = Track(
+private fun TrackSummaryDto.toDomainTrack(): Track = Track(
     id = id,
     title = title,
     artists = artists.map { artist -> ArtistReference(artist.id, artist.name) },
