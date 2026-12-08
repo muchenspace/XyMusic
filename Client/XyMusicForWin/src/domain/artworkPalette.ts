@@ -18,7 +18,6 @@ export interface PlaybackBackdropColors {
   readonly center: string;
   readonly highlight: string;
   readonly end: string;
-  readonly controls: string;
   readonly glow: string;
 }
 
@@ -218,9 +217,6 @@ export function resolvePlaybackBackdropTheme(
   const secondaryOklch = harmonizeAnalogousHue(anchor, rawSecondary, ANALOGOUS_SECONDARY_SHIFT_DEG);
   const highlightOklch = harmonizeAnalogousHue(anchor, rawHighlight, ANALOGOUS_HIGHLIGHT_SHIFT_DEG);
 
-  const controls = resolvePlaybackSurfaceTint(palette, scheme)
-    ?? (scheme === "dark" ? "#161616" : "#eceef2");
-
   if (scheme === "dark") {
     const start = mapOklchStop(anchor, "dark", DARK_BACKDROP_START);
     const center = mapOklchStop(secondaryOklch, "dark", DARK_BACKDROP_CENTER);
@@ -233,7 +229,6 @@ export function resolvePlaybackBackdropTheme(
       center: rgbToHex(center),
       highlight: rgbToHex(highlight),
       end: rgbToHex(end),
-      controls,
       glow: rgbToRgba(start, 0.56),
     };
   }
@@ -249,16 +244,14 @@ export function resolvePlaybackBackdropTheme(
     center: rgbToHex(center),
     highlight: rgbToHex(highlight),
     end: rgbToHex(end),
-    controls,
     glow: rgbToRgba(start, 0.54),
   };
 }
 
 /**
- * Resolves a single uniform, restrained cover-tinted surface color shared by docked playback bars,
- * mini-player windows, and the full-screen lyrics control footer so bar color stays pixel-identical
- * before and after entering the playback view. Monochrome covers map to clean neutral silver/graphite
- * scaled by artwork lightness rather than falling back flatly to the page background.
+ * Resolves a restrained cover-tinted surface color for compact mini-player windows.
+ * Monochrome covers map to clean neutral silver/graphite scaled by artwork lightness
+ * rather than falling back flatly to the page background.
  */
 export function resolvePlaybackSurfaceTint(
   palette: ArtworkPalette | null | undefined,
@@ -293,8 +286,8 @@ export function resolvePlaybackSurfaceTint(
 /**
  * Generates an organic randomized gradient path whose accent light pools stay anchored to the
  * colorful `start` hemisphere while keeping the opposite `end` pole clean and unobstructed.
- * When `previousAngleDeg` is provided, the new axis rotates by 85..275 deg so every open or
- * track change produces a visibly fresh gradient sweep.
+ * When `previousAngleDeg` is provided, the new axis rotates by 85..275 deg so every track
+ * switch produces a visibly fresh gradient sweep.
  */
 export function createPlaybackBackdropLayout(
   previousAngleDeg?: number | null,

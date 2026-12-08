@@ -12,6 +12,7 @@ defineProps<{
   searching: boolean;
   loadingMore: SearchScope | null;
   albumPlayLoadingId?: string;
+  currentAlbumId?: string;
   currentId?: string;
   isPlaying?: boolean;
 }>();
@@ -39,7 +40,18 @@ defineEmits<{
     <div v-if="results.nextCursors?.tracks" class="pagination-footer"><button type="button" class="secondary-button" :disabled="searching || resultsQuery !== query.trim() || loadingMore !== null" @click="$emit('loadMore', 'tracks')">{{ loadingMore === 'tracks' ? '正在加载…' : '加载更多歌曲' }}</button></div>
     <ArtistGrid v-if="results.artists.length" :artists="results.artists" @open="$emit('openArtist', $event)" />
     <div v-if="results.nextCursors?.artists" class="pagination-footer"><button type="button" class="secondary-button" :disabled="searching || resultsQuery !== query.trim() || loadingMore !== null" @click="$emit('loadMore', 'artists')">{{ loadingMore === 'artists' ? '正在加载…' : '加载更多歌手' }}</button></div>
-    <AlbumRow v-if="results.albums.length" :albums="results.albums" title="专辑" description="匹配的专辑" :play-loading-id="albumPlayLoadingId" @play="$emit('playAlbum', $event)" @open="$emit('openAlbum', $event)" />
+    <AlbumRow
+      v-if="results.albums.length"
+      :albums="results.albums"
+      title="专辑"
+      description="匹配的专辑"
+      :play-loading-id="albumPlayLoadingId"
+      :current-album-id="currentAlbumId"
+      :is-playing="isPlaying"
+      @play="$emit('playAlbum', $event)"
+      @toggle="$emit('toggle')"
+      @open="$emit('openAlbum', $event)"
+    />
     <div v-if="results.nextCursors?.albums" class="pagination-footer"><button type="button" class="secondary-button" :disabled="searching || resultsQuery !== query.trim() || loadingMore !== null" @click="$emit('loadMore', 'albums')">{{ loadingMore === 'albums' ? '正在加载…' : '加载更多专辑' }}</button></div>
     <div v-if="!results.tracks.length && !results.artists.length && !results.albums.length" class="empty-state" role="status">没有找到相关内容</div>
   </template>

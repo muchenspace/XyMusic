@@ -1,5 +1,5 @@
 import type { ReadonlyTrack } from "../../domain/music";
-import type { RepeatMode } from "../../domain/playbackState";
+import type { PlaybackSource, RepeatMode } from "../../domain/playbackState";
 import type { PlayMode } from "../playbackMode";
 
 export type PlaybackTerminalEvent = "PAUSED" | "COMPLETED";
@@ -10,6 +10,7 @@ export interface PlaybackSessionState {
   readonly queue: PlaybackQueue;
   /** Changes on replacement and removal. A different queue at the same version is an append. */
   readonly queueVersion: number;
+  readonly source: PlaybackSource | null;
   readonly playbackIntentVersion: number;
   /** Changes on explicit seeks and playback-item discontinuities. */
   readonly positionDiscontinuityVersion: number;
@@ -46,8 +47,18 @@ export interface PlaybackSession {
   flushPlayerPreferences(): void;
   play(track: ReadonlyTrack, tracks?: readonly ReadonlyTrack[]): Promise<void>;
   playAt(index: number): Promise<void>;
-  playFromIndex(tracks: readonly ReadonlyTrack[], index: number, terminalEvent?: PlaybackTerminalEvent | null): Promise<void>;
-  startQueue(tracks: readonly ReadonlyTrack[], index: number, terminalEvent?: PlaybackTerminalEvent | null): QueueStart | null;
+  playFromIndex(
+    tracks: readonly ReadonlyTrack[],
+    index: number,
+    terminalEvent?: PlaybackTerminalEvent | null,
+    source?: PlaybackSource | null,
+  ): Promise<void>;
+  startQueue(
+    tracks: readonly ReadonlyTrack[],
+    index: number,
+    terminalEvent?: PlaybackTerminalEvent | null,
+    source?: PlaybackSource | null,
+  ): QueueStart | null;
   appendToQueue(revision: number, tracks: readonly ReadonlyTrack[]): boolean;
   setQueueExtending(revision: number, extending: boolean): void;
   toggle(): Promise<void>;

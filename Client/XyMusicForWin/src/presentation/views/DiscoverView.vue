@@ -18,6 +18,7 @@ defineProps<{
   randomTracksError: string;
   albumPlayLoadingId?: string;
   playlistPlayLoadingId?: string;
+  currentAlbumId?: string;
   currentId?: string;
   isPlaying: boolean;
 }>();
@@ -47,7 +48,18 @@ defineEmits<{
       <template #actions><button type="button" class="secondary-button" @click="$emit('retryRandomAlbums')">重试</button></template>
     </EmptyState>
   </section>
-  <AlbumRow v-else-if="randomAlbums.length" :albums="randomAlbums" title="今日精选" description="" :play-loading-id="albumPlayLoadingId" @play="$emit('playAlbum', $event)" @open="$emit('openAlbum', $event)">
+  <AlbumRow
+    v-else-if="randomAlbums.length"
+    :albums="randomAlbums"
+    title="今日精选"
+    description=""
+    :play-loading-id="albumPlayLoadingId"
+    :current-album-id="currentAlbumId"
+    :is-playing="isPlaying"
+    @play="$emit('playAlbum', $event)"
+    @toggle="$emit('toggle')"
+    @open="$emit('openAlbum', $event)"
+  >
     <template #actions>
       <button
         type="button"

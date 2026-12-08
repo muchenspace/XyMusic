@@ -59,7 +59,6 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     const sepiaPalette = extractArtworkPaletteFromPixels(vintageSepiaPixels, 16, 16)!;
 
     const darkSepia = resolvePlaybackBackdropTheme(sepiaPalette, "dark");
-    expect(darkSepia.controls).toBe(resolvePlaybackSurfaceTint(sepiaPalette, "dark"));
     const darkStart = hexToRgb(darkSepia.start)!;
     const darkStartOklch = rgbToOklch(darkStart);
     expect(darkStart.r).toBeGreaterThan(darkStart.b);
@@ -72,7 +71,6 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     }
 
     const lightSepia = resolvePlaybackBackdropTheme(sepiaPalette, "light");
-    expect(lightSepia.controls).toBe(resolvePlaybackSurfaceTint(sepiaPalette, "light"));
     const lightStart = hexToRgb(lightSepia.start)!;
     expect(lightStart.r).toBeGreaterThan(lightStart.b);
     expect(rgbToOklch(lightStart).c).toBeGreaterThanOrEqual(0.008);
@@ -110,7 +108,6 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
 
     for (const sample of extremeSamplePalettes()) {
       const backdrop = resolvePlaybackBackdropTheme(sample.palette, "dark");
-      expect(backdrop.controls).toBe(resolvePlaybackSurfaceTint(sample.palette, "dark"));
       const startOklch = rgbToOklch(hexToRgb(backdrop.start)!);
 
       for (const stopHex of [backdrop.base, backdrop.start, backdrop.center, backdrop.highlight, backdrop.end]) {
@@ -138,7 +135,6 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
 
     for (const sample of extremeSamplePalettes()) {
       const backdrop = resolvePlaybackBackdropTheme(sample.palette, "light");
-      expect(backdrop.controls).toBe(resolvePlaybackSurfaceTint(sample.palette, "light"));
       const startOklch = rgbToOklch(hexToRgb(backdrop.start)!);
 
       for (const stopHex of [backdrop.base, backdrop.start, backdrop.center, backdrop.highlight, backdrop.end]) {

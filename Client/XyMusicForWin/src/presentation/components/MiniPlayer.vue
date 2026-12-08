@@ -16,9 +16,6 @@ const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackT
 defineEmits<{ favorite: [track: Track] }>();
 const windowControls = useDesktopWindowStore();
 const surfaceTint = usePlaybackSurfaceTint({
-  active: () => Boolean(player.currentTrack),
-  coverUrl: () => player.currentTrack?.coverUrl,
-  coverCacheKey: () => player.currentTrack?.coverCacheKey,
   theme: () => props.theme,
 });
 

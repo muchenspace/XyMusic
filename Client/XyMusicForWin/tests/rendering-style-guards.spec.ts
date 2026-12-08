@@ -6,6 +6,7 @@ const baseStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles
 const contentStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/content.css"), "utf8");
 const desktopLyricsStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/desktop-lyrics.css"), "utf8");
 const overlayStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/overlays.css"), "utf8");
+const shellStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/shell.css"), "utf8");
 
 describe("rendering style guards", () => {
   it("keeps intrinsic-size containment off variable-height grid cards", () => {
@@ -89,6 +90,24 @@ describe("rendering style guards", () => {
     expect(movement).toMatch(/\btransform\s+150ms\s+cubic-bezier\(0\.2,\s*0,\s*0,\s*1\)/u);
     expect(declarationsFor(contentStyles, ".track-row.dragging.track-reorder-move"))
       .not.toMatch(/\btransform\s+\d+ms/u);
+  });
+
+  it("anchors album cover play buttons inside the cover container instead of guessing text copy height", () => {
+    const coverPlay = declarationsFor(contentStyles, ".album-cover-wrap .cover-play");
+    expect(coverPlay).toMatch(/\bright\s*:\s*10px/u);
+    expect(coverPlay).toMatch(/\bbottom\s*:\s*10px/u);
+    expect(declarationsFor(contentStyles, ".album-card .cover-play")).toBe("");
+  });
+
+  it("merges PlayerBar and LyricsPlayerControls into one continuous viewport gradient canvas", () => {
+    const lyricsControls = declarationsFor(overlayStyles, ".lyrics-player-controls");
+    expect(lyricsControls).toMatch(/\bbackground\s*:\s*transparent/u);
+    expect(overlayStyles).not.toContain("--lyrics-backdrop-controls");
+
+    const playerBar = declarationsFor(shellStyles, ".player-bar");
+    expect(playerBar).toMatch(/\bbackground-size\s*:\s*100vw\s+100vh/u);
+    expect(playerBar).toMatch(/\bbackground-position\s*:\s*0\s+100%/u);
+    expect(playerBar).toMatch(/\bbackground-origin\s*:\s*border-box/u);
   });
 });
 

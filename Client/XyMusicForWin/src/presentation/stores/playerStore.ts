@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, toRef } from "vue";
 import { defineStore } from "pinia";
 import type { ReadonlyTrack, Track } from "../../domain/music";
+import type { PlaybackSource } from "../../domain/playbackState";
 import { derivePlayMode, type PlayMode } from "../../application/playbackMode";
 import type { PlaybackTerminalEvent } from "../../application/ports/PlaybackSession";
 import { useApplicationServices } from "../services";
@@ -21,6 +22,7 @@ export const usePlayerStore = defineStore("player", () => {
   const queueOpen = ref(false);
   const lyricsOpen = ref(false);
   const queueVersion = toRef(playbackState, "queueVersion");
+  const source = toRef(playbackState, "source");
   const playbackIntentVersion = toRef(playbackState, "playbackIntentVersion");
   const positionDiscontinuityVersion = toRef(playbackState, "positionDiscontinuityVersion");
   const currentIndex = toRef(playbackState, "currentIndex");
@@ -32,6 +34,9 @@ export const usePlayerStore = defineStore("player", () => {
   const shuffled = toRef(playbackState, "shuffled");
   const repeatMode = toRef(playbackState, "repeatMode");
   const currentTrack = computed(() => currentIndex.value >= 0 ? queue.value[currentIndex.value] : undefined);
+  const activeAlbumId = computed(() => (
+    currentTrack.value && source.value?.kind === "album" ? source.value.id : undefined
+  ));
   const playMode = computed<PlayMode>(() => derivePlayMode(repeatMode.value, shuffled.value));
   const volume = computed({
     get: () => playbackState.volume,
@@ -125,6 +130,8 @@ export const usePlayerStore = defineStore("player", () => {
   return {
     queue,
     queueVersion,
+    source,
+    activeAlbumId,
     playbackIntentVersion,
     positionDiscontinuityVersion,
     currentIndex,
@@ -150,8 +157,8 @@ export const usePlayerStore = defineStore("player", () => {
     flushPlayerPreferences: () => session.flushPlayerPreferences(),
     play: (track: Track, tracks?: Track[]) => session.play(track, tracks),
     playAt: (index: number) => session.playAt(index),
-    playFromIndex: (tracks: Track[], index: number, terminalEvent?: PlaybackTerminalEvent | null) => session.playFromIndex(tracks, index, terminalEvent),
-    startQueue: (tracks: Track[], index: number, terminalEvent?: PlaybackTerminalEvent | null) => session.startQueue(tracks, index, terminalEvent),
+    playFromIndex: (tracks: Track[], index: number, terminalEvent?: PlaybackTerminalEvent | null, nextSource?: PlaybackSource | null) => session.playFromIndex(tracks, index, terminalEvent, nextSource),
+    startQueue: (tracks: Track[], index: number, terminalEvent?: PlaybackTerminalEvent | null, nextSource?: PlaybackSource | null) => session.startQueue(tracks, index, terminalEvent, nextSource),
     appendToQueue: (revision: number, tracks: Track[]) => session.appendToQueue(revision, tracks),
     setQueueExtending: (revision: number, extending: boolean) => session.setQueueExtending(revision, extending),
     toggle: () => session.toggle(),

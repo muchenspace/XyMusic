@@ -22,6 +22,7 @@ import MiniPlayer from "../src/presentation/components/MiniPlayer.vue";
 import PlayerBar from "../src/presentation/components/PlayerBar.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
+import { usePlaybackBackdropStore } from "../src/presentation/stores/playbackBackdropStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferencePersistence";
@@ -39,7 +40,7 @@ const CRIMSON_PALETTE: ArtworkPalette = {
 };
 
 describe("playback page album backdrop integration", () => {
-  it("stays idle while closed, adapts to light and dark themes without re-extracting, and avoids flicker during track switches", async () => {
+  it("computes backdrop once on track selection, adapts themes without re-extracting, and holds previous gradient during decode", async () => {
     let resolveSecond!: (palette: ArtworkPalette | null) => void;
     const extract = vi.fn((url: string) => {
       if (url.includes("track-1")) return Promise.resolve(SLATE_PALETTE);
@@ -54,7 +55,6 @@ describe("playback page album backdrop integration", () => {
 
     const playbackSession = new FakePlaybackSession({
       state: {
-        currentTrack: firstTrack,
         queue: [firstTrack, secondTrack, coverlessTrack],
         currentIndex: 0,
         duration: 240,
@@ -96,7 +96,9 @@ describe("playback page album backdrop integration", () => {
     });
 
     try {
-      expect(extract).not.toHaveBeenCalled();
+      // Palette extraction already starts for the selected track even while LyricsView is closed.
+      await flushPromises();
+      expect(extract).toHaveBeenCalledTimes(1);
 
       const player = usePlayerStore(pinia);
       const lyrics = useLyricsStore(pinia);
@@ -105,6 +107,7 @@ describe("playback page album backdrop integration", () => {
       await flushPromises();
       await nextTick();
 
+      // Opening LyricsView reuses the already-computed backdrop without re-extracting.
       expect(extract).toHaveBeenCalledTimes(1);
       const section = wrapper.get(".lyrics-view");
       expect(section.classes()).toContain("has-album-backdrop");
@@ -117,8 +120,11 @@ describe("playback page album backdrop integration", () => {
       expect(wrapper.get(".lyrics-scroll").classes()).toContain("uses-default-light-text");
 
       const expectedLight = resolvePlaybackBackdropTheme(SLATE_PALETTE, "light");
-      expect(section.attributes("style")).toContain(`--lyrics-backdrop-start: ${expectedLight.start}`);
-      expect(section.attributes("style")).toContain(`--lyrics-backdrop-controls: ${resolvePlaybackSurfaceTint(SLATE_PALETTE, "light")}`);
+      const lightStyle = section.attributes("style") ?? "";
+      const firstAngle = extractAngle(lightStyle);
+      expect(firstAngle).toBeTruthy();
+      expect(lightStyle).toContain(`--lyrics-backdrop-start: ${expectedLight.start}`);
+      expect(lightStyle).not.toContain("--lyrics-backdrop-controls");
       expect(relativeLuminance(hexToRgb(expectedLight.start)!)).toBeGreaterThan(0.54);
 
       await wrapper.setProps({ theme: "dark" });
@@ -126,24 +132,30 @@ describe("playback page album backdrop integration", () => {
 
       expect(extract).toHaveBeenCalledTimes(1);
       const expectedDark = resolvePlaybackBackdropTheme(SLATE_PALETTE, "dark");
-      expect(wrapper.get(".lyrics-view").attributes("style")).toContain(`--lyrics-backdrop-start: ${expectedDark.start}`);
+      const darkStyle = wrapper.get(".lyrics-view").attributes("style") ?? "";
+      expect(darkStyle).toContain(`--lyrics-backdrop-start: ${expectedDark.start}`);
+      expect(extractAngle(darkStyle)).toBe(firstAngle);
       expect(relativeLuminance(hexToRgb(expectedDark.start)!)).toBeLessThan(0.08);
 
-      playbackSession.update({ currentTrack: secondTrack, currentIndex: 1 });
+      playbackSession.update({ currentIndex: 1 });
       await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(2);
-      // Keeps previous backdrop visible while the next cover decodes.
-      expect(wrapper.get(".lyrics-view").attributes("style")).toContain(`--lyrics-backdrop-start: ${expectedDark.start}`);
+      // Holds previous backdrop colors AND angle until the next cover resolves so color and path switch atomically.
+      const pendingStyle = wrapper.get(".lyrics-view").attributes("style") ?? "";
+      expect(pendingStyle).toContain(`--lyrics-backdrop-start: ${expectedDark.start}`);
+      expect(extractAngle(pendingStyle)).toBe(firstAngle);
 
       resolveSecond(CRIMSON_PALETTE);
       await flushPromises();
       await nextTick();
 
       const expectedCrimsonDark = resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "dark");
-      expect(wrapper.get(".lyrics-view").attributes("style")).toContain(`--lyrics-backdrop-start: ${expectedCrimsonDark.start}`);
+      const secondStyle = wrapper.get(".lyrics-view").attributes("style") ?? "";
+      expect(secondStyle).toContain(`--lyrics-backdrop-start: ${expectedCrimsonDark.start}`);
+      expect(extractAngle(secondStyle)).not.toBe(firstAngle);
 
-      playbackSession.update({ currentTrack: coverlessTrack, currentIndex: 2 });
+      playbackSession.update({ currentIndex: 2 });
       await nextTick();
 
       expect(wrapper.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
@@ -152,112 +164,16 @@ describe("playback page album backdrop integration", () => {
     }
   });
 
-  it("tints PlayerBar and MiniPlayer uniformly from shared palette cache including neutral monochrome covers and clears tint when coverless", async () => {
-    const monoPalette: ArtworkPalette = {
-      primary: { r: 22, g: 22, b: 24 },
-      secondary: { r: 22, g: 22, b: 24 },
-      highlight: { r: 22, g: 22, b: 24 },
-    };
-    const extract = vi.fn(async (url: string) => (url.includes("mono") ? monoPalette : CRIMSON_PALETTE));
-    const chromaticTrack = createTrack("track-1", "https://music.test/crimson.jpg", "asset-crimson:v1");
-    const monoTrack = createTrack("track-2", "https://music.test/mono.jpg", "asset-mono:v1");
-    const coverlessTrack = createTrack("track-3", "", undefined);
-    const playbackSession = new FakePlaybackSession({
-      state: {
-        queue: [chromaticTrack, monoTrack, coverlessTrack],
-        currentIndex: 0,
-        duration: 240,
-      },
-    });
-    const pinia = createPinia();
-    const artworkPalette = new ArtworkPaletteService({ extract });
-    const services = {
-      playbackSession,
-      artworkPalette,
-      desktopLyricsController: {
-        state: () => ({
-          visible: false,
-          actuallyVisible: false,
-          locked: false,
-          hiddenForFullscreen: false,
-          fullscreenBehavior: "show" as const,
-          fontScale: 1,
-          textColor: "#ffffff",
-          highlightColor: "#ffffff",
-        }),
-        subscribe: () => () => undefined,
-        dispose: () => undefined,
-        toggleVisible: () => undefined,
-      },
-      desktopWindowController: {
-        state: () => ({ maximized: false, fullscreen: false, miniMode: false }),
-        subscribe: () => () => undefined,
-        setMiniMode: vi.fn(async () => undefined),
-        minimize: vi.fn(async () => undefined),
-        close: vi.fn(async () => undefined),
-      },
-    } as unknown as ApplicationServices;
-
-    const barWrapper = mount(PlayerBar, {
-      props: { theme: "dark" },
-      global: {
-        plugins: [pinia],
-        provide: { [applicationServicesKey as symbol]: services },
-        stubs: { ArtworkImage: { template: "<div />" } },
-      },
-    });
-    const miniWrapper = mount(MiniPlayer, {
-      props: { theme: "light" },
-      global: {
-        plugins: [pinia],
-        provide: { [applicationServicesKey as symbol]: services },
-        stubs: { ArtworkImage: { template: "<div />" } },
-      },
-    });
-
-    try {
-      await flushPromises();
-      await nextTick();
-
-      expect(extract).toHaveBeenCalledTimes(1);
-      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-tint");
-      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
-        `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "dark")}`,
-      );
-      expect(miniWrapper.get(".mini-player").classes()).toContain("has-album-tint");
-      expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
-        `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
-      );
-
-      playbackSession.update({ currentIndex: 1 });
-      await flushPromises();
-      await nextTick();
-
-      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-tint");
-      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
-        `--player-surface-tint: ${resolvePlaybackSurfaceTint(monoPalette, "dark")}`,
-      );
-      expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
-        `--player-surface-tint: ${resolvePlaybackSurfaceTint(monoPalette, "light")}`,
-      );
-
-      playbackSession.update({ currentIndex: 2 });
-      await flushPromises();
-      await nextTick();
-
-      expect(barWrapper.get(".player-bar").classes()).not.toContain("has-album-tint");
-      expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
-    } finally {
-      barWrapper.unmount();
-      miniWrapper.unmount();
-    }
-  });
-
-  it("never lets a closed LyricsView cancel PlayerBar track-switch palette extraction and emits randomized backdrop path vars", async () => {
+  it("shares the unified gradient between PlayerBar and LyricsView, never re-randomizes on reopen, and updates MiniPlayer from the same cache", async () => {
     const tealPalette: ArtworkPalette = {
       primary: { r: 38, g: 168, b: 152 },
       secondary: { r: 24, g: 120, b: 132 },
       highlight: { r: 108, g: 214, b: 204 },
+    };
+    const monoPalette: ArtworkPalette = {
+      primary: { r: 22, g: 22, b: 24 },
+      secondary: { r: 22, g: 22, b: 24 },
+      highlight: { r: 22, g: 22, b: 24 },
     };
     const abortedUrls: string[] = [];
     const extract = vi.fn((url: string, signal?: AbortSignal) => new Promise<ArtworkPalette | null>((resolve) => {
@@ -267,16 +183,20 @@ describe("playback page album backdrop integration", () => {
       }, { once: true });
       queueMicrotask(() => {
         if (signal?.aborted) return;
-        resolve(url.includes("teal") ? tealPalette : CRIMSON_PALETTE);
+        if (url.includes("teal")) resolve(tealPalette);
+        else if (url.includes("mono")) resolve(monoPalette);
+        else resolve(CRIMSON_PALETTE);
       });
     }));
 
     const firstTrack = createTrack("track-1", "https://music.test/crimson.jpg", "asset-crimson:v1");
     const secondTrack = createTrack("track-2", "https://music.test/teal.jpg", "asset-teal:v1");
     const sameAlbumTrack = createTrack("track-3", "https://music.test/teal.jpg", "asset-teal:v1");
+    const monoTrack = createTrack("track-4", "https://music.test/mono.jpg", "asset-mono:v1");
+    const coverlessTrack = createTrack("track-5", "", undefined);
     const playbackSession = new FakePlaybackSession({
       state: {
-        queue: [firstTrack, secondTrack, sameAlbumTrack],
+        queue: [firstTrack, secondTrack, sameAlbumTrack, monoTrack, coverlessTrack],
         currentIndex: 0,
         duration: 240,
       },
@@ -309,6 +229,8 @@ describe("playback page album backdrop integration", () => {
         state: () => ({ maximized: false, fullscreen: false, miniMode: false }),
         subscribe: () => () => undefined,
         setMiniMode: vi.fn(async () => undefined),
+        minimize: vi.fn(async () => undefined),
+        close: vi.fn(async () => undefined),
         toggleMaximize: vi.fn(async () => undefined),
       },
     } as unknown as ApplicationServices;
@@ -332,64 +254,106 @@ describe("playback page album backdrop integration", () => {
         },
       },
     });
+    const miniWrapper = mount(MiniPlayer, {
+      props: { theme: "light" },
+      global: {
+        plugins: [pinia],
+        provide: { [applicationServicesKey as symbol]: services },
+        stubs: { ArtworkImage: { template: "<div />" } },
+      },
+    });
 
     try {
       await flushPromises();
       await nextTick();
-      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
+
+      expect(extract).toHaveBeenCalledTimes(1);
+      const firstBarStyle = barWrapper.get(".player-bar").attributes("style") ?? "";
+      const firstAngle = extractAngle(firstBarStyle);
+      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-backdrop");
+      expect(firstBarStyle).toContain(`--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start}`);
+      expect(firstBarStyle).toContain("--lyrics-orb-1-x:");
+      expect(firstBarStyle).toContain("--lyrics-orb-2-x:");
+      expect(miniWrapper.get(".mini-player").classes()).toContain("has-album-tint");
+      expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
       );
 
-      // Switch track on Home while LyricsView remains closed; PlayerBar must update cleanly.
+      // Switch track on Home while LyricsView remains closed; PlayerBar immediately calculates the new gradient path.
       playbackSession.update({ currentIndex: 1 });
       await flushPromises();
       await nextTick();
 
       expect(abortedUrls).toEqual([]);
-      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
-        `--player-surface-tint: ${resolvePlaybackSurfaceTint(tealPalette, "light")}`,
-      );
+      expect(extract).toHaveBeenCalledTimes(2);
+      const secondBarStyle = barWrapper.get(".player-bar").attributes("style") ?? "";
+      const secondAngle = extractAngle(secondBarStyle);
+      expect(secondAngle).toBeTruthy();
+      expect(secondAngle).not.toBe(firstAngle);
+      expect(secondBarStyle).toContain(`--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(tealPalette, "light").start}`);
 
-      // Opening LyricsView hits cache and outputs randomized angle + 2 start-side orb anchors.
+      // Opening LyricsView reuses the exact PlayerBar gradient vars without re-extracting or re-randomizing.
       const player = usePlayerStore(pinia);
       player.lyricsOpen = true;
       await flushPromises();
       await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(2);
-      const firstOpenStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
-      const firstAngle = /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(firstOpenStyle)?.[1];
-      expect(firstAngle).toBeTruthy();
-      expect(firstOpenStyle).toContain("--lyrics-orb-1-x:");
-      expect(firstOpenStyle).toContain("--lyrics-orb-2-x:");
+      expect(lyricsWrapper.get(".lyrics-view").attributes("style")).toBe(secondBarStyle);
 
-      // Closing and reopening on the exact same song must re-randomize the gradient direction.
+      // Closing and reopening LyricsView on the exact same song keeps the exact same gradient direction.
       player.lyricsOpen = false;
       await nextTick();
       player.lyricsOpen = true;
       await flushPromises();
       await nextTick();
 
-      const reopenStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
-      const reopenAngle = /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(reopenStyle)?.[1];
-      expect(reopenAngle).toBeTruthy();
-      expect(reopenAngle).not.toBe(firstAngle);
+      expect(lyricsWrapper.get(".lyrics-view").attributes("style")).toBe(secondBarStyle);
+      expect(extractAngle(lyricsWrapper.get(".lyrics-view").attributes("style") ?? "")).toBe(secondAngle);
 
-      // Switching to another track from the same album (identical cover URL/key) also re-randomizes.
+      // Switching to another track from the same album hits cache AND computes a new randomized path for both surfaces.
       playbackSession.update({ currentIndex: 2 });
       await flushPromises();
       await nextTick();
 
-      const sameAlbumStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
-      const sameAlbumAngle = /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(sameAlbumStyle)?.[1];
+      expect(extract).toHaveBeenCalledTimes(2);
+      const sameAlbumBarStyle = barWrapper.get(".player-bar").attributes("style") ?? "";
+      const sameAlbumLyricsStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
+      const sameAlbumAngle = extractAngle(sameAlbumBarStyle);
+      expect(sameAlbumBarStyle).toBe(sameAlbumLyricsStyle);
       expect(sameAlbumAngle).toBeTruthy();
-      expect(sameAlbumAngle).not.toBe(reopenAngle);
+      expect(sameAlbumAngle).not.toBe(secondAngle);
+
+      // Monochrome track still produces a neutral tint on MiniPlayer and neutral backdrop on PlayerBar.
+      playbackSession.update({ currentIndex: 3 });
+      await flushPromises();
+      await nextTick();
+      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-backdrop");
+      expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
+        `--player-surface-tint: ${resolvePlaybackSurfaceTint(monoPalette, "light")}`,
+      );
+
+      // Coverless track clears backdrop on all surfaces.
+      playbackSession.update({ currentIndex: 4 });
+      await flushPromises();
+      await nextTick();
+      expect(barWrapper.get(".player-bar").classes()).not.toContain("has-album-backdrop");
+      expect(lyricsWrapper.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
+      expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
+
+      // Disposing the backdrop store cleans up safely.
+      usePlaybackBackdropStore(pinia).$dispose();
     } finally {
       barWrapper.unmount();
       lyricsWrapper.unmount();
+      miniWrapper.unmount();
     }
   });
 });
+
+function extractAngle(style: string): string | undefined {
+  return /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(style)?.[1];
+}
 
 function createTrack(id: string, coverUrl: string, coverCacheKey?: string): Track {
   return {

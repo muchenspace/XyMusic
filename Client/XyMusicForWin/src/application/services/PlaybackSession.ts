@@ -20,7 +20,7 @@ import {
   splitPlayMode,
   type PlayMode,
 } from "../playbackMode";
-import { normalizeResumePosition } from "../../domain/playbackState";
+import { normalizeResumePosition, type PlaybackSource } from "../../domain/playbackState";
 import {
   keepCurrentTrack as retainCurrentTrack,
   nextTrackIndex,
@@ -102,6 +102,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.stateValue = Object.freeze({
       queue: EMPTY_QUEUE,
       queueVersion: 0,
+      source: null,
       playbackIntentVersion: 0,
       positionDiscontinuityVersion: 0,
       currentIndex: -1,
@@ -148,6 +149,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.updateState({
       queue: this.ownQueue(tracks),
       queueVersion: this.advanceQueueRevision(),
+      source: null,
     });
   }
 
@@ -184,6 +186,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.updateState({
       queue,
       queueVersion: this.advanceQueueRevision(),
+      source: this.resolveNextSource(restored.source ?? null),
       positionDiscontinuityVersion: this.nextPositionDiscontinuityVersion(),
       currentIndex: restored.currentIndex,
       isPlaying: false,
@@ -221,9 +224,9 @@ export class PlaybackSession implements PlaybackSessionPort {
     const queue = this.stateValue.queue;
     const index = queue.findIndex((item) => item.id === track.id);
     if (index >= 0) {
-      await this.playSelection(queue, index, "PAUSED", true);
+      await this.playSelection(queue, index, "PAUSED", true, this.stateValue.source);
     } else {
-      await this.playSelection(Object.freeze([ownTrack(track), ...queue]), 0, "PAUSED", true);
+      await this.playSelection(Object.freeze([ownTrack(track), ...queue]), 0, "PAUSED", true, null);
     }
   }
 
@@ -237,19 +240,21 @@ export class PlaybackSession implements PlaybackSessionPort {
     tracks: readonly ReadonlyTrack[],
     index: number,
     terminalEvent: PlaybackTerminalEvent | null = "PAUSED",
+    source: PlaybackSource | null = null,
   ): Promise<void> {
     if (this.disposed) return;
     this.advancePlaybackIntent();
-    await this.startQueue(tracks, index, terminalEvent)?.playback;
+    await this.startQueue(tracks, index, terminalEvent, source)?.playback;
   }
 
   startQueue(
     tracks: readonly ReadonlyTrack[],
     index: number,
     terminalEvent: PlaybackTerminalEvent | null = "PAUSED",
+    source: PlaybackSource | null = null,
   ): QueueStart | null {
     if (this.disposed || !Number.isInteger(index) || index < 0 || index >= tracks.length) return null;
-    const playback = this.playSelection(this.ownQueue(tracks), index, terminalEvent, true);
+    const playback = this.playSelection(this.ownQueue(tracks), index, terminalEvent, true, source);
     return { revision: this.stateValue.queueVersion, playback };
   }
 
@@ -419,6 +424,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       queue: Object.freeze(selection.tracks),
       queueVersion: this.advanceQueueRevision(),
       currentIndex: selection.currentIndex,
+      ...(!selection.tracks.length ? { source: null } : {}),
     });
     this.schedulePersistState();
     if (!selection.tracks.length) {
@@ -438,6 +444,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.updateState({
       queue: Object.freeze(selection.tracks),
       queueVersion: this.advanceQueueRevision(),
+      source: null,
       currentIndex: selection.currentIndex,
     });
     this.schedulePersistState();
@@ -449,6 +456,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.updateState({
       queue: EMPTY_QUEUE,
       queueVersion: this.advanceQueueRevision(),
+      source: null,
       currentIndex: -1,
     });
     this.stopPlayback(null);
@@ -502,6 +510,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.updateState({
       queue: EMPTY_QUEUE,
       queueVersion: this.advanceQueueRevision(),
+      source: null,
       currentIndex: -1,
       isPlaying: false,
       loading: false,
@@ -652,6 +661,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.updateState({
       queue: EMPTY_QUEUE,
       queueVersion: this.advanceQueueRevision(),
+      source: null,
       currentIndex: -1,
       isPlaying: false,
       loading: false,
@@ -848,6 +858,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     selectedIndex: number,
     terminalEvent: PlaybackTerminalEvent | null,
     replaceQueue: boolean,
+    source: PlaybackSource | null = this.stateValue.source,
   ): Promise<boolean> {
     this.pendingQueueAdvance = null;
     this.resumeAttemptActive = false;
@@ -867,8 +878,9 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (!resumingPendingTrack) this.clearPendingResume();
     const initialPosition = clampPlaybackPosition(this.pendingResumePosition, selectedTrack.duration);
     const queueVersion = replaceQueue ? this.advanceQueueRevision() : this.stateValue.queueVersion;
+    const nextSource = replaceQueue ? this.resolveNextSource(source) : this.stateValue.source;
     this.updateState({
-      ...(replaceQueue ? { queue: tracks, queueVersion } : {}),
+      ...(replaceQueue ? { queue: tracks, queueVersion, source: nextSource } : {}),
       positionDiscontinuityVersion: this.nextPositionDiscontinuityVersion(),
       currentIndex: selectedIndex,
       isPlaying: false,
@@ -1189,6 +1201,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       shuffled: this.stateValue.shuffled,
       repeatMode: this.stateValue.repeatMode,
       crossfadeSeconds: this.stateValue.crossfadeSeconds,
+      source: this.stateValue.source,
     };
   }
 
@@ -1231,6 +1244,15 @@ export class PlaybackSession implements PlaybackSessionPort {
     return Object.freeze(tracks.map(ownTrack));
   }
 
+  private resolveNextSource(source: PlaybackSource | null | undefined): PlaybackSource | null {
+    const normalized = ownPlaybackSource(source);
+    const current = this.stateValue.source;
+    if (current && normalized && current.kind === normalized.kind && current.id === normalized.id) {
+      return current;
+    }
+    return normalized;
+  }
+
   private updateState(patch: Partial<PlaybackSessionState>): void {
     const entries = Object.entries(patch) as [keyof PlaybackSessionState, PlaybackSessionState[keyof PlaybackSessionState]][];
     if (!entries.some(([key, value]) => !Object.is(this.stateValue[key], value))) return;
@@ -1241,6 +1263,13 @@ export class PlaybackSession implements PlaybackSessionPort {
 
 function ownTrack(track: ReadonlyTrack): ReadonlyTrack {
   return Object.freeze({ ...track, artistIds: Object.freeze([...track.artistIds]) });
+}
+
+function ownPlaybackSource(source: PlaybackSource | null | undefined): PlaybackSource | null {
+  if (!source) return null;
+  const id = source.id.trim();
+  if (!id) return null;
+  return Object.freeze({ kind: source.kind, id });
 }
 
 function isAbortError(cause: unknown): boolean {

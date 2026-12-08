@@ -1,6 +1,12 @@
 import type { ReadonlyTrack } from "./music";
 
 export type RepeatMode = "off" | "all" | "one";
+export type PlaybackSourceKind = "album" | "playlist";
+
+export interface PlaybackSource {
+  readonly kind: PlaybackSourceKind;
+  readonly id: string;
+}
 
 export interface PersistedPlaybackState {
   ownerKey: string;
@@ -10,6 +16,7 @@ export interface PersistedPlaybackState {
   shuffled: boolean;
   repeatMode: RepeatMode;
   crossfadeSeconds: number;
+  source?: PlaybackSource | null;
   savedAt: string;
 }
 

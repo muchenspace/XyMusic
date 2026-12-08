@@ -3,7 +3,7 @@ import { computed, watch } from "vue";
 import { Heart, ListMusic, LoaderCircle, Monitor, PanelTopOpen, Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from "@lucide/vue";
 import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
-import { usePlaybackSurfaceTint } from "../composables/usePlaybackBackdrop";
+import { usePlaybackBackdrop } from "../composables/usePlaybackBackdrop";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopLyricsStore } from "../stores/desktopLyricsStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
@@ -15,10 +15,7 @@ const desktopLyrics = useDesktopLyricsStore();
 const windowControls = useDesktopWindowStore();
 const props = withDefaults(defineProps<{ theme?: PlaybackThemeScheme }>(), { theme: "dark" });
 defineEmits<{ favorite: [track: Track] }>();
-const surfaceTint = usePlaybackSurfaceTint({
-  active: () => Boolean(player.currentTrack),
-  coverUrl: () => player.currentTrack?.coverUrl,
-  coverCacheKey: () => player.currentTrack?.coverCacheKey,
+const playbackBackdrop = usePlaybackBackdrop({
   theme: () => props.theme,
 });
 let volumeBeforeMute = player.volume > 0 ? player.volume : 72;
@@ -58,8 +55,8 @@ function toggleMute() {
   <footer
     v-if="player.currentTrack"
     class="player-bar"
-    :class="{ 'has-album-tint': surfaceTint.hasTint.value }"
-    :style="surfaceTint.style.value"
+    :class="{ 'has-album-backdrop': playbackBackdrop.hasAlbumBackdrop.value }"
+    :style="playbackBackdrop.style.value"
     aria-label="音乐播放器"
   >
     <button

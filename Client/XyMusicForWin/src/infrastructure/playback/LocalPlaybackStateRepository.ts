@@ -1,6 +1,6 @@
 import type { PlaybackStateRepository } from "../../application/ports/PlaybackStateRepository";
 import { QuotaExceededError } from "../../application/ports/PlaybackStateRepository";
-import type { PersistedPlaybackState, PlaybackProgressCheckpoint } from "../../domain/playbackState";
+import type { PersistedPlaybackState, PlaybackProgressCheckpoint, PlaybackSource } from "../../domain/playbackState";
 import { safeLocalStorage } from "../storage/webStorage";
 
 type SnapshotStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -77,6 +77,7 @@ function encodeSnapshot(state: PersistedPlaybackState): CompactPlaybackState {
     s: state.shuffled,
     r: state.repeatMode,
     c: state.crossfadeSeconds,
+    ...(state.source ? { src: [state.source.kind, state.source.id] as CompactPlaybackSource } : {}),
     a: state.savedAt,
   };
 }
@@ -96,6 +97,7 @@ function decodeSnapshot(value: CompactPlaybackState, ownerKey: string): Persiste
     publishedAt: track[9],
   }));
   const repeatMode = isRepeatMode(value.r) ? value.r : "off";
+  const source = decodePlaybackSource(value.src);
   return {
     ownerKey,
     queue,
@@ -104,6 +106,7 @@ function decodeSnapshot(value: CompactPlaybackState, ownerKey: string): Persiste
     shuffled: Boolean(value.s),
     repeatMode,
     crossfadeSeconds: Math.min(5, finiteNonNegative(value.c)),
+    ...(source ? { source } : {}),
     savedAt: typeof value.a === "string" ? value.a : new Date(0).toISOString(),
   };
 }
@@ -172,6 +175,13 @@ function isRepeatMode(value: unknown): value is PersistedPlaybackState["repeatMo
   return value === "off" || value === "all" || value === "one";
 }
 
+function decodePlaybackSource(value: unknown): PlaybackSource | null {
+  if (!Array.isArray(value) || value.length < 2) return null;
+  const [kind, id] = value;
+  if ((kind !== "album" && kind !== "playlist") || typeof id !== "string" || !id.trim()) return null;
+  return { kind, id: id.trim() };
+}
+
 function finiteNonNegative(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(0, number) : 0;
@@ -182,6 +192,7 @@ const CHECKPOINT_STORAGE_KEY = "xymusic.desktop.playback-state.checkpoint.v2";
 const COMPACT_SNAPSHOT_VERSION = 3;
 
 type CompactTrack = [string, string, string, readonly string[], string, string | null, string, number, boolean, string];
+type CompactPlaybackSource = [PlaybackSource["kind"], string];
 
 interface CompactPlaybackState {
   v: typeof COMPACT_SNAPSHOT_VERSION;
@@ -192,5 +203,6 @@ interface CompactPlaybackState {
   s: boolean;
   r: PersistedPlaybackState["repeatMode"];
   c: number;
+  src?: CompactPlaybackSource;
   a: string;
 }

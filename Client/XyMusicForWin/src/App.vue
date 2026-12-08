@@ -20,6 +20,7 @@ import { useDesktopWindowStore } from "./presentation/stores/desktopWindowStore"
 import { useLibraryStore } from "./presentation/stores/libraryStore";
 import { useLyricsStore } from "./presentation/stores/lyricsStore";
 import { useNavigationStore } from "./presentation/stores/navigationStore";
+import { usePlaybackBackdropStore } from "./presentation/stores/playbackBackdropStore";
 import { usePlayerStore } from "./presentation/stores/playerStore";
 import { useSessionStore } from "./presentation/stores/sessionStore";
 import { useThemeStore } from "./presentation/stores/themeStore";
@@ -44,6 +45,7 @@ const library = useLibraryStore();
 const lyrics = useLyricsStore();
 const navigation = useNavigationStore();
 const player = usePlayerStore();
+usePlaybackBackdropStore();
 const session = useSessionStore();
 const theme = useThemeStore();
 const toast = useToastStore();
@@ -139,8 +141,11 @@ const pageRetryAvailable = computed(() => {
   if (homeFeedRequired.value && home.feedError) return true;
   return Boolean(library.error && library.retryAvailable);
 });
+const effectiveAlbumPlayLoadingId = computed(() => (
+  albumPlayLoadingId.value || (player.loading ? (player.activeAlbumId ?? "") : "")
+));
 const detailPlayAllLoading = computed(() => {
-  if (currentEntry.value.kind === "album") return albumPlayLoadingId.value === currentEntry.value.album.id;
+  if (currentEntry.value.kind === "album") return effectiveAlbumPlayLoadingId.value === currentEntry.value.album.id;
   if (currentEntry.value.kind === "playlist") return playlistPlayLoadingId.value === currentEntry.value.playlist.id;
   return false;
 });
@@ -188,6 +193,18 @@ function playCurrentCollection(): void {
   play(firstTrack, library.tracks);
 }
 
+function playCurrentCollectionTrack(index: number): void {
+  if (currentEntry.value.kind === "album") {
+    playAt(library.tracks, index, { kind: "album", id: currentEntry.value.album.id });
+    return;
+  }
+  if (currentEntry.value.kind === "playlist") {
+    playAt(library.tracks, index, { kind: "playlist", id: currentEntry.value.playlist.id });
+    return;
+  }
+  playAt(library.tracks, index);
+}
+
 </script>
 
 <template>
@@ -226,8 +243,10 @@ function playCurrentCollection(): void {
             :results="home.searchResults"
              :searching="home.searching"
             :loading-more="home.searchLoadingScope"
-            :album-play-loading-id="albumPlayLoadingId"
-             :current-id="player.currentTrack?.id"
+            :album-play-loading-id="effectiveAlbumPlayLoadingId"
+            :current-album-id="player.activeAlbumId"
+            :current-id="player.currentTrack?.id"
+            :is-playing="player.isPlaying"
             @play-track="playVisible"
             @toggle="player.toggle"
             @favorite="toggleFavorite"
@@ -258,7 +277,7 @@ function playCurrentCollection(): void {
             @back="goBack"
             @play-all="playCurrentCollection"
             @edit-playlist="editPlaylist"
-            @play="(_track, index) => playAt(library.tracks, index)"
+            @play="(_track, index) => playCurrentCollectionTrack(index)"
             @toggle="player.toggle"
             @favorite="toggleFavorite"
             @add="openAddToPlaylist"
@@ -278,8 +297,9 @@ function playCurrentCollection(): void {
             :random-tracks-loading="home.randomTracksLoading"
             :random-albums-error="home.randomAlbumsError"
             :random-tracks-error="home.randomTracksError"
-            :album-play-loading-id="albumPlayLoadingId"
+            :album-play-loading-id="effectiveAlbumPlayLoadingId"
             :playlist-play-loading-id="playlistPlayLoadingId"
+            :current-album-id="player.activeAlbumId"
             :current-id="player.currentTrack?.id"
             :is-playing="player.isPlaying"
             @play-album="playAlbum"

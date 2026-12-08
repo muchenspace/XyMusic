@@ -5,6 +5,7 @@ import type {
   QueueStart,
 } from "../../src/application/ports/PlaybackSession";
 import type { Track } from "../../src/domain/music";
+import type { PlaybackSource } from "../../src/domain/playbackState";
 import { keepCurrentTrack as retainCurrentTrack } from "../../src/domain/playbackQueue";
 import type { PlayMode } from "../../src/application/playbackMode";
 import { splitPlayMode } from "../../src/application/playbackMode";
@@ -33,6 +34,7 @@ export class FakePlaybackSession implements PlaybackSession {
     this.stateValue = {
       queue: [],
       queueVersion: 0,
+      source: null,
       playbackIntentVersion: 0,
       positionDiscontinuityVersion: 0,
       currentIndex: -1,
@@ -90,16 +92,27 @@ export class FakePlaybackSession implements PlaybackSession {
     });
   }
 
-  async playFromIndex(tracks: Track[], index: number, terminalEvent?: PlaybackTerminalEvent | null): Promise<void> {
-    await this.startQueue(tracks, index, terminalEvent)?.playback;
+  async playFromIndex(
+    tracks: Track[],
+    index: number,
+    terminalEvent?: PlaybackTerminalEvent | null,
+    source: PlaybackSource | null = null,
+  ): Promise<void> {
+    await this.startQueue(tracks, index, terminalEvent, source)?.playback;
   }
 
-  startQueue(tracks: Track[], index: number): QueueStart | null {
+  startQueue(
+    tracks: Track[],
+    index: number,
+    _terminalEvent?: PlaybackTerminalEvent | null,
+    source: PlaybackSource | null = null,
+  ): QueueStart | null {
     if (index < 0 || index >= tracks.length) return null;
     const revision = this.stateValue.queueVersion + 1;
     this.update({
       queue: [...tracks],
       queueVersion: revision,
+      source,
       currentIndex: index,
       positionDiscontinuityVersion: this.stateValue.positionDiscontinuityVersion + 1,
     });
@@ -141,12 +154,13 @@ export class FakePlaybackSession implements PlaybackSession {
     this.update({
       queue: [...selection.tracks],
       queueVersion: this.stateValue.queueVersion + 1,
+      source: null,
       currentIndex: selection.currentIndex,
     });
   }
 
   clearQueue(): void {
-    this.update({ queue: [], queueVersion: this.stateValue.queueVersion + 1, currentIndex: -1 });
+    this.update({ queue: [], queueVersion: this.stateValue.queueVersion + 1, source: null, currentIndex: -1 });
     this.stopPlayback();
   }
 
@@ -156,6 +170,7 @@ export class FakePlaybackSession implements PlaybackSession {
     this.update({
       queue: [],
       queueVersion: this.stateValue.queueVersion + 1,
+      source: null,
       positionDiscontinuityVersion: this.stateValue.positionDiscontinuityVersion + 1,
       currentIndex: -1,
       isPlaying: false,

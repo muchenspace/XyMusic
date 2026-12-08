@@ -970,6 +970,64 @@ describe("playback session", () => {
     expect(harness.audio.play).toHaveBeenCalledTimes(2);
     harness.session.dispose();
   });
+
+  it("tracks playback source across queue replacement, intra-queue navigation, restore, and clearing", async () => {
+    const restoredTrack = track("restored");
+    const harness = createHarness({
+      restore: () => ({
+        ownerKey: "owner-1",
+        queue: [restoredTrack],
+        currentIndex: 0,
+        position: 18,
+        shuffled: false,
+        repeatMode: "all",
+        crossfadeSeconds: 0,
+        source: { kind: "album", id: "album-restored" },
+        savedAt: "2026-12-08T15:00:00.000Z",
+      }),
+    });
+
+    expect(harness.session.restoreState("owner-1")).toBe(true);
+    expect(harness.session.state().source).toEqual({ kind: "album", id: "album-restored" });
+
+    const started = harness.session.startQueue(
+      [track("album-1-t1"), track("album-1-t2")],
+      0,
+      "PAUSED",
+      { kind: "album", id: "album-1" },
+    )!;
+    await started.playback;
+    expect(harness.session.state().source).toEqual({ kind: "album", id: "album-1" });
+
+    await harness.session.next();
+    expect(harness.session.state().source).toEqual({ kind: "album", id: "album-1" });
+
+    harness.session.keepCurrentTrack();
+    expect(harness.session.state().source).toBeNull();
+
+    await harness.session.playFromIndex(
+      [track("pl-1"), track("pl-2")],
+      1,
+      "PAUSED",
+      { kind: "playlist", id: "playlist-1" },
+    );
+    expect(harness.session.state().source).toEqual({ kind: "playlist", id: "playlist-1" });
+
+    await harness.session.play(track("standalone"), [track("standalone")]);
+    expect(harness.session.state().source).toBeNull();
+
+    await harness.session.startQueue([track("solo")], 0, "PAUSED", { kind: "album", id: "album-2" })?.playback;
+    expect(harness.session.state().source).toEqual({ kind: "album", id: "album-2" });
+    harness.session.clearQueue();
+    expect(harness.session.state().source).toBeNull();
+
+    await harness.session.startQueue([track("solo-2")], 0, "PAUSED", { kind: "album", id: "album-3" })?.playback;
+    expect(harness.session.state().source).toEqual({ kind: "album", id: "album-3" });
+    harness.session.reset();
+    expect(harness.session.state().source).toBeNull();
+
+    harness.session.dispose();
+  });
 });
 
 function createHarness(options: {

@@ -1,4 +1,5 @@
 import type { Track } from "../../domain/music";
+import type { PlaybackSource } from "../../domain/playbackState";
 import { CancellationSource } from "../ports/Cancellation";
 import type { PlaybackSession } from "../ports/PlaybackSession";
 import type { CatalogUseCases } from "./CatalogUseCases";
@@ -70,14 +71,14 @@ export class QueueLoadingUseCases {
   }
 
   playAlbum(albumId: string, options: QueueCollectionOptions = {}): Promise<QueueCollectionOutcome> {
-    return this.load(options, async (cursor, limit, signal) => {
+    return this.load(options, { kind: "album", id: albumId }, async (cursor, limit, signal) => {
       const page = await this.catalog.albumTracksPage(albumId, cursor, limit, signal);
       return { tracks: page.items, nextCursor: page.nextCursor };
     });
   }
 
   playPlaylist(playlistId: string, options: QueueCollectionOptions = {}): Promise<QueueCollectionOutcome> {
-    return this.load(options, async (cursor, limit, signal) => {
+    return this.load(options, { kind: "playlist", id: playlistId }, async (cursor, limit, signal) => {
       const page = await this.playlists.getPage(playlistId, cursor, limit, signal);
       return { tracks: page.entries.map((entry) => entry.track), nextCursor: page.nextCursor ?? null };
     });
@@ -85,6 +86,7 @@ export class QueueLoadingUseCases {
 
   private async load(
     options: QueueCollectionOptions,
+    source: PlaybackSource,
     loadPage: (cursor: string | undefined, limit: number, signal: AbortSignal) => Promise<{ tracks: Track[]; nextCursor: string | null }>,
   ): Promise<QueueCollectionOutcome> {
     this.cancel();
@@ -110,7 +112,7 @@ export class QueueLoadingUseCases {
       } else if (!first.tracks.length) {
         kind = "empty";
       } else {
-        const started = this.playback.startQueue(first.tracks, 0);
+        const started = this.playback.startQueue(first.tracks, 0, "PAUSED", source);
         if (!started || !this.isActive(request, controller)) {
           kind = "cancelled";
         } else {

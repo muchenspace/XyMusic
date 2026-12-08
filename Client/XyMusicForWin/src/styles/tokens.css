@@ -34,12 +34,6 @@
   initial-value: transparent;
 }
 
-@property --lyrics-backdrop-controls {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: transparent;
-}
-
 @property --lyrics-backdrop-glow {
   syntax: "<color>";
   inherits: true;

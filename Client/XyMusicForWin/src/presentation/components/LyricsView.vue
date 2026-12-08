@@ -46,10 +46,6 @@ const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackT
 const emit = defineEmits<{ favorite: [track: Track] }>();
 const lyricsStore = useLyricsStore();
 const playbackBackdrop = usePlaybackBackdrop({
-  active: () => player.lyricsOpen && Boolean(player.currentTrack),
-  trackKey: () => player.currentTrack?.id,
-  coverUrl: () => player.currentTrack?.coverUrl,
-  coverCacheKey: () => player.currentTrack?.coverCacheKey,
   theme: () => props.theme,
 });
 const usesDefaultDarkLyricText = computed(

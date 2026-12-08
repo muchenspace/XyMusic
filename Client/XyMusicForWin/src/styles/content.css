@@ -49,20 +49,22 @@
 
 .album-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px 20px; }
 .album-card { position: relative; min-width: 0; }
-.album-card-main { display: block; width: 100%; padding: 0; border: 0; color: inherit; background: transparent; cursor: pointer; text-align: left; }
-.album-cover-wrap { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05); transition: transform var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard); }
-.album-cover-wrap::after { content: ""; position: absolute; z-index: 1; inset: 0; background: var(--media-overlay); opacity: 0; pointer-events: none; transition: opacity var(--motion-base) var(--ease-standard); }
-.album-cover-wrap .artwork-image { transition: transform var(--motion-slow) var(--ease-emphasized); }
+.album-cover-wrap { position: relative; display: block; aspect-ratio: 1; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05); transition: transform var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard); }
+.album-cover-open { position: relative; display: block; width: 100%; height: 100%; padding: 0; overflow: hidden; border: 0; border-radius: calc(var(--radius-md) - 1px); color: inherit; background: transparent; cursor: pointer; }
+.album-cover-open::after { content: ""; position: absolute; z-index: 1; inset: 0; background: var(--media-overlay); opacity: 0; pointer-events: none; transition: opacity var(--motion-base) var(--ease-standard); }
+.album-cover-open .artwork-image { transition: transform var(--motion-slow) var(--ease-emphasized); }
 .album-card:hover .album-cover-wrap { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1); }
-.album-card:hover .album-cover-wrap::after, .album-card:focus-within .album-cover-wrap::after { opacity: 1; }
-.album-card:hover .album-cover-wrap .artwork-image, .album-card:focus-within .album-cover-wrap .artwork-image { transform: scale(1.03); }
-.album-card-copy { display: block; min-width: 0; padding: 11px 1px 0; }
+.album-card:hover .album-cover-open::after, .album-card:focus-within .album-cover-open::after { opacity: 1; }
+.album-card:hover .album-cover-open .artwork-image, .album-card:focus-within .album-cover-open .artwork-image { transform: scale(1.03); }
+.album-card-copy { display: block; width: 100%; min-width: 0; padding: 11px 1px 0; border: 0; color: inherit; background: transparent; cursor: pointer; text-align: left; }
 .album-card-copy strong, .album-card-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .album-card-copy strong { color: var(--text); font-size: 14.5px; font-weight: 650; }
+.album-card.current .album-card-copy strong { color: var(--accent); }
 .album-card-copy small { margin-top: 4px; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
-.cover-play { position: absolute; z-index: 2; display: grid; width: 38px; height: 38px; place-items: center; padding: 0 0 0 2px; border: 0; border-radius: 50%; color: var(--accent-contrast); background: var(--accent); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16); opacity: 0; transform: translateY(5px); transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-emphasized), background var(--motion-fast); }
-.album-card .cover-play { right: 10px; bottom: 47px; }
-.album-card:hover .cover-play, .album-card:focus-within .cover-play, .mood-card:hover .cover-play, .mood-card:focus-within .cover-play { opacity: 1; transform: translateY(0) scale(1); }
+.cover-play { position: absolute; z-index: 2; display: grid; width: 38px; height: 38px; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--accent-contrast); background: var(--accent); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16); opacity: 0; transform: translateY(5px); transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-emphasized), background var(--motion-fast); }
+.cover-play:not(.is-playing):not([aria-busy="true"]) { padding-left: 2px; }
+.album-cover-wrap .cover-play { right: 10px; bottom: 10px; }
+.album-card:hover .cover-play, .album-card:focus-within .cover-play, .album-card.playing .cover-play, .cover-play[aria-busy="true"], .mood-card:hover .cover-play, .mood-card:focus-within .cover-play { opacity: 1; transform: translateY(0) scale(1); }
 .cover-play:hover:not(:disabled) { transform: scale(1.08) !important; background: var(--accent-hover); }
 
 .artist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 28px 24px; }

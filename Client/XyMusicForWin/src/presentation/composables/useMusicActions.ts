@@ -1,5 +1,6 @@
 import { ref, watch } from "vue";
 import type { Album, Playlist, Track } from "../../domain/music";
+import type { PlaybackSource } from "../../domain/playbackState";
 import { useApplicationServices } from "../services";
 import { useHomeStore } from "../stores/homeStore";
 import { useLibraryStore } from "../stores/libraryStore";
@@ -41,10 +42,10 @@ export function useMusicActions() {
 
   function startPlayback(track: Track, tracks: Track[]): void { void player.play(track, tracks); }
 
-  function playAt(tracks: Track[], index: number): void {
+  function playAt(tracks: Track[], index: number, source: PlaybackSource | null = null): void {
     cancelCollectionLoad();
     actionError.value = "";
-    void player.playFromIndex(tracks, index);
+    void player.playFromIndex(tracks, index, "PAUSED", source);
   }
 
   function playVisible(track: Track): void {
