@@ -1,22 +1,39 @@
 <script setup lang="ts">
 import { ChevronDown, Heart, LoaderCircle, Minus, Pause, Play, SkipBack, SkipForward, X } from "@lucide/vue";
+import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
+import { usePlaybackSurfaceTint } from "../composables/usePlaybackBackdrop";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import PlaybackProgress from "./PlaybackProgress.vue";
 
 const player = usePlayerStore();
-withDefaults(defineProps<{ fullscreen?: boolean }>(), { fullscreen: false });
+const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme }>(), {
+  fullscreen: false,
+  theme: "dark",
+});
 defineEmits<{ favorite: [track: Track] }>();
 const windowControls = useDesktopWindowStore();
+const surfaceTint = usePlaybackSurfaceTint({
+  active: () => Boolean(player.currentTrack),
+  coverUrl: () => player.currentTrack?.coverUrl,
+  coverCacheKey: () => player.currentTrack?.coverCacheKey,
+  theme: () => props.theme,
+});
 
 function minimize(): void { void windowControls.minimize().catch(() => undefined); }
 function close(): void { void windowControls.close().catch(() => undefined); }
 </script>
 
 <template>
-  <section v-if="player.currentTrack" class="mini-player" aria-label="迷你播放器">
+  <section
+    v-if="player.currentTrack"
+    class="mini-player"
+    :class="{ 'has-album-tint': surfaceTint.hasTint.value }"
+    :style="surfaceTint.style.value"
+    aria-label="迷你播放器"
+  >
     <header class="mini-titlebar">
       <span v-if="fullscreen">XY Music</span>
       <span v-else data-tauri-drag-region>XY Music</span>

@@ -49,27 +49,73 @@ interface ColorBox {
   bMax: number;
 }
 
-interface Swatch {
+interface SwatchSample {
   readonly color: RgbColor;
   readonly oklch: OklchColor;
-  readonly population: number;
+  readonly proportion: number;
+}
+
+interface HueCluster {
+  readonly anchorHue: number;
+  readonly members: readonly SwatchSample[];
+  readonly proportion: number;
+  readonly representative: SwatchSample;
+  readonly score: number;
 }
 
 interface OklchStopConfig {
-  readonly minL: number;
-  readonly maxL: number;
+  readonly lightness: number;
   readonly chromaScale: number;
   readonly maxChroma: number;
-  readonly minChromaFloor: number;
 }
 
-const MAX_QUANTIZED_BOXES = 16;
+const MAX_QUANTIZED_BOXES = 24;
 const MIN_OPAQUE_ALPHA = 128;
 const ACHROMATIC_CHROMA_THRESHOLD = 0.012;
-const NEUTRAL_CHROMA_THRESHOLD = 0.026;
-const MEANINGFUL_CHROMA_THRESHOLD = 0.045;
-const ANALOGOUS_MAX_HUE_GAP = 54;
+const MIN_CHROMATIC_SWATCH_CHROMA = 0.018;
+const LOW_CHROMA_ANALOGOUS_CUTOFF = 0.036;
+const MIN_CHROMATIC_CLUSTER_PROPORTION = 0.08;
+const CLUSTER_HUE_RADIUS_DEG = 22;
+const SCORE_PROPORTION_WEIGHT = 0.7;
+const SCORE_CHROMA_WEIGHT = 0.3;
+const TARGET_EFFECTIVE_CHROMA = 0.16;
+const CHROMA_SCORE_AT_TARGET = 0.85;
+const MIN_GAMUT_ENVELOPE = 0.38;
+const MAX_EFFECTIVE_CHROMA = 0.32;
+const SECONDARY_HUE_DELTA_DEG = 25;
+const SECONDARY_HARMONIOUS_MAX_DELTA_DEG = 95;
+const SECONDARY_MIN_PROPORTION = 0.12;
+const SECONDARY_MIN_PRIMARY_RATIO = 0.35;
+const SECONDARY_OPPOSING_MIN_PROPORTION = 0.22;
+const MIN_HUE_SEPARATION_DEG = 24;
+const ANALOGOUS_SECONDARY_SHIFT_DEG = 24;
+const ANALOGOUS_HIGHLIGHT_SHIFT_DEG = 38;
+const YELLOW_ZONE_MIN_DEG = 66;
+const YELLOW_ZONE_MAX_DEG = 128;
 
+const LIGHT_BACKDROP_START: OklchStopConfig = { lightness: 0.87, chromaScale: 0.72, maxChroma: 0.1 };
+const LIGHT_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.93, chromaScale: 0.44, maxChroma: 0.052 };
+const LIGHT_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.895, chromaScale: 0.6, maxChroma: 0.084 };
+const LIGHT_BACKDROP_END: OklchStopConfig = { lightness: 0.98, chromaScale: 0.14, maxChroma: 0.012 };
+
+const DARK_BACKDROP_START: OklchStopConfig = { lightness: 0.42, chromaScale: 0.84, maxChroma: 0.12 };
+const DARK_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.255, chromaScale: 0.62, maxChroma: 0.082 };
+const DARK_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.355, chromaScale: 0.76, maxChroma: 0.108 };
+const DARK_BACKDROP_END: OklchStopConfig = { lightness: 0.13, chromaScale: 0.3, maxChroma: 0.032 };
+
+const SURFACE_TINT_DARK_LIGHTNESS = 0.215;
+const SURFACE_TINT_DARK_CHROMA_SCALE = 0.3;
+const SURFACE_TINT_DARK_MAX_CHROMA = 0.036;
+const SURFACE_TINT_LIGHT_LIGHTNESS = 0.95;
+const SURFACE_TINT_LIGHT_CHROMA_SCALE = 0.24;
+const SURFACE_TINT_LIGHT_MAX_CHROMA = 0.028;
+
+/**
+ * Extracts perceptually true ambient colors from raw RGBA pixels in OKLCH space.
+ * Nearby hues are clustered before scoring with an area-dominant 70/30 additive model so
+ * large pastel/muted backgrounds stay primary over small vivid accents, while pure neutral
+ * borders are skipped and monochrome covers remain cleanly neutral.
+ */
 export function extractArtworkPaletteFromPixels(
   pixels: Uint8ClampedArray,
   width: number,
@@ -110,80 +156,61 @@ export function extractArtworkPaletteFromPixels(
   if (totalPopulation === 0) return null;
 
   const boxes = quantizeEntries(Array.from(buckets.values()), MAX_QUANTIZED_BOXES);
-  const swatches = boxes.map(boxToSwatch).sort((left, right) => right.population - left.population);
-  if (!swatches.length) return null;
+  const samples = boxes
+    .map((box) => boxToSample(box, totalPopulation))
+    .sort((left, right) => right.proportion - left.proportion);
+  if (!samples.length) return null;
 
-  const primary = pickPrimarySwatch(swatches, totalPopulation);
-  const isNeutralCover = isCoverPredominantlyNeutral(swatches, primary, totalPopulation);
+  const chromaticSamples = samples.filter((sample) => sample.oklch.c >= MIN_CHROMATIC_SWATCH_CHROMA);
+  const clusters = clusterChromaticSamples(chromaticSamples);
+  const meaningfulClusters = clusters.filter((cluster) => cluster.proportion >= MIN_CHROMATIC_CLUSTER_PROPORTION);
 
-  if (isNeutralCover) {
-    const neutralHue = primary.oklch.h;
-    const preservedChroma = primary.oklch.c < ACHROMATIC_CHROMA_THRESHOLD
+  if (!meaningfulClusters.length) {
+    const dominant = samples[0]!;
+    const preservedChroma = dominant.oklch.c < ACHROMATIC_CHROMA_THRESHOLD
       ? 0
-      : Math.min(primary.oklch.c, 0.03);
+      : Math.min(dominant.oklch.c, 0.016);
+    const neutralColor = oklchToSrgb({ l: dominant.oklch.l, c: preservedChroma, h: dominant.oklch.h });
     return {
-      primary: oklchToSrgb({ l: primary.oklch.l, c: preservedChroma, h: neutralHue }),
-      secondary: oklchToSrgb({
-        l: clamp(primary.oklch.l - 0.07, 0.14, 0.88),
-        c: preservedChroma * 0.88,
-        h: neutralHue,
-      }),
-      highlight: oklchToSrgb({
-        l: clamp(primary.oklch.l + 0.08, 0.2, 0.92),
-        c: preservedChroma,
-        h: neutralHue,
-      }),
+      primary: neutralColor,
+      secondary: neutralColor,
+      highlight: neutralColor,
     };
   }
 
-  const secondary = pickAnalogousSecondary(swatches, primary, totalPopulation);
-  const highlight = pickAnalogousHighlight(swatches, primary, secondary, totalPopulation);
+  const scoredClusters = scoreClusters(meaningfulClusters);
+  const primaryCluster = scoredClusters.reduce((best, candidate) => (
+    candidate.score > best.score ? candidate : best
+  ));
+  const secondaryCluster = selectSecondaryCluster(primaryCluster, scoredClusters);
+  const highlightSample = selectHighlightSample(primaryCluster, secondaryCluster);
 
   return {
-    primary: primary.color,
-    secondary,
-    highlight,
+    primary: primaryCluster.representative.color,
+    secondary: (secondaryCluster ?? primaryCluster).representative.color,
+    highlight: highlightSample.color,
   };
 }
 
+/**
+ * Derives perceptually balanced full-screen playback backdrop stops in OKLCH space with
+ * smooth analogous hue depth and guaranteed WCAG AAA typography contrast in both themes.
+ */
 export function resolvePlaybackBackdropTheme(
   palette: ArtworkPalette,
   scheme: PlaybackThemeScheme,
 ): PlaybackBackdropColors {
-  const primaryOklch = rgbToOklch(palette.primary);
-  const secondaryOklch = harmonizeTowardPrimary(primaryOklch, rgbToOklch(palette.secondary), 38);
-  const highlightOklch = harmonizeTowardPrimary(primaryOklch, rgbToOklch(palette.highlight), 48);
-  const companionOklch = blendOklch(secondaryOklch, primaryOklch, 0.35);
+  const anchor = resolvePrimaryAnchor(palette);
+  const rawSecondary = rgbToOklch(palette.secondary);
+  const rawHighlight = rgbToOklch(palette.highlight);
+  const secondaryOklch = harmonizeAnalogousHue(anchor, rawSecondary, ANALOGOUS_SECONDARY_SHIFT_DEG);
+  const highlightOklch = harmonizeAnalogousHue(anchor, rawHighlight, ANALOGOUS_HIGHLIGHT_SHIFT_DEG);
 
   if (scheme === "dark") {
-    const start = calibrateOklchTone(primaryOklch, "dark", {
-      minL: 0.28,
-      maxL: 0.34,
-      chromaScale: 0.48,
-      maxChroma: 0.076,
-      minChromaFloor: 0.018,
-    });
-    const center = calibrateOklchTone(secondaryOklch, "dark", {
-      minL: 0.22,
-      maxL: 0.27,
-      chromaScale: 0.42,
-      maxChroma: 0.058,
-      minChromaFloor: 0.014,
-    });
-    const highlight = calibrateOklchTone(highlightOklch, "dark", {
-      minL: 0.33,
-      maxL: 0.39,
-      chromaScale: 0.54,
-      maxChroma: 0.088,
-      minChromaFloor: 0.02,
-    });
-    const end = calibrateOklchTone(companionOklch, "dark", {
-      minL: 0.17,
-      maxL: 0.21,
-      chromaScale: 0.36,
-      maxChroma: 0.044,
-      minChromaFloor: 0.011,
-    });
+    const start = mapOklchStop(anchor, "dark", DARK_BACKDROP_START);
+    const center = mapOklchStop(secondaryOklch, "dark", DARK_BACKDROP_CENTER);
+    const highlight = mapOklchStop(highlightOklch, "dark", DARK_BACKDROP_HIGHLIGHT);
+    const end = mapOklchStop(anchor, "dark", DARK_BACKDROP_END);
 
     return {
       base: rgbToHex(end),
@@ -192,38 +219,14 @@ export function resolvePlaybackBackdropTheme(
       highlight: rgbToHex(highlight),
       end: rgbToHex(end),
       controls: "rgba(0, 0, 0, 0.16)",
-      glow: rgbToRgba(highlight, 0.46),
+      glow: rgbToRgba(start, 0.56),
     };
   }
 
-  const start = calibrateOklchTone(primaryOklch, "light", {
-    minL: 0.85,
-    maxL: 0.89,
-    chromaScale: 0.34,
-    maxChroma: 0.054,
-    minChromaFloor: 0.015,
-  });
-  const center = calibrateOklchTone(secondaryOklch, "light", {
-    minL: 0.88,
-    maxL: 0.915,
-    chromaScale: 0.28,
-    maxChroma: 0.042,
-    minChromaFloor: 0.012,
-  });
-  const highlight = calibrateOklchTone(highlightOklch, "light", {
-    minL: 0.91,
-    maxL: 0.945,
-    chromaScale: 0.38,
-    maxChroma: 0.06,
-    minChromaFloor: 0.016,
-  });
-  const end = calibrateOklchTone(companionOklch, "light", {
-    minL: 0.86,
-    maxL: 0.9,
-    chromaScale: 0.25,
-    maxChroma: 0.036,
-    minChromaFloor: 0.01,
-  });
+  const start = mapOklchStop(anchor, "light", LIGHT_BACKDROP_START);
+  const center = mapOklchStop(secondaryOklch, "light", LIGHT_BACKDROP_CENTER);
+  const highlight = mapOklchStop(highlightOklch, "light", LIGHT_BACKDROP_HIGHLIGHT);
+  const end = mapOklchStop(secondaryOklch, "light", LIGHT_BACKDROP_END);
 
   return {
     base: rgbToHex(end),
@@ -232,8 +235,36 @@ export function resolvePlaybackBackdropTheme(
     highlight: rgbToHex(highlight),
     end: rgbToHex(end),
     controls: "rgba(255, 255, 255, 0.24)",
-    glow: rgbToRgba(highlight, 0.5),
+    glow: rgbToRgba(start, 0.54),
   };
+}
+
+/**
+ * Resolves a single uniform, restrained cover-tinted surface color for docked/mini playback bars.
+ * Returns null for monochrome covers so the UI stays cleanly on its native neutral surface token.
+ */
+export function resolvePlaybackSurfaceTint(
+  palette: ArtworkPalette | null | undefined,
+  scheme: PlaybackThemeScheme,
+): string | null {
+  if (!palette) return null;
+  const anchor = resolveChromaticAnchor(palette, MIN_CHROMATIC_SWATCH_CHROMA);
+  if (!anchor) return null;
+
+  const perceptualChroma = effectiveChroma(anchor);
+  const hue = scheme === "dark" ? warmShiftDarkYellowHue(anchor.h) : anchor.h;
+  const tinted = scheme === "dark"
+    ? oklchToSrgb({
+      l: SURFACE_TINT_DARK_LIGHTNESS,
+      c: Math.min(perceptualChroma * SURFACE_TINT_DARK_CHROMA_SCALE, SURFACE_TINT_DARK_MAX_CHROMA),
+      h: hue,
+    })
+    : oklchToSrgb({
+      l: SURFACE_TINT_LIGHT_LIGHTNESS,
+      c: Math.min(perceptualChroma * SURFACE_TINT_LIGHT_CHROMA_SCALE, SURFACE_TINT_LIGHT_MAX_CHROMA),
+      h: hue,
+    });
+  return rgbToHex(tinted);
 }
 
 export function rgbToOklch(color: RgbColor): OklchColor {
@@ -392,7 +423,7 @@ function splitBox(box: ColorBox): [ColorBox, ColorBox] | null {
   ];
 }
 
-function boxToSwatch(box: ColorBox): Swatch {
+function boxToSample(box: ColorBox, totalPopulation: number): SwatchSample {
   let rSum = 0;
   let gSum = 0;
   let bSum = 0;
@@ -409,171 +440,215 @@ function boxToSwatch(box: ColorBox): Swatch {
   return {
     color,
     oklch: rgbToOklch(color),
-    population: box.population,
+    proportion: box.population / totalPopulation,
   };
 }
 
-function isExtremeBorderNoise(swatch: Swatch): boolean {
-  return swatch.oklch.c < NEUTRAL_CHROMA_THRESHOLD && (swatch.oklch.l > 0.93 || swatch.oklch.l < 0.14);
+function clusterChromaticSamples(samples: readonly SwatchSample[]): HueCluster[] {
+  if (!samples.length) return [];
+  const groups: SwatchSample[][] = [];
+  const anchors: number[] = [];
+
+  for (const sample of samples) {
+    let matchedIndex = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < anchors.length; index += 1) {
+      const distance = hueDistance(anchors[index]!, sample.oklch.h);
+      if (distance <= CLUSTER_HUE_RADIUS_DEG && distance < bestDistance) {
+        bestDistance = distance;
+        matchedIndex = index;
+      }
+    }
+    if (matchedIndex >= 0) {
+      groups[matchedIndex]!.push(sample);
+    } else {
+      anchors.push(sample.oklch.h);
+      groups.push([sample]);
+    }
+  }
+
+  return groups.map((members, index) => {
+    const clusterProportion = members.reduce((sum, member) => sum + member.proportion, 0);
+    const representative = weightedClusterRepresentative(members, clusterProportion);
+    return {
+      anchorHue: anchors[index]!,
+      members,
+      proportion: clusterProportion,
+      representative,
+      score: 0,
+    };
+  });
 }
 
-function pickPrimarySwatch(swatches: readonly Swatch[], totalPopulation: number): Swatch {
-  const nonExtreme = swatches.filter((swatch) => !isExtremeBorderNoise(swatch));
-  const nonExtremePopulation = nonExtreme.reduce((sum, swatch) => sum + swatch.population, 0);
-  const pool = nonExtremePopulation >= totalPopulation * 0.15 ? nonExtreme : swatches;
-  const maxPoolPopulation = Math.max(1, ...pool.map((swatch) => swatch.population));
+function weightedClusterRepresentative(
+  members: readonly SwatchSample[],
+  clusterProportion: number,
+): SwatchSample {
+  if (members.length === 1) return members[0]!;
+  let sumL = 0;
+  let sumA = 0;
+  let sumB = 0;
+  let weightSum = 0;
 
-  let best = pool[0]!;
-  let bestScore = -1;
-  for (const swatch of pool) {
-    const populationRatio = swatch.population / maxPoolPopulation;
-    const chromaRatio = clamp(swatch.oklch.c / 0.18, 0, 1);
-    const lightnessFit = 1 - Math.min(1, Math.abs(swatch.oklch.l - 0.56) / 0.56);
-    const score = populationRatio * (0.68 + 0.27 * chromaRatio + 0.05 * lightnessFit);
-    if (score > bestScore) {
-      bestScore = score;
-      best = swatch;
-    }
+  for (const member of members) {
+    const weight = member.proportion;
+    const rad = (member.oklch.h * Math.PI) / 180;
+    sumL += member.oklch.l * weight;
+    sumA += member.oklch.c * Math.cos(rad) * weight;
+    sumB += member.oklch.c * Math.sin(rad) * weight;
+    weightSum += weight;
+  }
+
+  const invWeight = 1 / Math.max(weightSum, 1e-6);
+  const meanL = clamp(sumL * invWeight, 0, 1);
+  const meanA = sumA * invWeight;
+  const meanB = sumB * invWeight;
+  const meanC = Math.hypot(meanA, meanB);
+  const meanH = meanC < 1e-6 ? 0 : ((Math.atan2(meanB, meanA) * 180) / Math.PI + 360) % 360;
+  const meanOklch: OklchColor = { l: meanL, c: meanC, h: meanH };
+  return {
+    color: oklchToSrgb(meanOklch),
+    oklch: meanOklch,
+    proportion: clusterProportion,
+  };
+}
+
+function scoreClusters(clusters: readonly HueCluster[]): HueCluster[] {
+  const totalChromaticProportion = Math.max(
+    clusters.reduce((sum, cluster) => sum + cluster.proportion, 0),
+    1e-6,
+  );
+  return clusters.map((cluster) => {
+    const chromaticShare = clamp(cluster.proportion / totalChromaticProportion, 0, 1);
+    return {
+      ...cluster,
+      score: additiveClusterScore(cluster.representative.oklch, chromaticShare),
+    };
+  });
+}
+
+function additiveClusterScore(oklch: OklchColor, chromaticShare: number): number {
+  const perceptualChroma = effectiveChroma(oklch);
+  const chromaScore = perceptualChroma <= TARGET_EFFECTIVE_CHROMA
+    ? (perceptualChroma / TARGET_EFFECTIVE_CHROMA) * CHROMA_SCORE_AT_TARGET
+    : CHROMA_SCORE_AT_TARGET
+      + clamp((perceptualChroma - TARGET_EFFECTIVE_CHROMA) / TARGET_EFFECTIVE_CHROMA, 0, 1)
+      * (1 - CHROMA_SCORE_AT_TARGET);
+  return SCORE_PROPORTION_WEIGHT * chromaticShare + SCORE_CHROMA_WEIGHT * chromaScore;
+}
+
+function selectSecondaryCluster(primary: HueCluster, clusters: readonly HueCluster[]): HueCluster | null {
+  let best: HueCluster | null = null;
+  for (const candidate of clusters) {
+    if (candidate === primary) continue;
+    const hueDelta = hueDistance(primary.anchorHue, candidate.anchorHue);
+    const meetsBaseShare = candidate.proportion >= SECONDARY_MIN_PROPORTION
+      && candidate.proportion >= primary.proportion * SECONDARY_MIN_PRIMARY_RATIO;
+    const isHarmoniousOrLargeSplit = hueDelta <= SECONDARY_HARMONIOUS_MAX_DELTA_DEG
+      || candidate.proportion >= SECONDARY_OPPOSING_MIN_PROPORTION;
+    if (!meetsBaseShare || hueDelta < SECONDARY_HUE_DELTA_DEG || !isHarmoniousOrLargeSplit) continue;
+    if (!best || candidate.score > best.score) best = candidate;
   }
   return best;
 }
 
-function isCoverPredominantlyNeutral(
-  swatches: readonly Swatch[],
-  primary: Swatch,
-  totalPopulation: number,
-): boolean {
-  if (primary.oklch.c >= 0.036) return false;
-  const chromaticPopulation = swatches.reduce(
-    (sum, swatch) => (swatch.oklch.c >= MEANINGFUL_CHROMA_THRESHOLD ? sum + swatch.population : sum),
-    0,
-  );
-  return chromaticPopulation < totalPopulation * 0.12;
-}
-
-function pickAnalogousSecondary(
-  swatches: readonly Swatch[],
-  primary: Swatch,
-  totalPopulation: number,
-): RgbColor {
-  const maxPopulation = Math.max(1, swatches[0]!.population);
-  let best: Swatch | null = null;
-  let bestScore = -1;
-
-  for (const swatch of swatches) {
-    if (swatch === primary) continue;
-    if (swatch.population < totalPopulation * 0.06) continue;
-    if (isExtremeBorderNoise(swatch)) continue;
-    if (swatch.oklch.c < MEANINGFUL_CHROMA_THRESHOLD) continue;
-
-    const hueGap = hueDistance(primary.oklch.h, swatch.oklch.h);
-    if (hueGap > ANALOGOUS_MAX_HUE_GAP) continue;
-    const lightGap = Math.abs(primary.oklch.l - swatch.oklch.l);
-    if (hueGap < 8 && lightGap < 0.08) continue;
-
-    const harmonyScore = 1 - Math.abs(hueGap - 22) / ANALOGOUS_MAX_HUE_GAP;
-    const chromaScore = clamp(swatch.oklch.c / 0.18, 0, 1);
-    const score = (swatch.population / maxPopulation) * 0.5 + harmonyScore * 0.3 + chromaScore * 0.2;
-    if (score > bestScore) {
-      bestScore = score;
-      best = swatch;
-    }
-  }
-
-  if (best) return best.color;
-  return oklchToSrgb({
-    l: clamp(primary.oklch.l - 0.08, 0.18, 0.84),
-    c: primary.oklch.c * 0.9,
-    h: (primary.oklch.h - 14 + 360) % 360,
+function selectHighlightSample(primary: HueCluster, secondary: HueCluster | null): SwatchSample {
+  const pool = secondary ? [...primary.members, ...secondary.members] : primary.members;
+  return pool.reduce((best, candidate) => {
+    const bestWeight = best.proportion * (0.7 + best.oklch.l * 0.65);
+    const candidateWeight = candidate.proportion * (0.7 + candidate.oklch.l * 0.65);
+    return candidateWeight > bestWeight ? candidate : best;
   });
 }
 
-function pickAnalogousHighlight(
-  swatches: readonly Swatch[],
-  primary: Swatch,
-  secondary: RgbColor,
-  totalPopulation: number,
-): RgbColor {
-  const maxPopulation = Math.max(1, swatches[0]!.population);
-  let best: Swatch | null = null;
-  let bestScore = -1;
-
-  for (const swatch of swatches) {
-    if (swatch === primary) continue;
-    if (swatch.population < totalPopulation * 0.04) continue;
-    if (isExtremeBorderNoise(swatch)) continue;
-    if (swatch.oklch.c < MEANINGFUL_CHROMA_THRESHOLD) continue;
-
-    const hueGap = hueDistance(primary.oklch.h, swatch.oklch.h);
-    if (hueGap > ANALOGOUS_MAX_HUE_GAP) continue;
-
-    const lightnessFit = 1 - Math.min(1, Math.abs(swatch.oklch.l - 0.65) / 0.65);
-    const chromaScore = clamp(swatch.oklch.c / 0.18, 0, 1);
-    const score = chromaScore * 0.45 + lightnessFit * 0.35 + (swatch.population / maxPopulation) * 0.2;
-    if (score > bestScore) {
-      bestScore = score;
-      best = swatch;
-    }
-  }
-
-  if (best) return best.color;
-  const fallback = rgbToOklch(mixRgb(primary.color, secondary, 0.25));
-  return oklchToSrgb({
-    l: clamp(fallback.l + 0.1, 0.28, 0.9),
-    c: Math.min(fallback.c * 1.08, 0.2),
-    h: (fallback.h + 16) % 360,
-  });
+/**
+ * Normalizes raw OKLCH chroma relative to the approximate sRGB gamut envelope at the swatch's
+ * original lightness so pastel covers (e.g. bright mint-cyan near L=0.88) retain their true
+ * perceived vividness when remapped into darker or lighter UI tones.
+ */
+function effectiveChroma(oklch: OklchColor): number {
+  if (oklch.c < ACHROMATIC_CHROMA_THRESHOLD) return 0;
+  const gamutEnvelope = clamp(4 * oklch.l * (1 - oklch.l), MIN_GAMUT_ENVELOPE, 1);
+  return Math.min(oklch.c / gamutEnvelope, MAX_EFFECTIVE_CHROMA);
 }
 
-function harmonizeTowardPrimary(
-  primary: OklchColor,
+function resolvePrimaryAnchor(palette: ArtworkPalette): OklchColor {
+  const rawPrimary = rgbToOklch(palette.primary);
+  if (rawPrimary.c >= MIN_CHROMATIC_SWATCH_CHROMA) return rawPrimary;
+  return mostChromaticOklch(palette) ?? rawPrimary;
+}
+
+function resolveChromaticAnchor(palette: ArtworkPalette, threshold: number): OklchColor | null {
+  const rawPrimary = rgbToOklch(palette.primary);
+  if (rawPrimary.c >= threshold) return rawPrimary;
+  const fallback = mostChromaticOklch(palette);
+  return fallback && fallback.c >= threshold ? fallback : null;
+}
+
+function mostChromaticOklch(palette: ArtworkPalette): OklchColor | null {
+  const candidates = [
+    rgbToOklch(palette.primary),
+    rgbToOklch(palette.secondary),
+    rgbToOklch(palette.highlight),
+  ];
+  return candidates.reduce((best, candidate) => (candidate.c > best.c ? candidate : best));
+}
+
+function harmonizeAnalogousHue(
+  anchor: OklchColor,
   candidate: OklchColor,
-  maxHueDelta: number,
+  fallbackShiftDeg: number,
 ): OklchColor {
-  if (primary.c < ACHROMATIC_CHROMA_THRESHOLD) {
-    return { l: candidate.l, c: 0, h: primary.h };
+  if (anchor.c < ACHROMATIC_CHROMA_THRESHOLD && candidate.c < ACHROMATIC_CHROMA_THRESHOLD) {
+    return { l: candidate.l, c: 0, h: anchor.h };
   }
-  if (primary.c < NEUTRAL_CHROMA_THRESHOLD) {
-    return { l: candidate.l, c: Math.min(candidate.c, primary.c), h: primary.h };
+  // Preserve authentic monochrome/vintage-sepia temperature without introducing off-hue corners.
+  if (anchor.c < LOW_CHROMA_ANALOGOUS_CUTOFF) {
+    return {
+      l: anchor.l,
+      c: Math.min(Math.max(candidate.c, anchor.c * 0.85), anchor.c),
+      h: anchor.h,
+    };
   }
-  if (candidate.c < NEUTRAL_CHROMA_THRESHOLD) {
-    return { l: candidate.l, c: primary.c * 0.72, h: primary.h };
+  const signedDelta = signedHueDelta(anchor.h, candidate.h);
+  const absDelta = Math.abs(signedDelta);
+  const needsSeparation = absDelta < MIN_HUE_SEPARATION_DEG || candidate.c < ACHROMATIC_CHROMA_THRESHOLD;
+  if (!needsSeparation) {
+    const clampedDelta = clamp(signedDelta, -54, 54);
+    return {
+      l: candidate.l,
+      c: candidate.c,
+      h: (anchor.h + clampedDelta + 360) % 360,
+    };
   }
-  const signedDelta = signedHueDelta(primary.h, candidate.h);
-  const clampedDelta = clamp(signedDelta, -maxHueDelta, maxHueDelta);
+
+  // Avoid shifting yellow-gold covers toward chartreuse-green; rotate them toward warm amber.
+  const normalizedHue = ((anchor.h % 360) + 360) % 360;
+  const directionAdjustedShift = normalizedHue >= YELLOW_ZONE_MIN_DEG
+    && normalizedHue <= YELLOW_ZONE_MAX_DEG
+    && fallbackShiftDeg > 0
+    ? -fallbackShiftDeg * 0.85
+    : fallbackShiftDeg;
   return {
-    l: candidate.l,
-    c: candidate.c,
-    h: (primary.h + clampedDelta + 360) % 360,
+    l: anchor.l,
+    c: Math.max(candidate.c, anchor.c * 0.9),
+    h: (anchor.h + directionAdjustedShift + 360) % 360,
   };
 }
 
-function calibrateOklchTone(
+function mapOklchStop(
   source: OklchColor,
   scheme: PlaybackThemeScheme,
-  config: OklchStopConfig,
+  stop: OklchStopConfig,
 ): RgbColor {
   const isAchromatic = source.c < ACHROMATIC_CHROMA_THRESHOLD;
   const hue = scheme === "dark" && !isAchromatic
     ? warmShiftDarkYellowHue(source.h)
     : source.h;
-
-  let chroma: number;
-  if (isAchromatic) {
-    chroma = 0;
-  } else if (source.c < MEANINGFUL_CHROMA_THRESHOLD) {
-    // Preserve authentic subtle sepia/slate temperature on low-chroma covers
-    // without exaggerating noise or flattening them into dead gray.
-    const lowRatio = (source.c - ACHROMATIC_CHROMA_THRESHOLD)
-      / (MEANINGFUL_CHROMA_THRESHOLD - ACHROMATIC_CHROMA_THRESHOLD);
-    const targetLowChroma = lerp(config.minChromaFloor * 0.45, config.minChromaFloor * 1.15, lowRatio);
-    chroma = Math.min(config.maxChroma, targetLowChroma);
-  } else {
-    chroma = clamp(source.c * config.chromaScale, config.minChromaFloor, config.maxChroma);
-  }
-
-  const lightness = lerp(config.minL, config.maxL, clamp(source.l, 0, 1));
-  return oklchToSrgb({ l: lightness, c: chroma, h: hue });
+  const chroma = isAchromatic
+    ? 0
+    : Math.min(effectiveChroma(source) * stop.chromaScale, stop.maxChroma);
+  return oklchToSrgb({ l: stop.lightness, c: chroma, h: hue });
 }
 
 /**
@@ -585,26 +660,11 @@ function warmShiftDarkYellowHue(hue: number): number {
   const normalized = ((hue % 360) + 360) % 360;
   if (normalized < 72 || normalized > 122) return normalized;
 
-  // Peak warm-shift around pure yellow (98 deg), tapering smoothly to 0 at edges.
   const center = 98;
   const halfWidth = normalized <= center ? center - 72 : 122 - center;
   const weight = Math.max(0, 1 - Math.abs(normalized - center) / halfWidth);
   const smoothWeight = weight * weight * (3 - 2 * weight);
   return (normalized - 32 * smoothWeight + 360) % 360;
-}
-
-function blendOklch(first: OklchColor, second: OklchColor, weightSecond: number): OklchColor {
-  const t = clamp(weightSecond, 0, 1);
-  const hue = first.c < NEUTRAL_CHROMA_THRESHOLD
-    ? second.h
-    : second.c < NEUTRAL_CHROMA_THRESHOLD
-      ? first.h
-      : (first.h + signedHueDelta(first.h, second.h) * t + 360) % 360;
-  return {
-    l: lerp(first.l, second.l, t),
-    c: lerp(first.c, second.c, t),
-    h: hue,
-  };
 }
 
 function oklchToLinearRgb(okL: number, okC: number, okH: number): [number, number, number] {
@@ -650,15 +710,6 @@ function linearChannelToSrgbByte(linear: number): number {
   return clampByte(Math.round(encoded * 255));
 }
 
-function mixRgb(first: RgbColor, second: RgbColor, weightSecond: number): RgbColor {
-  const t = clamp(weightSecond, 0, 1);
-  return {
-    r: clampByte(Math.round(lerp(first.r, second.r, t))),
-    g: clampByte(Math.round(lerp(first.g, second.g, t))),
-    b: clampByte(Math.round(lerp(first.b, second.b, t))),
-  };
-}
-
 function rgbToRgba(color: RgbColor, alpha: number): string {
   return `rgba(${color.r}, ${color.g}, ${color.b}, ${clamp(alpha, 0, 1).toFixed(2)})`;
 }
@@ -685,10 +736,6 @@ function clamp(value: number, minimum: number, maximum: number): number {
 
 function clampByte(value: number): number {
   return Math.max(0, Math.min(255, value));
-}
-
-function lerp(start: number, end: number, amount: number): number {
-  return start + (end - start) * amount;
 }
 
 function toHexByte(value: number): string {

@@ -5,6 +5,7 @@ import {
   hexToRgb,
   relativeLuminance,
   resolvePlaybackBackdropTheme,
+  resolvePlaybackSurfaceTint,
   rgbToOklch,
   type ArtworkPalette,
   type RgbColor,
@@ -62,7 +63,7 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     const darkStartOklch = rgbToOklch(darkStart);
     expect(darkStart.r).toBeGreaterThan(darkStart.b);
     expect(darkStartOklch.c).toBeGreaterThanOrEqual(0.01);
-    expect(darkStartOklch.c).toBeLessThanOrEqual(0.032);
+    expect(darkStartOklch.c).toBeLessThanOrEqual(0.04);
     for (const stopHex of [darkSepia.center, darkSepia.highlight, darkSepia.end]) {
       const stopRgb = hexToRgb(stopHex)!;
       expect(stopRgb.r).toBeGreaterThanOrEqual(stopRgb.b);
@@ -74,7 +75,7 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     const lightStart = hexToRgb(lightSepia.start)!;
     expect(lightStart.r).toBeGreaterThan(lightStart.b);
     expect(rgbToOklch(lightStart).c).toBeGreaterThanOrEqual(0.008);
-    expect(rgbToOklch(lightStart).c).toBeLessThanOrEqual(0.028);
+    expect(rgbToOklch(lightStart).c).toBeLessThanOrEqual(0.036);
   });
 
   it("warm-shifts dark-mode golden-yellow covers into bronze-amber instead of muddy olive while keeping true greens green", () => {
@@ -114,18 +115,19 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
       for (const stopHex of [backdrop.base, backdrop.start, backdrop.center, backdrop.highlight, backdrop.end]) {
         const stopRgb = hexToRgb(stopHex)!;
         const stopOklch = rgbToOklch(stopRgb);
-        expect(relativeLuminance(stopRgb)).toBeLessThanOrEqual(0.095);
+        expect(relativeLuminance(stopRgb)).toBeLessThanOrEqual(0.1);
         expect(contrastRatio(stopRgb, white)).toBeGreaterThanOrEqual(7.0);
         expect(contrastRatio(stopRgb, darkText)).toBeGreaterThanOrEqual(6.4);
-        expect(stopOklch.c).toBeLessThanOrEqual(0.092);
+        expect(stopOklch.c).toBeLessThanOrEqual(0.125);
         if (sample.chromatic && startOklch.c >= 0.02 && stopOklch.c >= 0.02) {
           expect(hueDistance(startOklch.h, stopOklch.h)).toBeLessThanOrEqual(55);
         }
       }
 
       if (sample.chromatic) {
-        expect(startOklch.c).toBeGreaterThanOrEqual(0.03);
+        expect(startOklch.c).toBeGreaterThanOrEqual(0.04);
       }
+      expect(relativeLuminance(hexToRgb(backdrop.start)!)).toBeGreaterThan(relativeLuminance(hexToRgb(backdrop.end)!));
     }
   });
 
@@ -142,16 +144,92 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
         const stopRgb = hexToRgb(stopHex)!;
         const stopOklch = rgbToOklch(stopRgb);
         expect(relativeLuminance(stopRgb)).toBeGreaterThanOrEqual(0.56);
-        expect(relativeLuminance(stopRgb)).toBeLessThanOrEqual(0.9);
+        expect(relativeLuminance(stopRgb)).toBeLessThanOrEqual(0.97);
         expect(contrastRatio(stopRgb, lightText)).toBeGreaterThanOrEqual(10.0);
         expect(contrastRatio(stopRgb, lightHighlightLyric)).toBeGreaterThanOrEqual(5.8);
-        expect(stopOklch.c).toBeLessThanOrEqual(0.065);
+        expect(stopOklch.c).toBeLessThanOrEqual(0.105);
       }
 
       if (sample.chromatic) {
-        expect(startOklch.c).toBeGreaterThanOrEqual(0.025);
+        expect(startOklch.c).toBeGreaterThanOrEqual(0.035);
       }
+      expect(relativeLuminance(hexToRgb(backdrop.end)!)).toBeGreaterThan(relativeLuminance(hexToRgb(backdrop.start)!));
     }
+  });
+
+  it("uses 70/30 additive area-dominant scoring so pastel and dark-muted covers resist small vivid accents while keeping monochrome clean", () => {
+    const pastelMintWithSmallOrangeHair = buildColorRegions(20, 20, [
+      { ratio: 0.26, color: { r: 168, g: 230, b: 220 } },
+      { ratio: 0.24, color: { r: 158, g: 223, b: 213 } },
+      { ratio: 0.2, color: { r: 178, g: 235, b: 225 } },
+      { ratio: 0.12, color: { r: 232, g: 223, b: 211 } },
+      { ratio: 0.1, color: { r: 43, g: 58, b: 66 } },
+      { ratio: 0.05, color: { r: 166, g: 75, b: 42 } },
+      { ratio: 0.03, color: { r: 229, g: 178, b: 147 } },
+    ]);
+    const mintPalette = extractArtworkPaletteFromPixels(pastelMintWithSmallOrangeHair, 20, 20)!;
+    const mintDark = resolvePlaybackBackdropTheme(mintPalette, "dark");
+    expect(mintPalette.primary.g).toBeGreaterThan(mintPalette.primary.r);
+    expect(mintPalette.secondary.g).toBeGreaterThan(mintPalette.secondary.r);
+    for (const stopHex of [mintDark.start, mintDark.center, mintDark.highlight, mintDark.end]) {
+      const rgb = hexToRgb(stopHex)!;
+      expect(rgb.g).toBeGreaterThan(rgb.r);
+    }
+    const mintDarkTint = hexToRgb(resolvePlaybackSurfaceTint(mintPalette, "dark")!)!;
+    expect(mintDarkTint.g).toBeGreaterThan(mintDarkTint.r);
+
+    const darkMutedNavyWithSmallRedLogo = buildColorRegions(20, 20, [
+      { ratio: 0.5, color: { r: 27, g: 36, b: 52 } },
+      { ratio: 0.38, color: { r: 20, g: 21, b: 24 } },
+      { ratio: 0.12, color: { r: 230, g: 46, b: 61 } },
+    ]);
+    const navyPalette = extractArtworkPaletteFromPixels(darkMutedNavyWithSmallRedLogo, 20, 20)!;
+    expect(navyPalette.primary.b).toBeGreaterThan(navyPalette.primary.r);
+
+    const whiteBorderLavenderWithNeonSticker = buildColorRegions(20, 20, [
+      { ratio: 0.73, color: { r: 248, g: 248, b: 248 } },
+      { ratio: 0.18, color: { r: 184, g: 156, b: 200 } },
+      { ratio: 0.09, color: { r: 57, g: 230, b: 57 } },
+    ]);
+    const lavenderPalette = extractArtworkPaletteFromPixels(whiteBorderLavenderWithNeonSticker, 20, 20)!;
+    expect(lavenderPalette.primary.b).toBeGreaterThan(lavenderPalette.primary.g);
+
+    const monochromePortraitWithSmallRose = buildColorRegions(20, 20, [
+      { ratio: 0.5, color: { r: 18, g: 18, b: 20 } },
+      { ratio: 0.42, color: { r: 236, g: 236, b: 238 } },
+      { ratio: 0.05, color: { r: 217, g: 38, b: 56 } },
+      { ratio: 0.03, color: { r: 216, g: 164, b: 136 } },
+    ]);
+    const monoPalette = extractArtworkPaletteFromPixels(monochromePortraitWithSmallRose, 20, 20)!;
+    expect(resolvePlaybackSurfaceTint(monoPalette, "dark")).toBeNull();
+    expect(resolvePlaybackSurfaceTint(monoPalette, "light")).toBeNull();
+
+    const muddyWallWithComparableAzureSubject = buildColorRegions(20, 20, [
+      { ratio: 0.37, color: { r: 30, g: 31, b: 34 } },
+      { ratio: 0.35, color: { r: 143, g: 134, b: 125 } },
+      { ratio: 0.28, color: { r: 29, g: 116, b: 230 } },
+    ]);
+    const azurePalette = extractArtworkPaletteFromPixels(muddyWallWithComparableAzureSubject, 20, 20)!;
+    expect(azurePalette.primary.b).toBeGreaterThan(azurePalette.primary.r + 100);
+  });
+
+  it("resolves restrained uniform surface tints with strong contrast in both themes", () => {
+    const white = hexToRgb("#ffffff")!;
+    const lightText = hexToRgb("#0f172a")!;
+    const bluePalette: ArtworkPalette = {
+      primary: { r: 30, g: 107, b: 214 },
+      secondary: { r: 42, g: 157, b: 143 },
+      highlight: { r: 114, g: 200, b: 232 },
+    };
+
+    const darkTint = hexToRgb(resolvePlaybackSurfaceTint(bluePalette, "dark")!)!;
+    const lightTint = hexToRgb(resolvePlaybackSurfaceTint(bluePalette, "light")!)!;
+
+    expect(darkTint.b).toBeGreaterThan(darkTint.r);
+    expect(contrastRatio(darkTint, white)).toBeGreaterThanOrEqual(12.0);
+    expect(lightTint.b).toBeGreaterThan(lightTint.r);
+    expect(contrastRatio(lightTint, lightText)).toBeGreaterThanOrEqual(14.0);
+    expect(resolvePlaybackSurfaceTint(null, "dark")).toBeNull();
   });
 });
 

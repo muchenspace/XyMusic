@@ -25,6 +25,7 @@ const maximized = computed(() => windowControls.maximized);
 
 function focusSearch(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    if (searchInput.value?.closest("[inert]")) return;
     event.preventDefault();
     searchInput.value?.focus();
     searchInput.value?.select();

@@ -373,6 +373,7 @@
 .profile-logout:hover { color: var(--danger); background: var(--danger-soft); }
 
 .player-bar {
+  --player-surface-tint: var(--bg);
   position: relative;
   z-index: 210;
   grid-column: 1 / -1;
@@ -384,8 +385,9 @@
   gap: 24px;
   padding: 8px 24px;
   border-top: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--player-surface-tint);
   box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.03);
+  transition: --player-surface-tint 420ms var(--ease-emphasized), background-color 420ms var(--ease-emphasized);
 }
 
 .now-playing {
@@ -473,16 +475,18 @@
 .player-extras button.liked, .mini-transport button.liked { color: var(--danger); }
 
 .mini-player {
+  --player-surface-tint: var(--bg);
   display: grid;
   width: 100%;
   height: 100%;
   grid-template-rows: 32px minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--line-strong);
-  background: var(--bg);
+  background: var(--player-surface-tint);
+  transition: --player-surface-tint 420ms var(--ease-emphasized), background-color 420ms var(--ease-emphasized);
 }
 
-.mini-titlebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; border-bottom: 1px solid var(--line); color: var(--text-muted); background: var(--bg); font-size: 11px; font-weight: 600; }
+.mini-titlebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; border-bottom: 1px solid var(--line); color: var(--text-muted); background: transparent; font-size: 11px; font-weight: 600; }
 .mini-titlebar > span { display: flex; align-items: center; padding-left: 12px; user-select: none; }
 .mini-window-controls { display: flex; }
 .mini-window-controls button { display: grid; width: 36px; place-items: center; padding: 0; border: 0; color: var(--text-muted); background: transparent; cursor: default; }

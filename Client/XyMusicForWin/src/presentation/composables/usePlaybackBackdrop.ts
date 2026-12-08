@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, ref, watch, type ComputedRef } from "vue";
 import {
   resolvePlaybackBackdropTheme,
+  resolvePlaybackSurfaceTint,
   type ArtworkPalette,
   type PlaybackBackdropColors,
   type PlaybackThemeScheme,
@@ -21,7 +22,21 @@ export interface PlaybackBackdropState {
   readonly style: ComputedRef<Record<string, string>>;
 }
 
-export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackBackdropState {
+export interface PlaybackSurfaceTintState {
+  readonly palette: ComputedRef<ArtworkPalette | null>;
+  readonly tint: ComputedRef<string | null>;
+  readonly hasTint: ComputedRef<boolean>;
+  readonly style: ComputedRef<Record<string, string>>;
+}
+
+interface ArtworkPaletteLoadOptions {
+  readonly active: () => boolean;
+  readonly coverUrl: () => string | null | undefined;
+  readonly coverCacheKey?: () => string | null | undefined;
+  readonly cancelOnInactive: boolean;
+}
+
+function useArtworkPaletteState(options: ArtworkPaletteLoadOptions): ComputedRef<ArtworkPalette | null> {
   const services = useApplicationServices();
   const artworkPalette = services.artworkPalette;
   const currentPalette = ref<ArtworkPalette | null>(null);
@@ -36,14 +51,14 @@ export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackB
     ([active, coverUrl, coverCacheKey]) => {
       if (!active) {
         generation += 1;
-        artworkPalette?.cancel();
+        if (options.cancelOnInactive) artworkPalette?.cancel();
         return;
       }
 
       const normalizedUrl = typeof coverUrl === "string" ? coverUrl.trim() : "";
       if (!normalizedUrl || !artworkPalette) {
         generation += 1;
-        artworkPalette?.cancel();
+        if (options.cancelOnInactive) artworkPalette?.cancel();
         currentPalette.value = null;
         return;
       }
@@ -51,7 +66,7 @@ export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackB
       const cached = artworkPalette.peek(normalizedUrl, coverCacheKey);
       if (cached) {
         generation += 1;
-        artworkPalette.cancel();
+        if (options.cancelOnInactive) artworkPalette.cancel();
         currentPalette.value = cached;
         return;
       }
@@ -67,11 +82,22 @@ export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackB
 
   onBeforeUnmount(() => {
     generation += 1;
-    artworkPalette?.cancel();
+    if (options.cancelOnInactive) artworkPalette?.cancel();
+  });
+
+  return computed(() => currentPalette.value);
+}
+
+export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackBackdropState {
+  const palette = useArtworkPaletteState({
+    active: options.active,
+    coverUrl: options.coverUrl,
+    coverCacheKey: options.coverCacheKey,
+    cancelOnInactive: true,
   });
 
   const colors = computed<PlaybackBackdropColors | null>(() => (
-    currentPalette.value ? resolvePlaybackBackdropTheme(currentPalette.value, options.theme()) : null
+    palette.value ? resolvePlaybackBackdropTheme(palette.value, options.theme()) : null
   ));
 
   const style = computed<Record<string, string>>((): Record<string, string> => {
@@ -89,9 +115,31 @@ export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackB
   });
 
   return {
-    palette: computed(() => currentPalette.value),
+    palette,
     colors,
     hasAlbumBackdrop: computed(() => colors.value !== null),
+    style,
+  };
+}
+
+export function usePlaybackSurfaceTint(options: PlaybackBackdropOptions): PlaybackSurfaceTintState {
+  const palette = useArtworkPaletteState({
+    active: options.active,
+    coverUrl: options.coverUrl,
+    coverCacheKey: options.coverCacheKey,
+    cancelOnInactive: false,
+  });
+
+  const tint = computed<string | null>(() => resolvePlaybackSurfaceTint(palette.value, options.theme()));
+
+  const style = computed<Record<string, string>>((): Record<string, string> => (
+    tint.value ? { "--player-surface-tint": tint.value } : {}
+  ));
+
+  return {
+    palette,
+    tint,
+    hasTint: computed(() => tint.value !== null),
     style,
   };
 }

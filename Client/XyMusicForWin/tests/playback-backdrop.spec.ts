@@ -13,10 +13,13 @@ import {
   hexToRgb,
   relativeLuminance,
   resolvePlaybackBackdropTheme,
+  resolvePlaybackSurfaceTint,
   type ArtworkPalette,
 } from "../src/domain/artworkPalette";
 import type { Track } from "../src/domain/music";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
+import MiniPlayer from "../src/presentation/components/MiniPlayer.vue";
+import PlayerBar from "../src/presentation/components/PlayerBar.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
@@ -146,6 +149,95 @@ describe("playback page album backdrop integration", () => {
       expect(wrapper.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
     } finally {
       wrapper.unmount();
+    }
+  });
+
+  it("tints PlayerBar and MiniPlayer uniformly from shared palette cache and stays neutral on monochrome covers", async () => {
+    const monoPalette: ArtworkPalette = {
+      primary: { r: 22, g: 22, b: 24 },
+      secondary: { r: 22, g: 22, b: 24 },
+      highlight: { r: 22, g: 22, b: 24 },
+    };
+    const extract = vi.fn(async (url: string) => (url.includes("mono") ? monoPalette : CRIMSON_PALETTE));
+    const chromaticTrack = createTrack("track-1", "https://music.test/crimson.jpg", "asset-crimson:v1");
+    const monoTrack = createTrack("track-2", "https://music.test/mono.jpg", "asset-mono:v1");
+    const playbackSession = new FakePlaybackSession({
+      state: {
+        currentTrack: chromaticTrack,
+        queue: [chromaticTrack, monoTrack],
+        currentIndex: 0,
+        duration: 240,
+      },
+    });
+    const pinia = createPinia();
+    const artworkPalette = new ArtworkPaletteService({ extract });
+    const services = {
+      playbackSession,
+      artworkPalette,
+      desktopLyricsController: {
+        state: () => ({
+          visible: false,
+          actuallyVisible: false,
+          locked: false,
+          hiddenForFullscreen: false,
+          fullscreenBehavior: "show" as const,
+          fontScale: 1,
+          textColor: "#ffffff",
+          highlightColor: "#ffffff",
+        }),
+        subscribe: () => () => undefined,
+        dispose: () => undefined,
+        toggleVisible: () => undefined,
+      },
+      desktopWindowController: {
+        state: () => ({ maximized: false, fullscreen: false, miniMode: false }),
+        subscribe: () => () => undefined,
+        setMiniMode: vi.fn(async () => undefined),
+        minimize: vi.fn(async () => undefined),
+        close: vi.fn(async () => undefined),
+      },
+    } as unknown as ApplicationServices;
+
+    const barWrapper = mount(PlayerBar, {
+      props: { theme: "dark" },
+      global: {
+        plugins: [pinia],
+        provide: { [applicationServicesKey as symbol]: services },
+        stubs: { ArtworkImage: { template: "<div />" } },
+      },
+    });
+    const miniWrapper = mount(MiniPlayer, {
+      props: { theme: "light" },
+      global: {
+        plugins: [pinia],
+        provide: { [applicationServicesKey as symbol]: services },
+        stubs: { ArtworkImage: { template: "<div />" } },
+      },
+    });
+
+    try {
+      await flushPromises();
+      await nextTick();
+
+      expect(extract).toHaveBeenCalledTimes(1);
+      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-tint");
+      expect(barWrapper.get(".player-bar").attributes("style")).toContain(
+        `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "dark")}`,
+      );
+      expect(miniWrapper.get(".mini-player").classes()).toContain("has-album-tint");
+      expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
+        `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
+      );
+
+      playbackSession.update({ currentTrack: monoTrack, currentIndex: 1 });
+      await flushPromises();
+      await nextTick();
+
+      expect(barWrapper.get(".player-bar").classes()).not.toContain("has-album-tint");
+      expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
+    } finally {
+      barWrapper.unmount();
+      miniWrapper.unmount();
     }
   });
 });

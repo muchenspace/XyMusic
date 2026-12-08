@@ -191,10 +191,10 @@ function playCurrentCollection(): void {
 </script>
 
 <template>
-  <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" @favorite="toggleFavorite" />
+  <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />
   <div v-else class="window-shell">
     <TopBar
-      v-if="!player.lyricsOpen"
+      :inert="player.lyricsOpen || undefined"
       :model-value="session.session ? home.search : ''"
       :searching="Boolean(session.session) && home.searching"
       :search-enabled="Boolean(session.session)"
@@ -375,7 +375,7 @@ function playCurrentCollection(): void {
             @load-more="library.loadMore"
           />
         </div>
-        <template #player><PlayerBar v-if="!player.lyricsOpen" @favorite="toggleFavorite" /></template>
+        <template #player><PlayerBar :theme="theme.theme" :inert="player.lyricsOpen || undefined" @favorite="toggleFavorite" /></template>
         <template #overlays>
           <QueuePanel />
           <LyricsView :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />

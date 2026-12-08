@@ -70,7 +70,7 @@
   --lyrics-backdrop-controls: var(--bg);
   --lyrics-backdrop-glow: transparent;
   position: fixed;
-  z-index: 180;
+  z-index: 215;
   top: 0;
   right: 0;
   bottom: 0;
@@ -81,11 +81,19 @@
   outline: 0;
   background-color: var(--lyrics-backdrop-base);
   background-image:
-    radial-gradient(62% 68% at 26% 44%, var(--lyrics-backdrop-glow) 0%, transparent 74%),
+    radial-gradient(54% 66% at 18% 22%, var(--lyrics-backdrop-glow) 0%, transparent 72%),
+    radial-gradient(52% 62% at 86% 34%, color-mix(in srgb, var(--lyrics-backdrop-highlight) 78%, transparent) 0%, transparent 70%),
     linear-gradient(
-      145deg,
+      180deg,
+      transparent 56%,
+      color-mix(in srgb, var(--lyrics-backdrop-end) 76%, transparent) 84%,
+      var(--lyrics-backdrop-end) 100%
+    ),
+    linear-gradient(
+      155deg,
       var(--lyrics-backdrop-start) 0%,
-      var(--lyrics-backdrop-center) 52%,
+      var(--lyrics-backdrop-center) 46%,
+      var(--lyrics-backdrop-end) 88%,
       var(--lyrics-backdrop-end) 100%
     );
   transition:
@@ -319,7 +327,7 @@
 .lyrics-player-extras { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--text-secondary); }
 .lyrics-player-extras button { width: 30px; height: 30px; border-radius: var(--radius-sm); }
 .lyrics-player-extras input { max-width: var(--lyrics-volume-max); }
-.lyrics-view-enter-active, .lyrics-view-leave-active { transition: opacity var(--motion-fast) var(--ease-standard); }
+.lyrics-view-enter-active, .lyrics-view-leave-active { transition: opacity var(--motion-fast) var(--ease-standard); will-change: opacity; }
 .lyrics-view-enter-from, .lyrics-view-leave-to { opacity: 0; }
 
 .toast-host { position: fixed; z-index: 420; top: calc(var(--titlebar-height) + 12px); right: 16px; display: grid; width: min(344px, calc(100vw - 32px)); gap: 7px; pointer-events: none; }
