@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, type Ref,
 import { Languages, Minus, Plus, RotateCcw } from "@lucide/vue";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
 import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
-import type { LyricLine, Track } from "../../domain/music";
+import type { LyricLine, Lyrics, Track } from "../../domain/music";
 import {
   resolveLyricPlaybackPosition,
   resolveLyricPlaybackRenderPlan,
@@ -92,6 +92,7 @@ const lineEmphasisStates: Ref<number>[] = [];
 const lyricsMenuElement = ref<HTMLElement | null>(null);
 const lyricsMenu = ref({ open: false, x: 0, y: 0 });
 const activeIndex = ref(-1);
+const lineTimelineRevision = ref(0);
 const draggingLyrics = ref(false);
 let previouslyFocused: HTMLElement | null = null;
 let lyricsMenuReturnFocus: HTMLElement | null = null;
@@ -188,18 +189,35 @@ function toggleMaximizeWindow(): void {
   void windowControls.toggleMaximize().catch(() => undefined);
 }
 
+function syncLineTimeline(lyrics: Lyrics | null): void {
+  const previous = activeLyrics;
+  if (lyrics === previous) return;
+  activeLyrics = lyrics;
+
+  // A cache refresh can replace every line without changing where playback is.
+  // Keep the current scroll anchor, transition and per-line refs in that case.
+  if (
+    previous && lyrics
+    && previous.trackId === lyrics.trackId
+    && previous.synchronized === lyrics.synchronized
+    && previous.timing === lyrics.timing
+    && previous.lines.length === lyrics.lines.length
+    && previous.lines.every((line, index) => line.time === lyrics.lines[index]?.time)
+  ) return;
+
+  resetLineTransitionState();
+  lineElements.value = [];
+  lineActiveStates.length = 0;
+  lineOutgoingStates.length = 0;
+  lineEmphasisStates.length = 0;
+  activeLineIndex = -1;
+  // A different timeline needs a new baseline even if the active index is unchanged.
+  lineTimelineRevision.value += 1;
+}
+
 function updateActivePosition(): void {
   const lyrics = lyricsStore.lyrics;
-  if (lyrics !== activeLyrics) {
-    resetLineTransitionState();
-    lineElements.value = [];
-    lineActiveStates.length = 0;
-    lineOutgoingStates.length = 0;
-    lineEmphasisStates.length = 0;
-    observedLineIndex = -1;
-    activeLineIndex = -1;
-    activeLyrics = lyrics;
-  }
+  syncLineTimeline(lyrics);
   const playbackTime = displayedPlaybackTime.value + lyricsStore.offset;
   const nextObservedLineIndex = resolveLyricPlaybackPosition(lyrics, playbackTime).lineIndex;
   observedLineIndex = nextObservedLineIndex;
@@ -783,9 +801,9 @@ function clearPendingLyricSeek(): void {
   pendingLyricSeekTimer = 0;
 }
 
-watch([activeIndex, () => player.lyricsOpen], ([index, open]) => {
+watch([activeIndex, () => player.lyricsOpen, lineTimelineRevision], ([index, open]) => {
   if (open) void scrollToActiveLine(index);
-});
+}, { immediate: true });
 
 watch(() => player.lyricsOpen, async (open) => {
   if (open) {
@@ -1143,7 +1161,7 @@ function monotonicNow(): number {
             <button
               v-for="(line, index) in lyricsStore.lyrics.lines"
               :key="`${lyricsStore.lyrics.trackId}-${line.time ?? 'plain'}-${index}`"
-              v-memo="[line, lyricsStore.showTranslation, lyricsStore.lyrics.timing, lyricsStore.offset]"
+              v-memo="[line, lineTimelineRevision, lyricsStore.showTranslation, lyricsStore.lyrics.timing, lyricsStore.offset]"
               :ref="(element) => setLineElement(index, element)"
               type="button"
               class="lyric-line"

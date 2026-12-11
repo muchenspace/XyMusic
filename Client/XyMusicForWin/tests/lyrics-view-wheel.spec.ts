@@ -226,6 +226,70 @@ describe("playback lyrics wheel controls", () => {
     }
   });
 
+  it("animates the first advance after reopening and refreshing cached lyrics", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const mounted = await mountLyricsView({ timing: "LINE" });
+    try {
+      mounted.player.lyricsOpen = false;
+      await nextTick();
+      mounted.player.lyricsOpen = true;
+      await nextTick();
+      await nextTick();
+      const scroll = installScrollMetrics(mounted.wrapper);
+      const cached = mounted.lyrics.lyrics!;
+      const refresh = () => {
+        mounted.lyrics.lyrics = { ...cached, lines: cached.lines.map((line) => ({ ...line })) };
+      };
+      refresh();
+      await nextTick();
+      await nextTick();
+      expect(frames).toHaveLength(0);
+
+      mounted.playbackSession.update({ currentTime: 1.1 });
+      await nextTick();
+      await nextTick();
+      expect(scroll.scrollTop).toBe(0);
+      expect(frames).toHaveLength(1);
+      frames.shift()!(16);
+      const firstTop = scroll.scrollTop;
+      expect(firstTop).toBeGreaterThan(0);
+      expect(firstTop).toBeLessThan(70);
+
+      // A response arriving mid-transition must not cancel or finish the animation.
+      refresh();
+      await nextTick();
+      await nextTick();
+      expect(scroll.scrollTop).toBe(firstTop);
+      frames.shift()!(32);
+      expect(scroll.scrollTop).toBeGreaterThan(firstTop);
+      expect(scroll.scrollTop).toBeLessThan(70);
+      frames.shift()!(600);
+      expect(scroll.scrollTop).toBeCloseTo(70, 1);
+    } finally {
+      mounted.wrapper.unmount();
+    }
+  });
+
+  it("reanchors a changed timeline even when the same line index is active", async () => {
+    const mounted = await mountLyricsView({ timing: "LINE", currentTime: 1.5 });
+    try {
+      const scroll = installScrollMetrics(mounted.wrapper);
+      const cached = mounted.lyrics.lyrics!;
+      mounted.lyrics.lyrics = {
+        ...cached,
+        lines: [{ ...cached.lines[0]!, time: 0.25 }, cached.lines[1]!],
+      };
+      await nextTick();
+      await nextTick();
+      expect(scroll.scrollTop).toBeCloseTo(70, 1);
+      expect(mounted.wrapper.findAll(".lyric-line")[1]!.classes()).toContain("active");
+    } finally {
+      mounted.wrapper.unmount();
+    }
+  });
+
   it("restores auto-follow without using browser smooth scrolling when lyrics reload", async () => {
     const mounted = await mountLyricsView({ timing: "LINE" });
     try {

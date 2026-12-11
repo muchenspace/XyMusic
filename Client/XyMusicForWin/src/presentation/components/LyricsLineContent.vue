@@ -60,7 +60,7 @@ const wordProgresses = computed(() => {
       :words="line.words ?? []"
       :progresses="wordProgresses"
       container-class="lyric-line-words"
-      highlight-color="color-mix(in srgb, var(--playback-lyric-highlight) calc(var(--lyric-line-emphasis, 0) * 100%), var(--playback-lyric-text))"
+      highlight-color="color-mix(in srgb, var(--playback-lyric-highlight) calc(var(--lyric-line-emphasis, 0) * 100%), transparent)"
     >
       <span
         v-for="(word, wordIndex) in line.words"
