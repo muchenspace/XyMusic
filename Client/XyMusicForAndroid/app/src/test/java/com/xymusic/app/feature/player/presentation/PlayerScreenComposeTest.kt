@@ -9,9 +9,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -218,6 +220,66 @@ class PlayerScreenComposeTest {
         assertThat(nextCount).isEqualTo(1)
         assertThat(playbackModeCount).isEqualTo(2)
         assertThat(backCount).isEqualTo(1)
+    }
+
+    @Test
+    fun playbackSpeedShowsCurrentSelectionAndAppliesNewSpeedImmediately() {
+        val changes = mutableListOf<Float>()
+        composeRule.setPlayerScreen(
+            uiState = PlayerUiState(player = playerState().copy(playbackSpeed = 1.25f)),
+            onPlaybackSpeedChange = { changes.add(it) },
+        )
+
+        val title = resourceString(R.string.player_playback_speed)
+        composeRule.openPlayerOption("$title - 1.25x")
+        composeRule.onNodeWithText(title).assertIsDisplayed()
+        composeRule.onNodeWithText("1.25x").assertIsSelected()
+        composeRule.onNodeWithText("1.0x").assertIsNotSelected().performClick()
+
+        assertThat(changes).containsExactly(1f)
+        composeRule.onNodeWithText(title).assertDoesNotExist()
+    }
+
+    @Test
+    fun sleepTimerShowsPresetsAndAppliesSelectedMinutesImmediately() {
+        val changes = mutableListOf<Int?>()
+        composeRule.setPlayerScreen(
+            uiState = PlayerUiState(player = playerState()),
+            onSleepTimerChange = { changes.add(it) },
+        )
+
+        val title = resourceString(R.string.player_sleep_timer)
+        composeRule.openPlayerOption(title)
+        composeRule.onNodeWithText(resourceString(R.string.player_sleep_timer_off)).assertDoesNotExist()
+        listOf(15, 30, 60).forEach { minutes ->
+            composeRule.onNodeWithText(resourceString(R.string.player_sleep_timer_minutes, minutes)).assertIsDisplayed()
+        }
+        composeRule.onNodeWithText(resourceString(R.string.player_sleep_timer_minutes, 30)).performClick()
+
+        assertThat(changes).containsExactly(30)
+        composeRule.onNodeWithText(title).assertDoesNotExist()
+    }
+
+    @Test
+    fun activeSleepTimerShowsRemainingMinutesAndOnlyTurnsOffOnExplicitRequest() {
+        val changes = mutableListOf<Int?>()
+        composeRule.setPlayerScreen(
+            uiState = PlayerUiState(player = playerState(), sleepTimerRemainingMs = 690_000L),
+            onSleepTimerChange = { changes.add(it) },
+        )
+
+        val remaining = resourceString(R.string.player_sleep_timer_remaining, 12)
+        val menuLabel = resourceString(R.string.player_sleep_timer_active, remaining)
+        composeRule.openPlayerOption(menuLabel)
+        composeRule.onNodeWithText(remaining).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(resourceString(R.string.common_close)).performClick()
+        composeRule.onNodeWithText(remaining).assertDoesNotExist()
+        assertThat(changes).isEmpty()
+
+        composeRule.openPlayerOption(menuLabel)
+        composeRule.onNodeWithText(resourceString(R.string.player_sleep_timer_off)).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(remaining).assertDoesNotExist()
+        assertThat(changes).isEqualTo(listOf<Int?>(null))
     }
 
     @Test
@@ -626,6 +688,14 @@ class PlayerScreenComposeTest {
         }
     }
 
+    private fun ComposeContentTestRule.openPlayerOption(label: String) {
+        onNode(
+            hasContentDescription(resourceString(R.string.common_more_actions)) and
+                hasAnyAncestor(hasTestTag(PlayerTestTags.TopBar)),
+        ).performClick()
+        onNodeWithText(label).performClick()
+    }
+
     private fun ComposeContentTestRule.swipePlayerToLyrics() {
         onNodeWithTag(PlayerTestTags.ContentPager).performTouchInput { swipeLeft() }
         waitForIdle()
@@ -648,6 +718,8 @@ class PlayerScreenComposeTest {
         onCyclePlaybackMode: () -> Unit = {},
         onSelectQueueItem: (String) -> Unit = {},
         onClearQueue: () -> Unit = {},
+        onPlaybackSpeedChange: (Float) -> Unit = {},
+        onSleepTimerChange: (Int?) -> Unit = {},
         onToggleFavorite: () -> Unit = {},
         onAddToPlaylist: () -> Unit = {},
     ) {
@@ -665,8 +737,8 @@ class PlayerScreenComposeTest {
                     onRemoveQueueItem = {},
                     onMoveQueueItem = { _, _ -> },
                     onClearQueue = onClearQueue,
-                    onPlaybackSpeedChange = {},
-                    onSleepTimerChange = {},
+                    onPlaybackSpeedChange = onPlaybackSpeedChange,
+                    onSleepTimerChange = onSleepTimerChange,
                     onToggleFavorite = onToggleFavorite,
                     onAddToPlaylist = onAddToPlaylist,
                 )
@@ -689,7 +761,8 @@ class PlayerScreenComposeTest {
         repeatMode = repeatMode,
     )
 
-    private fun resourceString(resourceId: Int): String = RuntimeEnvironment.getApplication().getString(resourceId)
+    private fun resourceString(resourceId: Int, vararg args: Any): String =
+        RuntimeEnvironment.getApplication().getString(resourceId, *args)
 
     private fun queueItem(
         queueItemId: String = "queue-1",

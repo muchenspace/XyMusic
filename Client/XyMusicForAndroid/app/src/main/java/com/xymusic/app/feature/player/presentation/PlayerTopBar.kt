@@ -314,10 +314,7 @@ private fun PlayerOptionsMenu(
         stringResource(R.string.player_playback_speed) + " - " + formatPlaybackSpeed(playbackSpeed)
     val sleepTimerLabel =
         sleepTimerRemainingMs?.let { remaining ->
-            stringResource(
-                R.string.player_sleep_timer_remaining,
-                ((remaining + 59_999L) / 60_000L).coerceAtLeast(1L),
-            )
+            stringResource(R.string.player_sleep_timer_active, sleepTimerRemainingLabel(remaining))
         } ?: stringResource(R.string.player_sleep_timer)
 
     DropdownMenu(

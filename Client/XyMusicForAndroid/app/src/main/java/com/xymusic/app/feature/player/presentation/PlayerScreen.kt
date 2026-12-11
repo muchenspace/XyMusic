@@ -120,44 +120,41 @@ fun PlayerScreen(
         // fight the root effect on dispose (it re-shows the bar while the root
         // hides it again), so the player relies on the app-wide behavior.
         LandscapeKeepScreenOnEffect(enabled = isLandscape)
+        val ambientPalette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
+        val drawBackdrop = rememberPlayerBackdrop(
+            ambientPalette = ambientPalette ?: PlayerFallbackAmbientPalette,
+            backdropPath = uiState.backdropPath,
+            isPlaying = uiState.player.shouldPauseOnToggle,
+        )
         if (!isLandscape && showSpeedDialog) {
             PlayerChoiceDialog(
                 title = stringResource(R.string.player_playback_speed),
-                options = PLAYBACK_SPEED_OPTIONS.map(::formatPlaybackSpeed),
-                selectedIndex = PLAYBACK_SPEED_OPTIONS.indexOf(uiState.player.playbackSpeed),
-                onSelect = { index ->
-                    onPlaybackSpeedChange(PLAYBACK_SPEED_OPTIONS[index])
-                    showSpeedDialog = false
-                },
+                drawBackdrop = drawBackdrop,
+                options = PLAYBACK_SPEED_OPTIONS,
+                label = { formatPlaybackSpeed(it) },
+                selected = uiState.player.playbackSpeed,
+                onSelect = onPlaybackSpeedChange,
                 onDismiss = { showSpeedDialog = false },
             )
         }
         if (!isLandscape && showSleepTimerDialog) {
-            val options =
-                listOf(
-                    stringResource(R.string.player_sleep_timer_minutes, 15),
-                    stringResource(R.string.player_sleep_timer_minutes, 30),
-                    stringResource(R.string.player_sleep_timer_minutes, 60),
-                ).toMutableList()
-            if (uiState.sleepTimerRemainingMs != null) {
-                options += stringResource(R.string.player_sleep_timer_off)
-            }
             PlayerChoiceDialog(
                 title = stringResource(R.string.player_sleep_timer),
-                options = options,
-                selectedIndex = -1,
-                onSelect = { index ->
-                    if (index in SLEEP_TIMER_MINUTE_OPTIONS.indices) {
-                        onSleepTimerChange(SLEEP_TIMER_MINUTE_OPTIONS[index])
-                    } else {
-                        onSleepTimerChange(null)
-                    }
-                    showSleepTimerDialog = false
-                },
+                drawBackdrop = drawBackdrop,
+                options = SLEEP_TIMER_MINUTE_OPTIONS,
+                label = { stringResource(R.string.player_sleep_timer_minutes, it) },
+                onSelect = onSleepTimerChange,
                 onDismiss = { showSleepTimerDialog = false },
+                footer = {
+                    uiState.sleepTimerRemainingMs?.let { remaining ->
+                        PlayerSleepTimerStatus(remaining = sleepTimerRemainingLabel(remaining)) {
+                            onSleepTimerChange(null)
+                            showSleepTimerDialog = false
+                        }
+                    }
+                },
             )
         }
-        val ambientPalette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
         val artworkShadowTint by animateColorAsState(
             targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, ambientPalette),
             animationSpec = PlayerAmbientColorAnimationSpec,
@@ -177,11 +174,6 @@ fun PlayerScreen(
                     },
                 ),
         ) {
-            val drawBackdrop = rememberPlayerBackdrop(
-                ambientPalette = ambientPalette ?: PlayerFallbackAmbientPalette,
-                backdropPath = uiState.backdropPath,
-                isPlaying = uiState.player.shouldPauseOnToggle,
-            )
             Box(modifier = Modifier.fillMaxSize().drawBehind(drawBackdrop))
             if (isLandscape) {
                 if (current == null) {
