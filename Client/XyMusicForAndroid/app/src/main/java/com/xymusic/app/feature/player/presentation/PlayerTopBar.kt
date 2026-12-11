@@ -39,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,6 +58,7 @@ import com.xymusic.app.ui.theme.xyColors
 @Composable
 internal fun PlayerTopBar(
     item: PlayerQueueItem?,
+    drawBackdrop: DrawScope.() -> Unit,
     showTrackInfo: Boolean = true,
     isFavorite: Boolean,
     onDismiss: () -> Unit,
@@ -83,6 +86,7 @@ internal fun PlayerTopBar(
         PlayerTopBarTrackInfo(item = item, visible = showTrackInfo, artworkSize = layoutSpec.topBarArtworkSize)
         PlayerTopBarActions(
             isFavorite = isFavorite,
+            drawBackdrop = drawBackdrop,
             onToggleFavorite = onToggleFavorite,
             onAddToPlaylist = onAddToPlaylist,
             playbackSpeed = playbackSpeed,
@@ -174,6 +178,7 @@ private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: Boolean, artw
 @Composable
 private fun PlayerTopBarActions(
     isFavorite: Boolean,
+    drawBackdrop: DrawScope.() -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     playbackSpeed: Float,
@@ -194,6 +199,7 @@ private fun PlayerTopBarActions(
             PlayerOverflowButton(onClick = { menuExpanded = true })
             PlayerOptionsMenu(
                 expanded = menuExpanded,
+                drawBackdrop = drawBackdrop,
                 isFavorite = isFavorite,
                 playbackSpeed = playbackSpeed,
                 sleepTimerRemainingMs = sleepTimerRemainingMs,
@@ -290,6 +296,7 @@ private fun PlayerOverflowButton(onClick: () -> Unit) {
 @Composable
 private fun PlayerOptionsMenu(
     expanded: Boolean,
+    drawBackdrop: DrawScope.() -> Unit,
     isFavorite: Boolean,
     playbackSpeed: Float,
     sleepTimerRemainingMs: Long?,
@@ -319,9 +326,10 @@ private fun PlayerOptionsMenu(
         modifier =
         Modifier
             .clip(PlayerOptionsMenuShape)
+            .drawBehind(drawBackdrop)
             .border(0.5.dp, MaterialTheme.xyColors.floatingBorder, PlayerOptionsMenuShape),
         shape = PlayerOptionsMenuShape,
-        containerColor = MaterialTheme.xyColors.floatingSurface,
+        containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
     ) {

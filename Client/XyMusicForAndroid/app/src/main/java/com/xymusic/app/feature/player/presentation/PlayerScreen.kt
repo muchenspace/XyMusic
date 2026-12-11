@@ -11,7 +11,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -27,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -176,12 +177,12 @@ fun PlayerScreen(
                     },
                 ),
         ) {
-            PlayerAmbientBackdrop(
+            val drawBackdrop = rememberPlayerBackdrop(
                 ambientPalette = ambientPalette ?: PlayerFallbackAmbientPalette,
                 backdropPath = uiState.backdropPath,
                 isPlaying = uiState.player.shouldPauseOnToggle,
-                modifier = Modifier.fillMaxSize(),
             )
+            Box(modifier = Modifier.fillMaxSize().drawBehind(drawBackdrop))
             if (isLandscape) {
                 if (current == null) {
                     EmptyPlayer(
@@ -240,6 +241,7 @@ fun PlayerScreen(
                     if (current == null) {
                         PlayerTopBar(
                             item = null,
+                            drawBackdrop = drawBackdrop,
                             showTrackInfo = false,
                             isFavorite = isFavorite,
                             onDismiss = onBack,
@@ -263,6 +265,7 @@ fun PlayerScreen(
                             Column(modifier = Modifier.fillMaxSize()) {
                                 PlayerTopBar(
                                     item = current,
+                                    drawBackdrop = drawBackdrop,
                                     showTrackInfo = portraitPagerState.currentPage != PlayerContentTab.Artwork.ordinal,
                                     isFavorite = isFavorite,
                                     onDismiss = onBack,
@@ -364,12 +367,11 @@ private fun LandscapeKeepScreenOnEffect(enabled: Boolean) {
 }
 
 @Composable
-private fun PlayerAmbientBackdrop(
+private fun rememberPlayerBackdrop(
     ambientPalette: ArtworkAmbientPalette,
     backdropPath: AmbientBackdropPath,
     isPlaying: Boolean,
-    modifier: Modifier = Modifier,
-) {
+): DrawScope.() -> Unit {
     val themeColors = MaterialTheme.xyColors
     val animatedPrimary = animateColorAsState(
         targetValue = ambientPalette.primary,
@@ -441,74 +443,73 @@ private fun PlayerAmbientBackdrop(
             animationSpec = tween(durationMillis = XyMotion.Slow, easing = XyMotion.EaseOutQuart),
             label = "playerAmbientDriftAmplitude",
         )
-    Box(
-        modifier =
-        modifier
-            .background(themeColors.nowPlayingBg)
-            .drawBehind {
-                // Read animated palette, randomized path, and drift strictly during draw so the
-                // fluid backdrop animates at full refresh rate without recomposing the player tree.
-                val backdropColors =
-                    resolvePlayerBackdropColors(
-                        themeColors = themeColors,
-                        ambientPalette =
-                        ArtworkAmbientPalette(
-                            primary = animatedPrimary.value,
-                            secondary = animatedSecondary.value,
-                            highlight = animatedHighlight.value,
-                        ),
-                    )
-                val angle = (driftProgress.value * 2.0 * PI).toFloat()
-                val amplitude = driftAmplitude.value
-                val endpoints =
-                    resolveAmbientLinearGradientEndpoints(
-                        width = size.width,
-                        height = size.height,
-                        angleDeg = animatedAngleDeg.value,
-                    )
-                val baseWash =
-                    Brush.linearGradient(
-                        0f to backdropColors.start,
-                        0.46f to backdropColors.center,
-                        1f to backdropColors.end,
-                        start = endpoints.start,
-                        end = endpoints.end,
-                    )
-                drawRect(baseWash)
+    // Both surfaces share the color stops. Only a palette or theme change needs to recalculate them.
+    val colors = remember(themeColors, animatedPrimary, animatedSecondary, animatedHighlight) {
+        derivedStateOf {
+            resolvePlayerBackdropColors(
+                themeColors = themeColors,
+                ambientPalette = ArtworkAmbientPalette(
+                    primary = animatedPrimary.value,
+                    secondary = animatedSecondary.value,
+                    highlight = animatedHighlight.value,
+                ),
+            )
+        }
+    }
+    // Read the shared animation during draw, using the size of the screen or the popup.
+    return {
+        drawRect(themeColors.nowPlayingBg)
+        val backdropColors = colors.value
+        val angle = (driftProgress.value * 2.0 * PI).toFloat()
+        val amplitude = driftAmplitude.value
+        val endpoints =
+            resolveAmbientLinearGradientEndpoints(
+                width = size.width,
+                height = size.height,
+                angleDeg = animatedAngleDeg.value,
+            )
+        val baseWash =
+            Brush.linearGradient(
+                0f to backdropColors.start,
+                0.46f to backdropColors.center,
+                1f to backdropColors.end,
+                start = endpoints.start,
+                end = endpoints.end,
+            )
+        drawRect(baseWash)
 
-                val orbBaseRadius = min(size.width, size.height) * 1.02f
-                val orbOneCenter =
-                    Offset(
-                        x = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle)),
-                        y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle)),
-                    )
-                val orbTwoCenter =
-                    Offset(
-                        x = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(angle * 0.85f)),
-                        y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(angle * 0.85f)),
-                    )
-                val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
+        val orbBaseRadius = min(size.width, size.height) * 1.02f
+        val orbOneCenter =
+            Offset(
+                x = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle)),
+                y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle)),
+            )
+        val orbTwoCenter =
+            Offset(
+                x = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(angle * 0.85f)),
+                y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(angle * 0.85f)),
+            )
+        val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
 
-                drawRect(
-                    Brush.radialGradient(
-                        0f to backdropColors.start.copy(alpha = orbAlpha),
-                        0.48f to backdropColors.start.copy(alpha = orbAlpha * 0.36f),
-                        1f to Color.Transparent,
-                        center = orbOneCenter,
-                        radius = orbBaseRadius,
-                    ),
-                )
-                drawRect(
-                    Brush.radialGradient(
-                        0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.90f),
-                        0.48f to backdropColors.highlight.copy(alpha = orbAlpha * 0.32f),
-                        1f to Color.Transparent,
-                        center = orbTwoCenter,
-                        radius = orbBaseRadius * 0.94f,
-                    ),
-                )
-            },
-    )
+        drawRect(
+            Brush.radialGradient(
+                0f to backdropColors.start.copy(alpha = orbAlpha),
+                0.48f to backdropColors.start.copy(alpha = orbAlpha * 0.36f),
+                1f to Color.Transparent,
+                center = orbOneCenter,
+                radius = orbBaseRadius,
+            ),
+        )
+        drawRect(
+            Brush.radialGradient(
+                0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.90f),
+                0.48f to backdropColors.highlight.copy(alpha = orbAlpha * 0.32f),
+                1f to Color.Transparent,
+                center = orbTwoCenter,
+                radius = orbBaseRadius * 0.94f,
+            ),
+        )
+    }
 }
 
 private const val AMBIENT_DRIFT_CYCLE_MS = 22_000
