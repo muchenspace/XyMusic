@@ -3,9 +3,10 @@ package com.xymusic.app.feature.search.presentation
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,17 +34,11 @@ class SearchScreenComposeTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun idleSearchShowsBrowseCategoriesAndSelectsScope() {
-        var selectedScope: SearchScope? = null
-        composeRule.setSearchContent(
-            state = SearchUiState(),
-            onScopeSelected = { selectedScope = it },
-        )
+    fun idleSearchWithoutHistoryLeavesResultsEmpty() {
+        composeRule.setSearchContent(state = SearchUiState())
 
-        composeRule.onNodeWithText("浏览分类").assertIsDisplayed()
-        composeRule.onAllNodesWithText("专辑")[0].performClick()
-
-        assertThat(selectedScope).isEqualTo(SearchScope.ALBUMS)
+        composeRule.onNodeWithTag(SearchTestTags.Input).assertIsDisplayed()
+        composeRule.onNodeWithTag(SearchTestTags.Results).onChildren().assertCountEquals(0)
     }
 
     @Test
@@ -61,6 +56,7 @@ class SearchScreenComposeTest {
             onClearHistory = { cleared = true },
         )
 
+        composeRule.onNodeWithText("最近搜索").assertIsDisplayed()
         composeRule.onNodeWithTag(SearchTestTags.Input).performImeAction()
         composeRule.onNodeWithTag(SearchTestTags.historyItem(historyItem)).performClick()
         composeRule.onNodeWithContentDescription("删除搜索记录").performClick()
@@ -228,7 +224,6 @@ class SearchScreenComposeTest {
         onDeleteHistory: (SearchHistoryUi) -> Unit = {},
         onClearHistory: () -> Unit = {},
         onTrackPlay: (CatalogTrackUi) -> Unit = {},
-        onScopeSelected: (SearchScope) -> Unit = {},
         onBack: (() -> Unit)? = null,
     ) {
         setContent {
@@ -242,7 +237,7 @@ class SearchScreenComposeTest {
                     onQueryChanged = {},
                     onSubmit = onSubmit,
                     onClearQuery = {},
-                    onScopeSelected = onScopeSelected,
+                    onScopeSelected = {},
                     onHistorySelected = onHistorySelected,
                     onDeleteHistory = onDeleteHistory,
                     onClearHistory = onClearHistory,

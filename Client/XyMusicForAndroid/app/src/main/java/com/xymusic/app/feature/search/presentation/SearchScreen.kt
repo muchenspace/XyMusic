@@ -404,13 +404,12 @@ fun SearchContent(
                     Box(modifier = resultModifier) {
                         when (uiState.toResultMode()) {
                             SearchResultMode.Idle ->
-                                SearchIdleContent(
+                                SearchHistory(
                                     history = uiState.history,
                                     wideLandscape = wideLandscape,
                                     onSelect = onHistorySelected,
                                     onDelete = onDeleteHistory,
                                     onClear = { confirmClearHistory = true },
-                                    onScopeSelected = onScopeSelected,
                                     modifier = Modifier.fillMaxSize(),
                                 )
 

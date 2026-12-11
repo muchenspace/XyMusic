@@ -122,7 +122,6 @@
     <string name="search_scope_albums">专辑</string>
     <string name="search_query_too_long">搜索内容不能超过 200 个字符</string>
     <string name="search_recent">最近搜索</string>
-    <string name="search_browse_categories">浏览分类</string>
     <string name="search_clear_history">清空历史</string>
     <string name="search_clear_history_title">清空搜索历史？</string>
     <string name="search_clear_history_message">此操作会删除当前账号的全部搜索记录。</string>
