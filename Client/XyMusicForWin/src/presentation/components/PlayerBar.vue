@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { Heart, ListMusic, LoaderCircle, Monitor, PanelTopOpen, Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from "@lucide/vue";
-import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
-import { usePlaybackBackdrop } from "../composables/usePlaybackBackdrop";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopLyricsStore } from "../stores/desktopLyricsStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
@@ -13,11 +11,7 @@ import PlaybackProgress from "./PlaybackProgress.vue";
 const player = usePlayerStore();
 const desktopLyrics = useDesktopLyricsStore();
 const windowControls = useDesktopWindowStore();
-const props = withDefaults(defineProps<{ theme?: PlaybackThemeScheme }>(), { theme: "dark" });
 defineEmits<{ favorite: [track: Track] }>();
-const playbackBackdrop = usePlaybackBackdrop({
-  theme: () => props.theme,
-});
 let volumeBeforeMute = player.volume > 0 ? player.volume : 72;
 watch(() => player.volume, (value) => { if (value > 0) volumeBeforeMute = value; });
 const playModeIcon = computed(() => {
@@ -52,13 +46,7 @@ function toggleMute() {
 </script>
 
 <template>
-  <footer
-    v-if="player.currentTrack"
-    class="player-bar"
-    :class="{ 'has-album-backdrop': playbackBackdrop.hasAlbumBackdrop.value }"
-    :style="playbackBackdrop.style.value"
-    aria-label="音乐播放器"
-  >
+  <footer v-if="player.currentTrack" class="player-bar" aria-label="音乐播放器">
     <button
       class="now-playing"
       type="button"

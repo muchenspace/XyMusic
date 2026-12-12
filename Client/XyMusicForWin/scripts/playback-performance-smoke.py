@@ -603,7 +603,7 @@ def main() -> None:
 
             page.keyboard.press("Escape")
             page.locator(".lyrics-view").wait_for(state="hidden", timeout=5_000)
-            page.locator(".sidebar .nav-item").nth(1).click()
+            page.get_by_role("navigation", name="核心导航").get_by_role("button", name="最近播放", exact=True).click()
             page.locator('.track-table[aria-rowcount="51"]').wait_for(timeout=10_000)
             page.evaluate(
                 """() => {

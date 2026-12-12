@@ -164,7 +164,7 @@ describe("playback page album backdrop integration", () => {
     }
   });
 
-  it("shares the unified gradient between PlayerBar and LyricsView, never re-randomizes on reopen, and updates MiniPlayer from the same cache", async () => {
+  it("keeps the docked bar plain, reuses the gradient on playback page reopen and preserves mini player tint", async () => {
     const tealPalette: ArtworkPalette = {
       primary: { r: 38, g: 168, b: 152 },
       secondary: { r: 24, g: 120, b: 132 },
@@ -236,7 +236,6 @@ describe("playback page album backdrop integration", () => {
     } as unknown as ApplicationServices;
 
     const barWrapper = mount(PlayerBar, {
-      props: { theme: "light" },
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services },
@@ -248,10 +247,7 @@ describe("playback page album backdrop integration", () => {
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services },
-        stubs: {
-          ArtworkImage: { template: "<div />" },
-          LyricsPlayerControls: { template: "<footer class='lyrics-player-controls' />" },
-        },
+        stubs: { ArtworkImage: { template: "<div />" } },
       },
     });
     const miniWrapper = mount(MiniPlayer, {
@@ -268,67 +264,61 @@ describe("playback page album backdrop integration", () => {
       await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(1);
-      const firstBarStyle = barWrapper.get(".player-bar").attributes("style") ?? "";
-      const firstAngle = extractAngle(firstBarStyle);
-      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-backdrop");
-      expect(firstBarStyle).toContain(`--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start}`);
-      expect(firstBarStyle).toContain("--lyrics-orb-1-x:");
-      expect(firstBarStyle).toContain("--lyrics-orb-2-x:");
+      const expectPlainBar = () => {
+        const bar = barWrapper.get(".player-bar");
+        expect(bar.classes()).not.toContain("has-album-backdrop");
+        expect(bar.attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
+      };
+      expectPlainBar();
+      expect(lyricsWrapper.find(".lyrics-view").exists()).toBe(false);
       expect(miniWrapper.get(".mini-player").classes()).toContain("has-album-tint");
       expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
       );
 
-      // Switch track on Home while LyricsView remains closed; PlayerBar immediately calculates the new gradient path.
+      // Selecting a different cover outside the playback page must not tint the docked bar.
       playbackSession.update({ currentIndex: 1 });
       await flushPromises();
       await nextTick();
 
       expect(abortedUrls).toEqual([]);
       expect(extract).toHaveBeenCalledTimes(2);
-      const secondBarStyle = barWrapper.get(".player-bar").attributes("style") ?? "";
-      const secondAngle = extractAngle(secondBarStyle);
-      expect(secondAngle).toBeTruthy();
-      expect(secondAngle).not.toBe(firstAngle);
-      expect(secondBarStyle).toContain(`--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(tealPalette, "light").start}`);
-
-      // Opening LyricsView reuses the exact PlayerBar gradient vars without re-extracting or re-randomizing.
-      const player = usePlayerStore(pinia);
-      player.lyricsOpen = true;
+      expectPlainBar();
+      await barWrapper.get(".now-playing").trigger("click");
       await flushPromises();
-      await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(2);
-      expect(lyricsWrapper.get(".lyrics-view").attributes("style")).toBe(secondBarStyle);
+      const page = lyricsWrapper.get(".lyrics-view");
+      expect(page.classes()).toContain("has-album-backdrop");
+      const pageStyle = page.attributes("style") ?? "";
+      const angle = extractAngle(pageStyle);
+      expect(angle).toBeTruthy();
+      expect(pageStyle).toContain(`--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(tealPalette, "light").start}`);
+      expect(pageStyle).toContain("--lyrics-orb-1-x:");
+      expect(pageStyle).toContain("--lyrics-orb-2-x:");
 
-      // Closing and reopening LyricsView on the exact same song keeps the exact same gradient direction.
-      player.lyricsOpen = false;
-      await nextTick();
-      player.lyricsOpen = true;
+      await lyricsWrapper.get(".lyrics-now-playing").trigger("click");
+      expect(lyricsWrapper.find(".lyrics-view").exists()).toBe(false);
+      expectPlainBar();
+      await barWrapper.get(".now-playing").trigger("click");
       await flushPromises();
-      await nextTick();
+      expect(lyricsWrapper.get(".lyrics-view").attributes("style")).toBe(pageStyle);
 
-      expect(lyricsWrapper.get(".lyrics-view").attributes("style")).toBe(secondBarStyle);
-      expect(extractAngle(lyricsWrapper.get(".lyrics-view").attributes("style") ?? "")).toBe(secondAngle);
-
-      // Switching to another track from the same album hits cache AND computes a new randomized path for both surfaces.
+      // Another track on the same album reuses its palette but gets a new gradient direction.
       playbackSession.update({ currentIndex: 2 });
       await flushPromises();
       await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(2);
-      const sameAlbumBarStyle = barWrapper.get(".player-bar").attributes("style") ?? "";
-      const sameAlbumLyricsStyle = lyricsWrapper.get(".lyrics-view").attributes("style") ?? "";
-      const sameAlbumAngle = extractAngle(sameAlbumBarStyle);
-      expect(sameAlbumBarStyle).toBe(sameAlbumLyricsStyle);
+      const sameAlbumAngle = extractAngle(lyricsWrapper.get(".lyrics-view").attributes("style") ?? "");
       expect(sameAlbumAngle).toBeTruthy();
-      expect(sameAlbumAngle).not.toBe(secondAngle);
+      expect(sameAlbumAngle).not.toBe(angle);
 
-      // Monochrome track still produces a neutral tint on MiniPlayer and neutral backdrop on PlayerBar.
+      // Monochrome artwork still gives the playback page a backdrop and the mini player a tint.
       playbackSession.update({ currentIndex: 3 });
       await flushPromises();
       await nextTick();
-      expect(barWrapper.get(".player-bar").classes()).toContain("has-album-backdrop");
+      expect(lyricsWrapper.get(".lyrics-view").classes()).toContain("has-album-backdrop");
       expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(monoPalette, "light")}`,
       );
@@ -337,7 +327,7 @@ describe("playback page album backdrop integration", () => {
       playbackSession.update({ currentIndex: 4 });
       await flushPromises();
       await nextTick();
-      expect(barWrapper.get(".player-bar").classes()).not.toContain("has-album-backdrop");
+      expectPlainBar();
       expect(lyricsWrapper.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
       expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
 

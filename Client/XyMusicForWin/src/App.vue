@@ -395,7 +395,7 @@ function playCurrentCollectionTrack(index: number): void {
             @load-more="library.loadMore"
           />
         </div>
-        <template #player><PlayerBar :theme="theme.theme" :inert="player.lyricsOpen || undefined" @favorite="toggleFavorite" /></template>
+        <template #player><PlayerBar :inert="player.lyricsOpen || undefined" @favorite="toggleFavorite" /></template>
         <template #overlays>
           <QueuePanel />
           <LyricsView :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />

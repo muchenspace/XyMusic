@@ -14,10 +14,8 @@ import { useApplicationServices } from "../services";
 import { usePlayerStore } from "./playerStore";
 
 /**
- * Single presentation source of truth for playback backdrop colors and randomized
- * gradient geometry. Computes once per track switch (never on lyrics-view open/close)
- * so the docked PlayerBar and full-screen LyricsView always share the exact same
- * full-viewport gradient canvas without extraction races or bottom-bar seams.
+ * Cache the palette for LyricsView and MiniPlayer. Keep the playback page's
+ * gradient direction stable when the same track is closed and reopened.
  */
 export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
   const services = useApplicationServices();

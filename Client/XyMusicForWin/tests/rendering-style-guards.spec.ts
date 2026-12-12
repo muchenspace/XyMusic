@@ -99,15 +99,15 @@ describe("rendering style guards", () => {
     expect(declarationsFor(contentStyles, ".album-card .cover-play")).toBe("");
   });
 
-  it("merges PlayerBar and LyricsPlayerControls into one continuous viewport gradient canvas", () => {
+  it("uses the theme color for the docked bar and keeps the gradient behind the playback page controls", () => {
     const lyricsControls = declarationsFor(overlayStyles, ".lyrics-player-controls");
     expect(lyricsControls).toMatch(/\bbackground\s*:\s*transparent/u);
     expect(overlayStyles).not.toContain("--lyrics-backdrop-controls");
 
     const playerBar = declarationsFor(shellStyles, ".player-bar");
-    expect(playerBar).toMatch(/\bbackground-size\s*:\s*100vw\s+100vh/u);
-    expect(playerBar).toMatch(/\bbackground-position\s*:\s*0\s+100%/u);
-    expect(playerBar).toMatch(/\bbackground-origin\s*:\s*border-box/u);
+    expect(playerBar).toMatch(/\bbackground\s*:\s*var\(--bg\)/u);
+    expect(playerBar).not.toMatch(/gradient\(|--lyrics-backdrop/u);
+    expect(declarationsFor(overlayStyles, ".lyrics-view")).toContain("linear-gradient(");
   });
 });
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Compass, Disc3, Heart, Home, LogOut, Plus, Radio, Settings } from "@lucide/vue";
+import { Compass, Heart, Home, LogOut, Plus, Radio, Settings } from "@lucide/vue";
 import type { UserSession } from "../../application/ports/SessionRepository";
 import type { Playlist } from "../../domain/music";
 import type { LibraryView } from "../../application/navigation";
@@ -10,6 +10,12 @@ const props = withDefaults(defineProps<{ user: UserSession["user"]; active: Libr
   fullscreen: false,
 });
 const emit = defineEmits<{ logout: []; navigate: [view: LibraryView]; playlist: [playlist: Playlist]; createPlaylist: [] }>();
+const dockItems = [
+  { view: "discover", title: "发现音乐", icon: Home },
+  { view: "recent", title: "最近播放", icon: Radio },
+  { view: "playlists", title: "歌单库", icon: Compass },
+  { view: "favorites", title: "喜欢的音乐", icon: Heart },
+] as const;
 const initials = computed(() => (props.user.displayName || props.user.username).trim().slice(0, 1).toUpperCase());
 const avatarFailed = ref(false);
 watch(() => props.user.avatarUrl, () => { avatarFailed.value = false; });
@@ -36,81 +42,26 @@ watch(() => props.user.avatarUrl, () => { avatarFailed.value = false; });
       </div>
     </div>
 
-    <!-- 2x2 Quick Navigation Dock -->
-    <div class="nav-dock-grid" aria-label="核心导航">
+    <nav class="nav-dock-grid" aria-label="核心导航">
       <button
+        v-for="item in dockItems"
+        :key="item.view"
         type="button"
         class="dock-item"
-        :class="{ active: active === 'discover' }"
-        :aria-current="active === 'discover' ? 'page' : undefined"
-        title="发现音乐"
-        @click="emit('navigate', 'discover')"
+        :class="{ active: active === item.view }"
+        :aria-current="active === item.view ? 'page' : undefined"
+        :title="item.title"
+        :aria-label="item.title"
+        @click="emit('navigate', item.view)"
       >
-        <Home :size="20" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="dock-item"
-        :class="{ active: active === 'recent' }"
-        :aria-current="active === 'recent' ? 'page' : undefined"
-        title="最近播放"
-        @click="emit('navigate', 'recent')"
-      >
-        <Radio :size="20" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="dock-item"
-        :class="{ active: active === 'playlists' }"
-        :aria-current="active === 'playlists' ? 'page' : undefined"
-        title="歌单库"
-        @click="emit('navigate', 'playlists')"
-      >
-        <Compass :size="20" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="dock-item dock-item--action"
-        title="新建歌单"
-        aria-label="新建歌单"
-        @click="emit('createPlaylist')"
-      >
-        <Plus :size="20" aria-hidden="true" />
-      </button>
-    </div>
-
-    <!-- Secondary Nav List -->
-    <nav class="nav-group nav-secondary" aria-label="快捷入口">
-      <button
-        type="button"
-        class="nav-item"
-        :class="{ active: active === 'favorites' }"
-        :aria-current="active === 'favorites' ? 'page' : undefined"
-        title="喜欢的音乐"
-        @click="emit('navigate', 'favorites')"
-      >
-        <Heart :size="17" aria-hidden="true" />
-        <span>喜欢</span>
-      </button>
-      <button
-        type="button"
-        class="nav-item"
-        :class="{ active: active === 'recent' }"
-        :aria-current="active === 'recent' ? 'page' : undefined"
-        title="最近播放"
-        @click="emit('navigate', 'recent')"
-      >
-        <Disc3 :size="17" aria-hidden="true" />
-        <span>最近</span>
+        <component :is="item.icon" :size="20" aria-hidden="true" />
       </button>
     </nav>
 
     <!-- Playlist Section -->
     <section class="nav-section playlist-section" aria-labelledby="playlist-heading">
       <div class="nav-label-row">
-        <button id="playlist-heading" type="button" class="playlist-heading" @click="emit('navigate', 'playlists')">
-          <span class="playlist-tab-active">自建歌单</span>
-        </button>
+        <button id="playlist-heading" type="button" class="playlist-heading" @click="emit('navigate', 'playlists')">歌单</button>
         <button type="button" class="icon-button small" title="新建歌单" aria-label="新建歌单" @click="emit('createPlaylist')">
           <Plus :size="15" aria-hidden="true" />
         </button>

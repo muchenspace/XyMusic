@@ -42,6 +42,8 @@ const context = await browser.newContext({
   locale: "zh-CN",
 });
 const page = await context.newPage();
+const dock = page.getByRole("navigation", { name: "核心导航" });
+const dockButton = (name) => dock.getByRole("button", { name, exact: true });
 
 page.on("pageerror", (error) => report.browserErrors.push(`pageerror: ${error.message}`));
 page.on("console", (message) => {
@@ -103,9 +105,8 @@ try {
   await step("login-success", () => login(username, password));
 
   await step("library-empty-and-list-views", async () => {
-    const navItems = page.locator(".nav-item");
-    for (const index of [1, 2]) {
-      await navItems.nth(index).click();
+    for (const name of ["最近播放", "喜欢的音乐"]) {
+      await dockButton(name).click();
       await page.waitForTimeout(200);
     }
   });
@@ -160,7 +161,7 @@ try {
   });
 
   await step("playback-grant-media-and-history", async () => {
-    await page.locator(".nav-item").nth(0).click();
+    await dockButton("发现音乐").click();
     const cards = page.locator(".random-track-card");
     await cards.first().waitFor();
     if (await cards.count() < 2) throw new Error("media E2E requires at least two random tracks");
@@ -191,7 +192,7 @@ try {
     const currentTitle = (await page.locator(".now-playing strong").textContent())?.trim() ?? "";
     const history = waitForApiPattern("PUT", /^\/api\/v1\/library\/history\/[^/]+$/);
     const startedAt = Date.now();
-    await page.locator(".transport-buttons > button").nth(3).click();
+    await page.locator(".player-bar").getByRole("button", { name: "下一首" }).click();
     await page.waitForFunction((title) => {
       const current = document.querySelector(".now-playing strong")?.textContent?.trim();
       return Boolean(current && current !== title);
@@ -209,7 +210,7 @@ try {
     await queue.waitFor({ state: "hidden" });
 
     const lyricsResponse = waitForApiPattern("GET", /^\/api\/v1\/tracks\/[^/]+$/);
-    await page.locator(".lyrics-button").click();
+    await page.locator(".player-bar .now-playing").click();
     assertStatus(await lyricsResponse, 200, "lyrics track detail");
     const lyrics = page.locator(".lyrics-view");
     await lyrics.waitFor();
@@ -225,7 +226,7 @@ try {
     assertStatusOneOf(await favorite, [200, 204], "favorite track");
 
     const favoritesPage = waitForApi("GET", "/api/v1/library/favorites");
-    await page.locator(".nav-item").nth(2).click();
+    await dockButton("喜欢的音乐").click();
     assertStatus(await favoritesPage, 200, "favorites list");
     const favoriteRow = page.locator(".track-row-group .track-row").filter({ hasText: currentTitle });
     await favoriteRow.waitFor();
@@ -235,7 +236,7 @@ try {
     await favoriteRow.waitFor({ state: "detached" });
 
     const historyPage = waitForApi("GET", "/api/v1/library/history");
-    await page.locator(".nav-item").nth(1).click();
+    await dockButton("最近播放").click();
     assertStatus(await historyPage, 200, "history list");
     await page.locator(".track-row-group .track-row").first().waitFor();
   });
@@ -288,7 +289,7 @@ try {
   });
 
   await step("playlist-add-reorder-remove", async () => {
-    await page.locator(".nav-item").nth(0).click();
+    await dockButton("发现音乐").click();
     await page.locator(".random-track-card").first().waitFor();
     await page.locator(".nav-label-row .icon-button").click();
     const editor = page.locator("#playlist-editor-form");
@@ -462,7 +463,7 @@ async function login(name, secret) {
 }
 
 async function openSettings(category = "account") {
-  await page.locator(".sidebar-footer > .nav-item").first().click();
+  await page.locator(".sidebar-footer").getByRole("button", { name: "设置", exact: true }).click();
   await page.locator(".settings-view").waitFor();
   await selectSettingsCategory(category);
 }
