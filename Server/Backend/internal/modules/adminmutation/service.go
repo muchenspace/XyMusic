@@ -406,6 +406,12 @@ func validateLyricsContract(input LyricsInput) error {
 		!input.Content.Set || javascriptLength(input.Content.Value) > 1000000 || !input.IsDefault.Set {
 		return mutationContractError()
 	}
+	if input.Translation.Set && input.Translation.Value != nil {
+		if strings.ContainsRune(*input.Translation.Value, '\x00') ||
+			javascriptLength(*input.Translation.Value) > sharedlyrics.MaxTranslationLength {
+			return mutationContractError()
+		}
+	}
 	return nil
 }
 
@@ -432,12 +438,20 @@ func (service *Service) UpsertLyrics(ctx context.Context, trackID string, input 
 		return LyricDTO{}, apperror.Validation("language is invalid")
 	}
 	input.Language = strings.ToLower(language)
+	if input.Translation.Set && input.Translation.Value != nil {
+		cleaned := sharedlyrics.NormalizeTranslation(*input.Translation.Value)
+		if cleaned == "" {
+			input.Translation.Value = nil
+		} else {
+			input.Translation.Value = &cleaned
+		}
+	}
 	stored, err := service.store.UpsertLyrics(ctx, trackID, input)
 	if err != nil {
 		return LyricDTO{}, TranslateMutationError(err)
 	}
 	return LyricDTO{ID: stored.ID, TrackID: trackID, Language: stored.Language, Format: stored.Format, Timing: stored.Timing, Content: stored.Content,
-		IsDefault: stored.IsDefault, TrackVersion: stored.TrackVersion, UpdatedAt: formatTimestamp(stored.UpdatedAt)}, nil
+		Translation: stored.Translation, IsDefault: stored.IsDefault, TrackVersion: stored.TrackVersion, UpdatedAt: formatTimestamp(stored.UpdatedAt)}, nil
 }
 
 func (service *Service) UpdateUserStatus(ctx context.Context, actorID, userID string, input UserStatusInput) (UserStatusDTO, error) {

@@ -34,6 +34,7 @@ internal fun LandscapeNowPlayingContent(
     modifier: Modifier = Modifier,
     artworkShadowTint: Color = Color.Unspecified,
     leftPaneModifier: Modifier = Modifier,
+    onToggleLyricsTranslation: () -> Unit = {},
 ) {
     Box(modifier = modifier) {
         Row(
@@ -91,6 +92,7 @@ internal fun LandscapeNowPlayingContent(
                     onSeek = onSeek,
                     playbackPosition = playbackPosition,
                     centerActiveLine = true,
+                    onToggleLyricsTranslation = onToggleLyricsTranslation,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

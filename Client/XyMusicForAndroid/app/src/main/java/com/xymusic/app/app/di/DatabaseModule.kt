@@ -29,6 +29,7 @@ object DatabaseProviderModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): XyMusicDatabase = Room
         .databaseBuilder(context, XyMusicDatabase::class.java, XyMusicDatabase.NAME)
+        .addMigrations(XyMusicDatabase.MIGRATION_1_2)
         .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
 

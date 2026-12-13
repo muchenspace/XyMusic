@@ -89,13 +89,14 @@ type AlbumRecord struct {
 }
 
 type LyricRecord struct {
-	ID        string
-	TrackID   string
-	Language  string
-	Format    string
-	Timing    string
-	Content   string
-	UpdatedAt time.Time
+	ID          string
+	TrackID     string
+	Language    string
+	Format      string
+	Timing      string
+	Content     string
+	Translation *string
+	UpdatedAt   time.Time
 }
 
 type TrackCursor struct {

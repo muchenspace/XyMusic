@@ -597,7 +597,17 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
         </div>
         <div class="sm:col-span-2">
           <label class="ui-label">歌词内容</label>
-          <textarea v-model="tags.lyrics" class="ui-textarea min-h-[380px] font-mono leading-7" aria-label="歌词内容" />
+          <textarea v-model="tags.lyrics" class="ui-textarea min-h-[280px] font-mono leading-7" aria-label="歌词内容" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="ui-label">歌词翻译（可选）</label>
+          <textarea
+            v-model="tags.lyricsTranslation"
+            class="ui-textarea min-h-[180px] font-mono leading-7"
+            aria-label="歌词翻译"
+            placeholder="可选，支持与原歌词时间轴对应的 LRC 译文或纯文本译文"
+            :disabled="!tags.lyrics.trim()"
+          />
         </div>
       </div>
       </Transition>

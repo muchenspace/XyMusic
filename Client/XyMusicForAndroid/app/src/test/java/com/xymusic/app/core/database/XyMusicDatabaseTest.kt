@@ -104,11 +104,17 @@ class XyMusicDatabaseTest {
         database.catalogDao().replaceTrackMetadata(track, emptyList())
         database.catalogDao().replaceLyrics(
             trackId = track.id,
-            lyrics = listOf(lyrics("lyrics-word", track.id, "word lyrics").copy(timing = LyricsTiming.WORD)),
+            lyrics = listOf(
+                lyrics("lyrics-word", track.id, "word lyrics").copy(
+                    timing = LyricsTiming.WORD,
+                    translation = "[00:01.00]逐字翻译",
+                ),
+            ),
         )
 
-        assertThat(database.catalogDao().observeLyrics(track.id).first().single().timing)
-            .isEqualTo(LyricsTiming.WORD)
+        val stored = database.catalogDao().observeLyrics(track.id).first().single()
+        assertThat(stored.timing).isEqualTo(LyricsTiming.WORD)
+        assertThat(stored.translation).isEqualTo("[00:01.00]逐字翻译")
     }
 
     @Test

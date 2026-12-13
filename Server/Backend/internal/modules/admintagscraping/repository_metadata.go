@@ -172,7 +172,13 @@ func (repository *Repository) ensureMetadataWith(ctx context.Context, database m
 				'genres', '[]'::jsonb, 'bpm', NULL, 'isrc', NULL,
 				'comment', NULL, 'copyright', NULL,
 					'lyrics', (
-						SELECT jsonb_build_object('content', lyric.content, 'format', lyric.format, 'language', lyric.language, 'timing', lyric.timing)
+						SELECT jsonb_strip_nulls(jsonb_build_object(
+							'content', lyric.content,
+							'format', lyric.format,
+							'language', lyric.language,
+							'timing', lyric.timing,
+							'translation', lyric.translation
+						))
 					FROM lyrics lyric WHERE lyric.track_id = track.id AND lyric.content IS NOT NULL
 					ORDER BY lyric.is_default DESC, lyric.created_at, lyric.id LIMIT 1
 				),
@@ -498,12 +504,13 @@ func (repository *Repository) projectMetadata(
 			return fmt.Errorf("clear projected default lyrics: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO lyrics (id, track_id, format, timing, language, origin, content, is_default)
-			VALUES ($1, $2, $3, $4, $5, 'SCRAPED', $6, true)
+			INSERT INTO lyrics (id, track_id, format, timing, language, origin, content, translation, is_default)
+			VALUES ($1, $2, $3, $4, $5, 'SCRAPED', $6, $7, true)
 			ON CONFLICT (track_id, language) DO UPDATE SET
-				format = EXCLUDED.format, timing = EXCLUDED.timing, content = EXCLUDED.content, origin = 'SCRAPED',
+				format = EXCLUDED.format, timing = EXCLUDED.timing, content = EXCLUDED.content,
+				translation = EXCLUDED.translation, origin = 'SCRAPED',
 				asset_id = NULL, is_default = true, version = lyrics.version + 1, updated_at = now()`,
-			uuid.NewString(), trackID, metadata.Lyrics.Format, metadata.Lyrics.Timing, metadata.Lyrics.Language, metadata.Lyrics.Content); err != nil {
+			uuid.NewString(), trackID, metadata.Lyrics.Format, metadata.Lyrics.Timing, metadata.Lyrics.Language, metadata.Lyrics.Content, metadata.Lyrics.Translation); err != nil {
 			return fmt.Errorf("upsert projected lyrics: %w", err)
 		}
 	}
@@ -588,6 +595,9 @@ func validateStoredMetadataLyrics(snapshot MetadataSnapshot) error {
 		snapshot.Lyrics.Content,
 	); err != nil {
 		return apperror.Internal("Stored metadata lyrics violate the timing contract", err)
+	}
+	if err := sharedlyrics.ValidateTranslation(snapshot.Lyrics.Translation); err != nil {
+		return apperror.Internal("Stored metadata lyrics translation is invalid", err)
 	}
 	return nil
 }

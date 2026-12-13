@@ -153,4 +153,29 @@ describe("TagCandidateDetailDialog", () => {
 
     expect(signal.aborted).toBe(true);
   });
+
+  it("displays a translation badge and allows switching between original lyrics and translation", async () => {
+    const item = candidate("foreign-1", "Lemon");
+    scraping.candidateDetail.mockResolvedValue({
+      candidate: item,
+      lyrics: {
+        content: "[00:01.13]夢ならばどれほどよかったでしょう",
+        translation: "[00:01.13]要是这是场梦该有多好",
+        format: "LRC",
+        language: "und",
+        timing: "LINE",
+      },
+    });
+    const wrapper = mountDialog(item);
+    await flushPromises();
+
+    expect(wrapper.get("[data-testid='candidate-lyrics-translation-badge']").text()).toBe("含翻译");
+    expect(wrapper.get("[data-testid='candidate-lyrics']").text()).toContain("夢ならば");
+
+    await button(wrapper, "翻译").trigger("click");
+    expect(wrapper.get("[data-testid='candidate-lyrics-translation']").text()).toBe("[00:01.13]要是这是场梦该有多好");
+
+    await button(wrapper, "原文").trigger("click");
+    expect(wrapper.get("[data-testid='candidate-lyrics']").text()).toBe("[00:01.13]夢ならばどれほどよかったでしょう");
+  });
 });

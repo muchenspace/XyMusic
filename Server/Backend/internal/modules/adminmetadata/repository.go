@@ -822,10 +822,10 @@ func catalogSnapshot(ctx context.Context, database queryer, trackID string) (Met
 	var lyrics *MetadataLyrics
 	var lyric MetadataLyrics
 	err = database.QueryRow(ctx, `
-		select content, format::text, language, timing::text from lyrics
+		select content, format::text, language, timing::text, translation from lyrics
 		where track_id = $1 and content is not null
 		order by is_default desc, created_at, id limit 1`, trackID).Scan(
-		&lyric.Content, &lyric.Format, &lyric.Language, &lyric.Timing)
+		&lyric.Content, &lyric.Format, &lyric.Language, &lyric.Timing, &lyric.Translation)
 	if err == nil {
 		lyrics = &lyric
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -1036,12 +1036,13 @@ func projectLyrics(
 			return fmt.Errorf("clear projected default lyrics: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `
-			insert into lyrics (track_id, format, timing, language, origin, content, is_default)
-			values ($1, $2::lyrics_format, $3::lyrics_timing, $4, $5::lyrics_origin, $6, true)
+			insert into lyrics (track_id, format, timing, language, origin, content, translation, is_default)
+			values ($1, $2::lyrics_format, $3::lyrics_timing, $4, $5::lyrics_origin, $6, $7, true)
 			on conflict (track_id, language) do update set
-				format = excluded.format, timing = excluded.timing, content = excluded.content, origin = excluded.origin,
+				format = excluded.format, timing = excluded.timing, content = excluded.content,
+				translation = excluded.translation, origin = excluded.origin,
 				asset_id = null, is_default = true, version = lyrics.version + 1, updated_at = now()`,
-			trackID, next.Format, next.Timing, next.Language, origin, next.Content); err != nil {
+			trackID, next.Format, next.Timing, next.Language, origin, next.Content, next.Translation); err != nil {
 			return fmt.Errorf("upsert projected lyrics: %w", err)
 		}
 		return nil

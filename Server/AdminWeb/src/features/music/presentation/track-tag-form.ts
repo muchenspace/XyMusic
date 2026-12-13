@@ -24,6 +24,7 @@ export interface TrackTagForm extends TrackTagScalarInput {
   copyright: string;
   comment: string;
   lyrics: string;
+  lyricsTranslation: string;
   lyricsFormat: "PLAIN" | "LRC";
   lyricsTiming: "LINE" | "WORD";
 }
@@ -53,7 +54,7 @@ const fieldInputs = {
   isrc: ["isrc"],
   copyright: ["copyright"],
   comment: ["comment"],
-  lyrics: ["lyrics", "lyricsFormat", "lyricsTiming", "lyricsLanguage"],
+  lyrics: ["lyrics", "lyricsTranslation", "lyricsFormat", "lyricsTiming", "lyricsLanguage"],
 } as const satisfies Record<EditableTagField, readonly (keyof TrackTagForm)[]>;
 
 export function trackTagNames(value: string): string[] {
@@ -89,6 +90,7 @@ export function trackTagForm(value?: TrackTagValues): TrackTagForm {
     copyright: value?.copyright ?? "",
     comment: value?.comment ?? "",
     lyrics: value?.lyrics?.content ?? "",
+    lyricsTranslation: value?.lyrics?.translation ?? "",
     lyricsFormat: value?.lyrics?.format ?? "PLAIN",
     lyricsTiming: value?.lyrics?.format === "LRC" ? value.lyrics.timing : "LINE",
     lyricsLanguage: value?.lyrics?.language ?? "und",
@@ -120,6 +122,7 @@ export function trackTagPatch(form: TrackTagForm, populated: TrackTagForm, effec
       format: form.lyricsFormat,
       timing: form.lyricsFormat === "LRC" ? form.lyricsTiming : "LINE",
       language: lyricsLanguage,
+      ...(form.lyricsTranslation.trim() ? { translation: form.lyricsTranslation } : {}),
     } : null,
   };
   const patch: TrackTagPatch = {};
@@ -127,9 +130,22 @@ export function trackTagPatch(form: TrackTagForm, populated: TrackTagForm, effec
     // Display values can be lossy (for example list delimiters). Only compare
     // normalized values for a field whose displayed input actually changed.
     if (!fieldInputs[field].some((input) => !Object.is(form[input], populated[input]))) continue;
-    if (JSON.stringify(next[field]) !== JSON.stringify(effective[field])) Object.assign(patch, { [field]: next[field] });
+    const currentValue = field === "lyrics" ? normalizeEffectiveLyrics(effective.lyrics) : effective[field];
+    if (JSON.stringify(next[field]) !== JSON.stringify(currentValue)) Object.assign(patch, { [field]: next[field] });
   }
   return patch;
+}
+
+function normalizeEffectiveLyrics(lyrics: TrackTagValues["lyrics"]): TrackTagValues["lyrics"] {
+  if (!lyrics) return null;
+  const translation = lyrics.translation?.trim();
+  return {
+    content: lyrics.content,
+    format: lyrics.format,
+    timing: lyrics.timing,
+    language: lyrics.language,
+    ...(translation ? { translation: lyrics.translation } : {}),
+  };
 }
 
 function mergeTrackTagCredits(

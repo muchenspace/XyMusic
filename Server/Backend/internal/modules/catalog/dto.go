@@ -25,14 +25,15 @@ type TrackSummaryDTO struct {
 }
 
 type LyricDTO struct {
-	ID           string `json:"id"`
-	TrackID      string `json:"trackId"`
-	Language     string `json:"language"`
-	Format       string `json:"format"`
-	Timing       string `json:"timing"`
-	Content      string `json:"content"`
-	TrackVersion int    `json:"trackVersion"`
-	UpdatedAt    string `json:"updatedAt"`
+	ID           string  `json:"id"`
+	TrackID      string  `json:"trackId"`
+	Language     string  `json:"language"`
+	Format       string  `json:"format"`
+	Timing       string  `json:"timing"`
+	Content      string  `json:"content"`
+	Translation  *string `json:"translation,omitempty"`
+	TrackVersion int     `json:"trackVersion"`
+	UpdatedAt    string  `json:"updatedAt"`
 }
 
 type TrackDetailDTO struct {

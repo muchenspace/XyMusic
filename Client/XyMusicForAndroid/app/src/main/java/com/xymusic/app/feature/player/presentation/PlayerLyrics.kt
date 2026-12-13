@@ -15,13 +15,17 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -58,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -82,6 +87,7 @@ internal fun LyricsContent(
     modifier: Modifier = Modifier,
     centerActiveLine: Boolean = false,
     playbackPosition: State<Float>? = null,
+    onToggleLyricsTranslation: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
@@ -180,6 +186,17 @@ internal fun LyricsContent(
                     fontSize = lyricMetrics.fontSizeSp.sp,
                     lineHeight = lyricMetrics.lineHeightSp.sp,
                     fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.sp,
+                ),
+            )
+        val translationFontSizeSp = (lyricMetrics.fontSizeSp * 0.68f).coerceAtLeast(14f)
+        val translationLineHeightSp = (lyricMetrics.lineHeightSp * 0.68f).coerceAtLeast(20f)
+        val translationTextStyle =
+            LocalTextStyle.current.merge(
+                TextStyle(
+                    fontSize = translationFontSizeSp.sp,
+                    lineHeight = translationLineHeightSp.sp,
+                    fontWeight = FontWeight.Medium,
                     letterSpacing = 0.sp,
                 ),
             )
@@ -541,7 +558,66 @@ internal fun LyricsContent(
                             ).semantics {
                                 if (uiState.synchronizedLyrics) selected = active
                             }
-                    if (wordTimed && line.timeMs != null && line.words.isNotEmpty()) {
+                    val translationText = line.translation?.takeIf { uiState.showLyricsTranslation && it.isNotBlank() }
+                    if (translationText != null) {
+                        Column(modifier = lineModifier) {
+                            if (wordTimed && line.timeMs != null && line.words.isNotEmpty()) {
+                                WordByWordLyricText(
+                                    text = line.text,
+                                    words = line.words,
+                                    playbackPosition = displayPosition,
+                                    isActive = active,
+                                    lineIndex = index,
+                                    currentLyricIndex = currentLyricIndex,
+                                    lineEmphasis = lineEmphasis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    baseColor = PlayerMutedContent,
+                                    highlightColor = PlayerPrimaryContent,
+                                    style = lineTextStyle,
+                                )
+                            } else if (uiState.synchronizedLyrics) {
+                                AnimatedLyricLineText(
+                                    text = line.text,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    lineEmphasis = lineEmphasis,
+                                    baseColor = PlayerMutedContent,
+                                    highlightColor = PlayerPrimaryContent,
+                                    style = lineTextStyle,
+                                )
+                            } else {
+                                Text(
+                                    text = line.text,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = PlayerPrimaryContent.copy(alpha = 0.88f),
+                                    style = lineTextStyle,
+                                    softWrap = true,
+                                    overflow = TextOverflow.Clip,
+                                    maxLines = Int.MAX_VALUE,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            if (uiState.synchronizedLyrics) {
+                                AnimatedLyricLineText(
+                                    text = translationText,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    lineEmphasis = lineEmphasis,
+                                    baseColor = PlayerMutedContent.copy(alpha = 0.72f),
+                                    highlightColor = PlayerSecondaryContent,
+                                    style = translationTextStyle,
+                                )
+                            } else {
+                                Text(
+                                    text = translationText,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = PlayerSecondaryContent,
+                                    style = translationTextStyle,
+                                    softWrap = true,
+                                    overflow = TextOverflow.Clip,
+                                    maxLines = Int.MAX_VALUE,
+                                )
+                            }
+                        }
+                    } else if (wordTimed && line.timeMs != null && line.words.isNotEmpty()) {
                         WordByWordLyricText(
                             text = line.text,
                             words = line.words,
@@ -576,6 +652,51 @@ internal fun LyricsContent(
                         )
                     }
                 }
+            }
+        }
+        if (uiState.hasLyricsTranslation) {
+            val toggleDescription =
+                stringResource(
+                    if (uiState.showLyricsTranslation) {
+                        R.string.player_hide_lyrics_translation
+                    } else {
+                        R.string.player_show_lyrics_translation
+                    },
+                )
+            FilledTonalButton(
+                onClick = onToggleLyricsTranslation,
+                shape = CircleShape,
+                contentPadding = PaddingValues(0.dp),
+                modifier =
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = lyricMetrics.horizontalPadding,
+                        bottom = lyricMetrics.resumeFollowButtonPadding,
+                    )
+                    .size(40.dp)
+                    .testTag(PlayerTestTags.ToggleLyricsTranslation)
+                    .semantics {
+                        contentDescription = toggleDescription
+                        selected = uiState.showLyricsTranslation
+                    },
+                colors =
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = PlayerPrimaryContent.copy(
+                        alpha = if (uiState.showLyricsTranslation) 0.24f else 0.12f,
+                    ),
+                    contentColor = if (uiState.showLyricsTranslation) {
+                        PlayerPrimaryContent
+                    } else {
+                        PlayerSecondaryContent
+                    },
+                ),
+            ) {
+                Text(
+                    text = stringResource(R.string.player_lyrics_translation_short),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
         if (!autoFollow && uiState.synchronizedLyrics) {

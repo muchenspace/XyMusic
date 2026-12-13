@@ -509,3 +509,31 @@ func (store *storeStub) SearchAlbums(ctx context.Context, query SearchQuery) ([]
 }
 
 func intPointer(value int) *int { return &value }
+
+func TestGetTrackIncludesNormalizedLyricsTranslation(t *testing.T) {
+	published := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	updated := time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)
+	rawTranslation := "[00:01.00]你好世界\r\n"
+	store := &storeStub{
+		findTrack: func(context.Context, string, string) (TrackRecord, error) {
+			return TrackRecord{
+				ID: "track-1", Title: "Lemon", NormalizedTitle: "lemon",
+				DurationMS: 200_000, PublishedAt: published, Version: 3,
+			}, nil
+		},
+		findLyric: func(context.Context, string) (*LyricRecord, error) {
+			return &LyricRecord{
+				ID: "lyric-1", TrackID: "track-1", Language: "ja", Format: "LRC", Timing: "LINE",
+				Content: "[00:01.00]夢ならば", Translation: &rawTranslation, UpdatedAt: updated,
+			}, nil
+		},
+	}
+	service := newTestService(t, store, &signerStub{})
+	detail, err := service.GetTrack(context.Background(), "user-1", "track-1", GetTrackInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Lyric == nil || detail.Lyric.Translation == nil || *detail.Lyric.Translation != "[00:01.00]你好世界" {
+		t.Fatalf("detail.Lyric = %#v", detail.Lyric)
+	}
+}

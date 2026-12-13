@@ -123,6 +123,7 @@ function validateLyricDetail(
   if (lyric === null) return null;
   if (!lyric || typeof lyric.id !== "string" || !lyric.id || lyric.trackId !== trackId ||
       (lyric.timing !== "LINE" && lyric.timing !== "WORD") ||
+      (lyric.translation !== undefined && lyric.translation !== null && typeof lyric.translation !== "string") ||
       !Number.isInteger(lyric.trackVersion) || lyric.trackVersion < 1) {
     throw paginationError("歌词资源格式无效");
   }

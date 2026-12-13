@@ -187,4 +187,5 @@ data class LyricsEntity(
     @ColumnInfo(name = "is_default") val isDefault: Boolean,
     @ColumnInfo(name = "track_version") val trackVersion: Long,
     @ColumnInfo(name = "updated_at_epoch_ms") val updatedAtEpochMs: Long,
+    @ColumnInfo(name = "translation") val translation: String? = null,
 )

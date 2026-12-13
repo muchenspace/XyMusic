@@ -143,5 +143,57 @@ describe("track Tag form normalization", () => {
       });
     });
   });
+
+  describe("lyrics translation editing", () => {
+    it("populates, updates, and clears optional lyrics translation", () => {
+      const effective: TrackTagValues = {
+        title: "Lemon",
+        credits: [{ name: "米津玄師", role: "PRIMARY" }],
+        albumArtists: ["米津玄師"],
+        album: "Lemon",
+        releaseDate: null,
+        trackNumber: null,
+        trackTotal: null,
+        discNumber: null,
+        discTotal: null,
+        genres: [],
+        bpm: null,
+        isrc: null,
+        comment: null,
+        copyright: null,
+        lyrics: {
+          content: "[00:01.13]夢ならば",
+          translation: "[00:01.13]要是这是场梦",
+          format: "LRC",
+          timing: "LINE",
+          language: "ja",
+        },
+        hasArtwork: false,
+      };
+      const populated = trackTagForm(effective);
+      expect(populated.lyricsTranslation).toBe("[00:01.13]要是这是场梦");
+
+      const updated = { ...populated, lyricsTranslation: "[00:01.13]如果这是场梦" };
+      expect(trackTagPatch(updated, populated, effective)).toEqual({
+        lyrics: {
+          content: "[00:01.13]夢ならば",
+          translation: "[00:01.13]如果这是场梦",
+          format: "LRC",
+          timing: "LINE",
+          language: "ja",
+        },
+      });
+
+      const cleared = { ...populated, lyricsTranslation: "   " };
+      expect(trackTagPatch(cleared, populated, effective)).toEqual({
+        lyrics: {
+          content: "[00:01.13]夢ならば",
+          format: "LRC",
+          timing: "LINE",
+          language: "ja",
+        },
+      });
+    });
+  });
 });
 

@@ -86,6 +86,24 @@ describe("desktop catalog API contract", () => {
       .rejects.toMatchObject<ApiError>({ code: "INVALID_PAGINATION" });
   });
 
+  it("parses optional lyric translation and rejects non-string translation values", async () => {
+    const api = new RecordingApi([
+      trackDetailDto({
+        lyric: { ...lyricDto(), content: "[00:01.00]Hello", translation: "[00:01.00]你好" },
+      }),
+      trackDetailDto({
+        lyric: { ...lyricDto(), translation: 123 as unknown as string },
+      }),
+    ]);
+    const repository = new HttpCatalogRepository(api.client);
+
+    await expect(repository.getLyrics("track/1")).resolves.toMatchObject({
+      lines: [{ time: 1, text: "Hello", translation: "你好" }],
+    });
+    await expect(repository.getLyrics("track/1"))
+      .rejects.toMatchObject<ApiError>({ code: "INVALID_PAGINATION" });
+  });
+
   it("uses every scoped search route and validates scoped responses", async () => {
     const api = new RecordingApi([
       { tracks: { items: [trackDto()], nextCursor: "tracks-next" } },

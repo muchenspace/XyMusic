@@ -178,4 +178,66 @@ class PlayerLyricsParserTest {
         assertThat(parsed.lines.single().timeMs).isEqualTo(59_999_999L)
         assertThat(parsed.lines.single().text).isEqualTo("Valid upper bound")
     }
+
+    @Test
+    fun wordLyricsAlignLrcTranslationAndStripPlaceholders() {
+        val parsed = parsePlayerLyrics(
+            content =
+            """
+                [00:00.000]<00:00.000>Lemon<00:00.500>
+                [00:01.134]<00:01.134>夢<00:01.462>ならば<00:02.380>
+                [00:06.950]<00:06.950>未だに<00:08.000>
+            """.trimIndent(),
+            format = LyricsFormat.LRC,
+            timing = LyricsTiming.WORD,
+            language = "ja",
+            translation =
+            """
+                [kana:123]
+                [00:00.00]//
+                [00:01.13]要是这是场梦
+                [00:06.80]至今仍会梦见你
+            """.trimIndent(),
+        )
+
+        assertThat(parsed.hasTranslation).isTrue()
+        assertThat(parsed.lines.map(PlayerLyricLineUi::translation))
+            .containsExactly(null, "要是这是场梦", "至今仍会梦见你")
+            .inOrder()
+    }
+
+    @Test
+    fun lrcTranslationInheritsPrimaryOffsetAndExpandsRepeatedTimestamps() {
+        val parsed = parsePlayerLyrics(
+            content = "[offset:+500]\n[00:10.00][00:30.00]Shape of you",
+            format = LyricsFormat.LRC,
+            timing = LyricsTiming.LINE,
+            language = "en",
+            translation = "[00:10.00][00:30.00]你的模样",
+        )
+
+        assertThat(parsed.lines)
+            .containsExactly(
+                PlayerLyricLineUi(10_500L, "Shape of you", translation = "你的模样"),
+                PlayerLyricLineUi(30_500L, "Shape of you", translation = "你的模样"),
+            ).inOrder()
+    }
+
+    @Test
+    fun plainLyricsAlignMatchingPlainTranslation() {
+        val parsed = parsePlayerLyrics(
+            content = "First line\nSecond line",
+            format = LyricsFormat.PLAIN,
+            timing = LyricsTiming.LINE,
+            language = "en",
+            translation = "第一行\n第二行",
+        )
+
+        assertThat(parsed.hasTranslation).isTrue()
+        assertThat(parsed.lines)
+            .containsExactly(
+                PlayerLyricLineUi(null, "First line", translation = "第一行"),
+                PlayerLyricLineUi(null, "Second line", translation = "第二行"),
+            ).inOrder()
+    }
 }

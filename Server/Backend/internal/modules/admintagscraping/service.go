@@ -530,7 +530,20 @@ func metadataLyrics(result LyricResult) (*MetadataLyrics, error) {
 	if err := lyrics.ValidateDocument(format, result.Timing, result.Content); err != nil {
 		return nil, apperror.Validation("Lyrics timing does not match lyrics content")
 	}
-	return &MetadataLyrics{Content: result.Content, Format: format, Language: "und", Timing: result.Timing}, nil
+	var translation *string
+	if cleaned := lyrics.NormalizeTranslation(result.Translation); cleaned != "" {
+		translation = &cleaned
+	}
+	if err := lyrics.ValidateTranslation(translation); err != nil {
+		return nil, apperror.Validation("Lyrics translation is invalid")
+	}
+	return &MetadataLyrics{
+		Content:     result.Content,
+		Format:      format,
+		Language:    "und",
+		Timing:      result.Timing,
+		Translation: translation,
+	}, nil
 }
 
 func validSmartSources(input []Source) []Source {

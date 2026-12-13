@@ -533,6 +533,64 @@ describe("lyrics parser", () => {
 
 		expect(result?.lines).toEqual([{ time: 10.5, text: "Later" }]);
 	});
+
+	it("aligns LRC translations onto both LINE and WORD lyrics while stripping placeholders", () => {
+		const wordResult = buildLyrics("track-1", [{
+			language: "ja",
+			format: "LRC",
+			timing: "WORD",
+			content: [
+				"[00:00.000]<00:00.000>Lemon<00:00.500>",
+				"[00:01.134]<00:01.134>夢<00:01.462>ならば<00:02.380>",
+				"[00:06.950]<00:06.950>未だに<00:08.000>",
+			].join("\n"),
+			translation: [
+				"[kana:123]",
+				"[00:00.00]//",
+				"[00:01.13]要是这是场梦",
+				"[00:06.80]至今仍会梦见你",
+			].join("\n"),
+			isDefault: true,
+		}]);
+
+		expect(wordResult?.lines.map((line) => ({ text: line.text, translation: line.translation }))).toEqual([
+			{ text: "Lemon", translation: undefined },
+			{ text: "夢ならば", translation: "要是这是场梦" },
+			{ text: "未だに", translation: "至今仍会梦见你" },
+		]);
+	});
+
+	it("inherits primary LRC offset and expands repeated chorus timestamps for translations", () => {
+		const result = buildLyrics("track-1", [{
+			language: "en",
+			format: "LRC",
+			timing: "LINE",
+			content: "[offset:+500]\n[00:10.00][00:30.00]Shape of you",
+			translation: "[00:10.00][00:30.00]你的模样",
+			isDefault: true,
+		}]);
+
+		expect(result?.lines).toEqual([
+			{ time: 10.5, text: "Shape of you", translation: "你的模样" },
+			{ time: 30.5, text: "Shape of you", translation: "你的模样" },
+		]);
+	});
+
+	it("aligns matching plain-text translations onto PLAIN lyrics", () => {
+		const result = buildLyrics("track-1", [{
+			language: "en",
+			format: "PLAIN",
+			timing: "LINE",
+			content: "Line one\nLine two",
+			translation: "第一行\n第二行",
+			isDefault: true,
+		}]);
+
+		expect(result?.lines).toEqual([
+			{ time: null, text: "Line one", translation: "第一行" },
+			{ time: null, text: "Line two", translation: "第二行" },
+		]);
+	});
 });
 
 type TestResource = LyricResource & { isDefault?: boolean };

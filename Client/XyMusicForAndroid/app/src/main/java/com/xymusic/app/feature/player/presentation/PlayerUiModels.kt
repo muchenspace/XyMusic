@@ -80,7 +80,12 @@ private fun isCharacterContinuation(codePoint: Int): Boolean {
 private fun Int.isRegionalIndicator(): Boolean = this in REGIONAL_INDICATOR_START..REGIONAL_INDICATOR_END
 
 @Immutable
-data class PlayerLyricLineUi(val timeMs: Long?, val text: String, val words: List<PlayerLyricWordUi> = emptyList())
+data class PlayerLyricLineUi(
+    val timeMs: Long?,
+    val text: String,
+    val words: List<PlayerLyricWordUi> = emptyList(),
+    val translation: String? = null,
+)
 
 @Immutable
 data class PlayerUiState(
@@ -89,6 +94,8 @@ data class PlayerUiState(
     val lyricsLanguage: String? = null,
     val synchronizedLyrics: Boolean = false,
     val lyricsTiming: LyricsTiming = LyricsTiming.LINE,
+    val hasLyricsTranslation: Boolean = false,
+    val showLyricsTranslation: Boolean = true,
     val sleepTimerRemainingMs: Long? = null,
     val backdropPath: AmbientBackdropPath = DefaultAmbientBackdropPath,
 )

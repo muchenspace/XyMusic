@@ -475,7 +475,15 @@ func trackUpdatePayload(i UpdateTrackInput) map[string]any {
 	return p
 }
 func lyricsPayload(i LyricsInput) map[string]any {
-	return map[string]any{"expectedVersion": i.ExpectedVersion, "language": i.Language, "format": i.Format, "timing": i.Timing, "content": i.Content.Value, "isDefault": i.IsDefault.Value}
+	payload := map[string]any{
+		"expectedVersion": i.ExpectedVersion, "language": i.Language,
+		"format": i.Format, "timing": i.Timing,
+		"content": i.Content.Value, "isDefault": i.IsDefault.Value,
+	}
+	if i.Translation.Set {
+		payload["translation"] = i.Translation.Value
+	}
+	return payload
 }
 
 var mutationUUIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

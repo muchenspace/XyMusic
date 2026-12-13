@@ -75,6 +75,7 @@ fun PlayerScreen(
     playbackPosition: State<Float>? = null,
     isFavorite: Boolean = false,
     dismissGestureModifier: Modifier = Modifier,
+    onToggleLyricsTranslation: () -> Unit = {},
 ) {
     val portraitPagerState =
         rememberPagerState(
@@ -205,6 +206,7 @@ fun PlayerScreen(
                                     onNext = onNext,
                                     artworkShadowTint = artworkShadowTint,
                                     leftPaneModifier = dismissGestureModifier,
+                                    onToggleLyricsTranslation = onToggleLyricsTranslation,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             LandscapePlayerPage.Queue ->
@@ -297,6 +299,7 @@ fun PlayerScreen(
                                                 onSeek = onSeek,
                                                 playbackPosition = displayedPlaybackPosition,
                                                 centerActiveLine = true,
+                                                onToggleLyricsTranslation = onToggleLyricsTranslation,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         PlayerContentTab.Queue ->

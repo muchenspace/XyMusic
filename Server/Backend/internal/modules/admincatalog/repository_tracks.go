@@ -206,7 +206,7 @@ func (repository *Repository) FindTrackCursor(ctx context.Context, id string, ly
 
 func (repository *Repository) listLyrics(ctx context.Context, trackID string, limit, offset int) ([]LyricRecord, int, error) {
 	rows, err := repository.pool.Query(ctx, `
-		SELECT id, language, format::text, timing::text, content, is_default, version, updated_at
+		SELECT id, language, format::text, timing::text, content, translation, is_default, version, updated_at
 		FROM lyrics
 		WHERE track_id = $1
 		ORDER BY is_default DESC, language ASC, id ASC
@@ -219,7 +219,7 @@ func (repository *Repository) listLyrics(ctx context.Context, trackID string, li
 	for rows.Next() {
 		var lyric LyricRecord
 		if err := rows.Scan(
-			&lyric.ID, &lyric.Language, &lyric.Format, &lyric.Timing, &lyric.Content,
+			&lyric.ID, &lyric.Language, &lyric.Format, &lyric.Timing, &lyric.Content, &lyric.Translation,
 			&lyric.IsDefault, &lyric.Version, &lyric.UpdatedAt,
 		); err != nil {
 			rows.Close()
@@ -254,7 +254,7 @@ func (repository *Repository) listLyricsCursor(ctx context.Context, trackID stri
 	limitPosition := len(arguments) + 1
 	arguments = append(arguments, limit)
 	rows, err := repository.pool.Query(ctx, `
-		SELECT id, language, format::text, timing::text, content, is_default, version, updated_at
+		SELECT id, language, format::text, timing::text, content, translation, is_default, version, updated_at
 		FROM lyrics
 		WHERE `+where+`
 		ORDER BY is_default DESC, language ASC, id ASC
@@ -266,7 +266,7 @@ func (repository *Repository) listLyricsCursor(ctx context.Context, trackID stri
 	for rows.Next() {
 		var lyric LyricRecord
 		if err := rows.Scan(
-			&lyric.ID, &lyric.Language, &lyric.Format, &lyric.Timing, &lyric.Content,
+			&lyric.ID, &lyric.Language, &lyric.Format, &lyric.Timing, &lyric.Content, &lyric.Translation,
 			&lyric.IsDefault, &lyric.Version, &lyric.UpdatedAt,
 		); err != nil {
 			rows.Close()

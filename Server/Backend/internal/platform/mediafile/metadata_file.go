@@ -106,6 +106,9 @@ func RemuxMetadataToFile(
 		if err := sharedlyrics.ValidateDocument(metadata.Lyrics.Format, metadata.Lyrics.Timing, metadata.Lyrics.Content); err != nil {
 			return fmt.Errorf("validate lyrics before metadata writeback: %w", err)
 		}
+		if err := sharedlyrics.ValidateTranslation(metadata.Lyrics.Translation); err != nil {
+			return fmt.Errorf("validate lyrics translation before metadata writeback: %w", err)
+		}
 	}
 	containerArguments, format, err := ffmpegContainerArguments(sourcePath)
 	if err != nil {
@@ -273,7 +276,17 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 			}
 			timing = sharedlyrics.Timing(timingTag)
 		}
-		lyrics = &MetadataLyrics{Content: lyricsContent, Format: lyricsFormat, Language: language, Timing: timing}
+		var translation *string
+		if cleaned := CleanMultiline(firstTag(tags, "lyrics_translation", "lyrics-translation")); cleaned != "" {
+			translation = &cleaned
+		}
+		lyrics = &MetadataLyrics{
+			Content:     lyricsContent,
+			Format:      lyricsFormat,
+			Language:    language,
+			Timing:      timing,
+			Translation: translation,
+		}
 	}
 	releaseDate := parseReleaseDateTag(firstTag(tags, "date", "year"))
 	bpm := parseBPM(firstTag(tags, "bpm", "tbpm"))
@@ -391,6 +404,8 @@ func ffmetadataValues(metadata MetadataSnapshot) [][2]string {
 		{"lyrics", lyrics}, {"syncedlyrics", syncedLyrics}, {"unsyncedlyrics", unsyncedLyrics},
 		{"lyrics_format", lyricsFormat}, {"lyrics-format", lyricsFormat},
 		{"lyrics_timing", lyricsTiming}, {"lyrics-timing", lyricsTiming},
+		{"lyrics_translation", lyricsTranslationValue(metadata.Lyrics)},
+		{"lyrics-translation", lyricsTranslationValue(metadata.Lyrics)},
 		{"language", lyricsLanguageValue(metadata.Lyrics)},
 		{"lyrics-language", lyricsLanguageValue(metadata.Lyrics)},
 	}
@@ -530,7 +545,7 @@ func firstLyricsTag(tags map[string]string) (string, string, string) {
 	keys := make([]string, 0)
 	for key, value := range tags {
 		if strings.HasPrefix(key, "lyrics-") && strings.TrimSpace(value) != "" {
-			if key != "lyrics-format" && key != "lyrics-language" {
+			if key != "lyrics-format" && key != "lyrics-language" && key != "lyrics-timing" && key != "lyrics-translation" {
 				keys = append(keys, key)
 			}
 		}
@@ -734,6 +749,13 @@ func lyricsTimingValue(value *MetadataLyrics) string {
 		return ""
 	}
 	return string(value.Timing)
+}
+
+func lyricsTranslationValue(value *MetadataLyrics) string {
+	if value == nil || value.Translation == nil {
+		return ""
+	}
+	return *value.Translation
 }
 
 var (

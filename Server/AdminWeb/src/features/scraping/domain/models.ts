@@ -17,6 +17,7 @@ export interface TagCandidateLyrics {
   format: "PLAIN" | "LRC";
   language: string;
   timing: "LINE" | "WORD";
+  translation?: string | null;
 }
 
 export interface TagCandidateDetailInput {

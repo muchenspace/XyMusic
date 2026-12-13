@@ -6,6 +6,7 @@ export interface LyricResource {
   format: "LRC" | "PLAIN" | string;
   timing: LyricTiming;
   content: string;
+  translation?: string | null;
 }
 
 interface ParsedResource {
@@ -13,6 +14,11 @@ interface ParsedResource {
   lines: LyricLine[];
   synchronized: boolean;
   timing: LyricTiming;
+}
+
+interface TimedTranslationEntry {
+  time: number;
+  text: string;
 }
 
 const LINE_TIMESTAMP = /\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g;
@@ -29,6 +35,9 @@ const GO_TRIM_SPACE_END = /[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u
 const SIGNED_LONG_MIN = -9_223_372_036_854_775_808n;
 const SIGNED_LONG_MAX = 9_223_372_036_854_775_807n;
 const SIGNED_LONG_MAX_SECONDS = Number(SIGNED_LONG_MAX) / 1_000;
+const TRANSLATION_PLACEHOLDER = /^\/+$/;
+const TRANSLATION_EXACT_TOLERANCE_SECONDS = 0.025;
+const TRANSLATION_NEAREST_TOLERANCE_SECONDS = 0.35;
 
 export function buildLyrics(trackId: string, resource: LyricResource | null): Lyrics | null {
   if (!resource) return null;
@@ -57,20 +66,23 @@ function parseResource(resource: LyricResource, content: string): ParsedResource
   if (format !== "LRC" && format !== "PLAIN") throw new Error("Lyrics format is invalid");
   if (format === "PLAIN") {
     if (declaredTiming !== "LINE") throw new Error("Plain lyrics must use LINE timing");
+    const lines = parsePlainLyrics(content);
     return {
       language: resource.language,
       synchronized: false,
       timing: declaredTiming,
-      lines: parsePlainLyrics(content),
+      lines: attachPlainTranslation(lines, resource.translation),
     };
   }
 
   validateLrcAgainstDeclaredTiming(content, declaredTiming);
+  const primaryOffsetSeconds = lrcOffsetSeconds(content);
+  const lines = parseTimedLrc(content, declaredTiming, primaryOffsetSeconds);
   return {
     language: resource.language,
     synchronized: true,
     timing: declaredTiming,
-    lines: parseTimedLrc(content, declaredTiming),
+    lines: attachTimedTranslation(lines, primaryOffsetSeconds, resource.translation),
   };
 }
 
@@ -110,8 +122,7 @@ function parseTiming(value: unknown): LyricTiming {
   return value;
 }
 
-function parseTimedLrc(content: string, timing: LyricTiming): LyricLine[] {
-  const offsetSeconds = lrcOffsetSeconds(content);
+function parseTimedLrc(content: string, timing: LyricTiming, offsetSeconds: number): LyricLine[] {
   const lines: LyricLine[] = [];
   for (const rawLine of content.split("\n")) {
     const prefix = rawLine.match(DISPLAY_LINE_TIMESTAMP_PREFIX)?.[0];
@@ -199,6 +210,116 @@ function wordTimestampsAreNondecreasing(body: string): boolean {
     previous = current;
   }
   return true;
+}
+
+function attachPlainTranslation(lines: LyricLine[], rawTranslation?: string | null): LyricLine[] {
+  if (!rawTranslation || !lines.length) return lines;
+  const normalized = normalizeContent(rawTranslation);
+  const translatedLines = normalized.split("\n")
+    .map(goTrimSpace)
+    .filter((text) => text.length > 0 && !TRANSLATION_PLACEHOLDER.test(text));
+  if (translatedLines.length !== lines.length) return lines;
+  return lines.map((line, index) => ({ ...line, translation: translatedLines[index] }));
+}
+
+function attachTimedTranslation(
+  lines: LyricLine[],
+  primaryOffsetSeconds: number,
+  rawTranslation?: string | null,
+): LyricLine[] {
+  if (!rawTranslation || !lines.length) return lines;
+  const normalized = normalizeContent(rawTranslation);
+  if (!goTrimSpace(normalized)) return lines;
+  const offsetSeconds = hasLrcOffsetTag(normalized) ? lrcOffsetSeconds(normalized) : primaryOffsetSeconds;
+  const entries = parseTimedTranslationEntries(normalized, offsetSeconds);
+  if (!entries.length) return lines;
+
+  const matched: Array<string | undefined> = new Array(lines.length).fill(undefined);
+  const usedEntry: boolean[] = new Array(entries.length).fill(false);
+
+  // Pass 1: exact / rounding matches (<= 25ms) preserve exact alignment and duplicate timestamps.
+  for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
+    const entry = entries[entryIndex]!;
+    let bestLineIndex = -1;
+    let bestDelta = Number.POSITIVE_INFINITY;
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      if (matched[lineIndex] !== undefined) continue;
+      const lineTime = lines[lineIndex]!.time;
+      if (lineTime === null) continue;
+      const delta = Math.abs(lineTime - entry.time);
+      if (delta <= TRANSLATION_EXACT_TOLERANCE_SECONDS && delta < bestDelta - 1e-6) {
+        bestDelta = delta;
+        bestLineIndex = lineIndex;
+      }
+    }
+    if (bestLineIndex >= 0) {
+      matched[bestLineIndex] = entry.text;
+      usedEntry[entryIndex] = true;
+    }
+  }
+
+  // Pass 2: bounded nearest match (<= 350ms) absorbs minor cross-track drift without crossing neighbors.
+  for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
+    if (usedEntry[entryIndex]) continue;
+    const entry = entries[entryIndex]!;
+    let bestLineIndex = -1;
+    let bestDelta = Number.POSITIVE_INFINITY;
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      if (matched[lineIndex] !== undefined) continue;
+      const lineTime = lines[lineIndex]!.time;
+      if (lineTime === null) continue;
+      const delta = Math.abs(lineTime - entry.time);
+      if (delta <= TRANSLATION_NEAREST_TOLERANCE_SECONDS && delta < bestDelta - 1e-6) {
+        bestDelta = delta;
+        bestLineIndex = lineIndex;
+      }
+    }
+    if (bestLineIndex < 0) continue;
+    let closerNeighborExists = false;
+    for (let otherIndex = 0; otherIndex < lines.length; otherIndex += 1) {
+      if (otherIndex === bestLineIndex) continue;
+      const otherTime = lines[otherIndex]!.time;
+      if (otherTime === null) continue;
+      if (Math.abs(otherTime - entry.time) < bestDelta - 0.001) {
+        closerNeighborExists = true;
+        break;
+      }
+    }
+    if (closerNeighborExists) continue;
+    matched[bestLineIndex] = entry.text;
+    usedEntry[entryIndex] = true;
+  }
+
+  return lines.map((line, index) => (
+    matched[index] !== undefined ? { ...line, translation: matched[index] } : line
+  ));
+}
+
+function parseTimedTranslationEntries(content: string, offsetSeconds: number): TimedTranslationEntry[] {
+  const entries: TimedTranslationEntry[] = [];
+  for (const rawLine of content.split("\n")) {
+    const prefix = rawLine.match(DISPLAY_LINE_TIMESTAMP_PREFIX)?.[0];
+    if (prefix === undefined) continue;
+    const timestamps = [...prefix.matchAll(LINE_TIMESTAMP)];
+    if (!timestamps.length) continue;
+    const text = stripEnhancedTimestamps(rawLine.slice(prefix.length).replace(LRC_LINE_TAG, ""));
+    if (!goTrimSpace(text) || TRANSLATION_PLACEHOLDER.test(text)) continue;
+    for (const timestamp of timestamps) {
+      entries.push({
+        time: applyLrcOffset(secondsOf(timestamp), offsetSeconds),
+        text,
+      });
+    }
+  }
+  entries.sort((left, right) => left.time - right.time);
+  return entries;
+}
+
+function hasLrcOffsetTag(content: string): boolean {
+  for (const line of content.split("\n")) {
+    if (METADATA_ONLY_LINE.test(line) && LRC_OFFSET_TAG.test(line)) return true;
+  }
+  return false;
 }
 
 function lrcOffsetSeconds(content: string): number {

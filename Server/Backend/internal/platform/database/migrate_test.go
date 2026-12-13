@@ -11,11 +11,14 @@ func TestMigrationsCanBeRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 1 {
-		t.Fatalf("expected single baseline migration, got %d", len(migrations))
+	if len(migrations) != 2 {
+		t.Fatalf("expected 2 migrations, got %d", len(migrations))
 	}
-	if migrations[0].Tag != "0000_initial" {
-		t.Fatalf("unexpected migration tag: %s", migrations[0].Tag)
+	if migrations[0].Tag != "0000_initial" || migrations[1].Tag != "0001_lyrics_translation" {
+		t.Fatalf("unexpected migration tags: %s, %s", migrations[0].Tag, migrations[1].Tag)
+	}
+	if !strings.Contains(strings.ToUpper(strings.Join(migrations[1].SQL, "\n")), `ADD COLUMN IF NOT EXISTS "TRANSLATION" TEXT`) {
+		t.Fatalf("translation migration SQL is unexpected: %#v", migrations[1].SQL)
 	}
 	if len(migrations[0].SQL) < 2 {
 		t.Fatalf("migration parsing is incompatible: %#v", migrations[0])

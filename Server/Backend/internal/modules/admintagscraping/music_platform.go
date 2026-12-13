@@ -346,15 +346,16 @@ func cloneArtistCandidates(result []ArtistCandidate) []ArtistCandidate {
 }
 
 func (platform *ProductionMusicPlatform) Lyric(ctx context.Context, source Source, candidate Candidate, verbatim bool) (LyricResult, error) {
-	var result string
+	var content string
+	var translation string
 	var err error
 	switch source {
 	case SourceNetease:
-		result, err = platform.lyricNetease(ctx, candidate, verbatim)
+		content, translation, err = platform.lyricNetease(ctx, candidate, verbatim)
 	case SourceQMusic:
-		result, err = platform.lyricQQ(ctx, candidate, verbatim)
+		content, translation, err = platform.lyricQQ(ctx, candidate, verbatim)
 	case SourceKugou:
-		result, err = platform.lyricKugou(ctx, candidate, verbatim)
+		content, translation, err = platform.lyricKugou(ctx, candidate, verbatim)
 	default:
 		return LyricResult{}, apperror.Validation("The music platform source is invalid")
 	}
@@ -362,8 +363,13 @@ func (platform *ProductionMusicPlatform) Lyric(ctx context.Context, source Sourc
 	if err != nil {
 		return LyricResult{}, normalizeUpstreamError(err, ctx)
 	}
-	timing := lyrics.DetectTiming("LRC", result)
-	return LyricResult{Content: result, Timing: timing}, nil
+	timing := lyrics.DetectTiming("LRC", content)
+	cleanedTranslation := lyrics.CleanScrapedTranslation(content, translation)
+	return LyricResult{
+		Content:     content,
+		Timing:      timing,
+		Translation: cleanedTranslation,
+	}, nil
 }
 
 func (platform *ProductionMusicPlatform) DownloadArtwork(ctx context.Context, rawURL string) (DownloadedArtwork, error) {
@@ -537,18 +543,20 @@ func (platform *ProductionMusicPlatform) searchNetease(ctx context.Context, quer
 	return result, nil
 }
 
-func (platform *ProductionMusicPlatform) lyricNetease(ctx context.Context, candidate Candidate, verbatim bool) (string, error) {
+func (platform *ProductionMusicPlatform) lyricNetease(ctx context.Context, candidate Candidate, verbatim bool) (string, string, error) {
 	if verbatim {
 		return platform.lyricNeteaseVerbatim(ctx, candidate)
 	}
 	data, err := platform.neteaseForward(ctx, "https://music.163.com/api/song/lyric?lv=-1&kv=-1&tv=-1", map[string]any{"id": candidate.ID})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return cleanScrapedText(mapValue(data["lrc"])["lyric"]), nil
+	primary := cleanScrapedText(mapValue(data["lrc"])["lyric"])
+	translation := cleanScrapedText(mapValue(data["tlyric"])["lyric"])
+	return primary, translation, nil
 }
 
-func (platform *ProductionMusicPlatform) lyricNeteaseVerbatim(ctx context.Context, candidate Candidate) (string, error) {
+func (platform *ProductionMusicPlatform) lyricNeteaseVerbatim(ctx context.Context, candidate Candidate) (string, string, error) {
 	deviceHeader, err := json.Marshal(map[string]any{
 		"clientSign": "00:11:22:33:44:55@@@LDDC@@@@@@1234567890abcdef1234567890abcdef",
 		"os":         "pc",
@@ -558,7 +566,7 @@ func (platform *ProductionMusicPlatform) lyricNeteaseVerbatim(ctx context.Contex
 		"osver":      "Microsoft-Windows-10--build-22000-64bit",
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	params := map[string]any{
 		"id":     numberOrString(candidate.ID),
@@ -571,7 +579,7 @@ func (platform *ProductionMusicPlatform) lyricNeteaseVerbatim(ctx context.Contex
 	}
 	encryptedBody, err := encryptNetEaseEAPI("/eapi/song/lyric/v1", params)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	response, err := platform.requestBytes(ctx, "https://interface.music.163.com/eapi/song/lyric/v1", requestOptions{
 		Method: http.MethodPost,
@@ -583,16 +591,16 @@ func (platform *ProductionMusicPlatform) lyricNeteaseVerbatim(ctx context.Contex
 		Body: encryptedBody,
 	}, maximumJSONBytes)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var rawData map[string]any
 	if decErr := json.Unmarshal(response.Bytes, &rawData); decErr != nil {
 		decrypted, err := decryptNetEaseEAPI(response.Bytes)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if err := json.Unmarshal(decrypted, &rawData); err != nil {
-			return "", fmt.Errorf("decode NetEase lyric response: %w", err)
+			return "", "", fmt.Errorf("decode NetEase lyric response: %w", err)
 		}
 	}
 	yrcData := mapValue(rawData["yrc"])
@@ -600,10 +608,14 @@ func (platform *ProductionMusicPlatform) lyricNeteaseVerbatim(ctx context.Contex
 	if yrcContent != "" {
 		document, err := parseYRC(yrcContent)
 		if err == nil && len(document.Lines) > 0 {
-			return renderEnhancedLRC(document), nil
+			translation := firstNonEmpty(
+				cleanScrapedText(mapValue(rawData["ytlrc"])["lyric"]),
+				cleanScrapedText(mapValue(rawData["tlyric"])["lyric"]),
+			)
+			return renderEnhancedLRC(document), translation, nil
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 
@@ -665,37 +677,62 @@ func (platform *ProductionMusicPlatform) searchQQ(ctx context.Context, query str
 	return result, nil
 }
 
-func (platform *ProductionMusicPlatform) lyricQQ(ctx context.Context, candidate Candidate, verbatim bool) (string, error) {
+func (platform *ProductionMusicPlatform) lyricQQ(ctx context.Context, candidate Candidate, verbatim bool) (string, string, error) {
 	if verbatim {
-		return platform.lyricQQVerbatim(ctx, candidate)
+		return platform.lyricQQPlayInfo(ctx, candidate, true)
 	}
+	if qqHasNumericSongID(candidate) {
+		primary, translation, err := platform.lyricQQPlayInfo(ctx, candidate, false)
+		if err == nil && strings.TrimSpace(primary) != "" {
+			return primary, translation, nil
+		}
+	}
+	return platform.lyricQQLegacy(ctx, candidate)
+}
+
+func qqHasNumericSongID(candidate Candidate) bool {
+	songID := strings.TrimSpace(candidate.LyricID)
+	if songID == "" {
+		songID = strings.TrimSpace(candidate.ID)
+	}
+	if songID == "" {
+		return false
+	}
+	_, err := strconv.ParseInt(songID, 10, 64)
+	return err == nil
+}
+
+func (platform *ProductionMusicPlatform) lyricQQLegacy(ctx context.Context, candidate Candidate) (string, string, error) {
 	id := candidate.ID
 	endpoint := "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?g_tk=5381&format=json&inCharset=utf-8&outCharset=utf-8&notice=0&platform=h5&needNewCode=1&ct=121&cv=0&songmid=" + url.QueryEscape(id)
 	data, err := platform.requestJSON(ctx, endpoint, requestOptions{Headers: map[string]string{"Referer": "https://y.qq.com/"}})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	encoded := stringValue(data["lyric"])
-	if encoded == "" {
-		return "", nil
-	}
-	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	primary, err := decodeBase64Lyric(stringValue(data["lyric"]))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return string(decoded), nil
+	translation, _ := decodeBase64Lyric(stringValue(data["trans"]))
+	return primary, translation, nil
 }
 
-func (platform *ProductionMusicPlatform) lyricQQVerbatim(ctx context.Context, candidate Candidate) (string, error) {
+func (platform *ProductionMusicPlatform) lyricQQPlayInfo(ctx context.Context, candidate Candidate, verbatim bool) (string, string, error) {
 	seconds := max(0, int(math.Round(float64(candidate.DurationMS)/1_000)))
 	songID := candidate.LyricID
 	if songID == "" {
 		songID = candidate.ID
 	}
+	cryptFlag := 0
+	qrcFlag := 0
+	if verbatim {
+		cryptFlag = 1
+		qrcFlag = 1
+	}
 	parameters := map[string]any{
 		"albumName": base64.StdEncoding.EncodeToString([]byte(candidate.Album)),
-		"crypt":     1, "ct": 19, "cv": 2111, "interval": seconds,
-		"lrc_t": 0, "qrc": 1, "qrc_t": 0, "roma": 1, "roma_t": 0,
+		"crypt":     cryptFlag, "ct": 19, "cv": 2111, "interval": seconds,
+		"lrc_t": 0, "qrc": qrcFlag, "qrc_t": 0, "roma": 1, "roma_t": 0,
 		"singerName": base64.StdEncoding.EncodeToString([]byte(candidate.Artist)),
 		"songID":     numberOrString(songID),
 		"songName":   base64.StdEncoding.EncodeToString([]byte(candidate.Name)),
@@ -711,7 +748,7 @@ func (platform *ProductionMusicPlatform) lyricQQVerbatim(ctx context.Context, ca
 		},
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	data, err := platform.requestJSON(ctx, "https://u.y.qq.com/cgi-bin/musicu.fcg", requestOptions{
 		Method:  http.MethodPost,
@@ -719,26 +756,65 @@ func (platform *ProductionMusicPlatform) lyricQQVerbatim(ctx context.Context, ca
 		Body:    body,
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	requestData := mapValue(data["request"])
 	if numberValue(requestData["code"]) != 0 {
-		return "", fmt.Errorf("QQ lyric request failed with code %s", stringValue(requestData["code"]))
+		return "", "", fmt.Errorf("QQ lyric request failed with code %s", stringValue(requestData["code"]))
 	}
 	lyricData := mapValue(requestData["data"])
 	encoded := stringValue(lyricData["lyric"])
 	if encoded == "" {
+		return "", "", nil
+	}
+	var primary string
+	if verbatim {
+		decrypted, err := decryptQRC(encoded)
+		if err != nil {
+			return "", "", err
+		}
+		document, err := parseQRC(string(decrypted))
+		if err != nil {
+			return "", "", err
+		}
+		primary = renderEnhancedLRC(document)
+	} else {
+		decoded, err := decodeBase64Lyric(encoded)
+		if err != nil {
+			return "", "", err
+		}
+		primary = decoded
+	}
+	translation := decodeQQTranslationField(stringValue(lyricData["trans"]), verbatim)
+	return primary, translation, nil
+}
+
+func decodeBase64Lyric(encoded string) (string, error) {
+	encoded = strings.TrimSpace(encoded)
+	if encoded == "" {
 		return "", nil
 	}
-	decrypted, err := decryptQRC(encoded)
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return "", err
 	}
-	document, err := parseQRC(string(decrypted))
-	if err != nil {
-		return "", err
+	return string(decoded), nil
+}
+
+func decodeQQTranslationField(encoded string, encrypted bool) string {
+	encoded = strings.TrimSpace(encoded)
+	if encoded == "" {
+		return ""
 	}
-	return renderEnhancedLRC(document), nil
+	if encrypted {
+		if decrypted, err := decryptQRC(encoded); err == nil {
+			return unwrapQRCLyricContent(string(decrypted))
+		}
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(encoded); err == nil {
+		return unwrapQRCLyricContent(string(decoded))
+	}
+	return unwrapQRCLyricContent(encoded)
 }
 
 func (platform *ProductionMusicPlatform) searchKugou(ctx context.Context, query string) ([]Candidate, error) {
@@ -769,15 +845,25 @@ func (platform *ProductionMusicPlatform) searchKugou(ctx context.Context, query 
 	return result, nil
 }
 
-func (platform *ProductionMusicPlatform) lyricKugou(ctx context.Context, candidate Candidate, verbatim bool) (string, error) {
+func (platform *ProductionMusicPlatform) lyricKugou(ctx context.Context, candidate Candidate, verbatim bool) (string, string, error) {
+	document, translation, err := platform.fetchKugouKRC(ctx, candidate)
 	if verbatim {
-		return platform.lyricKugouVerbatim(ctx, candidate)
+		if err != nil || len(document.Lines) == 0 {
+			return "", "", err
+		}
+		return renderEnhancedLRC(document), translation, nil
 	}
-	response, err := platform.requestBytes(ctx, "https://m.kugou.com/app/i/krc.php?cmd=100&timelength=999999&hash="+url.QueryEscape(candidate.ID), requestOptions{}, maximumTextBytes)
-	return string(response.Bytes), err
+	if err == nil && len(document.Lines) > 0 {
+		return renderLineLRC(document), translation, nil
+	}
+	response, fallbackErr := platform.requestBytes(ctx, "https://m.kugou.com/app/i/krc.php?cmd=100&timelength=999999&hash="+url.QueryEscape(candidate.ID), requestOptions{}, maximumTextBytes)
+	if fallbackErr != nil {
+		return "", "", fallbackErr
+	}
+	return string(response.Bytes), "", nil
 }
 
-func (platform *ProductionMusicPlatform) lyricKugouVerbatim(ctx context.Context, candidate Candidate) (string, error) {
+func (platform *ProductionMusicPlatform) fetchKugouKRC(ctx context.Context, candidate Candidate) (lyricDocument, string, error) {
 	hash := candidate.ID
 	albumAudioID := candidate.LyricID
 	if albumAudioID == "" {
@@ -809,17 +895,17 @@ func (platform *ProductionMusicPlatform) lyricKugouVerbatim(ctx context.Context,
 	searchURL := "https://lyrics.kugou.com/v1/search?" + values.Encode()
 	searchData, err := platform.requestJSON(ctx, searchURL, requestOptions{})
 	if err != nil {
-		return "", err
+		return lyricDocument{}, "", err
 	}
 	candidates := sliceValue(searchData["candidates"])
 	if len(candidates) == 0 {
-		return "", nil
+		return lyricDocument{}, "", nil
 	}
 	cand := mapValue(candidates[0])
 	candID := stringValue(cand["id"])
 	accessKey := stringValue(cand["accesskey"])
 	if candID == "" || accessKey == "" {
-		return "", nil
+		return lyricDocument{}, "", nil
 	}
 
 	downloadParams := map[string]string{
@@ -840,25 +926,21 @@ func (platform *ProductionMusicPlatform) lyricKugouVerbatim(ctx context.Context,
 	downloadURL := "https://lyrics.kugou.com/download?" + downloadValues.Encode()
 	downloadData, err := platform.requestJSON(ctx, downloadURL, requestOptions{})
 	if err != nil {
-		return "", err
+		return lyricDocument{}, "", err
 	}
 	contentB64 := stringValue(downloadData["content"])
 	if contentB64 == "" {
-		return "", nil
+		return lyricDocument{}, "", nil
 	}
 	rawBytes, err := base64.StdEncoding.DecodeString(contentB64)
 	if err != nil {
-		return "", err
+		return lyricDocument{}, "", err
 	}
 	plainBytes, err := decryptKRC(rawBytes)
 	if err != nil {
-		return "", err
+		return lyricDocument{}, "", err
 	}
-	document, err := parseKRC(string(plainBytes))
-	if err != nil {
-		return "", err
-	}
-	return renderEnhancedLRC(document), nil
+	return parseKRCWithTranslation(string(plainBytes))
 }
 
 

@@ -131,6 +131,7 @@ export interface MetadataLyrics {
   format: "PLAIN" | "LRC";
   language: string;
   timing: LyricTiming;
+  translation?: string | null;
 }
 
 export interface TrackTagValues {
@@ -153,7 +154,7 @@ export interface TrackTagValues {
 }
 
 export interface TrackDetail extends TrackSummary {
-  lyrics: Array<{ id: string; language: string; format: "PLAIN" | "LRC"; timing: LyricTiming; content: string; isDefault: boolean; version: number; updatedAt: string }>;
+  lyrics: Array<{ id: string; language: string; format: "PLAIN" | "LRC"; timing: LyricTiming; content: string; translation?: string | null; isDefault: boolean; version: number; updatedAt: string }>;
   lyricPage: number;
   lyricPageSize: number;
   lyricTotal: number;

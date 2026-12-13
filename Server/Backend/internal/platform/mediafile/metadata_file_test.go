@@ -374,6 +374,54 @@ func TestVerifyMetadataRemuxRejectsChangedStreamsAndArtwork(t *testing.T) {
 	}
 }
 
+func TestLyricsTranslationRoundTripsThroughProbeAndFFMetadata(t *testing.T) {
+	translation := "[00:01.00]你好世界"
+	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata.Lyrics = &MetadataLyrics{
+		Content:     "[00:01.00]<00:01.00>Hel<00:01.50>lo<00:02.00>",
+		Format:      "LRC",
+		Language:    "en",
+		Timing:      sharedlyrics.TimingWord,
+		Translation: &translation,
+	}
+	runner := &metadataRunnerStub{}
+	if err := RemuxMetadataToFile(
+		context.Background(), "song.flac", filepath.Join(t.TempDir(), "output.tmp"), "", "ffmpeg", metadata, runner,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(runner.metadataInput, "lyrics_translation=[00:01.00]你好世界\n") ||
+		!strings.Contains(runner.metadataInput, "lyrics-translation=[00:01.00]你好世界\n") {
+		t.Fatalf("ffmetadata missing translation tags:\n%s", runner.metadataInput)
+	}
+
+	probed, err := metadataSnapshotFromProbe(ProbeOutput{
+		Format: &struct {
+			Duration string         `json:"duration"`
+			Tags     map[string]any `json:"tags"`
+		}{
+			Tags: map[string]any{
+				"title":              "Song",
+				"artist":             "Artist",
+				"lyrics":             metadata.Lyrics.Content,
+				"lyrics_format":      "LRC",
+				"lyrics_timing":      "WORD",
+				"lyrics_translation": "[00:01.00]你好世界\r\n",
+				"language":           "en",
+			},
+		},
+	}, "fallback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probed.Lyrics == nil || probed.Lyrics.Translation == nil || *probed.Lyrics.Translation != translation {
+		t.Fatalf("probed lyrics = %#v, want translation %q", probed.Lyrics, translation)
+	}
+}
+
 type metadataCommandCall struct {
 	executable string
 	arguments  []string

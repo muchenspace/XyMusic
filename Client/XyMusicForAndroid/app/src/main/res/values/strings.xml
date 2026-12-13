@@ -255,6 +255,9 @@
     <string name="player_reorder_queue_item">调整队列顺序</string>
     <string name="player_queue_current">当前正在播放</string>
     <string name="player_resume_lyrics_follow">回到当前歌词</string>
+    <string name="player_show_lyrics_translation">显示歌词翻译</string>
+    <string name="player_hide_lyrics_translation">隐藏歌词翻译</string>
+    <string name="player_lyrics_translation_short">译</string>
     <string name="player_no_lyrics">暂无歌词</string>
     <string name="player_empty_title">尚未播放音乐</string>
     <string name="player_empty_message">从曲库或歌单选择一首曲目开始播放</string>

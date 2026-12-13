@@ -22,8 +22,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -54,6 +56,7 @@ constructor(
     private val lyricsRefreshMutex = Mutex()
     private val playbackSessionStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val backdropPathTracker = PlayerBackdropPathTracker()
+    private val showLyricsTranslation = MutableStateFlow(true)
     val effects = mutableEffects.asSharedFlow()
 
     private val selectedLyrics =
@@ -89,6 +92,7 @@ constructor(
                         format = it.format,
                         timing = it.timing,
                         content = it.content,
+                        translation = it.translation,
                     )
                 }
             }.distinctUntilChanged()
@@ -103,6 +107,7 @@ constructor(
                                     format = it.format,
                                     timing = it.timing,
                                     language = it.language,
+                                    translation = it.translation,
                                 )
                             }.getOrDefault(ParsedPlayerLyrics.Empty),
                         )
@@ -130,8 +135,9 @@ constructor(
         combine(
             structuralPlayerState,
             parsedLyrics,
-        ) { player, lyrics ->
-            buildPlayerUiState(player, lyrics, backdropPathTracker)
+            showLyricsTranslation,
+        ) { player, lyrics, showTranslation ->
+            buildPlayerUiState(player, lyrics, showTranslation, backdropPathTracker)
         }
             .stateIn(
                 scope = viewModelScope,
@@ -139,6 +145,7 @@ constructor(
                 initialValue = buildPlayerUiState(
                     playerUseCases.state.value.withoutPlaybackPosition(),
                     parsedLyrics.value,
+                    showLyricsTranslation.value,
                     backdropPathTracker,
                 ),
             )
@@ -238,6 +245,10 @@ constructor(
         }
     }
 
+    fun toggleLyricsTranslation() {
+        showLyricsTranslation.update { !it }
+    }
+
     private suspend fun refreshLyricsForTrack(trackId: String) {
         lyricsRefreshMutex.withLock {
             lyricsSource.refresh(trackId)
@@ -274,6 +285,7 @@ constructor(
 private fun buildPlayerUiState(
     player: PlayerState,
     parsedLyrics: ParsedLyricsForTrack,
+    showLyricsTranslation: Boolean,
     backdropPathTracker: PlayerBackdropPathTracker,
 ): PlayerUiState {
     val lyrics =
@@ -288,6 +300,8 @@ private fun buildPlayerUiState(
         lyricsLanguage = lyrics.language,
         synchronizedLyrics = lyrics.synchronized,
         lyricsTiming = lyrics.timing,
+        hasLyricsTranslation = lyrics.hasTranslation,
+        showLyricsTranslation = showLyricsTranslation,
         sleepTimerRemainingMs = player.sleepTimerRemainingMs,
         backdropPath = backdropPathTracker.resolveForTrack(trackKey),
     )
@@ -308,6 +322,7 @@ private data class SelectedLyricsContent(
     val format: LyricsFormat,
     val timing: LyricsTiming,
     val content: String,
+    val translation: String? = null,
 )
 
 private data class ParsedLyricsForTrack(val trackId: String?, val lyrics: ParsedPlayerLyrics) {

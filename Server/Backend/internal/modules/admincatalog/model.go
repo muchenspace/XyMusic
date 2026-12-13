@@ -120,14 +120,15 @@ type SourceRecord struct {
 }
 
 type LyricRecord struct {
-	ID        string
-	Language  string
-	Format    string
-	Timing    string
-	Content   *string
-	IsDefault bool
-	Version   int
-	UpdatedAt time.Time
+	ID          string
+	Language    string
+	Format      string
+	Timing      string
+	Content     *string
+	Translation *string
+	IsDefault   bool
+	Version     int
+	UpdatedAt   time.Time
 }
 
 type TrackRecord struct {

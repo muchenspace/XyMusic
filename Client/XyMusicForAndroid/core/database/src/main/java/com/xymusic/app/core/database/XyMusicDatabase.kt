@@ -3,6 +3,8 @@ package com.xymusic.app.core.database
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.xymusic.app.core.database.dao.AccountDataDao
 import com.xymusic.app.core.database.dao.CatalogDao
 import com.xymusic.app.core.database.dao.CatalogRemoteKeyDao
@@ -71,6 +73,13 @@ abstract class XyMusicDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "xymusic.db"
-        const val VERSION = 1
+        const val VERSION = 2
+
+        val MIGRATION_1_2 =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE lyrics ADD COLUMN translation TEXT")
+                }
+            }
     }
 }

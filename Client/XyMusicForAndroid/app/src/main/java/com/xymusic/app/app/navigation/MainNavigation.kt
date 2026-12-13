@@ -263,6 +263,7 @@ private fun PlayerOverlayContent(
         },
         playbackPosition = playbackPosition,
         dismissGestureModifier = modifier,
+        onToggleLyricsTranslation = playerViewModel::toggleLyricsTranslation,
     )
 }
 

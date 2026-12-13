@@ -141,6 +141,12 @@ func (s *Service) GetTrack(ctx context.Context, userID, trackID string, _ GetTra
 		if err := sharedlyrics.ValidateDocument(lyric.Format, sharedlyrics.Timing(lyric.Timing), lyric.Content); err != nil {
 			return TrackDetailDTO{}, apperror.Internal("Stored lyrics violate the timing contract", err)
 		}
+		var translation *string
+		if lyric.Translation != nil {
+			if cleaned := sharedlyrics.NormalizeTranslation(*lyric.Translation); cleaned != "" {
+				translation = &cleaned
+			}
+		}
 		lyricDTO = &LyricDTO{
 			ID:           lyric.ID,
 			TrackID:      lyric.TrackID,
@@ -148,6 +154,7 @@ func (s *Service) GetTrack(ctx context.Context, userID, trackID string, _ GetTra
 			Format:       lyric.Format,
 			Timing:       lyric.Timing,
 			Content:      lyric.Content,
+			Translation:  translation,
 			TrackVersion: record.Version,
 			UpdatedAt:    formatTimestamp(lyric.UpdatedAt),
 		}

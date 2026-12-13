@@ -195,7 +195,17 @@ func routeLyrics(value any) (map[string]any, error) {
 	if err := sharedlyrics.ValidateDocument(format, sharedlyrics.Timing(timing), content); err != nil {
 		return nil, routeContractError()
 	}
-	return map[string]any{"content": content, "format": format, "language": language, "timing": timing}, nil
+	result := map[string]any{"content": content, "format": format, "language": language, "timing": timing}
+	if rawTranslation, hasTranslation := item["translation"]; hasTranslation && rawTranslation != nil {
+		translation, ok := routeString(rawTranslation, 0, sharedlyrics.MaxTranslationLength, nil)
+		if !ok {
+			return nil, routeContractError()
+		}
+		if cleaned := sharedlyrics.NormalizeTranslation(translation); cleaned != "" {
+			result["translation"] = cleaned
+		}
+	}
+	return result, nil
 }
 
 func routeStringArray(value any, minItems, maxItems, minLength, maxLength int) ([]any, error) {

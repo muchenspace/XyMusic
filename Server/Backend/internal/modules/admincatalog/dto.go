@@ -127,14 +127,15 @@ type TrackPageDTO struct {
 }
 
 type LyricDTO struct {
-	ID        string  `json:"id"`
-	Language  string  `json:"language"`
-	Format    string  `json:"format"`
-	Timing    string  `json:"timing"`
-	Content   *string `json:"content"`
-	IsDefault bool    `json:"isDefault"`
-	Version   int     `json:"version"`
-	UpdatedAt string  `json:"updatedAt"`
+	ID          string  `json:"id"`
+	Language    string  `json:"language"`
+	Format      string  `json:"format"`
+	Timing      string  `json:"timing"`
+	Content     *string `json:"content"`
+	Translation *string `json:"translation,omitempty"`
+	IsDefault   bool    `json:"isDefault"`
+	Version     int     `json:"version"`
+	UpdatedAt   string  `json:"updatedAt"`
 }
 
 type TrackDetailDTO struct {

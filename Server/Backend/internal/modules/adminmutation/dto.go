@@ -65,15 +65,16 @@ type DeleteTrackDTO struct {
 }
 
 type LyricDTO struct {
-	ID           string `json:"id"`
-	TrackID      string `json:"trackId"`
-	Language     string `json:"language"`
-	Format       string `json:"format"`
-	Timing       string `json:"timing"`
-	Content      string `json:"content"`
-	IsDefault    bool   `json:"isDefault"`
-	TrackVersion int    `json:"trackVersion"`
-	UpdatedAt    string `json:"updatedAt"`
+	ID           string  `json:"id"`
+	TrackID      string  `json:"trackId"`
+	Language     string  `json:"language"`
+	Format       string  `json:"format"`
+	Timing       string  `json:"timing"`
+	Content      string  `json:"content"`
+	Translation  *string `json:"translation,omitempty"`
+	IsDefault    bool    `json:"isDefault"`
+	TrackVersion int     `json:"trackVersion"`
+	UpdatedAt    string  `json:"updatedAt"`
 }
 
 type UserStatusDTO struct {

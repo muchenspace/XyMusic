@@ -68,3 +68,44 @@ func (store *lyricsValidationStoreStub) UpsertLyrics(context.Context, string, Ly
 	store.calls++
 	return StoredLyric{}, errors.New("unexpected lyric store call")
 }
+
+func TestUpsertLyricsNormalizesOptionalTranslation(t *testing.T) {
+	var captured LyricsInput
+	store := &lyricsTranslationStoreStub{
+		onUpsert: func(_ context.Context, _ string, input LyricsInput) (StoredLyric, error) {
+			captured = input
+			return StoredLyric{
+				ID: "lyric-1", Language: input.Language, Format: input.Format, Timing: input.Timing,
+				Content: input.Content.Value, Translation: input.Translation.Value,
+				IsDefault: input.IsDefault.Value, TrackVersion: 2,
+			}, nil
+		},
+	}
+	service := newBatchServiceForTest(t, store)
+	rawTrans := "  [00:01.00]你好\r\n"
+	dto, err := service.UpsertLyrics(context.Background(), "track", LyricsInput{
+		ExpectedVersion: 1,
+		Language:        "ja",
+		Format:          "LRC",
+		Timing:          "LINE",
+		Content:         OptionalString{Set: true, Value: "[00:01.00]こんにちは"},
+		Translation:     OptionalNullableString{Set: true, Value: &rawTrans},
+		IsDefault:       OptionalBool{Set: true, Value: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if captured.Translation.Value == nil || *captured.Translation.Value != "[00:01.00]你好" ||
+		dto.Translation == nil || *dto.Translation != "[00:01.00]你好" {
+		t.Fatalf("captured=%#v dto=%#v", captured.Translation, dto)
+	}
+}
+
+type lyricsTranslationStoreStub struct {
+	Store
+	onUpsert func(context.Context, string, LyricsInput) (StoredLyric, error)
+}
+
+func (store *lyricsTranslationStoreStub) UpsertLyrics(ctx context.Context, trackID string, input LyricsInput) (StoredLyric, error) {
+	return store.onUpsert(ctx, trackID, input)
+}

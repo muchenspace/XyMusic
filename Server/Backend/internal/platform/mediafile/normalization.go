@@ -406,19 +406,29 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 		return nil, nil
 	}
 	if typed, ok := value.(MetadataLyrics); ok {
-		value = map[string]any{"content": typed.Content, "format": typed.Format, "language": typed.Language, "timing": string(typed.Timing)}
+		entry := map[string]any{"content": typed.Content, "format": typed.Format, "language": typed.Language, "timing": string(typed.Timing)}
+		if typed.Translation != nil {
+			entry["translation"] = *typed.Translation
+		}
+		value = entry
 	}
 	if typed, ok := value.(*MetadataLyrics); ok {
 		if typed == nil {
 			return nil, nil
 		}
-		value = map[string]any{"content": typed.Content, "format": typed.Format, "language": typed.Language, "timing": string(typed.Timing)}
+		entry := map[string]any{"content": typed.Content, "format": typed.Format, "language": typed.Language, "timing": string(typed.Timing)}
+		if typed.Translation != nil {
+			entry["translation"] = *typed.Translation
+		}
+		value = entry
 	}
 	input, err := objectValue(value, "lyrics")
 	if err != nil {
 		return nil, err
 	}
-	if err := rejectUnknownKeys(input, map[string]struct{}{"content": {}, "format": {}, "language": {}, "timing": {}}); err != nil {
+	if err := rejectUnknownKeys(input, map[string]struct{}{
+		"content": {}, "format": {}, "language": {}, "timing": {}, "translation": {},
+	}); err != nil {
 		return nil, err
 	}
 	content, err := requiredRawText(input["content"], "lyrics.content", 500_000)
@@ -448,7 +458,44 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 	if err := lyrics.ValidateDocument(format, timing, content); err != nil {
 		return nil, apperror.Validation("lyrics.timing does not match lyrics.content")
 	}
-	return &MetadataLyrics{Content: content, Format: format, Language: language, Timing: timing}, nil
+	translation, err := normalizeOptionalMultiline(input["translation"], "lyrics.translation", lyrics.MaxTranslationLength)
+	if err != nil {
+		return nil, err
+	}
+	return &MetadataLyrics{
+		Content:     content,
+		Format:      format,
+		Language:    language,
+		Timing:      timing,
+		Translation: translation,
+	}, nil
+}
+
+func normalizeOptionalMultiline(value any, field string, maximum int) (*string, error) {
+	if pointer, ok := value.(*string); ok {
+		if pointer == nil {
+			return nil, nil
+		}
+		value = *pointer
+	}
+	if value == nil {
+		return nil, nil
+	}
+	text, ok := value.(string)
+	if !ok {
+		return nil, apperror.Validation(field + " must be a string")
+	}
+	if strings.ContainsRune(text, '\x00') {
+		return nil, apperror.Validation(field + " contains an invalid character")
+	}
+	cleaned := strings.TrimSpace(normalizeLineEndings(norm.NFC.String(text)))
+	if cleaned == "" {
+		return nil, nil
+	}
+	if JavaScriptLength(cleaned) > maximum {
+		return nil, apperror.Validation(field + " is invalid")
+	}
+	return &cleaned, nil
 }
 
 func normalizeReleaseDate(value any) (*string, error) {

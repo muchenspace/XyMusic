@@ -601,6 +601,7 @@ func (service *Service) Track(ctx context.Context, id string, input PageInput) (
 			}
 			lyrics = append(lyrics, LyricDTO{
 				ID: lyric.ID, Language: lyric.Language, Format: lyric.Format, Timing: lyric.Timing, Content: lyric.Content,
+				Translation: lyric.Translation,
 				IsDefault: lyric.IsDefault, Version: lyric.Version, UpdatedAt: formatTimestamp(lyric.UpdatedAt),
 			})
 		}
@@ -643,6 +644,7 @@ func (service *Service) Track(ctx context.Context, id string, input PageInput) (
 		}
 		lyrics = append(lyrics, LyricDTO{
 			ID: lyric.ID, Language: lyric.Language, Format: lyric.Format, Timing: lyric.Timing, Content: lyric.Content,
+			Translation: lyric.Translation,
 			IsDefault: lyric.IsDefault, Version: lyric.Version, UpdatedAt: formatTimestamp(lyric.UpdatedAt),
 		})
 	}

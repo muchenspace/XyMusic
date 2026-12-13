@@ -1,6 +1,8 @@
 package admintagscraping
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"html"
 	"regexp"
@@ -32,8 +34,9 @@ var (
 	lyricLinePattern  = regexp.MustCompile(`^\[(\d+),(\d+)\](.*)$`)
 	qrcWordPattern    = regexp.MustCompile(`\((\d+),(\d+)\)`)
 	qrcContentPattern = regexp.MustCompile(`(?s)<Lyric_1\s+LyricType="1"\s+LyricContent="(.*?)"\s*/>`)
-	krcWordPattern    = regexp.MustCompile(`<(\d+),(\d+),\d+>`)
-	yrcWordPattern    = regexp.MustCompile(`\((\d+),(\d+),\d+\)`)
+	krcWordPattern      = regexp.MustCompile(`<(\d+),(\d+),\d+>`)
+	krcLanguagePattern  = regexp.MustCompile(`(?i)^\s*\[language:([^\]]+)\]\s*$`)
+	yrcWordPattern      = regexp.MustCompile(`\((\d+),(\d+),\d+\)`)
 )
 
 func parseQRC(content string) (lyricDocument, error) {
@@ -47,9 +50,120 @@ func parseQRC(content string) (lyricDocument, error) {
 }
 
 func parseKRC(content string) (lyricDocument, error) {
-	return parseTimedLines(content, func(line lyricLine, raw string) (lyricLine, bool, error) {
-		return parseKRCWords(line, raw)
-	})
+	document, _, err := parseKRCWithTranslation(content)
+	return document, err
+}
+
+func parseKRCWithTranslation(content string) (lyricDocument, string, error) {
+	normalized := strings.ReplaceAll(content, "\r", "")
+	translationRows := extractKRCLanguageTranslationRows(normalized)
+
+	document := lyricDocument{Lines: make([]lyricLine, 0)}
+	translationLines := make([]string, 0, len(translationRows))
+	rawTimedIndex := 0
+
+	for _, rawLine := range strings.Split(normalized, "\n") {
+		trimmed := strings.TrimSpace(rawLine)
+		if offsetMatch := offsetPattern.FindStringSubmatch(trimmed); len(offsetMatch) == 2 {
+			if offset, err := strconv.Atoi(offsetMatch[1]); err == nil {
+				document.OffsetMS = offset
+			}
+			continue
+		}
+		lineMatch := lyricLinePattern.FindStringSubmatch(trimmed)
+		if len(lineMatch) != 4 {
+			continue
+		}
+		start, err := parseInt(lineMatch[1])
+		if err != nil {
+			return lyricDocument{}, "", fmt.Errorf("parse lyric line start: %w", err)
+		}
+		duration, err := parseInt(lineMatch[2])
+		if err != nil {
+			return lyricDocument{}, "", fmt.Errorf("parse lyric line duration: %w", err)
+		}
+		if rawTimedIndex < len(translationRows) {
+			if translatedText := joinKRCTranslationRow(translationRows[rawTimedIndex]); translatedText != "" {
+				translationLines = append(
+					translationLines,
+					formatLyricTimestamp(start, '[', ']')+translatedText,
+				)
+			}
+		}
+		rawTimedIndex++
+
+		line, hasWordTiming, err := parseKRCWords(lyricLine{StartMS: start, EndMS: start + duration}, lineMatch[3])
+		if err != nil {
+			return lyricDocument{}, "", err
+		}
+		if len(line.Words) == 0 {
+			continue
+		}
+		document.Lines = append(document.Lines, line)
+		document.HasWordTiming = document.HasWordTiming || hasWordTiming
+	}
+	if len(document.Lines) == 0 {
+		return lyricDocument{}, "", fmt.Errorf("lyric content has no timed lines")
+	}
+	translation := ""
+	if len(translationLines) > 0 {
+		if document.OffsetMS != 0 {
+			translationLines = append([]string{fmt.Sprintf("[offset:%d]", document.OffsetMS)}, translationLines...)
+		}
+		translation = strings.Join(translationLines, "\n")
+	}
+	return document, translation, nil
+}
+
+func extractKRCLanguageTranslationRows(content string) [][]string {
+	for _, rawLine := range strings.Split(content, "\n") {
+		match := krcLanguagePattern.FindStringSubmatch(rawLine)
+		if len(match) != 2 {
+			continue
+		}
+		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(match[1]))
+		if err != nil {
+			decoded, err = base64.RawStdEncoding.DecodeString(strings.TrimSpace(match[1]))
+			if err != nil {
+				continue
+			}
+		}
+		var payload struct {
+			Content []struct {
+				Type         int        `json:"type"`
+				LyricContent [][]string `json:"lyricContent"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(decoded, &payload); err != nil {
+			continue
+		}
+		for _, entry := range payload.Content {
+			// In Kugou KRC [language:...] metadata, type 1 is the line-aligned
+			// translation track, while type 0 is per-word transliteration/romaji.
+			if entry.Type == 1 && len(entry.LyricContent) > 0 {
+				return entry.LyricContent
+			}
+		}
+	}
+	return nil
+}
+
+func joinKRCTranslationRow(cells []string) string {
+	parts := make([]string, 0, len(cells))
+	for _, cell := range cells {
+		if trimmed := strings.TrimSpace(cell); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+func unwrapQRCLyricContent(content string) string {
+	match := qrcContentPattern.FindStringSubmatch(content)
+	if len(match) == 2 {
+		return html.UnescapeString(match[1])
+	}
+	return content
 }
 
 func parseYRC(content string) (lyricDocument, error) {
@@ -232,6 +346,25 @@ func parseYRCWords(line lyricLine, raw string) (lyricLine, bool, error) {
 	}
 	line.Words = words
 	return line, true, nil
+}
+
+func renderLineLRC(document lyricDocument) string {
+	lines := make([]string, 0, len(document.Lines)+1)
+	if document.OffsetMS != 0 {
+		lines = append(lines, fmt.Sprintf("[offset:%d]", document.OffsetMS))
+	}
+	for _, line := range document.Lines {
+		body := strings.Builder{}
+		for _, word := range line.Words {
+			body.WriteString(word.Text)
+		}
+		text := strings.TrimSpace(body.String())
+		if text == "" {
+			continue
+		}
+		lines = append(lines, formatLyricTimestamp(line.StartMS, '[', ']')+text)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func renderEnhancedLRC(document lyricDocument) string {
