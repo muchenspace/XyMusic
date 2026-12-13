@@ -5,7 +5,6 @@ data class Artwork(
     val url: String,
     val cacheKey: String,
     val mimeType: String,
-    val expiresAtEpochMillis: Long?,
     val width: Int?,
     val height: Int?,
 )

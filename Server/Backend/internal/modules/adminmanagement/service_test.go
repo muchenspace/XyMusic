@@ -9,6 +9,7 @@ import (
 
 	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/pagination"
 )
 
 func TestCreateUserNormalizesHashesAndPresents(t *testing.T) {
@@ -91,11 +92,15 @@ func TestUserPaginatesSessionsAndReturnsTotals(t *testing.T) {
 			[]SessionRecord{{ID: "session-1", CreatedAt: now, LastSeenAt: now}}, 41, nil
 	}}
 	service := newManagementService(t, store)
-	result, err := service.User(context.Background(), "user-1", SessionPageInput{Page: 2, PageSize: 20})
+	cursor, err := encodeSessionCursor(service.cursors, sessionCursorScope("user-1"), SessionRecord{ID: "session-0", LastSeenAt: now}, 41)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if query.Limit != 20 || query.Offset != 20 || result.SessionPage != 2 || result.SessionPageSize != 20 ||
+	result, err := service.User(context.Background(), "user-1", SessionPageInput{Page: 2, PageSize: 20, Cursor: cursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query.Limit != 21 || query.After == nil || query.After.ID != "session-0" || result.SessionPage != 2 || result.SessionPageSize != 20 ||
 		result.SessionTotal != 41 || result.SessionTotalPages != 3 || len(result.Sessions) != 1 {
 		t.Fatalf("query/result=%#v %#v", query, result)
 	}
@@ -123,7 +128,7 @@ func newManagementServiceWithHasher(t *testing.T, store Store, hasher PasswordHa
 	t.Helper()
 	service, err := NewServiceWithOptions(ServiceDependencies{
 		Store: store, Artworks: managementArtworkStub{}, Passwords: hasher,
-	}, nil)
+	}, pagination.NewCursorCodec("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

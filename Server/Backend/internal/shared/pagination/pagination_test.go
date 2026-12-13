@@ -27,21 +27,18 @@ func TestCursorIsSignedAndScopeBound(t *testing.T) {
 	}
 }
 
-func TestOffsetPaginationBounds(t *testing.T) {
-	page, err := ParseOffset(0, 0, 25)
-	if err != nil || page.Page != 1 || page.PageSize != 25 || page.Offset != 0 {
+func TestCursorPaginationBounds(t *testing.T) {
+	page, err := ParseCursor(0, 0, 25)
+	if err != nil || page.Page != 1 || page.PageSize != 25 {
 		t.Fatalf("unexpected defaults: %#v %v", page, err)
 	}
-	if page, err := ParseOffset(1, MaxPageSize, 25); err != nil || page.PageSize != MaxPageSize {
+	if page, err := ParseCursor(1, MaxPageSize, 25); err != nil || page.PageSize != MaxPageSize {
 		t.Fatalf("unexpected maximum page size: %#v %v", page, err)
 	}
-	if _, err := ParseOffset(1, MaxPageSize+1, 25); !apperror.IsCode(err, apperror.CodeValidationError) {
+	if _, err := ParseCursor(1, MaxPageSize+1, 25); !apperror.IsCode(err, apperror.CodeValidationError) {
 		t.Fatalf("expected page size bound error, got %v", err)
 	}
-	if page, err := ParseOffset(4_001, 25, 25); err != nil || page.Offset != 100_000 {
-		t.Fatalf("expected deep offsets to remain available, got %#v/%v", page, err)
-	}
-	if pages := BoundedTotalPages(200_000, 100); pages != 2_000 {
+	if pages := TotalPages(200_000, 100); pages != 2_000 {
 		t.Fatalf("unexpected exact page count: %d", pages)
 	}
 }
@@ -54,7 +51,7 @@ func TestPaginationHasNoTotalRowBoundary(t *testing.T) {
 	if _, err := ParseCursor(1, 100_000, 25); !apperror.IsCode(err, apperror.CodeValidationError) {
 		t.Fatalf("expected oversized cursor page to be rejected, got %v", err)
 	}
-	if pages := BoundedTotalPages(20_000_000, MaxPageSize); pages != 20_000 {
+	if pages := TotalPages(20_000_000, MaxPageSize); pages != 20_000 {
 		t.Fatalf("unexpected page count for large result: %d", pages)
 	}
 	if got := CursorLimit(301, 333); got != 334 {

@@ -11,14 +11,11 @@ func TestMigrationsCanBeRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 2 {
-		t.Fatalf("expected 2 migrations, got %d", len(migrations))
+	if len(migrations) != 1 {
+		t.Fatalf("expected 1 baseline migration, got %d", len(migrations))
 	}
-	if migrations[0].Tag != "0000_initial" || migrations[1].Tag != "0001_lyrics_translation" {
-		t.Fatalf("unexpected migration tags: %s, %s", migrations[0].Tag, migrations[1].Tag)
-	}
-	if !strings.Contains(strings.ToUpper(strings.Join(migrations[1].SQL, "\n")), `ADD COLUMN IF NOT EXISTS "TRANSLATION" TEXT`) {
-		t.Fatalf("translation migration SQL is unexpected: %#v", migrations[1].SQL)
+	if migrations[0].Tag != "0000_initial" {
+		t.Fatalf("unexpected migration tag: %s", migrations[0].Tag)
 	}
 	if len(migrations[0].SQL) < 2 {
 		t.Fatalf("migration parsing is incompatible: %#v", migrations[0])
@@ -50,7 +47,7 @@ func TestMigrationsCanBeRead(t *testing.T) {
 		"CREATE TABLE LOCAL_MUSIC_SOURCES",
 		"CREATE TABLE LOCAL_MUSIC_SOURCE_TRACKS",
 		"CREATE TABLE MEDIA_UPLOADS",
-		"XYMUSIC_SYNC_LIBRARY_ROOT_SCAN_STATE",
+		"TRANSLATION TEXT",
 	} {
 		if !strings.Contains(sql, expected) {
 			t.Fatalf("baseline migration missing expected element %q", expected)
@@ -64,6 +61,9 @@ func TestMigrationsCanBeRead(t *testing.T) {
 		"AUDIO_VARIANT",
 		"SOURCE_PATH_EXACT",
 		"LOCAL_MUSIC_SOURCE_TRACKS_SOURCE_TRACK_INDEX",
+		"XYMUSIC_SYNC_LIBRARY_ROOT_SCAN_STATE",
+		"BACKUP_PATH",
+		"BACKUP_EXPIRES_AT",
 	} {
 		if strings.Contains(sql, forbidden) {
 			t.Fatalf("baseline migration contains forbidden legacy element %q", forbidden)

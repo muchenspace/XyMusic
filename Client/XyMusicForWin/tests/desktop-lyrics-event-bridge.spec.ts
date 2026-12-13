@@ -187,7 +187,6 @@ describe("desktop lyrics event adapter", () => {
   });
 
   it("keeps desktop lyrics presentation free of concrete event transports and injects the adapter at startup", () => {
-    const bridgeSource = readSource("src/desktop-lyrics/bridge.ts");
     const placementSource = readSource("src/desktop-lyrics/windowPlacement.ts");
     const adapterSource = readSource("src/infrastructure/desktop/TauriDesktopLyricsEventBridge.ts");
     const placementAdapterSource = readSource("src/infrastructure/windows/TauriDesktopLyricsWindowPlacement.ts");
@@ -195,9 +194,6 @@ describe("desktop lyrics event adapter", () => {
     const mainSource = readSource("src/main.ts");
     const containerSource = readSource("src/infrastructure/container.ts");
 
-    expect(bridgeSource).not.toContain("@tauri-apps/api/event");
-    expect(bridgeSource).not.toContain("window.addEventListener");
-    expect(bridgeSource).not.toContain("window.dispatchEvent");
     expect(placementSource).not.toContain("@tauri-apps/api/window");
     expect(placementSource).not.toContain("localStorage");
     expect(adapterSource).toContain('from "@tauri-apps/api/event"');

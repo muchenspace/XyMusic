@@ -24,7 +24,7 @@ func (repository *Repository) ListArtists(
 	}
 	baseConditions := append([]string(nil), conditions...)
 	countArguments := append([]any(nil), arguments...)
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		condition, err := catalogSeekCondition(column, "artists.id", query.Sort, query.Order, query.After, false, &arguments)
 		if err != nil {
 			return nil, 0, err
@@ -37,10 +37,6 @@ func (repository *Repository) ListArtists(
 	statement := artistSelectSQL + where + fmt.Sprintf(
 		" ORDER BY %s %s, id %s LIMIT $%d", column, direction, direction, limitPosition,
 	)
-	if !query.CursorMode {
-		offsetPosition := appendArgument(&arguments, query.Offset)
-		statement += fmt.Sprintf(" OFFSET $%d", offsetPosition)
-	}
 	countDone, countCancel := startPageCount(ctx, query.TotalHint == nil, func(countCtx context.Context) (int, error) {
 		var total int
 		err := repository.pool.QueryRow(countCtx, "SELECT count(*)::int FROM artists WHERE "+strings.Join(baseConditions, " AND "), countArguments...).Scan(&total)
@@ -58,7 +54,7 @@ func (repository *Repository) ListArtists(
 	if err != nil {
 		return nil, 0, err
 	}
-	enrichmentRecords := recordsWithoutLookahead(records, query.Limit, query.CursorMode, query.HasNextProbe)
+	enrichmentRecords := recordsWithoutLookahead(records, query.Limit, query.HasNextProbe)
 	if err := repository.enrichArtists(ctx, enrichmentRecords); err != nil {
 		return nil, 0, err
 	}

@@ -2,8 +2,7 @@ package identity
 
 import "xymusic/server/internal/shared/mediadto"
 
-// RegistrationDTO is returned after a user account is created. Its JSON
-// shape intentionally matches the legacy TypeScript API.
+// RegistrationDTO is returned after a user account is created.
 type RegistrationDTO struct {
 	UserID   string     `json:"userId"`
 	Username string     `json:"username"`

@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/pagination"
 )
 
 var ErrDefaultRootDismissed = errors.New("configured default music source was dismissed")
@@ -315,14 +314,7 @@ func (repository *Repository) ListFiles(
 	if _, err := repository.FindRoot(ctx, rootID); err != nil {
 		return nil, 0, err
 	}
-	limit, offset := query.Limit, query.Offset
-	if !query.CursorMode {
-		page, err := pagination.ParseOffset(query.Page, query.PageSize, 25)
-		if err != nil {
-			return nil, 0, err
-		}
-		limit, offset = page.PageSize, page.Offset
-	}
+	limit := query.Limit
 	if limit <= 0 {
 		limit = 25
 	}
@@ -339,7 +331,7 @@ func (repository *Repository) ListFiles(
 	baseWhere := strings.Join(conditions, " AND ")
 	countArguments := append([]any(nil), arguments...)
 	where := baseWhere
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		pathPosition := len(arguments) + 1
 		idPosition := len(arguments) + 2
 		arguments = append(arguments, query.After.Path, query.After.ID)
@@ -371,11 +363,6 @@ func (repository *Repository) ListFiles(
 		LEFT JOIN tracks track ON track.id=mapping.track_id
 		WHERE ` + where + `
 		ORDER BY source.source_path ASC, source.id ASC LIMIT $` + fmt.Sprint(limitPosition)
-	if !query.CursorMode {
-		offsetPosition := len(arguments) + 1
-		arguments = append(arguments, offset)
-		statement += ` OFFSET $` + fmt.Sprint(offsetPosition)
-	}
 	rows, err := repository.database.Query(ctx, statement, arguments...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list music source files: %w", err)
@@ -413,14 +400,7 @@ func (repository *Repository) ListRuns(
 	if _, err := repository.FindRoot(ctx, rootID); err != nil {
 		return nil, 0, err
 	}
-	limit, offset := query.Limit, query.Offset
-	if !query.CursorMode {
-		page, err := pagination.ParseOffset(query.Page, query.PageSize, 25)
-		if err != nil {
-			return nil, 0, err
-		}
-		limit, offset = page.PageSize, page.Offset
-	}
+	limit := query.Limit
 	if limit <= 0 {
 		limit = 25
 	}
@@ -436,7 +416,7 @@ func (repository *Repository) ListRuns(
 	}
 	arguments := []any{rootID}
 	where := "root_id=$1"
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		createdAtPosition := len(arguments) + 1
 		idPosition := len(arguments) + 2
 		arguments = append(arguments, query.After.CreatedAt, query.After.ID)
@@ -446,11 +426,6 @@ func (repository *Repository) ListRuns(
 	arguments = append(arguments, limit)
 	statement := `SELECT ` + scanRunColumns + `
 		FROM library_scan_runs WHERE ` + where + ` ORDER BY created_at DESC,id DESC LIMIT $` + fmt.Sprint(limitPosition)
-	if !query.CursorMode {
-		offsetPosition := len(arguments) + 1
-		arguments = append(arguments, offset)
-		statement += ` OFFSET $` + fmt.Sprint(offsetPosition)
-	}
 	rows, err := repository.database.Query(ctx, statement, arguments...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list music source scans: %w", err)
@@ -597,11 +572,6 @@ func (repository *Repository) InitializeScans(ctx context.Context, now time.Time
 		WHERE status='RUNNING' AND (locked_until IS NULL OR locked_until<$1)`, now); err != nil {
 		return fmt.Errorf("recover expired music source scans: %w", err)
 	}
-	// Run reconciliation as a separate SQL command. If the database has the
-	// compatibility trigger installed, the preceding status update already
-	// touched the root row; updating that same row from the data-modifying CTE
-	// would make PostgreSQL reject the command as a self-conflicting update.
-
 	if _, err := repository.database.Exec(ctx, `WITH latest AS (
 		SELECT DISTINCT ON (root_id) root_id,status,root_version,completed_at,last_error,updated_at
 		FROM library_scan_runs
@@ -781,7 +751,8 @@ func (repository *Repository) StartupRootIDs(ctx context.Context) ([]string, err
 }
 
 func (repository *Repository) EnqueueScheduledScans(ctx context.Context, now time.Time) error {
-	_, err := repository.database.Exec(ctx, `INSERT INTO library_scan_runs(root_id,root_version)
+	_, err := repository.database.Exec(ctx, `WITH inserted AS (
+		INSERT INTO library_scan_runs(root_id,root_version)
 		SELECT root.id,root.version FROM library_roots root
 		LEFT JOIN LATERAL (
 			SELECT completed_at
@@ -797,7 +768,15 @@ func (repository *Repository) EnqueueScheduledScans(ctx context.Context, now tim
 		)
 		AND NOT EXISTS(SELECT 1 FROM library_scan_runs active
 			WHERE active.root_id=root.id AND active.status IN ('PENDING','RUNNING'))
-		ON CONFLICT DO NOTHING`, now)
+		ON CONFLICT DO NOTHING
+		RETURNING root_id, updated_at
+	)
+	UPDATE library_roots AS root
+	SET status = 'SCANNING'::library_root_status,
+		last_error = NULL,
+		updated_at = GREATEST(root.updated_at, inserted.updated_at)
+	FROM inserted
+	WHERE root.id = inserted.root_id AND root.enabled = true`, now)
 	if err != nil {
 		return fmt.Errorf("enqueue scheduled music source scans: %w", err)
 	}
@@ -1069,13 +1048,13 @@ func reconcileRootScanState(
 	return nil
 }
 func listRoots(ctx context.Context, database repositoryDatabase, query RootQuery) ([]Root, int, error) {
-	limit, offset := query.Limit, query.Offset
+	limit := query.Limit
 	if limit <= 0 {
 		limit = 25
 	}
 	arguments := make([]any, 0, 4)
 	where := ""
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		namePosition := len(arguments) + 1
 		idPosition := len(arguments) + 2
 		arguments = append(arguments, query.After.Name, query.After.ID)
@@ -1084,11 +1063,6 @@ func listRoots(ctx context.Context, database repositoryDatabase, query RootQuery
 	limitPosition := len(arguments) + 1
 	arguments = append(arguments, limit)
 	statement := `SELECT ` + rootColumns + ` FROM library_roots` + where + ` ORDER BY name ASC,id ASC LIMIT $` + fmt.Sprint(limitPosition)
-	if !query.CursorMode {
-		offsetPosition := len(arguments) + 1
-		arguments = append(arguments, offset)
-		statement += ` OFFSET $` + fmt.Sprint(offsetPosition)
-	}
 	rows, err := database.Query(ctx, statement, arguments...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list music sources: %w", err)

@@ -235,19 +235,14 @@ type ClaimedBatchItem struct {
 	Metadata  *TrackMetadata
 }
 
-type ClaimResult struct {
-	Item        *ClaimedBatchItem
-	FinishJobID string
-}
-
 type BatchClaimResult struct {
 	Items       []ClaimedBatchItem
 	FinishJobID string
 }
 
 // BatchItemCompletion carries the result of one already-owned item into the
-// optional batched completion path. The repository still validates every
-// attempt and lease independently before applying it.
+// batched completion path. The repository still validates every attempt and
+// lease independently before applying it.
 type BatchItemCompletion struct {
 	ItemID    string
 	AttemptID string

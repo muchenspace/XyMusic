@@ -108,8 +108,8 @@ func (repository *Repository) countAdminTracks(
 // recordsWithoutLookahead prevents a cursor page's probe row from entering
 // expensive secondary queries. The service always requests pageSize+1 when
 // HasNextProbe is set, so a full result means the final row is not visible.
-func recordsWithoutLookahead[T any](records []T, limit int, cursorMode, hasNextProbe bool) []T {
-	if hasNextProbe && cursorMode && limit > 1 && len(records) == limit {
+func recordsWithoutLookahead[T any](records []T, limit int, hasNextProbe bool) []T {
+	if hasNextProbe && limit > 1 && len(records) == limit {
 		return records[:len(records)-1]
 	}
 	return records

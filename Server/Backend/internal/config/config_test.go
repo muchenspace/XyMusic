@@ -10,7 +10,7 @@ import (
 
 func TestProductionRequiresSecurityMaterial(t *testing.T) {
 	_, err := Parse(map[string]string{
-		"NODE_ENV":     "production",
+		"APP_ENV":      "production",
 		"DATABASE_URL": "postgres://user:pass@localhost/xymusic",
 	})
 	if err == nil || !strings.Contains(err.Error(), "ACCESS_TOKEN_SECRET") {
@@ -134,13 +134,13 @@ func TestHTTPListenersRejectMismatchedAddressFamilies(t *testing.T) {
 	}
 }
 
-func TestLegacyCORSOriginSettingIsIgnoredAndRemovedFromManagedOutput(t *testing.T) {
-	cfg, err := Parse(map[string]string{"HTTP_CORS_ORIGINS": "https://legacy.example"})
+func TestUnknownEnvironmentKeysAreIgnored(t *testing.T) {
+	cfg, err := Parse(map[string]string{"HTTP_CORS_ORIGINS": "https://example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, exists := ToEnvironment(cfg)["HTTP_CORS_ORIGINS"]; exists {
-		t.Fatal("deprecated HTTP_CORS_ORIGINS was written back to managed configuration")
+		t.Fatal("unknown key HTTP_CORS_ORIGINS was written back to managed configuration")
 	}
 }
 

@@ -192,7 +192,7 @@ async function apply(confirmedOverwrite = false): Promise<void> {
     </div>
 
     <div class="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(280px,0.75fr)]">
-      <section class="overflow-hidden rounded-2xl border border-[var(--border)]">
+      <section class="overflow-hidden rounded-[10px] border border-[var(--border)]">
         <div class="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
           <div>
             <h3 class="font-bold">头像候选</h3>
@@ -205,8 +205,8 @@ async function apply(confirmedOverwrite = false): Promise<void> {
             v-for="item in candidates"
             :key="`${item.source}:${item.id}`"
             type="button"
-            class="flex min-w-0 items-center gap-4 rounded-2xl border p-4 text-left transition-colors"
-            :class="selected === item ? 'border-violet-500 bg-violet-500/8 ring-1 ring-violet-500/20' : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'"
+            class="flex min-w-0 items-center gap-4 rounded-[10px] border p-4 text-left transition-colors"
+            :class="selected === item ? 'border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] bg-[var(--primary-soft)] ring-1 ring-[color-mix(in_srgb,var(--primary)_20%,transparent)]' : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'"
             @click="selected = item"
           >
             <img
@@ -236,22 +236,22 @@ async function apply(confirmedOverwrite = false): Promise<void> {
         </div>
       </section>
 
-      <aside class="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/45 p-5">
+      <aside class="rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)]/45 p-5">
         <h3 class="font-bold">应用预览</h3>
         <p class="mt-1 text-xs leading-5 text-[var(--muted)]">仅更新艺术家头像，不修改名称、简介或曲目 Tag。</p>
         <div class="mt-6 grid place-items-center">
-          <img v-if="selectedImageUrl" :src="selectedImageUrl" :alt="selected?.name" class="h-36 w-36 rounded-full object-cover shadow-lg" width="144" height="144" />
+          <img v-if="selectedImageUrl" :src="selectedImageUrl" :alt="selected?.name" class="h-36 w-36 rounded-full object-cover" width="144" height="144" />
           <span v-else class="grid h-36 w-36 place-items-center rounded-full bg-[var(--surface-solid)] text-[var(--muted)]"><Mic2 :size="36" /></span>
         </div>
         <p class="mt-4 truncate text-center font-bold">{{ selected?.name || '未选择候选' }}</p>
-        <p v-if="artist?.artwork" class="mt-5 rounded-xl bg-amber-500/10 p-3 text-xs leading-5 text-amber-700 dark:text-amber-300">当前艺术家已有头像，应用时会再次确认是否覆盖。</p>
+        <p v-if="artist?.artwork" class="mt-5 rounded-[8px] bg-amber-500/10 p-3 text-xs leading-5 text-amber-700 dark:text-amber-300">当前艺术家已有头像，应用时会再次确认是否覆盖。</p>
       </aside>
     </div>
 
     <div
       v-if="overwriteConfirmOpen && artist?.artwork"
       role="alert"
-      class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
+      class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
     >
       <span class="font-medium text-amber-800 dark:text-amber-200">
         “{{ artist.name }}”已有头像，确定使用所选候选覆盖吗？
@@ -262,8 +262,8 @@ async function apply(confirmedOverwrite = false): Promise<void> {
       </div>
     </div>
 
-    <p v-if="notice" class="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-sm text-[var(--muted)]">{{ notice }}</p>
-    <p v-if="error" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ error }}</p>
+    <p v-if="notice" class="mt-4 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-sm text-[var(--muted)]">{{ notice }}</p>
+    <p v-if="error" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ error }}</p>
 
     <template #footer>
       <AppButton :disabled="applying" @click="open = false">关闭</AppButton>

@@ -19,8 +19,7 @@ type Store interface {
 }
 
 // TrackPresenter is the narrow catalog projection required by the library.
-// It must return only playable/published tracks and preserve the requested ID
-// order, matching the legacy catalog trackSummaries contract.
+// It returns only playable/published tracks and preserves the requested ID order.
 type TrackPresenter interface {
 	TrackSummaries(context.Context, string, []string) ([]catalog.TrackSummaryDTO, error)
 }

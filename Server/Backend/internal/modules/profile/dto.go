@@ -11,7 +11,7 @@ import (
 const AvatarMaximumBytes int64 = 5 * 1024 * 1024
 
 // OptionalString distinguishes an omitted JSON property from a supplied
-// string. The legacy API rejects null for these properties.
+// string; explicit JSON null is rejected.
 type OptionalString struct {
 	Set   bool
 	Value string

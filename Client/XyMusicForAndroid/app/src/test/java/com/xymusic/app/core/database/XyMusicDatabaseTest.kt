@@ -54,6 +54,18 @@ class XyMusicDatabaseTest {
     }
 
     @Test
+    fun baselineV1SchemaIncludesLyricsTranslationAndOmitsArtworkExpiryColumns() {
+        assertThat(XyMusicDatabase.VERSION).isEqualTo(1)
+        assertThat(database.openHelper.readableDatabase.version).isEqualTo(1)
+        assertThat(tableColumns("lyrics")).contains("translation")
+        assertThat(tableColumns("artists")).doesNotContain("artwork_expires_at_epoch_ms")
+        assertThat(tableColumns("albums")).doesNotContain("cover_expires_at_epoch_ms")
+        assertThat(tableColumns("tracks")).doesNotContain("artwork_expires_at_epoch_ms")
+        assertThat(tableColumns("playlists")).doesNotContain("cover_expires_at_epoch_ms")
+        assertThat(tableColumns("pending_sync_operations")).contains("lease_expires_at_epoch_ms")
+    }
+
+    @Test
     fun trackMetadataRefreshPreservesLyricsUntilLyricsAreExplicitlyReplaced() = runTest {
         val firstArtist = artist("artist-1")
         val secondArtist = artist("artist-2")
@@ -312,6 +324,15 @@ class XyMusicDatabaseTest {
         assertThat(failure).isInstanceOf(SQLiteConstraintException::class.java)
         assertThat(dao.snapshot("alice")).containsExactlyElementsIn(reordered).inOrder()
         assertThat(dao.current("alice")).isEqualTo(reordered[1])
+    }
+
+    private fun tableColumns(tableName: String): List<String> = buildList {
+        database.openHelper.readableDatabase.query("PRAGMA table_info(`$tableName`)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                add(cursor.getString(nameIndex))
+            }
+        }
     }
 
     private fun artist(id: String) = ArtistEntity(

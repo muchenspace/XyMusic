@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"xymusic/server/internal/shared/pagination"
 )
 
 func TestServiceListsUnifiedJobsAndPresentsSafeErrors(t *testing.T) {
@@ -20,14 +22,22 @@ func TestServiceListsUnifiedJobsAndPresentsSafeErrors(t *testing.T) {
 		}},
 		listTotal: 51,
 	}
-	service, err := NewServiceWithOptions(store, &metadataMutatorStub{}, nil)
+	cursors := pagination.NewCursorCodec("01234567890123456789012345678901")
+	service, err := NewServiceWithOptions(store, &metadataMutatorStub{}, cursors)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.List(context.Background(), ListInput{
+	cursorInput := ListInput{
 		Page: 2, PageSize: 25, Search: "  Library  ", Status: JobStatusFailed,
 		Type: JobTypeSourceScan, Sort: SortUpdatedAt, Order: SortAscending,
-	})
+	}
+	scope := jobCursorScope(cursorInput, SortUpdatedAt, SortAscending)
+	cursor, err := encodeJobCursor(cursors, scope, SortUpdatedAt, JobRecord{ID: "job-0", UpdatedAt: createdAt}, 51)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursorInput.Cursor = cursor
+	result, err := service.List(context.Background(), cursorInput)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,9 +51,12 @@ func TestServiceListsUnifiedJobsAndPresentsSafeErrors(t *testing.T) {
 		result.Items[0].Error.Message != "\u97f3\u4e50\u6e90\u626b\u63cf\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u8bbf\u95ee\u6743\u9650\u540e\u91cd\u8bd5\u3002" {
 		t.Fatalf("safe error=%+v", result.Items[0].Error)
 	}
+	totalHint := 51
 	expectedQuery := ListQuery{
 		Search: "Library", Status: JobStatusFailed, Type: JobTypeSourceScan,
-		Sort: SortUpdatedAt, Order: SortAscending, Limit: 25, Offset: 25,
+		Sort: SortUpdatedAt, Order: SortAscending, Limit: 26,
+		After:     &JobCursor{Value: createdAt.UTC().Format(time.RFC3339Nano), ID: "job-0", Total: &totalHint},
+		TotalHint: &totalHint,
 	}
 	if !reflect.DeepEqual(store.listQuery, expectedQuery) {
 		t.Fatalf("query=%+v", store.listQuery)

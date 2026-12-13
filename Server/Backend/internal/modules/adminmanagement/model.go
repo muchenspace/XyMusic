@@ -29,22 +29,18 @@ type SessionRecord struct {
 }
 
 type ListUsersQuery struct {
-	Search     string
-	Role       UserRole
-	Status     UserStatus
-	Limit      int
-	Offset     int
-	After      *UserCursor
-	CursorMode bool
-	TotalHint  *int
+	Search    string
+	Role      UserRole
+	Status    UserStatus
+	Limit     int
+	After     *UserCursor
+	TotalHint *int
 }
 
 type SessionQuery struct {
-	Limit      int
-	Offset     int
-	After      *SessionCursor
-	CursorMode bool
-	TotalHint  *int
+	Limit     int
+	After     *SessionCursor
+	TotalHint *int
 }
 
 type UserCursor struct {

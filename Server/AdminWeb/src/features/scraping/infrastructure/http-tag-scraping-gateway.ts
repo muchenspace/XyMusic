@@ -1,4 +1,4 @@
-import { apiRequest } from "@/api/client";
+import { apiRequest } from "@/api/transport";
 import { ApiError } from "@/shared/application/api-error";
 import { NoScrapingNeededError } from "../application/no-scraping-needed";
 import type { TagScrapingGateway } from "../application/tag-scraping-gateway";

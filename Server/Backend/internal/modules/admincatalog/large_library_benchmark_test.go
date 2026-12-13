@@ -60,7 +60,7 @@ func BenchmarkConfiguredLargeCatalogCursor(b *testing.B) {
 			result, err := service.ListTracks(ctx, TrackListInput{
 				ListInput: ListInput{
 					Page: page, PageSize: 1_000, Sort: "updatedAt",
-					Order: SortDescending, Cursor: cursor, CursorMode: true,
+					Order: SortDescending, Cursor: cursor,
 				},
 			})
 			if err != nil {

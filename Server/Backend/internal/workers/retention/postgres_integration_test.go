@@ -131,7 +131,7 @@ func createTemporaryRetentionTables(ctx context.Context, connection *pgx.Conn) e
 			id text PRIMARY KEY, status text NOT NULL, completed_at timestamptz
 		)`,
 		`CREATE TEMP TABLE metadata_writeback_jobs (
-			id text PRIMARY KEY, status text NOT NULL, completed_at timestamptz, backup_path text
+			id text PRIMARY KEY, status text NOT NULL, completed_at timestamptz
 		)`,
 		`CREATE TEMP TABLE track_delete_batches (
 			id text PRIMARY KEY, status text NOT NULL, completed_at timestamptz
@@ -185,10 +185,10 @@ func seedTemporaryRetentionRows(t *testing.T, ctx context.Context, pool *pgxpool
 		{`INSERT INTO library_scan_runs (id, status, completed_at) VALUES
 			('scan-old', 'COMPLETED', $1::timestamptz - interval '100 days'),
 			('scan-live', 'FAILED', $1::timestamptz - interval '1 day')`, []any{now}},
-		{`INSERT INTO metadata_writeback_jobs (id, status, completed_at, backup_path) VALUES
-			('writeback-old', 'READY', $1::timestamptz - interval '100 days', NULL),
-			('writeback-backup', 'FAILED', $1::timestamptz - interval '100 days', '/retained/backup'),
-			('writeback-live', 'CANCELLED', $1::timestamptz - interval '1 day', NULL)`, []any{now}},
+		{`INSERT INTO metadata_writeback_jobs (id, status, completed_at) VALUES
+			('writeback-old', 'READY', $1::timestamptz - interval '100 days'),
+			('writeback-failed-old', 'FAILED', $1::timestamptz - interval '100 days'),
+			('writeback-live', 'CANCELLED', $1::timestamptz - interval '1 day')`, []any{now}},
 		{`INSERT INTO track_delete_batches (id, status, completed_at) VALUES
 			('track-delete-old', 'COMPLETED', $1::timestamptz - interval '100 days'),
 			('track-delete-live', 'FAILED', $1::timestamptz - interval '1 day'),
@@ -228,7 +228,7 @@ func assertTemporaryRetentionState(t *testing.T, ctx context.Context, pool *pgxp
 		WHERE id IN ('upload-completed-old', 'upload-failed-old')`, 0)
 	assertRows(t, ctx, pool, `SELECT count(*) FROM library_scan_runs WHERE id = 'scan-old'`, 0)
 	assertRows(t, ctx, pool, `SELECT count(*) FROM metadata_writeback_jobs WHERE id = 'writeback-old'`, 0)
-	assertRows(t, ctx, pool, `SELECT count(*) FROM metadata_writeback_jobs WHERE id = 'writeback-backup'`, 0)
+	assertRows(t, ctx, pool, `SELECT count(*) FROM metadata_writeback_jobs WHERE id = 'writeback-failed-old'`, 0)
 	assertRows(t, ctx, pool, `SELECT count(*) FROM track_delete_batches WHERE id = 'track-delete-old'`, 0)
 	assertRows(t, ctx, pool, `SELECT count(*) FROM track_delete_batch_items WHERE id = 'track-delete-item-old'`, 0)
 	assertRows(t, ctx, pool, `SELECT count(*) FROM track_delete_batches WHERE id IN ('track-delete-live', 'track-delete-running')`, 2)

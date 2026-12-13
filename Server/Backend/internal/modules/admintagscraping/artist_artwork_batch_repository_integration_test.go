@@ -67,114 +67,80 @@ func TestArtistArtworkBatchClaimAgainstConfiguredPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := NewRepository(pool.Pool)
-	tests := []struct {
-		name       string
-		workerID   string
-		batchClaim bool
-		claim      func(context.Context, string, time.Time) (ArtistArtworkBatchClaimResult, error)
-	}{
-		{
-			name:       "batch",
-			workerID:   "artist-artwork-batch-integration-worker",
-			batchClaim: true,
-			claim: func(ctx context.Context, workerID string, now time.Time) (ArtistArtworkBatchClaimResult, error) {
-				return repository.ClaimArtistArtworkBatchItems(ctx, workerID, now, time.Minute, 1)
-			},
-		},
-		{
-			name:     "single delegates to batch",
-			workerID: "artist-artwork-single-integration-worker",
-			claim: func(ctx context.Context, workerID string, now time.Time) (ArtistArtworkBatchClaimResult, error) {
-				return repository.ClaimArtistArtworkBatchItem(ctx, workerID, now, time.Minute)
-			},
-		},
+	workerID := "artist-artwork-batch-integration-worker"
+	artistID := uuid.NewString()
+	jobID := uuid.NewString()
+	itemID := uuid.NewString()
+	artistIDs = append(artistIDs, artistID)
+	jobIDs = append(jobIDs, jobID)
+	claimAt := time.Now().UTC()
+	artistName := "Artist Artwork Claim " + artistID[:8]
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO artists (id, name, normalized_name)
+		VALUES ($1, $2, $3)`, artistID, artistName, normalizeLookup(artistName)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO artist_artwork_scraping_jobs (
+			id, options, total, created_at, updated_at
+		) VALUES ($1, $2::jsonb, 1, $3, $4)`,
+		jobID, optionsJSON, time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC), claimAt,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO artist_artwork_scraping_job_items (
+			id, job_id, artist_id, expected_version, position, next_attempt_at
+		) VALUES ($1, $2, $3, 1, 0, $4)`, itemID, jobID, artistID, claimAt); err != nil {
+		t.Fatal(err)
 	}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			artistID := uuid.NewString()
-			jobID := uuid.NewString()
-			itemID := uuid.NewString()
-			artistIDs = append(artistIDs, artistID)
-			jobIDs = append(jobIDs, jobID)
-			claimAt := time.Now().UTC()
-			artistName := "Artist Artwork Claim " + artistID[:8]
+	var pendingStatus string
+	var pendingAttempts int
+	if err := pool.QueryRow(ctx, `
+		SELECT status::text, attempts
+		FROM artist_artwork_scraping_job_items
+		WHERE id = $1`, itemID).Scan(&pendingStatus, &pendingAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if pendingStatus != string(ItemPending) || pendingAttempts != 0 {
+		t.Fatalf("initial item state = %s/%d, want PENDING/0", pendingStatus, pendingAttempts)
+	}
 
-			if _, err := pool.Exec(ctx, `
-				INSERT INTO artists (id, name, normalized_name)
-				VALUES ($1, $2, $3)`, artistID, artistName, normalizeLookup(artistName)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := pool.Exec(ctx, `
-				INSERT INTO artist_artwork_scraping_jobs (
-					id, options, total, created_at, updated_at
-				) VALUES ($1, $2::jsonb, 1, $3, $4)`,
-				jobID, optionsJSON, time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC), claimAt,
-			); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := pool.Exec(ctx, `
-				INSERT INTO artist_artwork_scraping_job_items (
-					id, job_id, artist_id, expected_version, position, next_attempt_at
-				) VALUES ($1, $2, $3, 1, 0, $4)`, itemID, jobID, artistID, claimAt); err != nil {
-				t.Fatal(err)
-			}
+	result, err := repository.ClaimArtistArtworkBatchItems(ctx, workerID, claimAt, time.Minute, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.FinishJobID != "" {
+		t.Fatalf("finish job ID = %q, want an item claim", result.FinishJobID)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("claimed items = %d, want 1", len(result.Items))
+	}
+	claimed := &result.Items[0]
+	if claimed.Item.ID != itemID || claimed.AttemptID == "" {
+		t.Fatalf("claim item/attempt = %q/%q, want %q/non-empty", claimed.Item.ID, claimed.AttemptID, itemID)
+	}
+	if claimed.Item.AttemptID == nil || *claimed.Item.AttemptID != claimed.AttemptID {
+		t.Fatalf("claim attempt fence = %#v/%q", claimed.Item.AttemptID, claimed.AttemptID)
+	}
 
-			var pendingStatus string
-			var pendingAttempts int
-			if err := pool.QueryRow(ctx, `
-				SELECT status::text, attempts
-				FROM artist_artwork_scraping_job_items
-				WHERE id = $1`, itemID).Scan(&pendingStatus, &pendingAttempts); err != nil {
-				t.Fatal(err)
-			}
-			if pendingStatus != string(ItemPending) || pendingAttempts != 0 {
-				t.Fatalf("initial item state = %s/%d, want PENDING/0", pendingStatus, pendingAttempts)
-			}
-
-			result, err := test.claim(ctx, test.workerID, claimAt)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if result.FinishJobID != "" {
-				t.Fatalf("finish job ID = %q, want an item claim", result.FinishJobID)
-			}
-			var claimed *ClaimedArtistArtworkBatchItem
-			if test.batchClaim {
-				if len(result.Items) != 1 {
-					t.Fatalf("claimed items = %d, want 1", len(result.Items))
-				}
-				claimed = &result.Items[0]
-			} else {
-				if result.Item == nil {
-					t.Fatal("single-item claim returned no item")
-				}
-				claimed = result.Item
-			}
-			if claimed.Item.ID != itemID || claimed.AttemptID == "" {
-				t.Fatalf("claim item/attempt = %q/%q, want %q/non-empty", claimed.Item.ID, claimed.AttemptID, itemID)
-			}
-			if claimed.Item.AttemptID == nil || *claimed.Item.AttemptID != claimed.AttemptID {
-				t.Fatalf("claim attempt fence = %#v/%q", claimed.Item.AttemptID, claimed.AttemptID)
-			}
-
-			var status string
-			var attempts int
-			var lockedBy string
-			var attemptID string
-			if err := pool.QueryRow(ctx, `
-				SELECT status::text, attempts, locked_by, attempt_id::text
-				FROM artist_artwork_scraping_job_items
-				WHERE id = $1`, itemID).Scan(&status, &attempts, &lockedBy, &attemptID); err != nil {
-				t.Fatal(err)
-			}
-			if status != string(ItemRunning) || attempts != 1 || lockedBy != test.workerID || attemptID != claimed.AttemptID {
-				t.Fatalf(
-					"claimed database state = %s/%d/%q/%q, want RUNNING/1/%q/%q",
-					status, attempts, lockedBy, attemptID, test.workerID, claimed.AttemptID,
-				)
-			}
-		})
+	var status string
+	var attempts int
+	var lockedBy string
+	var attemptID string
+	if err := pool.QueryRow(ctx, `
+		SELECT status::text, attempts, locked_by, attempt_id::text
+		FROM artist_artwork_scraping_job_items
+		WHERE id = $1`, itemID).Scan(&status, &attempts, &lockedBy, &attemptID); err != nil {
+		t.Fatal(err)
+	}
+	if status != string(ItemRunning) || attempts != 1 || lockedBy != workerID || attemptID != claimed.AttemptID {
+		t.Fatalf(
+			"claimed database state = %s/%d/%q/%q, want RUNNING/1/%q/%q",
+			status, attempts, lockedBy, attemptID, workerID, claimed.AttemptID,
+		)
 	}
 }
 

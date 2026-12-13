@@ -1,4 +1,4 @@
-import { apiRequest } from "@/api/client";
+import { apiRequest } from "@/api/transport";
 import type { AuthGateway } from "@/features/auth/application/auth-gateway";
 import type { AdminSession } from "@/features/auth/domain/models";
 import { isRfc4122Uuid, randomUuid } from "@/utils/browser-crypto";

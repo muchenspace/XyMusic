@@ -86,9 +86,6 @@ func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
 	if item.Artwork.URL != "https://media.example/asset-1" {
 		t.Fatalf("artwork URL = %#v", item.Artwork)
 	}
-	if item.Artwork.ExpiresAt != nil {
-		t.Fatalf("stable artwork must not expire: %#v", item.Artwork)
-	}
 	input.Cursor = *result.NextCursor
 	second, err := service.ListTracks(context.Background(), "user-1", input)
 	if err != nil || len(second.Items) != 1 || second.Items[0].ID != tiedTrack.ID || second.NextCursor != nil {

@@ -163,7 +163,7 @@ async function apply(): Promise<void> {
       <div class="flex"><AppButton :loading="loading" :disabled="archived" @click="search"><template #icon><Search :size="15" /></template>搜索</AppButton></div>
     </div>
     <div class="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.75fr)]">
-      <section class="overflow-hidden rounded-2xl border border-[var(--border)]">
+      <section class="overflow-hidden rounded-[10px] border border-[var(--border)]">
         <div class="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
           <div><h3 class="font-bold">匹配候选</h3><p class="mt-0.5 text-xs text-[var(--muted)]">选择最符合当前曲目的元数据</p></div>
           <span class="text-xs font-semibold text-[var(--muted)]">{{ candidates.length }} 条结果</span>
@@ -173,12 +173,12 @@ async function apply(): Promise<void> {
             v-for="item in candidates"
             :key="`${item.source}:${item.id}`"
             data-testid="tag-candidate"
-            class="flex min-w-0 flex-col overflow-hidden rounded-2xl border transition-colors"
-            :class="selected === item ? 'border-violet-500 bg-violet-500/8 ring-1 ring-violet-500/20' : 'border-[var(--border)]'"
+            class="flex min-w-0 flex-col overflow-hidden rounded-[10px] border transition-colors"
+            :class="selected === item ? 'border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] bg-[var(--primary-soft)] ring-1 ring-[color-mix(in_srgb,var(--primary)_20%,transparent)]' : 'border-[var(--border)]'"
           >
             <div class="flex min-w-0 flex-1 gap-4 p-4">
-              <img v-if="item.albumImg" :src="scraping.artworkUrl(item.albumImg)" class="h-20 w-20 shrink-0 rounded-xl object-cover" alt="候选封面" width="80" height="80" loading="lazy" decoding="async" />
-              <span v-else class="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-[var(--surface-muted)] text-xs text-[var(--muted)]">无封面</span>
+              <img v-if="item.albumImg" :src="scraping.artworkUrl(item.albumImg)" class="h-20 w-20 shrink-0 rounded-[8px] object-cover" alt="候选封面" width="80" height="80" loading="lazy" decoding="async" />
+              <span v-else class="grid h-20 w-20 shrink-0 place-items-center rounded-[8px] bg-[var(--surface-muted)] text-xs text-[var(--muted)]">无封面</span>
               <div class="min-w-0 flex-1">
                 <p class="truncate text-base font-bold">{{ item.name }}</p>
                 <p class="mt-1 truncate text-sm text-[var(--muted)]">{{ item.artist }}</p>
@@ -200,9 +200,9 @@ async function apply(): Promise<void> {
         </div>
         <div v-else class="grid min-h-[360px] place-items-center bg-[var(--surface-muted)]/45 p-8 text-center"><div><Search :size="28" class="mx-auto text-[var(--muted)]" /><p class="mt-3 font-semibold">尚无候选结果</p><p class="mt-1 text-sm text-[var(--muted)]">搜索或使用音频指纹识别候选 Tag。</p></div></div>
       </section>
-      <aside class="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/45 p-5"><div><h3 class="font-bold">应用设置</h3><p class="mt-1 text-xs leading-5 text-[var(--muted)]">选择要写入的字段，并决定是否覆盖已有内容。</p></div><div class="mt-5"><p class="ui-label">应用字段</p><div class="grid grid-cols-2 gap-2"><label v-for="item in [{k:'title',l:'标题'},{k:'artist',l:'艺术家'},{k:'album',l:'专辑'},{k:'year',l:'年份'},{k:'genre',l:'流派'},{k:'lyrics',l:'歌词'},{k:'cover',l:'专辑封面'}]" :key="item.k" class="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-3 text-sm"><input v-model="fields[item.k as keyof typeof fields]" type="checkbox" />{{ item.l }}</label></div></div><label class="mt-5 flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-sm"><input v-model="fields.overwrite" class="mt-0.5" type="checkbox" /><span><span class="block font-semibold">覆盖已有字段</span><span class="mt-1 block text-xs leading-5 text-[var(--muted)]">关闭时只填补当前为空的字段。</span></span></label><label class="mt-3 flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-sm" :class="!writebackCapability.canWriteBack && 'opacity-75'"><input v-model="writeBack" data-testid="tag-writeback" class="mt-0.5" type="checkbox" :disabled="!writebackCapability.canWriteBack" /><span><span class="block font-semibold">写回源文件 Tag</span><span class="mt-1 block text-xs leading-5 text-[var(--muted)]">{{ writebackCapability.canWriteBack ? '应用成功后创建安全写回任务。' : writebackBlockedMessage(writebackCapability) }}</span></span></label></aside>
+      <aside class="rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)]/45 p-5"><div><h3 class="font-bold">应用设置</h3><p class="mt-1 text-xs leading-5 text-[var(--muted)]">选择要写入的字段，并决定是否覆盖已有内容。</p></div><div class="mt-5"><p class="ui-label">应用字段</p><div class="grid grid-cols-2 gap-2"><label v-for="item in [{k:'title',l:'标题'},{k:'artist',l:'艺术家'},{k:'album',l:'专辑'},{k:'year',l:'年份'},{k:'genre',l:'流派'},{k:'lyrics',l:'歌词'},{k:'cover',l:'专辑封面'}]" :key="item.k" class="flex items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-solid)] p-3 text-sm"><input v-model="fields[item.k as keyof typeof fields]" type="checkbox" />{{ item.l }}</label></div></div><label class="mt-5 flex items-start gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-sm"><input v-model="fields.overwrite" class="mt-0.5" type="checkbox" /><span><span class="block font-semibold">覆盖已有字段</span><span class="mt-1 block text-xs leading-5 text-[var(--muted)]">关闭时只填补当前为空的字段。</span></span></label><label class="mt-3 flex items-start gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-sm" :class="!writebackCapability.canWriteBack && 'opacity-75'"><input v-model="writeBack" data-testid="tag-writeback" class="mt-0.5" type="checkbox" :disabled="!writebackCapability.canWriteBack" /><span><span class="block font-semibold">写回源文件 Tag</span><span class="mt-1 block text-xs leading-5 text-[var(--muted)]">{{ writebackCapability.canWriteBack ? '应用成功后创建安全写回任务。' : writebackBlockedMessage(writebackCapability) }}</span></span></label></aside>
     </div>
-    <p v-if="error" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ error }}</p>
+    <p v-if="error" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ error }}</p>
     <template #footer><AppButton @click="open = false">取消</AppButton><AppButton variant="primary" :loading="loading" :disabled="archived || !selected || !expectedVersion" @click="apply"><template #icon><Sparkles :size="15" /></template>应用候选</AppButton></template>
   </BaseDialog>
   <TagCandidateDetailDialog v-model="detailOpen" :candidate="detailCandidate" :selected="selected === detailCandidate" :verbatim="verbatim" @select="selectCandidate" />

@@ -39,29 +39,26 @@ const (
 )
 
 type ListInput struct {
-	Page       int
-	PageSize   int
-	Search     string
-	Sort       string
-	Order      SortOrder
-	Cursor     string
-	CursorMode bool
+	Page     int
+	PageSize int
+	Search   string
+	Sort     string
+	Order    SortOrder
+	Cursor   string
 }
 
 type PageInput struct {
-	Page       int
-	PageSize   int
-	Cursor     string
-	CursorMode bool
+	Page     int
+	PageSize int
+	Cursor   string
 }
 
 type DuplicateAlbumInput struct {
 	PageInput
-	AlbumID         string
-	AlbumPage       int
-	AlbumPageSize   int
-	AlbumCursor     string
-	AlbumCursorMode bool
+	AlbumID       string
+	AlbumPage     int
+	AlbumPageSize int
+	AlbumCursor   string
 }
 
 type TrackListInput struct {
@@ -162,9 +159,7 @@ type ArtistQuery struct {
 	Sort         string
 	Order        SortOrder
 	Limit        int
-	Offset       int
 	After        *ListCursor
-	CursorMode   bool
 	HasNextProbe bool
 	TotalHint    *int
 }
@@ -172,16 +167,12 @@ type ArtistQuery struct {
 type AlbumQuery = ArtistQuery
 
 type DuplicateAlbumQuery struct {
-	AlbumID         string
-	Limit           int
-	Offset          int
-	After           *DuplicateGroupCursor
-	CursorMode      bool
-	TotalHint       *int
-	AlbumLimit      int
-	AlbumOffset     int
-	AlbumAfter      *DuplicateAlbumCursor
-	AlbumCursorMode bool
+	AlbumID    string
+	Limit      int
+	After      *DuplicateGroupCursor
+	TotalHint  *int
+	AlbumLimit int
+	AlbumAfter *DuplicateAlbumCursor
 }
 
 type DuplicateGroupCursor struct {
@@ -216,9 +207,7 @@ type TrackQuery struct {
 	MetadataStatus MetadataStatus
 	SourceID       string
 	Limit          int
-	Offset         int
 	After          *ListCursor
-	CursorMode     bool
 	HasNextProbe   bool
 	TotalHint      *int
 }

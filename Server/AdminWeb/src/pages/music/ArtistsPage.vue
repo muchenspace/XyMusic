@@ -50,7 +50,7 @@ const query = useQuery<MusicPage<ArtistSummary>, Error, MusicPage<ArtistSummary>
   queryKey: computed<ArtistListQueryKey>(() => musicQueryKeys.artists({ page: page.value, pageSize: pageSize.value, search: debounced.value, cursor: cursor.value })),
   queryFn: ({ signal, queryKey }: QueryFunctionContext<ArtistListQueryKey>) => {
     const params = queryKey[2];
-    return musicAdmin.listArtists({ ...params, cursorMode: "cursor", cursor: params.cursor || undefined, sort: "name", order: "asc" }, signal);
+    return musicAdmin.listArtists({ ...params, cursor: params.cursor || undefined, sort: "name", order: "asc" }, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -193,15 +193,15 @@ watch(editorOpen, (value) => {
     </template>
 
     <template #toolbar>
-      <nav class="flex gap-1 overflow-x-auto rounded-xl bg-[var(--surface-muted)] p-1 sm:w-max">
-        <RouterLink class="rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/tracks">曲目</RouterLink>
-        <RouterLink class="rounded-lg px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/albums">专辑</RouterLink>
-        <RouterLink class="rounded-lg bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)] shadow-sm" to="/music/artists">艺术家</RouterLink>
+      <nav class="flex gap-1 overflow-x-auto rounded-[8px] bg-[var(--surface-muted)] p-1 sm:w-max">
+        <RouterLink class="rounded-[6px] px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/tracks">曲目</RouterLink>
+        <RouterLink class="rounded-[6px] px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/albums">专辑</RouterLink>
+        <RouterLink class="rounded-[6px] bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)]" to="/music/artists">艺术家</RouterLink>
       </nav>
 
       <Transition name="content-swap">
-        <div v-if="selectedIds.size" class="flex flex-wrap items-center gap-3 rounded-2xl border border-violet-500/25 bg-[var(--surface-solid)] p-3">
-          <span class="grid h-9 w-9 place-items-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span>
+        <div v-if="selectedIds.size" class="flex flex-wrap items-center gap-3 rounded-[10px] border border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] bg-[var(--surface-solid)] p-3">
+          <span class="grid h-9 w-9 place-items-center rounded-[8px] bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span>
           <p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 位艺术家</p>
           <AppButton variant="ghost" :disabled="batchScrapeOpen" @click="clearSelection">
             <template #icon><X :size="15" /></template>
@@ -217,7 +217,7 @@ watch(editorOpen, (value) => {
 
     <template #filters>
       <div class="flex items-center gap-3 border-b border-[var(--border)] p-4">
-        <label class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]" title="选择当前页">
+        <label class="grid h-10 w-10 shrink-0 place-items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-solid)]" title="选择当前页">
           <input
             type="checkbox"
             :checked="pageSelected"
@@ -252,7 +252,7 @@ watch(editorOpen, (value) => {
             class="group media-tile relative flex h-full items-center gap-4 bg-[var(--surface-solid)] p-4 hover:bg-[var(--surface-muted)]"
           >
             <label
-              class="absolute left-1.5 top-1.5 z-10 grid h-7 w-7 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-solid)]/95 shadow-sm"
+              class="absolute left-1.5 top-1.5 z-10 grid h-7 w-7 place-items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface-solid)]/95"
               :class="selectedIds.has(artist.id) ? 'opacity-100' : 'opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100'"
               @click.stop
               @keydown.stop
@@ -302,7 +302,7 @@ watch(editorOpen, (value) => {
             <div><label class="ui-label">艺术家简介</label><textarea v-model="form.description" class="ui-textarea min-h-40" /></div>
           </div>
         </div>
-        <p v-if="actionError" class="mt-5 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p>
+        <p v-if="actionError" class="mt-5 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p>
         <template #footer>
           <AppButton :disabled="saveMutation.isPending.value" @click="openArtworkScrape">
             <template #icon><Sparkles :size="15" /></template>

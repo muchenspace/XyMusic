@@ -7,25 +7,35 @@ import org.junit.Test
 
 class ArtworkDtoTest {
     @Test
-    fun catalogArtworkAcceptsStableResourceWithoutExpiry() {
+    fun catalogArtworkDecodesStableResource() {
         val artwork = Json.decodeFromString<ArtworkDto>(STABLE_ARTWORK_JSON)
 
+        assertThat(artwork.assetId).isEqualTo(ASSET_ID)
         assertThat(artwork.url).isEqualTo(STABLE_ARTWORK_URL)
-        assertThat(artwork.expiresAt).isNull()
+        assertThat(artwork.cacheKey).isEqualTo(CACHE_KEY)
+        assertThat(artwork.mimeType).isEqualTo(MIME_TYPE)
+        assertThat(artwork.width).isNull()
+        assertThat(artwork.height).isNull()
     }
 
     @Test
-    fun authenticatedUserArtworkAcceptsStableResourceWithoutExpiry() {
+    fun authenticatedUserArtworkDecodesStableResource() {
         val artwork = Json.decodeFromString<AuthArtworkDto>(STABLE_ARTWORK_JSON)
 
+        assertThat(artwork.assetId).isEqualTo(ASSET_ID)
         assertThat(artwork.url).isEqualTo(STABLE_ARTWORK_URL)
-        assertThat(artwork.expiresAt).isNull()
+        assertThat(artwork.cacheKey).isEqualTo(CACHE_KEY)
+        assertThat(artwork.mimeType).isEqualTo(MIME_TYPE)
+        assertThat(artwork.width).isNull()
+        assertThat(artwork.height).isNull()
     }
 
     private companion object {
-        const val STABLE_ARTWORK_URL =
-            "/api/v1/assets/00000000-0000-4000-8000-000000000001/cover-version"
+        const val ASSET_ID = "00000000-0000-4000-8000-000000000001"
+        const val STABLE_ARTWORK_URL = "/api/v1/assets/$ASSET_ID/cover-version"
+        const val CACHE_KEY = "asset:cover-version"
+        const val MIME_TYPE = "image/webp"
         const val STABLE_ARTWORK_JSON =
-            """{"assetId":"00000000-0000-4000-8000-000000000001","url":"$STABLE_ARTWORK_URL","cacheKey":"asset:cover-version","mimeType":"image/webp"}"""
+            """{"assetId":"$ASSET_ID","url":"$STABLE_ARTWORK_URL","cacheKey":"$CACHE_KEY","mimeType":"$MIME_TYPE"}"""
     }
 }

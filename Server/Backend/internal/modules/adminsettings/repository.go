@@ -33,7 +33,7 @@ func (repository *Repository) MigrationInformation(ctx context.Context) string {
 	var count int
 	var latest *string
 	err := repository.database.QueryRow(ctx, `
-		select count(*)::int, max(created_at)::text from drizzle.__drizzle_migrations
+		select count(*)::int, max(created_at)::text from public.schema_migrations
 	`).Scan(&count, &latest)
 	if err != nil {
 		return "not initialized"

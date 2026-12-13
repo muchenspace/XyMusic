@@ -74,65 +74,32 @@ func (service *Service) ListUsers(ctx context.Context, input ListUsersInput) (Us
 	if httpx.JavascriptStringLength(query) > 100 || !validRoleFilter(input.Role) || !validStatusFilter(input.Status) {
 		return UserPageDTO{}, apperror.Validation("User filters are invalid")
 	}
-	if input.CursorMode {
-		page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
-		if err != nil {
-			return UserPageDTO{}, err
-		}
-		if service.cursors == nil {
-			return UserPageDTO{}, errors.New("admin management cursor codec is required")
-		}
-		if page.Page > 1 && input.Cursor == "" {
-			return UserPageDTO{}, apperror.Validation("cursor is required for deep user pages")
-		}
-		scope := userCursorScope(input)
-		after, err := decodeUserCursor(service.cursors, scope, input.Cursor)
-		if err != nil {
-			return UserPageDTO{}, err
-		}
-		records, total, err := service.store.ListUsers(ctx, ListUsersQuery{
-			Search: query, Role: input.Role, Status: input.Status,
-			Limit: pagination.CursorLimit(page.Page, page.PageSize), After: after, CursorMode: true,
-			TotalHint: userCursorTotalHint(after),
-		})
-		if err != nil {
-			return UserPageDTO{}, err
-		}
-		hasNext := len(records) > page.PageSize
-		if len(records) > page.PageSize {
-			records = records[:page.PageSize]
-		}
-		artworks, err := service.presentArtworks(ctx, records)
-		if err != nil {
-			return UserPageDTO{}, err
-		}
-		items := make([]UserDTO, 0, len(records))
-		for _, record := range records {
-			items = append(items, presentUser(record, artworks))
-		}
-		result := UserPageDTO{
-			Items: items, Page: page.Page, PageSize: page.PageSize, Total: total,
-			TotalPages: pagination.BoundedTotalPages(total, page.PageSize),
-		}
-		if hasNext && len(records) > 0 {
-			next, err := encodeUserCursor(service.cursors, scope, records[len(records)-1], total)
-			if err != nil {
-				return UserPageDTO{}, err
-			}
-			result.NextCursor = &next
-		}
-		return result, nil
+	page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
+	if err != nil {
+		return UserPageDTO{}, err
 	}
-
-	page, err := pagination.ParseOffset(input.Page, input.PageSize, 25)
+	if service.cursors == nil {
+		return UserPageDTO{}, errors.New("admin management cursor codec is required")
+	}
+	if page.Page > 1 && input.Cursor == "" {
+		return UserPageDTO{}, apperror.Validation("cursor is required for deep user pages")
+	}
+	scope := userCursorScope(input)
+	after, err := decodeUserCursor(service.cursors, scope, input.Cursor)
 	if err != nil {
 		return UserPageDTO{}, err
 	}
 	records, total, err := service.store.ListUsers(ctx, ListUsersQuery{
-		Search: query, Role: input.Role, Status: input.Status, Limit: page.PageSize, Offset: page.Offset,
+		Search: query, Role: input.Role, Status: input.Status,
+		Limit: pagination.CursorLimit(page.Page, page.PageSize), After: after,
+		TotalHint: userCursorTotalHint(after),
 	})
 	if err != nil {
 		return UserPageDTO{}, err
+	}
+	hasNext := len(records) > page.PageSize
+	if len(records) > page.PageSize {
+		records = records[:page.PageSize]
 	}
 	artworks, err := service.presentArtworks(ctx, records)
 	if err != nil {
@@ -142,71 +109,46 @@ func (service *Service) ListUsers(ctx context.Context, input ListUsersInput) (Us
 	for _, record := range records {
 		items = append(items, presentUser(record, artworks))
 	}
-	return UserPageDTO{
+	result := UserPageDTO{
 		Items: items, Page: page.Page, PageSize: page.PageSize, Total: total,
-		TotalPages: pagination.BoundedTotalPages(total, page.PageSize),
-	}, nil
+		TotalPages: pagination.TotalPages(total, page.PageSize),
+	}
+	if hasNext && len(records) > 0 {
+		next, err := encodeUserCursor(service.cursors, scope, records[len(records)-1], total)
+		if err != nil {
+			return UserPageDTO{}, err
+		}
+		result.NextCursor = &next
+	}
+	return result, nil
 }
 
 func (service *Service) User(ctx context.Context, userID string, input SessionPageInput) (UserDetailDTO, error) {
-	if input.CursorMode {
-		page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
-		if err != nil {
-			return UserDetailDTO{}, err
-		}
-		if service.cursors == nil {
-			return UserDetailDTO{}, errors.New("admin management cursor codec is required")
-		}
-		if page.Page > 1 && input.Cursor == "" {
-			return UserDetailDTO{}, apperror.Validation("cursor is required for deep session pages")
-		}
-		scope := sessionCursorScope(userID)
-		after, err := decodeSessionCursor(service.cursors, scope, input.Cursor)
-		if err != nil {
-			return UserDetailDTO{}, err
-		}
-		record, sessions, total, err := service.store.FindUser(ctx, userID, SessionQuery{
-			Limit: pagination.CursorLimit(page.Page, page.PageSize), After: after, CursorMode: true,
-			TotalHint: sessionCursorTotalHint(after),
-		})
-		if err != nil {
-			return UserDetailDTO{}, err
-		}
-		hasNext := len(sessions) > page.PageSize
-		if len(sessions) > page.PageSize {
-			sessions = sessions[:page.PageSize]
-		}
-		artworks, err := service.presentArtworks(ctx, []UserRecord{record})
-		if err != nil {
-			return UserDetailDTO{}, err
-		}
-		result := UserDetailDTO{
-			UserDTO: presentUser(record, artworks), Sessions: make([]SessionDTO, 0, len(sessions)),
-			SessionPage: page.Page, SessionPageSize: page.PageSize, SessionTotal: total,
-			SessionTotalPages: pagination.BoundedTotalPages(total, page.PageSize),
-		}
-		if hasNext && len(sessions) > 0 {
-			next, err := encodeSessionCursor(service.cursors, scope, sessions[len(sessions)-1], total)
-			if err != nil {
-				return UserDetailDTO{}, err
-			}
-			result.NextSessionCursor = &next
-		}
-		for _, session := range sessions {
-			result.Sessions = append(result.Sessions, presentSession(session))
-		}
-		return result, nil
+	page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
+	if err != nil {
+		return UserDetailDTO{}, err
 	}
-
-	page, err := pagination.ParseOffset(input.Page, input.PageSize, 25)
+	if service.cursors == nil {
+		return UserDetailDTO{}, errors.New("admin management cursor codec is required")
+	}
+	if page.Page > 1 && input.Cursor == "" {
+		return UserDetailDTO{}, apperror.Validation("cursor is required for deep session pages")
+	}
+	scope := sessionCursorScope(userID)
+	after, err := decodeSessionCursor(service.cursors, scope, input.Cursor)
 	if err != nil {
 		return UserDetailDTO{}, err
 	}
 	record, sessions, total, err := service.store.FindUser(ctx, userID, SessionQuery{
-		Limit: page.PageSize, Offset: page.Offset,
+		Limit: pagination.CursorLimit(page.Page, page.PageSize), After: after,
+		TotalHint: sessionCursorTotalHint(after),
 	})
 	if err != nil {
 		return UserDetailDTO{}, err
+	}
+	hasNext := len(sessions) > page.PageSize
+	if len(sessions) > page.PageSize {
+		sessions = sessions[:page.PageSize]
 	}
 	artworks, err := service.presentArtworks(ctx, []UserRecord{record})
 	if err != nil {
@@ -215,7 +157,14 @@ func (service *Service) User(ctx context.Context, userID string, input SessionPa
 	result := UserDetailDTO{
 		UserDTO: presentUser(record, artworks), Sessions: make([]SessionDTO, 0, len(sessions)),
 		SessionPage: page.Page, SessionPageSize: page.PageSize, SessionTotal: total,
-		SessionTotalPages: pagination.BoundedTotalPages(total, page.PageSize),
+		SessionTotalPages: pagination.TotalPages(total, page.PageSize),
+	}
+	if hasNext && len(sessions) > 0 {
+		next, err := encodeSessionCursor(service.cursors, scope, sessions[len(sessions)-1], total)
+		if err != nil {
+			return UserDetailDTO{}, err
+		}
+		result.NextSessionCursor = &next
 	}
 	for _, session := range sessions {
 		result.Sessions = append(result.Sessions, presentSession(session))

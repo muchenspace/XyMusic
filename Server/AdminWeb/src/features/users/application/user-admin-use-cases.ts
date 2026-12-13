@@ -9,7 +9,7 @@ export class UserAdminUseCases {
     return this.gateway.list(query, signal);
   }
 
-  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor" | "cursorMode">, signal?: AbortSignal): Promise<UserDetail> {
+  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<UserDetail> {
     return this.gateway.detail(userId, query, signal);
   }
 

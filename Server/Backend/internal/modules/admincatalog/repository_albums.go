@@ -31,7 +31,7 @@ func (repository *Repository) ListAlbums(
 	}
 	baseConditions := append([]string(nil), conditions...)
 	countArguments := append([]any(nil), arguments...)
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		condition, err := catalogSeekCondition(column, "al.id", query.Sort, query.Order, query.After, query.Sort == "releaseDate", &arguments)
 		if err != nil {
 			return nil, 0, err
@@ -44,10 +44,6 @@ func (repository *Repository) ListAlbums(
 	statement := albumSelectSQL + where + fmt.Sprintf(
 		" ORDER BY %s %s, al.id %s LIMIT $%d", column, direction, direction, limitPosition,
 	)
-	if !query.CursorMode {
-		offsetPosition := appendArgument(&arguments, query.Offset)
-		statement += fmt.Sprintf(" OFFSET $%d", offsetPosition)
-	}
 	countDone, countCancel := startPageCount(ctx, query.TotalHint == nil, func(countCtx context.Context) (int, error) {
 		var total int
 		err := repository.pool.QueryRow(countCtx, "SELECT count(*)::int FROM albums al WHERE "+strings.Join(baseConditions, " AND "), countArguments...).Scan(&total)
@@ -65,7 +61,7 @@ func (repository *Repository) ListAlbums(
 	if err != nil {
 		return nil, 0, err
 	}
-	enrichmentRecords := recordsWithoutLookahead(records, query.Limit, query.CursorMode, query.HasNextProbe)
+	enrichmentRecords := recordsWithoutLookahead(records, query.Limit, query.HasNextProbe)
 	if err := repository.enrichAlbums(ctx, enrichmentRecords); err != nil {
 		return nil, 0, err
 	}
@@ -94,7 +90,6 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 	if albumLimit <= 0 {
 		albumLimit = 100
 	}
-	albumOffset := max(0, query.AlbumOffset)
 	groupLimit := query.Limit
 	if groupLimit <= 0 {
 		groupLimit = 100
@@ -142,7 +137,7 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 			WHERE track.album_id = album.id AND track.status <> 'ARCHIVED'
 		)
 	))`
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		groupArguments = append(groupArguments, query.After.Key)
 		groupWhere += ` AND normalized_title > $3`
 	}
@@ -159,10 +154,6 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 		SELECT normalized_title, title, album_count FROM duplicate_groups
 		WHERE ` + groupWhere + `
 		ORDER BY normalized_title ASC LIMIT $1`
-	if !query.CursorMode {
-		groupArguments = append(groupArguments, max(0, query.Offset))
-		groupStatement += ` OFFSET $` + fmt.Sprint(len(groupArguments))
-	}
 	groupRows, err := repository.pool.Query(ctx, groupStatement, groupArguments...)
 	if err != nil {
 		return DuplicateAlbumPage{}, fmt.Errorf("query duplicate album groups: %w", err)
@@ -188,7 +179,7 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 	}
 	memberArguments := []any{keys, albumLimit}
 	memberCondition := ""
-	if query.AlbumCursorMode && query.AlbumAfter != nil {
+	if query.AlbumAfter != nil {
 		memberArguments = append(memberArguments, query.AlbumAfter.ID)
 		memberCondition = ` AND source.id > $3`
 	}
@@ -206,12 +197,7 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 				  SELECT 1 FROM tracks track
 				  WHERE track.album_id = source.id AND track.status <> 'ARCHIVED'
 			  )` + memberCondition + `
-			ORDER BY source.id ASC LIMIT $2`
-	if !query.AlbumCursorMode {
-		memberArguments = append(memberArguments, albumOffset)
-		memberStatement += ` OFFSET $` + fmt.Sprint(len(memberArguments))
-	}
-	memberStatement += `
+			ORDER BY source.id ASC LIMIT $2
 		) al ON TRUE
 		ORDER BY selected.position ASC, al.id ASC`
 	rows, err := repository.pool.Query(ctx, memberStatement, memberArguments...)
@@ -234,43 +220,7 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 	return result, nil
 }
 
-func (repository *Repository) FindAlbum(ctx context.Context, id string, limit, offset int) (AlbumRecord, []TrackRecord, int, error) {
-	rows, err := repository.pool.Query(ctx, albumSelectSQL+" WHERE al.id = $1 AND "+adminAlbumHasActiveTracksSQL+" LIMIT 1", id)
-	if err != nil {
-		return AlbumRecord{}, nil, 0, fmt.Errorf("query admin album: %w", err)
-	}
-	records, scanErr := scanAlbums(rows)
-	rows.Close()
-	if scanErr != nil {
-		return AlbumRecord{}, nil, 0, scanErr
-	}
-	if len(records) == 0 {
-		return AlbumRecord{}, nil, 0, apperror.NotFound("Album was not found")
-	}
-	if err := repository.enrichAlbums(ctx, records); err != nil {
-		return AlbumRecord{}, nil, 0, err
-	}
-	trackRows, err := repository.pool.Query(ctx, trackSelectSQL+`
-		WHERE t.album_id = $1
-		ORDER BY t.disc_number ASC NULLS LAST, t.track_number ASC NULLS LAST,
-		         t.normalized_title ASC, t.id ASC
-		LIMIT $2 OFFSET $3
-	`, id, limit, offset)
-	if err != nil {
-		return AlbumRecord{}, nil, 0, fmt.Errorf("query admin album tracks: %w", err)
-	}
-	tracks, err := scanTracks(trackRows)
-	trackRows.Close()
-	if err != nil {
-		return AlbumRecord{}, nil, 0, err
-	}
-	if err := repository.enrichTracks(ctx, tracks); err != nil {
-		return AlbumRecord{}, nil, 0, err
-	}
-	return records[0], tracks, records[0].TrackCount, nil
-}
-
-func (repository *Repository) FindAlbumCursor(ctx context.Context, id string, limit int, after *AlbumTrackCursor, totalHint *int) (AlbumRecord, []TrackRecord, int, error) {
+func (repository *Repository) FindAlbum(ctx context.Context, id string, limit int, after *AlbumTrackCursor, totalHint *int) (AlbumRecord, []TrackRecord, int, error) {
 	rows, err := repository.pool.Query(ctx, albumSelectSQL+" WHERE al.id = $1 AND "+adminAlbumHasActiveTracksSQL+" LIMIT 1", id)
 	if err != nil {
 		return AlbumRecord{}, nil, 0, fmt.Errorf("query admin album: %w", err)

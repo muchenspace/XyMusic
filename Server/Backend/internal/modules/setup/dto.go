@@ -7,8 +7,7 @@ const (
 )
 
 // SetupInput is the complete first-run installation document accepted by
-// POST /api/setup/complete. JSON member names intentionally match the legacy
-// Bun service so the existing AdminWeb setup wizard can be reused unchanged.
+// POST /api/setup/complete.
 type SetupInput struct {
 	HTTP           HTTPInput          `json:"http"`
 	Paths          PathsInput         `json:"paths"`

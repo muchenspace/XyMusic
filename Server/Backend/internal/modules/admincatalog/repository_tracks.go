@@ -67,7 +67,7 @@ func (repository *Repository) ListTracks(
 	}
 	baseConditions := append([]string(nil), conditions...)
 	countArguments := append([]any(nil), arguments...)
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		condition, err := trackSeekCondition(column, query.Sort, query.Order, query.After, &arguments)
 		if err != nil {
 			return nil, 0, err
@@ -80,10 +80,6 @@ func (repository *Repository) ListTracks(
 	statement := trackSelectSQL + where + fmt.Sprintf(
 		" ORDER BY %s %s, t.id %s LIMIT $%d", column, direction, direction, limitPosition,
 	)
-	if !query.CursorMode {
-		offsetPosition := appendArgument(&arguments, query.Offset)
-		statement += fmt.Sprintf(" OFFSET $%d", offsetPosition)
-	}
 	// The first cursor page is the only page that needs an exact total. Run
 	// that count on another pool connection while the page projection is being
 	// read and enriched so the user does not pay both costs serially.
@@ -115,7 +111,7 @@ func (repository *Repository) ListTracks(
 	// Cursor pages request one look-ahead row. That row is only used to
 	// determine hasNext and must not trigger the four enrichment queries or
 	// artwork/metadata work performed for visible rows.
-	enrichmentRecords := recordsWithoutLookahead(records, query.Limit, query.CursorMode, query.HasNextProbe)
+	enrichmentRecords := recordsWithoutLookahead(records, query.Limit, query.HasNextProbe)
 	if err := repository.enrichTracks(ctx, enrichmentRecords); err != nil {
 		return nil, 0, err
 	}
@@ -156,7 +152,7 @@ func trackSeekCondition(column, sort string, order SortOrder, cursor *ListCursor
 		column, operator, value, column, value, operator, idPosition), nil
 }
 
-func (repository *Repository) FindTrack(ctx context.Context, id string, lyricLimit, lyricOffset int) (TrackRecord, int, error) {
+func (repository *Repository) FindTrack(ctx context.Context, id string, lyricLimit int, after *TrackLyricCursor, totalHint *int) (TrackRecord, int, error) {
 	rows, err := repository.pool.Query(ctx, trackSelectSQL+" WHERE t.id = $1 LIMIT 1", id)
 	if err != nil {
 		return TrackRecord{}, 0, fmt.Errorf("query admin track: %w", err)
@@ -172,31 +168,7 @@ func (repository *Repository) FindTrack(ctx context.Context, id string, lyricLim
 	if err := repository.enrichTracks(ctx, records); err != nil {
 		return TrackRecord{}, 0, err
 	}
-	lyrics, lyricTotal, err := repository.listLyrics(ctx, id, lyricLimit, lyricOffset)
-	if err != nil {
-		return TrackRecord{}, 0, err
-	}
-	records[0].Lyrics = lyrics
-	return records[0], lyricTotal, nil
-}
-
-func (repository *Repository) FindTrackCursor(ctx context.Context, id string, lyricLimit int, after *TrackLyricCursor, totalHint *int) (TrackRecord, int, error) {
-	rows, err := repository.pool.Query(ctx, trackSelectSQL+" WHERE t.id = $1 LIMIT 1", id)
-	if err != nil {
-		return TrackRecord{}, 0, fmt.Errorf("query admin track: %w", err)
-	}
-	records, scanErr := scanTracks(rows)
-	rows.Close()
-	if scanErr != nil {
-		return TrackRecord{}, 0, scanErr
-	}
-	if len(records) == 0 {
-		return TrackRecord{}, 0, apperror.NotFound("Track was not found")
-	}
-	if err := repository.enrichTracks(ctx, records); err != nil {
-		return TrackRecord{}, 0, err
-	}
-	lyrics, total, err := repository.listLyricsCursor(ctx, id, lyricLimit, after, totalHint)
+	lyrics, total, err := repository.listLyrics(ctx, id, lyricLimit, after, totalHint)
 	if err != nil {
 		return TrackRecord{}, 0, err
 	}
@@ -204,40 +176,7 @@ func (repository *Repository) FindTrackCursor(ctx context.Context, id string, ly
 	return records[0], total, nil
 }
 
-func (repository *Repository) listLyrics(ctx context.Context, trackID string, limit, offset int) ([]LyricRecord, int, error) {
-	rows, err := repository.pool.Query(ctx, `
-		SELECT id, language, format::text, timing::text, content, translation, is_default, version, updated_at
-		FROM lyrics
-		WHERE track_id = $1
-		ORDER BY is_default DESC, language ASC, id ASC
-		LIMIT $2 OFFSET $3
-	`, trackID, limit, offset)
-	if err != nil {
-		return nil, 0, fmt.Errorf("query admin track lyrics: %w", err)
-	}
-	lyrics := make([]LyricRecord, 0)
-	for rows.Next() {
-		var lyric LyricRecord
-		if err := rows.Scan(
-			&lyric.ID, &lyric.Language, &lyric.Format, &lyric.Timing, &lyric.Content, &lyric.Translation,
-			&lyric.IsDefault, &lyric.Version, &lyric.UpdatedAt,
-		); err != nil {
-			rows.Close()
-			return nil, 0, fmt.Errorf("scan admin track lyric: %w", err)
-		}
-		lyrics = append(lyrics, lyric)
-	}
-	if err := closeRows(rows, "iterate admin track lyrics"); err != nil {
-		return nil, 0, err
-	}
-	var total int
-	if err := repository.pool.QueryRow(ctx, `SELECT count(*)::int FROM lyrics WHERE track_id = $1`, trackID).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count admin track lyrics: %w", err)
-	}
-	return lyrics, total, nil
-}
-
-func (repository *Repository) listLyricsCursor(ctx context.Context, trackID string, limit int, after *TrackLyricCursor, totalHint *int) ([]LyricRecord, int, error) {
+func (repository *Repository) listLyrics(ctx context.Context, trackID string, limit int, after *TrackLyricCursor, totalHint *int) ([]LyricRecord, int, error) {
 	if limit <= 0 {
 		limit = 1
 	}

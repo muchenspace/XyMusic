@@ -269,6 +269,9 @@ func encodeScanMetadata(raw mediafile.MetadataSnapshot) ([]byte, error) {
 		if err := sharedlyrics.ValidateDocument(raw.Lyrics.Format, raw.Lyrics.Timing, raw.Lyrics.Content); err != nil {
 			return nil, fmt.Errorf("validate scanned local library metadata lyrics: %w", err)
 		}
+		if err := sharedlyrics.ValidateTranslation(raw.Lyrics.Translation); err != nil {
+			return nil, fmt.Errorf("validate scanned local library metadata lyric translation: %w", err)
+		}
 	}
 	rawJSON, err := json.Marshal(raw)
 	if err != nil {
@@ -290,22 +293,26 @@ func syncNewScannedLyrics(
 	formats := make([]string, len(incoming))
 	timings := make([]string, len(incoming))
 	contents := make([]string, len(incoming))
+	translations := make([]*string, len(incoming))
 	origins := make([]string, len(incoming))
 	defaults := make([]bool, len(incoming))
 	for index, lyric := range incoming {
 		if err := sharedlyrics.ValidateDocument(lyric.Format, lyric.Timing, lyric.Content); err != nil {
 			return fmt.Errorf("validate scanned lyric %d: %w", index, err)
 		}
+		if err := sharedlyrics.ValidateTranslation(lyric.Translation); err != nil {
+			return fmt.Errorf("validate scanned lyric translation %d: %w", index, err)
+		}
 		languages[index], formats[index], timings[index] = lyric.Language, lyric.Format, string(lyric.Timing)
-		contents[index], origins[index], defaults[index] = lyric.Content, lyric.Origin, lyric.IsDefault
+		contents[index], translations[index], origins[index], defaults[index] = lyric.Content, lyric.Translation, lyric.Origin, lyric.IsDefault
 	}
 	if _, err := transaction.Exec(ctx, `INSERT INTO lyrics(
-		track_id,language,format,timing,content,origin,is_default)
+		track_id,language,format,timing,content,translation,origin,is_default)
 		SELECT $1,lyric.language,lyric.format::lyrics_format,lyric.timing::lyrics_timing,
-			lyric.content,lyric.origin::lyrics_origin,lyric.is_default
-		FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::bool[])
-			AS lyric(language,format,timing,content,origin,is_default)`,
-		trackID, languages, formats, timings, contents, origins, defaults); err != nil {
+			lyric.content,lyric.translation,lyric.origin::lyrics_origin,lyric.is_default
+		FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::bool[])
+			AS lyric(language,format,timing,content,translation,origin,is_default)`,
+		trackID, languages, formats, timings, contents, translations, origins, defaults); err != nil {
 		return fmt.Errorf("store scanned local library lyrics: %w", err)
 	}
 	return nil
@@ -825,14 +832,9 @@ func recordScanMetadata(
 	checksum string,
 	scannedAt time.Time,
 ) error {
-	if raw.Lyrics != nil {
-		if err := sharedlyrics.ValidateDocument(raw.Lyrics.Format, raw.Lyrics.Timing, raw.Lyrics.Content); err != nil {
-			return fmt.Errorf("validate scanned local library metadata lyrics: %w", err)
-		}
-	}
-	rawJSON, err := json.Marshal(raw)
+	rawJSON, err := encodeScanMetadata(raw)
 	if err != nil {
-		return fmt.Errorf("encode scanned local library metadata: %w", err)
+		return err
 	}
 	var existingRaw, overridesJSON []byte
 	var existingSource, existingChecksum *string

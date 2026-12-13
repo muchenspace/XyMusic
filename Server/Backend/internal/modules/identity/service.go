@@ -196,7 +196,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Registrati
 func (s *Service) Login(ctx context.Context, input LoginInput) (AuthSessionDTO, error) {
 	// Transport-specific username/password bounds differ between the public
 	// client and the web-admin login. Both routes validate their own schema;
-	// the shared service only validates the device contract, matching legacy.
+	// the shared service validates the device contract.
 	if err := validateDevice(input.Device); err != nil {
 		return AuthSessionDTO{}, err
 	}

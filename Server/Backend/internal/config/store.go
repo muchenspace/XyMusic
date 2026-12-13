@@ -123,7 +123,7 @@ func ReadEnvironmentFile(path string) (map[string]string, error) {
 func (s *Store) Save(cfg Config) error {
 	values := ToEnvironment(cfg)
 	keys := []string{
-		"NODE_ENV", "MIGRATIONS_DIRECTORY", "ADMIN_WEB_DIRECTORY", "MEDIA_TOOLS_DIRECTORY",
+		"APP_ENV", "MIGRATIONS_DIRECTORY", "ADMIN_WEB_DIRECTORY", "MEDIA_TOOLS_DIRECTORY",
 		"MEDIA_TOOLS_MODE", "LOCAL_MUSIC_DIRECTORY", "MEDIA_ASSET_DIRECTORY",
 		"HTTP_HOST", "HTTP_PORT", "HTTP_IPV4_HOST", "HTTP_IPV4_PORT", "HTTP_IPV6_HOST", "HTTP_IPV6_PORT",
 		"HTTP_TRUSTED_PROXY_ADDRESSES", "DATABASE_URL", "DATABASE_MAX_CONNECTIONS",
@@ -223,7 +223,7 @@ func ToEnvironment(cfg Config) map[string]string {
 	include, _ := jsonStringArray(cfg.LocalLibrary.IncludePatterns)
 	exclude, _ := jsonStringArray(cfg.LocalLibrary.ExcludePatterns)
 	return map[string]string{
-		"NODE_ENV":                           string(cfg.Environment),
+		"APP_ENV":                            string(cfg.Environment),
 		"MIGRATIONS_DIRECTORY":               cfg.Paths.MigrationsDirectory,
 		"ADMIN_WEB_DIRECTORY":                cfg.Paths.AdminWebDirectory,
 		"MEDIA_TOOLS_DIRECTORY":              cfg.Paths.MediaToolsDirectory,

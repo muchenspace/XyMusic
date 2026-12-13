@@ -131,11 +131,11 @@ func bindSessionPage(c *gin.Context) (SessionPageInput, error) {
 	if err != nil {
 		return SessionPageInput{}, err
 	}
-	cursor, cursorMode, err := bindCursor(c)
+	cursor, err := bindCursor(c)
 	if err != nil {
 		return SessionPageInput{}, err
 	}
-	return SessionPageInput{Page: page, PageSize: pageSize, Cursor: cursor, CursorMode: cursorMode}, nil
+	return SessionPageInput{Page: page, PageSize: pageSize, Cursor: cursor}, nil
 }
 
 func (routes *Routes) updateUser(c *gin.Context) error {
@@ -284,27 +284,22 @@ func bindUserList(c *gin.Context) (ListUsersInput, error) {
 	if statusPresent && !validStatus(status) {
 		return ListUsersInput{}, routeContractError()
 	}
-	cursor, cursorMode, err := bindCursor(c)
+	cursor, err := bindCursor(c)
 	if err != nil {
 		return ListUsersInput{}, err
 	}
 	return ListUsersInput{
 		Page: page, PageSize: pageSize, Query: query, Role: role, Status: status,
-		Cursor: cursor, CursorMode: cursorMode,
+		Cursor: cursor,
 	}, nil
 }
 
-func bindCursor(c *gin.Context) (string, bool, error) {
+func bindCursor(c *gin.Context) (string, error) {
 	cursor, cursorPresent := httpserver.LastQueryValue(c, "cursor")
 	if cursorPresent && len(cursor) > 4096 {
-		return "", false, routeContractError()
+		return "", routeContractError()
 	}
-	mode, modePresent := httpserver.LastQueryValue(c, "cursorMode")
-	if modePresent && mode != "cursor" && mode != "offset" {
-		return "", false, routeContractError()
-	}
-	useCursor := mode == "cursor" || !modePresent
-	return cursor, useCursor, nil
+	return cursor, nil
 }
 
 func routeOptionalInteger(c *gin.Context, name string, minimum, maximum, fallback int) (int, error) {

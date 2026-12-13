@@ -2,8 +2,7 @@ package httpserver
 
 import "github.com/gin-gonic/gin"
 
-// LastQueryValue matches the legacy Elysia scalar query contract: unknown
-// fields are ignored by callers and repeated fields use the final value.
+// LastQueryValue returns the final scalar value for a repeated query parameter.
 func LastQueryValue(c *gin.Context, name string) (string, bool) {
 	if c == nil || c.Request == nil || c.Request.URL == nil {
 		return "", false

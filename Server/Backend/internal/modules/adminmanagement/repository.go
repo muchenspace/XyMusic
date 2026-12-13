@@ -115,7 +115,7 @@ func (repository *Repository) ListUsers(
 	}
 	countWhere := where
 	countArguments := append([]any(nil), arguments...)
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		createdAtPosition := appendAdminArgument(&arguments, query.After.CreatedAt)
 		idPosition := appendAdminArgument(&arguments, query.After.ID)
 		conditions = append(conditions, fmt.Sprintf(
@@ -128,10 +128,6 @@ func (repository *Repository) ListUsers(
 	statement := userProjectionSQL + where + fmt.Sprintf(
 		" ORDER BY u.created_at DESC, u.id DESC LIMIT $%d", limitPosition,
 	)
-	if !query.CursorMode {
-		offsetPosition := appendAdminArgument(&arguments, query.Offset)
-		statement += fmt.Sprintf(" OFFSET $%d", offsetPosition)
-	}
 	rows, err := repository.pool.Query(ctx, statement, arguments...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query managed users: %w", err)
@@ -175,7 +171,7 @@ func (repository *Repository) FindUser(
 	}
 	sessionArguments := []any{userID}
 	where := "WHERE user_id = $1"
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		sessionArguments = append(sessionArguments, query.After.LastSeenAt, query.After.ID)
 		where += fmt.Sprintf(
 			` AND (last_seen_at < $%d::timestamptz OR (last_seen_at = $%d::timestamptz AND id < $%d))`,
@@ -191,11 +187,6 @@ func (repository *Repository) FindUser(
 		` + where + `
 		ORDER BY last_seen_at DESC, id DESC
 		LIMIT $` + fmt.Sprint(limitPosition)
-	if !query.CursorMode {
-		offsetPosition := len(sessionArguments) + 1
-		sessionArguments = append(sessionArguments, query.Offset)
-		sessionStatement += ` OFFSET $` + fmt.Sprint(offsetPosition)
-	}
 	sessionRows, err := repository.pool.Query(ctx, sessionStatement, sessionArguments...)
 	if err != nil {
 		return UserRecord{}, nil, 0, fmt.Errorf("query managed user sessions: %w", err)

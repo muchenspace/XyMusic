@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ADMIN_AUTH_SYNC_STORAGE_KEY,
-  ApiError,
-  apiRequest,
-  resetApiClientAuthState,
-  setCsrfToken,
-} from "@/api/client";
+import { resetApiClientAuthState, setCsrfToken } from "@/api/auth-session";
+import { apiRequest } from "@/api/transport";
+import { ADMIN_AUTH_SYNC_STORAGE_KEY } from "@/shared/application/admin-auth-sync";
+import { ApiError } from "@/shared/application/api-error";
 
 describe("admin API client", () => {
   beforeEach(() => {

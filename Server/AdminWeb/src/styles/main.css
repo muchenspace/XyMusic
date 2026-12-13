@@ -124,17 +124,9 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 img { content-visibility: auto; }
 ::selection { background: color-mix(in srgb, var(--primary) 22%, transparent); }
 
-/* Keep the legacy page markup visually consistent while the application is migrated. */
-body .rounded-2xl { border-radius: 10px; }
-body .rounded-xl { border-radius: 8px; }
-body .rounded-lg { border-radius: 6px; }
-body [class*="shadow-"] { box-shadow: none; }
-body [class*="backdrop-blur"] { backdrop-filter: none !important; }
-body [class*="bg-gradient"] { background: var(--primary) !important; }
-body [class*="bg-violet-"] { background-color: var(--primary-soft) !important; }
-body [class*="text-violet-"] { color: var(--primary) !important; }
-body [class*="border-violet-"] { border-color: color-mix(in srgb, var(--primary) 28%, var(--border)) !important; }
-body .ui-dialog { box-shadow: 0 18px 48px rgba(0, 0, 0, .22) !important; }
+.ui-dialog {
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .22);
+}
 
 details {
   border-radius: 6px;

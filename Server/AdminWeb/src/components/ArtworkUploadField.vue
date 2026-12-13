@@ -94,7 +94,7 @@ onBeforeUnmount(() => controller?.abort());
     <button
       type="button"
       class="group relative grid h-[120px] w-[120px] place-items-center overflow-hidden bg-[var(--surface-muted)] text-[var(--primary)] ring-offset-2 ring-offset-[var(--surface-solid)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
-      :class="shape === 'circle' ? 'rounded-full' : 'rounded-2xl'"
+      :class="shape === 'circle' ? 'rounded-full' : 'rounded-[10px]'"
       :disabled="uploading"
       :aria-label="`上传${noun}`"
       @click="choose"

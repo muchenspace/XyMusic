@@ -77,13 +77,7 @@ func runBatchLoadWorkers(
 		go func() {
 			defer group.Done()
 			for {
-				var worked bool
-				var err error
-				if batchStore, ok := any(store).(BatchClaimStore); ok {
-					worked, err = service.processBatchNext(ctx, batchStore)
-				} else {
-					worked, err = service.processNext(ctx)
-				}
+				worked, err := service.processNext(ctx)
 				if err != nil {
 					errorsFound <- err
 					return
@@ -154,56 +148,6 @@ func (store *batchLoadStore) RecoverExpiredBatchItems(context.Context, time.Time
 	return nil
 }
 
-func (store *batchLoadStore) ClaimBatchItem(
-	ctx context.Context,
-	workerID string,
-	now time.Time,
-	lease time.Duration,
-) (ClaimResult, error) {
-	if err := ctx.Err(); err != nil {
-		return ClaimResult{}, err
-	}
-	started := time.Now()
-	store.mu.Lock()
-	store.queueWaitNs.Add(time.Since(started).Nanoseconds())
-	store.dbCalls.Add(1)
-	store.claimCalls.Add(1)
-	if store.recoveryPending {
-		store.recoveryPending = false
-		store.mu.Unlock()
-		store.recoveredItems.Add(1)
-		jobActor := "benchmark-admin"
-		return ClaimResult{Item: &ClaimedBatchItem{
-			Job: BatchJobRecord{ID: "benchmark-job", RequestedBy: &jobActor, Status: JobRunning,
-				Options: BatchOptions{Sources: []Source{SourceQMusic}, MatchMode: MatchStrict,
-					Fields: ApplyFields{Title: true}, Reason: "benchmark"}},
-			Item: BatchItemRecord{ID: "item-recovered", JobID: "benchmark-job",
-				TrackID: "track-recovered", ExpectedVersion: 1,
-				Position: 0, Status: ItemRunning, CreatedAt: now, UpdatedAt: now},
-			AttemptID: "recovered-attempt",
-		}}, nil
-	}
-	if store.next >= store.total {
-		store.mu.Unlock()
-		return ClaimResult{}, nil
-	}
-	position := store.next
-	store.next++
-	store.mu.Unlock()
-
-	jobActor := "benchmark-admin"
-	attempt := "attempt-" + formatBenchmarkInt(position)
-	return ClaimResult{Item: &ClaimedBatchItem{
-		Job: BatchJobRecord{ID: "benchmark-job", RequestedBy: &jobActor, Status: JobRunning,
-			Options: BatchOptions{Sources: []Source{SourceQMusic}, MatchMode: MatchStrict,
-				Fields: ApplyFields{Title: true}, Reason: "benchmark"}},
-		Item: BatchItemRecord{ID: "item-" + formatBenchmarkInt(position), JobID: "benchmark-job",
-			TrackID: "track-" + formatBenchmarkInt(position), ExpectedVersion: 1,
-			Position: position, Status: ItemRunning, CreatedAt: now, UpdatedAt: now},
-		AttemptID: attempt,
-	}}, nil
-}
-
 func (store *batchLoadStore) ClaimBatchItems(
 	ctx context.Context,
 	workerID string,
@@ -269,29 +213,6 @@ func (store *batchLoadStore) RenewBatchItemLease(
 	return BatchLeaseControl{Owned: true}, nil
 }
 
-func (store *batchLoadStore) CompleteBatchItem(
-	ctx context.Context,
-	_, _, _, _ string,
-	status ItemStatus,
-	_ *Candidate,
-	_ string,
-	_ time.Time,
-) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	store.dbCalls.Add(1)
-	if status != ItemSucceeded {
-		return false, errors.New("benchmark item did not succeed")
-	}
-	store.completed.Add(1)
-	select {
-	case store.completedSignal <- struct{}{}:
-	default:
-	}
-	return true, nil
-}
-
 func (store *batchLoadStore) CompleteBatchItems(
 	ctx context.Context,
 	_, _ string,
@@ -330,6 +251,16 @@ func (*batchLoadProcessor) TrackMetadata(context.Context, string) (TrackMetadata
 	}}, nil
 }
 
+func (*batchLoadProcessor) TrackMetadataBatch(_ context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
+	result := make(map[string]TrackMetadata, len(trackIDs))
+	for _, trackID := range trackIDs {
+		result[trackID] = TrackMetadata{TrackID: trackID, Version: 1, Effective: MetadataSnapshot{
+			Title: "Song", Credits: []MetadataCredit{{Name: "Artist", Role: "PRIMARY"}},
+		}}
+	}
+	return result, nil
+}
+
 func (processor *batchLoadProcessor) Search(ctx context.Context, input SearchInput) ([]Candidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -347,6 +278,12 @@ func (*batchLoadProcessor) Apply(
 		return ApplyResult{}, err
 	}
 	return ApplyResult{}, nil
+}
+
+func (processor *batchLoadProcessor) ApplyWithMetadata(
+	ctx context.Context, actorID, trackID string, input ApplyInput, _ TrackMetadata,
+) (ApplyResult, error) {
+	return processor.Apply(ctx, actorID, trackID, input)
 }
 
 func benchmarkFloatPointer(value float64) *float64 { return &value }

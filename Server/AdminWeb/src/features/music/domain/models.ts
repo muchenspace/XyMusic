@@ -217,9 +217,7 @@ export interface AlbumDuplicateQuery {
   albumPage?: number;
   albumPageSize?: number;
   cursor?: string;
-  cursorMode?: "cursor" | "offset";
   albumCursor?: string;
-  albumCursorMode?: "cursor" | "offset";
 }
 
 export interface AlbumDuplicateSummary {

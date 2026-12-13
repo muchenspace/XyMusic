@@ -1,4 +1,4 @@
-import { serviceReadiness } from "@/api/client";
+import { serviceReadiness } from "@/api/readiness";
 import type { ReadinessGateway } from "@/features/health/application/readiness-gateway";
 import type { ServiceReadiness } from "@/features/health/domain/models";
 

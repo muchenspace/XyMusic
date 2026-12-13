@@ -48,7 +48,7 @@ func (repository *Repository) ListJobs(ctx context.Context, input ListQuery) ([]
 	} else if input.Order != SortDescending {
 		return nil, 0, fmt.Errorf("unsupported administrator job order %q", input.Order)
 	}
-	if input.CursorMode && input.After != nil {
+	if input.After != nil {
 		operator := "<"
 		if input.Order == SortAscending {
 			operator = ">"
@@ -73,11 +73,6 @@ func (repository *Repository) ListJobs(ctx context.Context, input ListQuery) ([]
 		SELECT ` + jobColumns + ` FROM admin_jobs` + where + `
 		ORDER BY ` + orderColumn + ` ` + direction + `, id ` + direction + `
 		LIMIT $` + fmt.Sprint(limitPosition)
-	if !input.CursorMode {
-		offsetPosition := len(arguments) + 1
-		arguments = append(arguments, input.Offset)
-		statement += ` OFFSET $` + fmt.Sprint(offsetPosition)
-	}
 	rows, err := repository.database.Query(ctx, statement, arguments...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list administrator jobs: %w", err)

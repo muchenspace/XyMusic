@@ -120,7 +120,7 @@ type Registration struct {
 }
 
 func Parse(env map[string]string) (Config, error) {
-	environment, err := parseEnvironment(value(env, "NODE_ENV", "development"))
+	environment, err := parseEnvironment(value(env, "APP_ENV", "development"))
 	if err != nil {
 		return Config{}, err
 	}
@@ -277,16 +277,7 @@ func Parse(env map[string]string) (Config, error) {
 		return Config{}, fmt.Errorf("LOCAL_MUSIC_EXCLUDE_PATTERNS: %w", err)
 	}
 
-	mediaMode := strings.TrimSpace(env["MEDIA_TOOLS_MODE"])
-	if mediaMode == "" {
-		if strings.TrimSpace(env["FFMPEG_PATH"]) != "" || strings.TrimSpace(env["FFPROBE_PATH"]) != "" {
-			mediaMode = "ADVANCED"
-		} else if strings.TrimSpace(env["MEDIA_TOOLS_DIRECTORY"]) != "" {
-			mediaMode = "DIRECTORY"
-		} else {
-			mediaMode = "ADVANCED"
-		}
-	}
+	mediaMode := value(env, "MEDIA_TOOLS_MODE", "ADVANCED")
 	if mediaMode != "DIRECTORY" && mediaMode != "ADVANCED" {
 		return Config{}, errors.New("MEDIA_TOOLS_MODE has an unsupported value")
 	}
@@ -458,7 +449,7 @@ func parseEnvironment(raw string) (Environment, error) {
 	case Development, Test, Production:
 		return value, nil
 	default:
-		return "", errors.New("NODE_ENV has an unsupported value")
+		return "", errors.New("APP_ENV has an unsupported value")
 	}
 }
 

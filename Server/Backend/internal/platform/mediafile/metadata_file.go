@@ -267,8 +267,8 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 				lyricsFormat = "LRC"
 			}
 		}
-		language := normalizeLanguage(firstNonEmpty(lyricsLanguage, firstTag(tags, "language", "lyrics-language")))
-		timingTag := strings.ToUpper(strings.TrimSpace(firstTag(tags, "lyrics_timing", "lyrics-timing")))
+		language := normalizeLanguage(firstNonEmpty(lyricsLanguage, firstTag(tags, "language")))
+		timingTag := strings.ToUpper(strings.TrimSpace(firstTag(tags, "lyrics_timing")))
 		timing := sharedlyrics.DetectTiming(lyricsFormat, lyricsContent)
 		if timingTag != "" {
 			if !sharedlyrics.ValidTiming(timingTag) {
@@ -277,7 +277,7 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 			timing = sharedlyrics.Timing(timingTag)
 		}
 		var translation *string
-		if cleaned := CleanMultiline(firstTag(tags, "lyrics_translation", "lyrics-translation")); cleaned != "" {
+		if cleaned := CleanMultiline(firstTag(tags, "lyrics_translation")); cleaned != "" {
 			translation = &cleaned
 		}
 		lyrics = &MetadataLyrics{

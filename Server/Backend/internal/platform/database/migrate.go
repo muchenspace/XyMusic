@@ -59,11 +59,8 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, directory string) er
 	if err != nil {
 		return err
 	}
-	if _, err := connection.Exec(ctx, "create schema if not exists drizzle"); err != nil {
-		return fmt.Errorf("create migration schema: %w", err)
-	}
 	if _, err := connection.Exec(ctx, `
-		create table if not exists drizzle.__drizzle_migrations (
+		create table if not exists public.schema_migrations (
 			id serial primary key,
 			created_at bigint
 		)`); err != nil {
@@ -93,14 +90,11 @@ func cleanupEmptyMigrationJournal(ctx context.Context, connection *pgxpool.Conn)
 	defer cancel()
 	var hasRows bool
 	if err := connection.QueryRow(cleanupContext,
-		"SELECT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations)",
+		"SELECT EXISTS (SELECT 1 FROM public.schema_migrations)",
 	).Scan(&hasRows); err != nil || hasRows {
 		return
 	}
-	// Do not use CASCADE: if an operator has placed another object in the
-	// application-owned schema, leaving that schema is safer than dropping it.
-	_, _ = connection.Exec(cleanupContext, "DROP TABLE IF EXISTS drizzle.__drizzle_migrations")
-	_, _ = connection.Exec(cleanupContext, "DROP SCHEMA IF EXISTS drizzle")
+	_, _ = connection.Exec(cleanupContext, "DROP TABLE IF EXISTS public.schema_migrations")
 }
 
 func ReadMigrations(directory string) ([]Migration, error) {
@@ -141,13 +135,13 @@ func ReadMigrations(directory string) ([]Migration, error) {
 
 func readAppliedMigrationTimes(ctx context.Context, connection *pgxpool.Conn) (map[int64]struct{}, error) {
 	var relation *string
-	if err := connection.QueryRow(ctx, "select to_regclass('drizzle.__drizzle_migrations')::text").Scan(&relation); err != nil {
+	if err := connection.QueryRow(ctx, "select to_regclass('public.schema_migrations')::text").Scan(&relation); err != nil {
 		return nil, fmt.Errorf("inspect migration journal: %w", err)
 	}
 	if relation == nil {
 		return map[int64]struct{}{}, nil
 	}
-	rows, err := connection.Query(ctx, "select created_at from drizzle.__drizzle_migrations where created_at is not null")
+	rows, err := connection.Query(ctx, "select created_at from public.schema_migrations where created_at is not null")
 	if err != nil {
 		return nil, fmt.Errorf("read migration journal: %w", err)
 	}
@@ -185,7 +179,7 @@ func applyMigration(ctx context.Context, connection *pgxpool.Conn, migration Mig
 		}
 	}
 	if _, err := tx.Exec(ctx,
-		"insert into drizzle.__drizzle_migrations (created_at) values ($1)",
+		"insert into public.schema_migrations (created_at) values ($1)",
 		migration.CreatedAt,
 	); err != nil {
 		return fmt.Errorf("record migration %s: %w", migration.Tag, err)

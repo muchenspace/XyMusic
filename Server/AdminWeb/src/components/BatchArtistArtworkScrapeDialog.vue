@@ -180,30 +180,30 @@ async function retry(): Promise<void> {
     <template v-if="!job">
       <p class="ui-label">头像来源</p>
       <div class="flex flex-wrap gap-2">
-        <label v-for="item in sourceOptions" :key="item.value" class="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
+        <label v-for="item in sourceOptions" :key="item.value" class="flex items-center gap-2 rounded-[6px] border border-[var(--border)] px-3 py-2 text-sm">
           <input v-model="sources" type="checkbox" :value="item.value" />
           {{ item.label }}
         </label>
       </div>
-      <div class="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm">
+      <div class="mt-5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm">
         <p class="font-semibold">默认仅补全缺失头像</p>
         <p class="mt-1 text-xs leading-5 text-[var(--muted)]">不会覆盖任何已有头像；低置信或无可靠候选会标记为“已跳过”，不会显示为失败。</p>
       </div>
     </template>
 
     <template v-else>
-      <div class="rounded-xl bg-[var(--surface-muted)] p-4">
+      <div class="rounded-[8px] bg-[var(--surface-muted)] p-4">
         <div class="flex items-center justify-between gap-3">
           <StatusBadge :status="job.status" :label="batchJobStatusPresentation(job.status).label" :tone="batchJobStatusPresentation(job.status).tone" dot />
           <span>{{ job.processed }} / {{ job.total }}</span>
         </div>
         <div class="mt-3 h-2 overflow-hidden rounded bg-[var(--surface-solid)]">
-          <div class="progress-fill h-full bg-violet-500" :style="{ width: `${job.total ? job.processed / job.total * 100 : 0}%` }" />
+          <div class="progress-fill h-full bg-[var(--primary)]" :style="{ width: `${job.total ? job.processed / job.total * 100 : 0}%` }" />
         </div>
         <p class="mt-2 text-xs text-[var(--muted)]">条件排除 {{ conditionExcluded }} · 成功 {{ job.succeeded }} · 已跳过 {{ job.skipped }} · 失败 {{ job.failed }}</p>
         <p class="mt-1 text-[10px] text-[var(--muted)]">共选择 {{ submittedCount }} 位，{{ job.total }} 位进入头像刮削任务</p>
       </div>
-      <div class="mt-4 max-h-80 overflow-y-auto rounded-xl border border-[var(--border)]">
+      <div class="mt-4 max-h-80 overflow-y-auto rounded-[8px] border border-[var(--border)]">
         <div v-for="item in job.items" :key="item.id" class="flex items-center justify-between gap-3 border-b border-[var(--border)] p-3 text-sm last:border-0">
           <span class="min-w-0">
             <span class="block truncate font-semibold">{{ artistName(item.artistId) }}</span>
@@ -217,12 +217,12 @@ async function retry(): Promise<void> {
       </div>
     </template>
 
-    <div v-if="notice" class="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm">
+    <div v-if="notice" class="mt-4 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm">
       <p class="font-semibold">无需刮削</p>
       <p class="mt-1 text-xs leading-5 text-[var(--muted)]">{{ notice }}</p>
       <p class="mt-2 text-xs font-semibold text-[var(--muted)]">条件排除 {{ conditionExcluded }} 位</p>
     </div>
-    <p v-if="error" class="mt-4 rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ error }}</p>
+    <p v-if="error" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ error }}</p>
 
     <template #footer>
       <AppButton :disabled="loading" @click="open = false">关闭</AppButton>

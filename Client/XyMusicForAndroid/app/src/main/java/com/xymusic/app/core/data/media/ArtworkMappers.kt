@@ -3,7 +3,6 @@ package com.xymusic.app.core.data.media
 import com.xymusic.app.core.data.media.remote.ArtworkDto
 import com.xymusic.app.core.database.entity.ArtworkColumns
 import com.xymusic.app.core.model.media.Artwork
-import java.time.Instant
 import java.util.UUID
 
 /**
@@ -19,7 +18,6 @@ internal fun ArtworkDto?.toArtworkColumns(): ArtworkColumns? = this?.let { artwo
         url = artwork.url,
         cacheKey = artwork.cacheKey,
         mimeType = artwork.mimeType,
-        expiresAtEpochMs = artwork.expiresAt?.let { Instant.parse(it).toEpochMilli() },
         width = artwork.width,
         height = artwork.height,
     )
@@ -38,7 +36,6 @@ internal fun ArtworkDto?.toDomainArtwork(): Artwork? = this?.let { artwork ->
         url = artwork.url,
         cacheKey = artwork.cacheKey,
         mimeType = artwork.mimeType,
-        expiresAtEpochMillis = artwork.expiresAt?.let { Instant.parse(it) }?.toEpochMilli(),
         width = artwork.width,
         height = artwork.height,
     )

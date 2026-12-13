@@ -12,20 +12,20 @@ const icons = { success: CheckCircle2, error: AlertCircle, info: Info, warning: 
       <article
         v-for="toast in ui.toasts"
         :key="toast.id"
-        class="pointer-events-auto flex w-full gap-3 rounded-md border border-[var(--border-strong)] bg-[var(--surface-solid)] p-4 shadow-lg"
+        class="pointer-events-auto flex w-full gap-3 rounded-md border border-[var(--border-strong)] bg-[var(--surface-solid)] p-4"
         :role="toast.kind === 'error' ? 'alert' : 'status'"
         :aria-live="toast.kind === 'error' ? 'assertive' : 'polite'"
         aria-atomic="true"
       >
         <component :is="icons[toast.kind]" :size="19" class="mt-0.5 shrink-0" :class="{
           'text-emerald-500': toast.kind === 'success', 'text-rose-500': toast.kind === 'error',
-          'text-violet-500': toast.kind === 'info', 'text-amber-500': toast.kind === 'warning',
+          'text-[var(--primary)]': toast.kind === 'info', 'text-amber-500': toast.kind === 'warning',
         }" />
         <div class="min-w-0 flex-1">
           <p class="font-semibold text-[var(--text)]">{{ toast.title }}</p>
           <p v-if="toast.detail" class="mt-0.5 text-sm leading-5 text-[var(--muted)]">{{ toast.detail }}</p>
         </div>
-        <button type="button" class="-mr-1 -mt-1 grid h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-muted)]" aria-label="关闭通知" @click="ui.dismiss(toast.id)"><X :size="15" /></button>
+        <button type="button" class="-mr-1 -mt-1 grid h-8 w-8 place-items-center rounded-[6px] text-[var(--muted)] hover:bg-[var(--surface-muted)]" aria-label="关闭通知" @click="ui.dismiss(toast.id)"><X :size="15" /></button>
       </article>
     </TransitionGroup>
   </div>

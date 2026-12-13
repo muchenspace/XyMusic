@@ -65,22 +65,9 @@ type Logger interface {
 	Error(string, map[string]any)
 }
 
-// BatchClaimStore is an optional store fast path. Implementations can claim
-// the service's worker window in one transaction while older stores keep the
-// single-item contract below.
-type BatchClaimStore interface {
-	ClaimBatchItems(context.Context, string, time.Time, time.Duration, int) (BatchClaimResult, error)
-}
-
-// BatchCompleteStore is an optional fast path for completing one claimed
-// worker window. Implementations must preserve the same per-item fencing as
-// CompleteBatchItem and return only item IDs accepted by that fence.
-type BatchCompleteStore interface {
-	CompleteBatchItems(context.Context, string, string, []BatchItemCompletion, time.Time) ([]string, error)
-}
-
 type Store interface {
 	Metadata(context.Context, string) (TrackMetadata, error)
+	MetadataBatch(context.Context, []string) (map[string]TrackMetadata, error)
 	UpdateMetadata(context.Context, string, string, int, MetadataPatch, string) (TrackMetadata, error)
 	TrackAlbumID(context.Context, string) (*string, error)
 	EnqueueWriteback(context.Context, string, string, int, string) (WritebackJob, error)
@@ -91,14 +78,14 @@ type Store interface {
 	RequestBatchCancel(context.Context, string) error
 	RetryBatch(context.Context, string) error
 	RecoverExpiredBatchItems(context.Context, time.Time) error
-	ClaimBatchItem(context.Context, string, time.Time, time.Duration) (ClaimResult, error)
+	ClaimBatchItems(context.Context, string, time.Time, time.Duration, int) (BatchClaimResult, error)
 	RenewBatchItemLease(context.Context, string, string, string, string, time.Time) (BatchLeaseControl, error)
 	BatchCancelRequested(context.Context, string) (bool, error)
 	// RetryBatchItem atomically releases the current lease and makes the item
 	// claimable after nextAttemptAt. It preserves the consumed attempt count
 	// so retries remain bounded by the durable item limit.
 	RetryBatchItem(context.Context, string, string, string, string, *Candidate, string, time.Time, time.Time) (BatchLeaseControl, error)
-	CompleteBatchItem(context.Context, string, string, string, string, ItemStatus, *Candidate, string, time.Time) (bool, error)
+	CompleteBatchItems(context.Context, string, string, []BatchItemCompletion, time.Time) ([]string, error)
 	ReleaseBatchItem(context.Context, string, string, string, time.Time) error
 	FinishBatch(context.Context, string, time.Time) (bool, error)
 }

@@ -11,11 +11,15 @@ import org.junit.Test
 class DatabaseSchemaTest {
     @Test
     fun exportedCurrentSchemaContainsEveryTableAndOwnerBoundary() {
+        assertThat(XyMusicDatabase.VERSION).isEqualTo(1)
         val schemaFile =
             File(
                 "schemas/com.xymusic.app.core.database.XyMusicDatabase/${XyMusicDatabase.VERSION}.json",
             )
         assertThat(schemaFile.isFile).isTrue()
+        assertThat(
+            File("schemas/com.xymusic.app.core.database.XyMusicDatabase/2.json").exists(),
+        ).isFalse()
         val database =
             Json
                 .parseToJsonElement(schemaFile.readText())
@@ -77,6 +81,14 @@ class DatabaseSchemaTest {
                 }
             assertThat(columns).contains("detail_cached_at_epoch_ms")
         }
+
+        val lyricsColumns =
+            entities.getValue("lyrics").jsonObject.getValue("fields").jsonArray.map {
+                it.jsonObject
+                    .getValue("columnName")
+                    .jsonPrimitive.content
+            }
+        assertThat(lyricsColumns).contains("translation")
     }
 
     @Test
@@ -91,5 +103,7 @@ class DatabaseSchemaTest {
         assertThat(schema).doesNotContain("signed_url")
         assertThat(schema).doesNotContain("playback_url")
         assertThat(schema).doesNotContain("grant_url")
+        assertThat(schema).doesNotContain("artwork_expires_at_epoch_ms")
+        assertThat(schema).doesNotContain("cover_expires_at_epoch_ms")
     }
 }

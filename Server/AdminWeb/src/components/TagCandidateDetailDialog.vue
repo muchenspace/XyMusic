@@ -142,12 +142,12 @@ onUnmounted(cancelDetailRequest);
               v-if="artworkUrl"
               :src="artworkUrl"
               :alt="`${displayedCandidate.name} 专辑封面`"
-              class="aspect-square w-full rounded-xl object-cover"
+              class="aspect-square w-full rounded-[8px] object-cover"
               width="144"
               height="144"
               decoding="async"
             />
-            <div v-else class="grid aspect-square w-full place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--muted)]">
+            <div v-else class="grid aspect-square w-full place-items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--muted)]">
               <Disc3 :size="32" aria-hidden="true" />
               <span class="sr-only">无专辑封面</span>
             </div>
@@ -170,7 +170,7 @@ onUnmounted(cancelDetailRequest);
 
         <section aria-labelledby="candidate-score-heading">
           <h3 id="candidate-score-heading" class="text-sm font-bold">匹配评分</h3>
-          <dl class="mt-3 grid grid-cols-2 overflow-hidden rounded-xl border border-[var(--border)]">
+          <dl class="mt-3 grid grid-cols-2 overflow-hidden rounded-[8px] border border-[var(--border)]">
             <div v-for="item in scoreRows" :key="item.label" class="border-b border-r border-[var(--border)] p-3 even:border-r-0 [&:nth-last-child(-n+2)]:border-b-0">
               <dt class="text-xs text-[var(--muted)]">{{ item.label }}</dt>
               <dd class="mt-1 text-base font-bold tabular-nums">{{ item.value }}</dd>
@@ -186,28 +186,28 @@ onUnmounted(cancelDetailRequest);
             <span
               v-if="hasTranslation"
               data-testid="candidate-lyrics-translation-badge"
-              class="rounded-full bg-violet-500/12 px-2 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300"
+              class="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)]"
             >含翻译</span>
           </div>
           <div class="flex items-center gap-2">
-            <div v-if="hasTranslation" class="inline-flex rounded-lg bg-[var(--surface-muted)] p-0.5 text-xs">
+            <div v-if="hasTranslation" class="inline-flex rounded-[6px] bg-[var(--surface-muted)] p-0.5 text-xs">
               <button
                 type="button"
                 class="rounded-md px-2.5 py-1 font-semibold transition-colors"
-                :class="lyricsTab === 'original' ? 'bg-[var(--surface-solid)] text-[var(--primary)] shadow-xs' : 'text-[var(--muted)]'"
+                :class="lyricsTab === 'original' ? 'bg-[var(--surface-solid)] text-[var(--primary)]' : 'text-[var(--muted)]'"
                 @click="lyricsTab = 'original'"
               >原文</button>
               <button
                 type="button"
                 class="rounded-md px-2.5 py-1 font-semibold transition-colors"
-                :class="lyricsTab === 'translation' ? 'bg-[var(--surface-solid)] text-[var(--primary)] shadow-xs' : 'text-[var(--muted)]'"
+                :class="lyricsTab === 'translation' ? 'bg-[var(--surface-solid)] text-[var(--primary)]' : 'text-[var(--muted)]'"
                 @click="lyricsTab = 'translation'"
               >翻译</button>
             </div>
             <span v-if="lyrics" class="text-xs text-[var(--muted)]">{{ lyrics.format }} · {{ lyrics.language || 'und' }}</span>
           </div>
         </div>
-        <div class="mt-3 min-h-[360px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/45">
+        <div class="mt-3 min-h-[360px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)]/45">
           <StatePanel v-if="loading" state="loading" compact title="正在获取歌词" />
           <StatePanel v-else-if="error" state="error" compact title="歌词加载失败" :detail="error" @retry="loadDetail" />
           <StatePanel v-else-if="!hasLyrics" state="empty" compact title="未找到歌词" detail="该来源未返回可用于预览的歌词。" />

@@ -74,7 +74,6 @@ class HomeProfileViewModelTest {
                 url = "https://media.example/avatar.jpg",
                 cacheKey = "avatar:user-1:v2",
                 mimeType = "image/jpeg",
-                expiresAtEpochMillis = null,
                 width = 512,
                 height = 512,
             )

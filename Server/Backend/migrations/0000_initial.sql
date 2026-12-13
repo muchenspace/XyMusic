@@ -308,6 +308,7 @@ CREATE TABLE lyrics (
   format lyrics_format NOT NULL,
   language varchar(35) NOT NULL,
   content text,
+  translation text,
   asset_id uuid REFERENCES media_assets(id) ON DELETE SET NULL,
   timing lyrics_timing NOT NULL,
   origin lyrics_origin NOT NULL DEFAULT 'SCAN',
@@ -539,8 +540,6 @@ CREATE TABLE metadata_writeback_jobs (
   attempt_id uuid,
   cancel_requested boolean NOT NULL DEFAULT false,
   stage varchar(30) NOT NULL DEFAULT 'QUEUED',
-  backup_path varchar(4000),
-  backup_expires_at timestamptz,
   output_checksum_sha256 varchar(64),
   started_at timestamptz,
   root_path_snapshot varchar(4000) NOT NULL DEFAULT '',
@@ -745,70 +744,3 @@ CREATE TABLE artist_artwork_scraping_job_items (
 CREATE INDEX artist_artwork_scraping_job_items_pending_position_index ON artist_artwork_scraping_job_items (status, next_attempt_at, job_id, position) WHERE status = 'PENDING';
 --> statement-breakpoint
 CREATE INDEX artist_artwork_scraping_job_items_running_lease_index ON artist_artwork_scraping_job_items (status, locked_until) WHERE status = 'RUNNING';
---> statement-breakpoint
-CREATE FUNCTION xymusic_sync_library_root_scan_state()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  status_changed boolean;
-BEGIN
-  status_changed := TG_OP = 'INSERT';
-  IF TG_OP = 'UPDATE' THEN
-    status_changed := OLD.status IS DISTINCT FROM NEW.status;
-  END IF;
-  IF NOT status_changed THEN
-    RETURN NEW;
-  END IF;
-
-  IF NEW.status IN ('PENDING', 'RUNNING') THEN
-    UPDATE library_roots AS root
-    SET status = CASE
-          WHEN root.enabled THEN 'SCANNING'::library_root_status
-          ELSE 'DISABLED'::library_root_status
-        END,
-        last_error = CASE WHEN root.enabled THEN NULL ELSE root.last_error END,
-        updated_at = NEW.updated_at
-    WHERE root.id = NEW.root_id;
-  ELSIF NEW.status IN ('COMPLETED', 'FAILED', 'CANCELLED') THEN
-    UPDATE library_roots AS root
-    SET status = CASE
-          WHEN NOT root.enabled THEN 'DISABLED'::library_root_status
-          WHEN EXISTS (
-            SELECT 1 FROM library_scan_runs AS active
-            WHERE active.root_id = NEW.root_id
-              AND active.id <> NEW.id
-              AND active.status IN ('PENDING', 'RUNNING')
-          ) THEN 'SCANNING'::library_root_status
-          WHEN root.version <> NEW.root_version THEN 'UNKNOWN'::library_root_status
-          WHEN NEW.status = 'COMPLETED' THEN 'READY'::library_root_status
-          WHEN NEW.status = 'FAILED' THEN 'ERROR'::library_root_status
-          WHEN root.last_error IS NOT NULL THEN 'ERROR'::library_root_status
-          WHEN root.last_scan_at IS NOT NULL THEN 'READY'::library_root_status
-          ELSE 'UNKNOWN'::library_root_status
-        END,
-        last_scan_at = CASE
-          WHEN root.version = NEW.root_version AND NEW.status IN ('COMPLETED', 'FAILED')
-            THEN coalesce(NEW.completed_at, NEW.updated_at)
-          WHEN NEW.status IN ('COMPLETED', 'FAILED')
-            THEN coalesce(root.last_scan_at, coalesce(NEW.completed_at, NEW.updated_at))
-          ELSE root.last_scan_at
-        END,
-        last_error = CASE
-          WHEN root.version <> NEW.root_version THEN NULL
-          WHEN NEW.status = 'COMPLETED' THEN NULL
-          WHEN NEW.status = 'FAILED' THEN NEW.last_error
-          ELSE root.last_error
-        END,
-        updated_at = NEW.updated_at
-    WHERE root.id = NEW.root_id;
-  END IF;
-  RETURN NEW;
-END;
-$$;
---> statement-breakpoint
-CREATE TRIGGER library_scan_runs_root_state_trigger
-AFTER INSERT OR UPDATE OF status
-ON library_scan_runs
-FOR EACH ROW
-EXECUTE FUNCTION xymusic_sync_library_root_scan_state();

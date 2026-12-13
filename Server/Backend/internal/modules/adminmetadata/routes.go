@@ -456,20 +456,9 @@ func bindWritebackList(c *gin.Context) (WritebackListInput, error) {
 	if cursorPresent && len(cursor) > 4096 {
 		return WritebackListInput{}, routeContractError()
 	}
-	cursorModeValue, cursorModePresent := routeLastQuery(c, "cursorMode")
-	cursorMode := !cursorModePresent
-	if cursorModePresent {
-		if cursorModeValue != "cursor" && cursorModeValue != "offset" {
-			return WritebackListInput{}, routeContractError()
-		}
-		cursorMode = cursorModeValue == "cursor"
-	}
-	if cursor != "" && !cursorModePresent {
-		cursorMode = true
-	}
 	return WritebackListInput{
 		Page: page, PageSize: pageSize, Status: status, TrackID: trackID,
-		Cursor: cursor, CursorMode: cursorMode,
+		Cursor: cursor,
 	}, nil
 }
 

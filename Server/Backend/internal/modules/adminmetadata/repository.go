@@ -399,7 +399,7 @@ func (repository *Repository) ListWritebacks(
 	}
 	countWhere := where
 	countArguments := append([]any(nil), arguments...)
-	if query.CursorMode && query.After != nil {
+	if query.After != nil {
 		createdAtPosition := len(arguments) + 1
 		idPosition := len(arguments) + 2
 		arguments = append(arguments, query.After.CreatedAt, query.After.ID)
@@ -411,11 +411,6 @@ func (repository *Repository) ListWritebacks(
 		select ` + writebackColumns + ` from metadata_writeback_jobs ` + where + `
 		order by created_at desc, id desc
 		limit $` + fmt.Sprint(limitPosition)
-	if !query.CursorMode {
-		offsetPosition := len(arguments) + 1
-		arguments = append(arguments, query.Offset)
-		statement += ` offset $` + fmt.Sprint(offsetPosition)
-	}
 	rows, err := repository.pool.Query(ctx, statement, arguments...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list metadata writeback jobs: %w", err)
@@ -490,7 +485,6 @@ func (repository *Repository) CancelWriteback(
 			locked_by = case when $3 then null else locked_by end,
 			locked_until = case when $3 then null else locked_until end,
 			stage = case when $3 then 'QUEUED' else stage end,
-			backup_path = null, backup_expires_at = null,
 			output_checksum_sha256 = case when $3 then null else output_checksum_sha256 end,
 			version = version + 1, updated_at = now()
 		where id = $1 and version = $2`, jobID, job.Version, immediate); err != nil {
@@ -637,7 +631,6 @@ func (repository *Repository) RetryWriteback(
 			stage = 'QUEUED',
 			locked_by = null, locked_until = null, next_attempt_at = now(),
 			started_at = null, completed_at = null,
-			backup_path = null, backup_expires_at = null,
 			output_checksum_sha256 = null,
 			last_error_code = null, last_error = null,
 			version = version + 1, updated_at = now()
@@ -1243,7 +1236,7 @@ func scanWriteback(row scanRow) (WritebackJob, error) {
 		&job.Status, &job.Attempts, &job.MaxAttempts,
 		&job.Version, &job.CancelRequested, &job.AttemptID, &job.Stage,
 		&job.LockedBy, &job.LockedUntil, &job.NextAttemptAt, &job.StartedAt,
-		&job.CompletedAt, &job.BackupPath, &job.BackupExpiresAt,
+		&job.CompletedAt,
 		&job.OutputChecksumSHA256, &job.LastErrorCode, &job.LastError,
 		&job.CreatedAt, &job.UpdatedAt,
 	)
@@ -1261,5 +1254,5 @@ const writebackColumns = `
 	root_path_snapshot, source_path_snapshot,
 	status::text, attempts, max_attempts, version, cancel_requested, attempt_id::text,
 	stage, locked_by, locked_until, next_attempt_at, started_at, completed_at,
-	backup_path, backup_expires_at, output_checksum_sha256, last_error_code,
+	output_checksum_sha256, last_error_code,
 	last_error, created_at, updated_at`

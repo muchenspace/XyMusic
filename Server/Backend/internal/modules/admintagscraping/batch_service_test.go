@@ -512,7 +512,7 @@ func TestBatchWorkerUsesBatchedClaimWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worked, err := service.processBatchNext(context.Background(), store)
+	worked, err := service.processNext(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("worked=%v error=%v", worked, err)
 	}
@@ -551,7 +551,7 @@ func TestBatchWorkerClaimWindowDoesNotIncreaseProcessingConcurrency(t *testing.T
 		t.Fatal(err)
 	}
 
-	worked, err := service.processBatchNext(context.Background(), store)
+	worked, err := service.processNext(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("worked/error = %t/%v", worked, err)
 	}
@@ -585,7 +585,7 @@ func TestBatchWorkerUsesBatchedCompletionWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worked, err := service.processBatchNext(context.Background(), store)
+	worked, err := service.processNext(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("worked=%v error=%v", worked, err)
 	}
@@ -599,58 +599,47 @@ func TestBatchWorkerUsesBatchedCompletionWindow(t *testing.T) {
 	}
 }
 
-func TestBatchWorkerFallsBackToItemCompletionWhenBatchCompletionIsIncomplete(t *testing.T) {
-	for _, test := range []struct {
-		name         string
-		completedIDs []string
-		batchError   error
-	}{
-		{name: "partial result", completedIDs: []string{}},
-		{name: "batch error", batchError: errors.New("batch completion unavailable")},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			actor := "admin"
-			store := &batchCompletionStoreStub{
-				batchClaimStoreStub: &batchClaimStoreStub{
-					storeStub: &storeStub{},
-					claims: []ClaimedBatchItem{{
-						Job: BatchJobRecord{ID: "job", RequestedBy: &actor, Status: JobRunning, Options: BatchOptions{
-							Sources: []Source{SourceQMusic}, MatchMode: MatchStrict,
-							Fields: ApplyFields{Title: true}, Reason: "completion fallback",
-						}},
-						Item:      BatchItemRecord{ID: "item", JobID: "job", TrackID: "track", ExpectedVersion: 1},
-						AttemptID: "attempt",
-					}},
+func TestBatchWorkerFallsBackToSingleItemCompletionOnMultiItemError(t *testing.T) {
+	actor := "admin"
+	options := BatchOptions{
+		Sources: []Source{SourceQMusic}, MatchMode: MatchStrict,
+		Fields: ApplyFields{Title: true}, Reason: "completion fallback",
+	}
+	store := &batchCompletionStoreStub{
+		batchClaimStoreStub: &batchClaimStoreStub{
+			storeStub: &storeStub{},
+			claims: []ClaimedBatchItem{
+				{
+					Job:       BatchJobRecord{ID: "job", RequestedBy: &actor, Status: JobRunning, Options: options},
+					Item:      BatchItemRecord{ID: "item-1", JobID: "job", TrackID: "track-1", ExpectedVersion: 1},
+					AttemptID: "attempt-1",
 				},
-				completedIDs:     test.completedIDs,
-				batchCompleteErr: test.batchError,
-			}
-			processor := &batchProcessorStub{matches: []Candidate{{
-				ID: "candidate", Name: "Song", Source: SourceQMusic,
-				TitleScore: floatPointer(2), Score: floatPointer(4),
-			}}}
-			service, err := NewBatchService(BatchServiceDependencies{
-				Store: store, Processor: processor, Workers: 1,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+				{
+					Job:       BatchJobRecord{ID: "job", RequestedBy: &actor, Status: JobRunning, Options: options},
+					Item:      BatchItemRecord{ID: "item-2", JobID: "job", TrackID: "track-2", ExpectedVersion: 1},
+					AttemptID: "attempt-2",
+				},
+			},
+		},
+		failMultiItemErr: errors.New("batch completion unavailable"),
+	}
+	processor := &batchProcessorStub{matches: []Candidate{{
+		ID: "candidate", Name: "Song", Source: SourceQMusic,
+		TitleScore: floatPointer(2), Score: floatPointer(4),
+	}}}
+	service, err := NewBatchService(BatchServiceDependencies{
+		Store: store, Processor: processor, Workers: 2, ClaimWindow: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-			worked, err := service.processBatchNext(context.Background(), store)
-			if err != nil || !worked {
-				t.Fatalf("worked=%v error=%v", worked, err)
-			}
-			if store.completeCalls != 1 || store.itemCompleteCalls != 1 {
-				t.Fatalf("batch/item completion calls = %d/%d", store.completeCalls, store.itemCompleteCalls)
-			}
-			if len(store.itemCompletions) != 1 {
-				t.Fatalf("item completions = %#v", store.itemCompletions)
-			}
-			completion := store.itemCompletions[0]
-			if completion.ItemID != "item" || completion.AttemptID != "attempt" || completion.Status != ItemSucceeded {
-				t.Fatalf("fallback completion = %#v", completion)
-			}
-		})
+	worked, err := service.processNext(context.Background())
+	if err != nil || !worked {
+		t.Fatalf("worked=%v error=%v", worked, err)
+	}
+	if store.completeCalls != 3 || store.itemCompleteCalls != 2 || len(store.itemCompletions) != 2 {
+		t.Fatalf("batch/single completion calls = %d/%d items=%#v", store.completeCalls, store.itemCompleteCalls, store.itemCompletions)
 	}
 }
 
@@ -771,7 +760,7 @@ func TestBatchItemRequeuesTransientUpstreamFailureWithBackoff(t *testing.T) {
 	claim := splitCancellationClaim()
 	claim.Item.Attempts = 1
 	claim.Item.MaxAttempts = 3
-	service.processItem(context.Background(), claim)
+	runSingleBatchClaim(context.Background(), service, claim)
 	if store.retryCalls != 1 || store.completeCalls != 0 {
 		t.Fatalf("retry/completion calls = %d/%d", store.retryCalls, store.completeCalls)
 	}
@@ -817,7 +806,7 @@ func TestBatchItemRequeuesTransientCoverFailureBeforeMetadataMutation(t *testing
 	claim.Job.Options.Fields = ApplyFields{Title: true, Cover: true}
 	claim.Item.Attempts = 1
 	claim.Item.MaxAttempts = 3
-	service.processItem(context.Background(), claim)
+	runSingleBatchClaim(context.Background(), service, claim)
 	if store.retryCalls != 1 || store.completeCalls != 0 || store.storeStub.updateCalls != 0 {
 		t.Fatalf("retry/completion/update calls = %d/%d/%d", store.retryCalls, store.completeCalls, store.storeStub.updateCalls)
 	}
@@ -836,7 +825,7 @@ func TestBatchItemCompletesTransientFailureAfterRetryExhaustion(t *testing.T) {
 	claim := splitCancellationClaim()
 	claim.Item.Attempts = 3
 	claim.Item.MaxAttempts = 3
-	service.processItem(context.Background(), claim)
+	runSingleBatchClaim(context.Background(), service, claim)
 	if store.retryCalls != 0 || store.completeCalls != 1 || store.completeStatus != ItemFailed {
 		t.Fatalf("retry/completion/status = %d/%d/%s", store.retryCalls, store.completeCalls, store.completeStatus)
 	}
@@ -861,7 +850,7 @@ func TestBatchItemCompletesAsSkippedWhenCancellationWinsRetryRace(t *testing.T) 
 	claim := splitCancellationClaim()
 	claim.Item.Attempts = 1
 	claim.Item.MaxAttempts = 3
-	service.processItem(context.Background(), claim)
+	runSingleBatchClaim(context.Background(), service, claim)
 	if store.retryCalls != 1 || store.completeCalls != 1 || store.completeStatus != ItemSkipped {
 		t.Fatalf("retry/completion/status = %d/%d/%s", store.retryCalls, store.completeCalls, store.completeStatus)
 	}
@@ -937,7 +926,7 @@ func TestBatchWorkerLogsPollFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go service.run(ctx, done)
+	go service.runWorkers(ctx, done)
 
 	entry := waitForBatchLog(t, logger)
 	assertBatchLog(t, entry, "error", "tag_scraping.batch.poll_failed", map[string]any{
@@ -963,7 +952,7 @@ func TestBatchWorkerLogsLeaseRenewalFailure(t *testing.T) {
 	claim := splitCancellationClaim()
 	done := make(chan struct{})
 	go func() {
-		service.processItem(context.Background(), claim)
+		runSingleBatchClaim(context.Background(), service, claim)
 		close(done)
 	}()
 	waitForSignal(t, processor.started, "batch search did not start before renewal failure")
@@ -986,7 +975,7 @@ func TestBatchWorkerLogsCompletionFailure(t *testing.T) {
 	claim := splitCancellationClaim()
 	claim.Job.RequestedBy = nil
 
-	service.processItem(context.Background(), claim)
+	runSingleBatchClaim(context.Background(), service, claim)
 	entry := waitForBatchLog(t, logger)
 	assertBatchLog(t, entry, "warn", "tag_scraping.batch.complete_failed", batchItemLogFields(claim, completeErr))
 }
@@ -1006,7 +995,7 @@ func TestBatchWorkerLogsReleaseFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	service.processItem(ctx, claim)
+	runSingleBatchClaim(ctx, service, claim)
 	entry := waitForBatchLog(t, logger)
 	assertBatchLog(t, entry, "warn", "tag_scraping.batch.release_failed", batchItemLogFields(claim, releaseErr))
 }
@@ -1026,7 +1015,7 @@ func TestSeparateBatchInstancesObservePersistentCancellationAfterSearch(t *testi
 		t.Fatal(err)
 	}
 	claim := splitCancellationClaim()
-	go worker.processItem(context.Background(), claim)
+	go runSingleBatchClaim(context.Background(), worker, claim)
 	waitForSignal(t, processor.started, "batch search did not start")
 	if _, err := api.Cancel(context.Background(), claim.Job.ID); err != nil {
 		t.Fatal(err)
@@ -1055,7 +1044,7 @@ func TestSeparateBatchInstancesCancelActiveSearchDuringLeaseRenewal(t *testing.T
 		t.Fatal(err)
 	}
 	claim := splitCancellationClaim()
-	go worker.processItem(context.Background(), claim)
+	go runSingleBatchClaim(context.Background(), worker, claim)
 	waitForSignal(t, processor.started, "batch search did not start")
 	if _, err := api.Cancel(context.Background(), claim.Job.ID); err != nil {
 		t.Fatal(err)
@@ -1104,6 +1093,7 @@ type batchCompletionStoreStub struct {
 	completions       []BatchItemCompletion
 	completedIDs      []string
 	batchCompleteErr  error
+	failMultiItemErr  error
 	itemCompleteCalls int
 	itemCompletions   []BatchItemCompletion
 }
@@ -1129,6 +1119,13 @@ func (store *batchCompletionStoreStub) CompleteBatchItems(
 	if store.batchCompleteErr != nil {
 		return nil, store.batchCompleteErr
 	}
+	if store.failMultiItemErr != nil && len(completions) > 1 {
+		return nil, store.failMultiItemErr
+	}
+	if len(completions) == 1 {
+		store.itemCompleteCalls++
+		store.itemCompletions = append(store.itemCompletions, completions[0])
+	}
 	if store.completedIDs != nil {
 		return append([]string(nil), store.completedIDs...), nil
 	}
@@ -1137,22 +1134,6 @@ func (store *batchCompletionStoreStub) CompleteBatchItems(
 		completed = append(completed, completion.ItemID)
 	}
 	return completed, nil
-}
-
-func (store *batchCompletionStoreStub) CompleteBatchItem(
-	_ context.Context,
-	_, itemID, attemptID, _ string,
-	status ItemStatus,
-	candidate *Candidate,
-	message string,
-	_ time.Time,
-) (bool, error) {
-	store.itemCompleteCalls++
-	store.itemCompletions = append(store.itemCompletions, BatchItemCompletion{
-		ItemID: itemID, AttemptID: attemptID, Status: status,
-		Candidate: candidate, Message: message,
-	})
-	return true, nil
 }
 
 type batchFaultStore struct {
@@ -1185,18 +1166,20 @@ func (store *batchRetryStoreStub) RetryBatchItem(
 	return store.retryControl, nil
 }
 
-func (store *batchRetryStoreStub) CompleteBatchItem(
+func (store *batchRetryStoreStub) CompleteBatchItems(
 	_ context.Context,
-	_, _, _, _ string,
-	status ItemStatus,
-	_ *Candidate,
-	message string,
+	_, _ string,
+	completions []BatchItemCompletion,
 	_ time.Time,
-) (bool, error) {
+) ([]string, error) {
 	store.completeCalls++
-	store.completeStatus = status
-	store.completeMessage = message
-	return true, nil
+	ids := make([]string, 0, len(completions))
+	for _, completion := range completions {
+		store.completeStatus = completion.Status
+		store.completeMessage = completion.Message
+		ids = append(ids, completion.ItemID)
+	}
+	return ids, nil
 }
 
 func (store *batchFaultStore) RenewBatchItemLease(
@@ -1213,21 +1196,20 @@ func (store *batchFaultStore) RenewBatchItemLease(
 	return BatchLeaseControl{Owned: true}, nil
 }
 
-func (store *batchFaultStore) CompleteBatchItem(
-	context.Context,
-	string,
-	string,
-	string,
-	string,
-	ItemStatus,
-	*Candidate,
-	string,
-	time.Time,
-) (bool, error) {
+func (store *batchFaultStore) CompleteBatchItems(
+	_ context.Context,
+	_, _ string,
+	completions []BatchItemCompletion,
+	_ time.Time,
+) ([]string, error) {
 	if store.completeErr != nil {
-		return false, store.completeErr
+		return nil, store.completeErr
 	}
-	return true, nil
+	ids := make([]string, 0, len(completions))
+	for _, completion := range completions {
+		ids = append(ids, completion.ItemID)
+	}
+	return ids, nil
 }
 
 func (store *batchFaultStore) ReleaseBatchItem(context.Context, string, string, string, time.Time) error {
@@ -1324,16 +1306,18 @@ func (store *splitCancellationStore) RenewBatchItemLease(context.Context, string
 	return BatchLeaseControl{Owned: true, CancelRequested: store.cancelled.Load()}, nil
 }
 
-func (store *splitCancellationStore) CompleteBatchItem(
+func (store *splitCancellationStore) CompleteBatchItems(
 	_ context.Context,
-	_, _, _, _ string,
-	status ItemStatus,
-	_ *Candidate,
-	_ string,
+	_, _ string,
+	completions []BatchItemCompletion,
 	_ time.Time,
-) (bool, error) {
-	store.completed <- status
-	return true, nil
+) ([]string, error) {
+	ids := make([]string, 0, len(completions))
+	for _, completion := range completions {
+		store.completed <- completion.Status
+		ids = append(ids, completion.ItemID)
+	}
+	return ids, nil
 }
 
 type blockingBatchProcessor struct {
@@ -1351,6 +1335,14 @@ type parallelFallbackProcessor struct {
 
 func (processor *parallelFallbackProcessor) TrackMetadata(context.Context, string) (TrackMetadata, error) {
 	return metadataFixture(1), nil
+}
+
+func (processor *parallelFallbackProcessor) TrackMetadataBatch(_ context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
+	result := make(map[string]TrackMetadata, len(trackIDs))
+	for _, trackID := range trackIDs {
+		result[trackID] = metadataFixture(1)
+	}
+	return result, nil
 }
 
 func (processor *parallelFallbackProcessor) Search(ctx context.Context, input SearchInput) ([]Candidate, error) {
@@ -1382,6 +1374,10 @@ func (*parallelFallbackProcessor) Apply(context.Context, string, string, ApplyIn
 	return ApplyResult{}, nil
 }
 
+func (processor *parallelFallbackProcessor) ApplyWithMetadata(ctx context.Context, actorID, trackID string, input ApplyInput, _ TrackMetadata) (ApplyResult, error) {
+	return processor.Apply(ctx, actorID, trackID, input)
+}
+
 func newBlockingBatchProcessor(waitCancel bool) *blockingBatchProcessor {
 	return &blockingBatchProcessor{
 		started: make(chan struct{}), release: make(chan struct{}), waitCancel: waitCancel,
@@ -1390,6 +1386,14 @@ func newBlockingBatchProcessor(waitCancel bool) *blockingBatchProcessor {
 
 func (processor *blockingBatchProcessor) TrackMetadata(context.Context, string) (TrackMetadata, error) {
 	return metadataFixture(1), nil
+}
+
+func (processor *blockingBatchProcessor) TrackMetadataBatch(_ context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
+	result := make(map[string]TrackMetadata, len(trackIDs))
+	for _, trackID := range trackIDs {
+		result[trackID] = metadataFixture(1)
+	}
+	return result, nil
 }
 
 func (processor *blockingBatchProcessor) Search(ctx context.Context, _ SearchInput) ([]Candidate, error) {
@@ -1412,6 +1416,26 @@ func (processor *blockingBatchProcessor) Search(ctx context.Context, _ SearchInp
 func (processor *blockingBatchProcessor) Apply(context.Context, string, string, ApplyInput) (ApplyResult, error) {
 	processor.applyCalls.Add(1)
 	return ApplyResult{}, nil
+}
+
+func (processor *blockingBatchProcessor) ApplyWithMetadata(ctx context.Context, actorID, trackID string, input ApplyInput, _ TrackMetadata) (ApplyResult, error) {
+	return processor.Apply(ctx, actorID, trackID, input)
+}
+
+func runSingleBatchClaim(ctx context.Context, service *BatchService, claim ClaimedBatchItem) {
+	execution := service.executeClaim(ctx, claim)
+	if execution.shouldRelease {
+		service.releaseItem(ctx, execution.claim)
+		return
+	}
+	if execution.shouldRetry {
+		if service.retryItem(ctx, &execution) {
+			return
+		}
+	}
+	if execution.shouldComplete {
+		service.completeSingleItem(ctx, execution)
+	}
 }
 
 func splitCancellationClaim() ClaimedBatchItem {
@@ -1453,6 +1477,17 @@ func (stub *batchProcessorStub) TrackMetadata(_ context.Context, trackID string)
 	}
 	return stub.metadata, stub.metadataErr
 }
+func (stub *batchProcessorStub) TrackMetadataBatch(ctx context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
+	result := make(map[string]TrackMetadata, len(trackIDs))
+	for _, trackID := range trackIDs {
+		metadata, err := stub.TrackMetadata(ctx, trackID)
+		if err != nil {
+			return nil, err
+		}
+		result[trackID] = metadata
+	}
+	return result, nil
+}
 func (stub *batchProcessorStub) Search(_ context.Context, input SearchInput) ([]Candidate, error) {
 	stub.mu.Lock()
 	stub.searchCalls++
@@ -1476,6 +1511,9 @@ func (stub *batchProcessorStub) Apply(_ context.Context, _, _ string, input Appl
 	stub.applyCalls++
 	stub.applyInput = input
 	return stub.applyResult, stub.applyErr
+}
+func (stub *batchProcessorStub) ApplyWithMetadata(ctx context.Context, actorID, trackID string, input ApplyInput, _ TrackMetadata) (ApplyResult, error) {
+	return stub.Apply(ctx, actorID, trackID, input)
 }
 
 func nilAtomicBool() *atomic.Bool { return &atomic.Bool{} }

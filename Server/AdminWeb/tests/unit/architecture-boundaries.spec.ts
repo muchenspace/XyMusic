@@ -1,8 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ApiError as ClientApiError } from "@/api/client";
-import { ApiError } from "@/shared/application/api-error";
 
 const sourceRoot = resolve(process.cwd(), "src");
 const sourceFiles = collectSourceFiles(sourceRoot);
@@ -21,14 +19,10 @@ const sourceModules = sourceFiles.map((file) => {
 });
 
 describe("source architecture boundaries", () => {
-  it("keeps the client ApiError export compatible with the shared application contract", () => {
-    expect(ClientApiError).toBe(ApiError);
-  });
-
-  it("does not import error presentation contracts from the concrete API client", () => {
+  it("does not import error presentation contracts from low-level API modules", () => {
     const violations = sourceFiles.flatMap((file) => {
       const source = readFileSync(file, "utf8");
-      return [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']@\/api\/client["']/gu)]
+      return [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']@\/api\/[^"']+["']/gu)]
         .filter((match) => /\b(ApiError|ApiConnectionError|apiErrorMessage)\b/u.test(match[1] ?? ""))
         .map(() => relative(sourceRoot, file));
     });
@@ -65,11 +59,10 @@ describe("source architecture boundaries", () => {
   });
 
   it("keeps stores independent from the low-level api modules and the query client instance", () => {
-    const forbidden = new Set(["api/client", "api/admin", "app/query-client"]);
     const violations = sourceModules
       .filter((module) => inLayer(module.path, "stores"))
       .flatMap((module) => module.imports
-        .filter((item) => item.resolved !== null && forbidden.has(item.resolved))
+        .filter((item) => item.resolved !== null && (/^api(?:\/|$)/u.test(item.resolved) || item.resolved === "app/query-client"))
         .map((item) => `${module.path} -> ${item.specifier}`));
 
     expect(violations).toEqual([]);

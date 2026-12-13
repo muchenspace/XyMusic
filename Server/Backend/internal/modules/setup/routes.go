@@ -31,7 +31,7 @@ type API interface {
 
 var _ API = (*Service)(nil)
 
-// RegisterRoutes installs the legacy-compatible first-run HTTP contract.
+// RegisterRoutes installs the first-run setup HTTP routes.
 func RegisterRoutes(router gin.IRouter, service API) {
 	setup := router.Group("/api/setup")
 	setup.GET("/status", func(c *gin.Context) {

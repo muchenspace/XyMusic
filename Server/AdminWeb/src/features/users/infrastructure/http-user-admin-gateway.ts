@@ -13,7 +13,7 @@ export class HttpUserAdminGateway implements UserAdminGateway {
     return adminApi.users(query, signal);
   }
 
-  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor" | "cursorMode">, signal?: AbortSignal): Promise<UserDetail> {
+  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<UserDetail> {
     return adminApi.user(userId, query, signal);
   }
 

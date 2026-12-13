@@ -100,7 +100,7 @@ onBeforeUnmount(() => {
     <StatusBadge :status="statusValue" :label="presentation.label" :tone="presentation.tone" />
     <Teleport to="body">
       <Transition name="disc-tooltip">
-        <div v-if="open" :id="tooltipId" class="fixed z-[100] w-80 rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-left shadow-2xl" :style="{ left: `${position.left}px`, top: `${position.top}px` }" role="tooltip" @mouseenter="show" @mouseleave="scheduleHide">
+        <div v-if="open" :id="tooltipId" class="fixed z-[100] w-80 rounded-[10px] border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-left" :style="{ left: `${position.left}px`, top: `${position.top}px` }" role="tooltip" @mouseenter="show" @mouseleave="scheduleHide">
           <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-semibold text-[var(--muted)]">曲目状态</p><p class="mt-1 font-bold">{{ presentation.label }}</p></div><span class="h-3 w-3 rounded-full" :class="discState === 'ready' ? 'bg-emerald-500' : discState === 'processing' ? 'animate-pulse bg-blue-500' : discState === 'error' ? 'bg-rose-500' : 'bg-slate-400'" /></div>
           <dl class="mt-4 grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 text-xs">
             <dt class="text-[var(--muted)]">当前阶段</dt><dd class="font-semibold">{{ technicalStage.label }}</dd>
@@ -109,8 +109,8 @@ onBeforeUnmount(() => {
             <dt class="text-[var(--muted)]">音源</dt><dd class="truncate" :title="track.source?.rootName ?? undefined">{{ track.source?.rootName ?? '—' }}</dd>
             <dt class="text-[var(--muted)]">源文件</dt><dd class="truncate" :title="track.source?.relativePath">{{ track.source?.relativePath ?? '—' }}</dd>
           </dl>
-          <p v-if="track.source?.status === 'FAILED' && track.source.lastError" class="mt-3 rounded-xl bg-rose-500/10 p-3 text-xs leading-5 text-[var(--danger)]"><span class="font-semibold">源文件分析：</span>{{ track.source.lastError }}</p>
-          <p v-if="writebackErrorDetail" class="mt-3 rounded-xl bg-rose-500/10 p-3 text-xs leading-5 text-[var(--danger)]"><span class="font-semibold">Tag 写回：</span>{{ writebackErrorDetail }}</p>
+          <p v-if="track.source?.status === 'FAILED' && track.source.lastError" class="mt-3 rounded-[8px] bg-rose-500/10 p-3 text-xs leading-5 text-[var(--danger)]"><span class="font-semibold">源文件分析：</span>{{ track.source.lastError }}</p>
+          <p v-if="writebackErrorDetail" class="mt-3 rounded-[8px] bg-rose-500/10 p-3 text-xs leading-5 text-[var(--danger)]"><span class="font-semibold">Tag 写回：</span>{{ writebackErrorDetail }}</p>
         </div>
       </Transition>
     </Teleport>

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SetupCompleteInput } from "@/features/setup/domain/models";
 
 const apiRequest = vi.hoisted(() => vi.fn());
-vi.mock("@/api/client", () => ({ apiRequest }));
+vi.mock("@/api/transport", () => ({ apiRequest }));
 
 import {
   HttpSetupGateway,

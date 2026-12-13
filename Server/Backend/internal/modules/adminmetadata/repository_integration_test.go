@@ -240,64 +240,55 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 		t.Fatalf("exhausted=%+v", exhausted)
 	}
 
-	legacyPending, err := service.RetryWriteback(
+	pendingJob, err := service.RetryWriteback(
 		ctx, actorID, exhausted.ID,
-		VersionReasonInput{ExpectedVersion: exhausted.Version, Reason: "integration legacy retry"},
+		VersionReasonInput{ExpectedVersion: exhausted.Version, Reason: "integration retry"},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyPath := filepath.Join(rootPath, "legacy-backup-pointer")
 	outputChecksum := strings.Repeat("b", 64)
 	if _, err := pool.Exec(ctx, `
-		update metadata_writeback_jobs set backup_path = $2, backup_expires_at = now(),
-			stage = 'PREPARED', output_checksum_sha256 = $3 where id = $1`,
-		legacyPending.ID, legacyPath, outputChecksum); err != nil {
+		update metadata_writeback_jobs set
+			stage = 'PREPARED', output_checksum_sha256 = $2 where id = $1`,
+		pendingJob.ID, outputChecksum); err != nil {
 		t.Fatal(err)
 	}
-	cancelledLegacy, err := service.CancelWriteback(
-		ctx, legacyPending.ID, VersionInput{ExpectedVersion: legacyPending.Version},
+	cancelled, err = service.CancelWriteback(
+		ctx, pendingJob.ID, VersionInput{ExpectedVersion: pendingJob.Version},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cancelledLegacy.Status != WritebackCancelled || cancelledLegacy.OutputChecksumSHA256 != nil ||
-		cancelledLegacy.Stage != StageQueued {
-		t.Fatalf("cancelled legacy writeback=%+v", cancelledLegacy)
-	}
-	cancelledLegacyRecord, err := repository.FindWriteback(ctx, cancelledLegacy.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cancelledLegacyRecord.BackupPath != nil || cancelledLegacyRecord.BackupExpiresAt != nil {
-		t.Fatalf("cancelled legacy record=%+v", cancelledLegacyRecord)
+	if cancelled.Status != WritebackCancelled || cancelled.OutputChecksumSHA256 != nil ||
+		cancelled.Stage != StageQueued {
+		t.Fatalf("cancelled writeback=%+v", cancelled)
 	}
 
-	retriedLegacy, err := service.RetryWriteback(
-		ctx, actorID, cancelledLegacy.ID,
-		VersionReasonInput{ExpectedVersion: cancelledLegacy.Version, Reason: "retry without backup"},
+	retried, err = service.RetryWriteback(
+		ctx, actorID, cancelled.ID,
+		VersionReasonInput{ExpectedVersion: cancelled.Version, Reason: "retry after cancel"},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retriedLegacy.Status != WritebackPending || retriedLegacy.OutputChecksumSHA256 != nil ||
-		retriedLegacy.Stage != StageQueued {
-		t.Fatalf("retried legacy writeback=%+v", retriedLegacy)
+	if retried.Status != WritebackPending || retried.OutputChecksumSHA256 != nil ||
+		retried.Stage != StageQueued {
+		t.Fatalf("retried writeback=%+v", retried)
 	}
-	retriedLegacyRecord, err := repository.FindWriteback(ctx, retriedLegacy.ID)
+	retriedRecord, err := repository.FindWriteback(ctx, retried.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retriedLegacyRecord.BackupPath != nil || retriedLegacyRecord.BackupExpiresAt != nil ||
-		retriedLegacyRecord.ExpectedSourceChecksum != checksum {
-		t.Fatalf("retried legacy record=%+v", retriedLegacyRecord)
+	if retriedRecord.ExpectedSourceChecksum != checksum {
+		t.Fatalf("retried record=%+v", retriedRecord)
 	}
 	claim, err := repository.ClaimWriteback(ctx, "normal-worker", time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if claim == nil || claim.AttemptID == nil || claim.Attempts != 1 ||
-		claim.BackupPath != nil || claim.Stage != StagePreparing {
+		claim.Stage != StagePreparing {
 		t.Fatalf("normal claim=%+v", claim)
 	}
 	if err := repository.FailWriteback(
@@ -310,7 +301,7 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pendingAgain.Status != WritebackPending || pendingAgain.BackupPath != nil ||
+	if pendingAgain.Status != WritebackPending ||
 		pendingAgain.Stage != StageQueued || pendingAgain.OutputChecksumSHA256 != nil {
 		t.Fatalf("pending retry state=%+v", pendingAgain)
 	}
@@ -318,10 +309,10 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 	finalAttemptID := uuid.NewString()
 	if _, err := pool.Exec(ctx, `
 		update metadata_writeback_jobs set status = 'PROCESSING', attempts = max_attempts,
-			attempt_id = $2, backup_path = $3, stage = 'FILE_REPLACED',
-			output_checksum_sha256 = $4, locked_by = 'dead-final-worker',
+			attempt_id = $2, stage = 'FILE_REPLACED',
+			output_checksum_sha256 = $3, locked_by = 'dead-final-worker',
 			locked_until = now() - interval '1 minute', next_attempt_at = now() - interval '1 minute'
-		where id = $1`, pendingAgain.ID, finalAttemptID, legacyPath, outputChecksum); err != nil {
+		where id = $1`, pendingAgain.ID, finalAttemptID, outputChecksum); err != nil {
 		t.Fatal(err)
 	}
 	finalClaim, err := repository.ClaimWriteback(ctx, "final-worker", time.Minute)
@@ -332,7 +323,6 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 		finalClaim.Attempts != finalClaim.MaxAttempts || finalClaim.AttemptID == nil ||
 		*finalClaim.AttemptID != finalAttemptID || finalClaim.Stage != StageFileReplaced ||
 		finalClaim.OutputChecksumSHA256 == nil || *finalClaim.OutputChecksumSHA256 != outputChecksum ||
-		finalClaim.BackupPath != nil || finalClaim.BackupExpiresAt != nil ||
 		finalClaim.LockedBy == nil || *finalClaim.LockedBy != "final-worker" {
 		t.Fatalf("exhausted rollback recovery claim=%+v", finalClaim)
 	}

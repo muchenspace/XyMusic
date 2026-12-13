@@ -119,8 +119,6 @@ type WritebackJob struct {
 	NextAttemptAt          time.Time
 	StartedAt              *time.Time
 	CompletedAt            *time.Time
-	BackupPath             *string
-	BackupExpiresAt        *time.Time
 	OutputChecksumSHA256   *string
 	LastErrorCode          *string
 	LastError              *string
@@ -174,22 +172,19 @@ type BatchUpdateRecord struct {
 }
 
 type WritebackListInput struct {
-	Page       int
-	PageSize   int
-	Status     WritebackStatus
-	TrackID    string
-	Cursor     string
-	CursorMode bool
+	Page     int
+	PageSize int
+	Status   WritebackStatus
+	TrackID  string
+	Cursor   string
 }
 
 type WritebackListQuery struct {
-	Limit      int
-	Offset     int
-	Status     WritebackStatus
-	TrackID    string
-	After      *WritebackCursor
-	CursorMode bool
-	TotalHint  *int
+	Limit     int
+	Status    WritebackStatus
+	TrackID   string
+	After     *WritebackCursor
+	TotalHint *int
 }
 
 type WritebackCursor struct {

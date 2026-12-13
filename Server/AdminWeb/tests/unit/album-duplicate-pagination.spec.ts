@@ -34,11 +34,10 @@ describe("album duplicate member pagination", () => {
     expect(group?.albums.map((item) => item.id)).toEqual(["album-2", "album-3", "album-1"]);
     expect(getAlbumDuplicates).toHaveBeenNthCalledWith(1, {
       page: 1, pageSize: 1, albumId: "album-1", albumPage: 1, albumPageSize: 100,
-      cursorMode: "cursor", albumCursorMode: "cursor",
     }, undefined);
     expect(getAlbumDuplicates).toHaveBeenNthCalledWith(2, {
       page: 1, pageSize: 1, albumId: "album-1", albumPage: 2, albumPageSize: 100,
-      cursorMode: "cursor", albumCursor: "album-cursor-2", albumCursorMode: "cursor",
+      albumCursor: "album-cursor-2",
     }, undefined);
   });
 

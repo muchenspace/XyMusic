@@ -248,7 +248,7 @@ func TestProductionWritebackWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if job.Status != WritebackReady || job.Stage != StageCommitted ||
-		job.OutputChecksumSHA256 == nil || job.BackupPath != nil || job.BackupExpiresAt != nil {
+		job.OutputChecksumSHA256 == nil {
 		t.Fatalf("completed job=%+v", job)
 	}
 	var queuedScanStatus string

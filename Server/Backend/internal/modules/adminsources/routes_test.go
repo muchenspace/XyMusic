@@ -118,7 +118,7 @@ func TestScanRouteBindsEmptyCleanupConfirmationToIdempotencyPayload(t *testing.T
 	}
 }
 
-func TestRouteValidationPrecedesAuthenticationAndKeepsTypeBoxBounds(t *testing.T) {
+func TestRouteValidationPrecedesAuthenticationAndEnforcesBounds(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &sourceAPIStub{calls: make(map[string]int)}
 	identityService := &sourceIdentityStub{actor: identity.AuthenticatedActor{UserID: testRootID, Role: identity.RoleAdmin}}

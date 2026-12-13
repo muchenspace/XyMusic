@@ -147,11 +147,11 @@ func bindPage(c *gin.Context) (PageInput, error) {
 	if err != nil {
 		return PageInput{}, err
 	}
-	cursor, cursorMode, err := bindNamedCursor(c, "cursor", "cursorMode")
+	cursor, err := bindNamedCursor(c, "cursor")
 	if err != nil {
 		return PageInput{}, err
 	}
-	return PageInput{Page: page, PageSize: pageSize, Cursor: cursor, CursorMode: cursorMode}, nil
+	return PageInput{Page: page, PageSize: pageSize, Cursor: cursor}, nil
 }
 
 func bindDuplicateAlbums(c *gin.Context) (DuplicateAlbumInput, error) {
@@ -174,13 +174,13 @@ func bindDuplicateAlbums(c *gin.Context) (DuplicateAlbumInput, error) {
 			return DuplicateAlbumInput{}, err
 		}
 	}
-	albumCursor, albumCursorMode, err := bindNamedCursor(c, "albumCursor", "albumCursorMode")
+	albumCursor, err := bindNamedCursor(c, "albumCursor")
 	if err != nil {
 		return DuplicateAlbumInput{}, err
 	}
 	return DuplicateAlbumInput{
 		PageInput: page, AlbumID: albumID, AlbumPage: albumPage, AlbumPageSize: albumPageSize,
-		AlbumCursor: albumCursor, AlbumCursorMode: albumCursorMode,
+		AlbumCursor: albumCursor,
 	}, nil
 }
 
@@ -247,23 +247,19 @@ func bindLyricPage(c *gin.Context) (PageInput, error) {
 	if err != nil {
 		return PageInput{}, err
 	}
-	cursor, cursorMode, err := bindNamedCursor(c, "lyricCursor", "lyricCursorMode")
+	cursor, err := bindNamedCursor(c, "lyricCursor")
 	if err != nil {
 		return PageInput{}, err
 	}
-	return PageInput{Page: page, PageSize: pageSize, Cursor: cursor, CursorMode: cursorMode}, nil
+	return PageInput{Page: page, PageSize: pageSize, Cursor: cursor}, nil
 }
 
-func bindNamedCursor(c *gin.Context, cursorName, modeName string) (string, bool, error) {
+func bindNamedCursor(c *gin.Context, cursorName string) (string, error) {
 	cursor, cursorPresent := httpserver.LastQueryValue(c, cursorName)
 	if cursorPresent && len(cursor) > 4096 {
-		return "", false, queryContractError()
+		return "", queryContractError()
 	}
-	mode, modePresent := httpserver.LastQueryValue(c, modeName)
-	if modePresent && mode != "cursor" && mode != "offset" {
-		return "", false, queryContractError()
-	}
-	return cursor, mode == "cursor" || !modePresent, nil
+	return cursor, nil
 }
 
 func (routes *Routes) authenticate(c *gin.Context) error {
@@ -297,20 +293,9 @@ func bindList(c *gin.Context, allowedSorts []string) (ListInput, error) {
 	if cursorPresent && len(cursor) > 4096 {
 		return ListInput{}, queryContractError()
 	}
-	cursorModeValue, cursorModePresent := httpserver.LastQueryValue(c, "cursorMode")
-	cursorMode := !cursorModePresent
-	if cursorModePresent {
-		if cursorModeValue != "cursor" && cursorModeValue != "offset" {
-			return ListInput{}, queryContractError()
-		}
-		cursorMode = cursorModeValue == "cursor"
-	}
-	if cursor != "" && !cursorModePresent {
-		cursorMode = true
-	}
 	return ListInput{
 		Page: page, PageSize: pageSize, Search: search, Sort: sortValue, Order: order,
-		Cursor: cursor, CursorMode: cursorMode,
+		Cursor: cursor,
 	}, nil
 }
 

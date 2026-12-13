@@ -290,23 +290,6 @@ func (repository *Repository) RecoverExpiredArtistArtworkBatchItems(ctx context.
 	return nil
 }
 
-func (repository *Repository) ClaimArtistArtworkBatchItem(
-	ctx context.Context,
-	workerID string,
-	now time.Time,
-	lease time.Duration,
-) (ArtistArtworkBatchClaimResult, error) {
-	result, err := repository.ClaimArtistArtworkBatchItems(ctx, workerID, now, lease, 1)
-	if err != nil {
-		return ArtistArtworkBatchClaimResult{}, err
-	}
-	if result.FinishJobID != "" || len(result.Items) == 0 {
-		return ArtistArtworkBatchClaimResult{FinishJobID: result.FinishJobID}, nil
-	}
-	item := result.Items[0]
-	return ArtistArtworkBatchClaimResult{Item: &item}, nil
-}
-
 func (repository *Repository) ClaimArtistArtworkBatchItems(
 	ctx context.Context,
 	workerID string,
@@ -643,81 +626,6 @@ func (repository *Repository) RetryArtistArtworkBatchItem(
 		return BatchLeaseControl{}, fmt.Errorf("commit artist artwork item retry: %w", err)
 	}
 	return BatchLeaseControl{Owned: true}, nil
-}
-
-func (repository *Repository) CompleteArtistArtworkBatchItem(
-	ctx context.Context,
-	jobID string,
-	itemID string,
-	attemptID string,
-	workerID string,
-	status ItemStatus,
-	candidate *ArtistCandidate,
-	message string,
-	now time.Time,
-) (bool, error) {
-	if status != ItemSucceeded && status != ItemFailed && status != ItemSkipped {
-		return false, errors.New("artist artwork batch item completion status is invalid")
-	}
-	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return false, fmt.Errorf("begin artist artwork item completion: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	jobStatus, cancelRequested, err := lockArtistArtworkBatchJob(ctx, tx, jobID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, ErrArtistArtworkBatchLeaseLost
-	}
-	if err != nil {
-		return false, err
-	}
-	if jobStatus != string(JobPending) && jobStatus != string(JobRunning) {
-		return false, ErrArtistArtworkBatchLeaseLost
-	}
-	owned, err := lockArtistArtworkBatchItemOwnership(ctx, tx, jobID, itemID, attemptID, workerID)
-	if err != nil {
-		return false, err
-	}
-	if !owned {
-		return false, ErrArtistArtworkBatchLeaseLost
-	}
-	finalStatus := status
-	if cancelRequested && status != ItemSucceeded {
-		finalStatus, candidate, message = ItemSkipped, nil, "The batch was cancelled"
-	}
-	candidateJSON, source, err := encodeArtistArtworkCandidate(candidate)
-	if err != nil {
-		return false, err
-	}
-	message = truncateArtistArtworkBatchMessage(message)
-	command, err := tx.Exec(ctx, `
-		UPDATE artist_artwork_scraping_job_items SET
-			status = $5, attempt_id = NULL, locked_by = NULL, locked_until = NULL,
-			candidate = $6::jsonb, source = $7, message = $8,
-			completed_at = $9, updated_at = $9
-		WHERE id = $1 AND job_id = $2 AND attempt_id = $3 AND locked_by = $4`,
-		itemID, jobID, attemptID, workerID, string(finalStatus),
-		nullableJSON(candidateJSON), source, message, now,
-	)
-	if err != nil {
-		return false, fmt.Errorf("complete artist artwork scraping item: %w", err)
-	}
-	if command.RowsAffected() != 1 {
-		return false, ErrArtistArtworkBatchLeaseLost
-	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE artist_artwork_scraping_jobs SET
-			processed = processed + 1,
-			succeeded = succeeded + $2,
-			failed = failed + $3,
-			updated_at = $4
-		WHERE id = $1`, jobID, boolInt(finalStatus == ItemSucceeded), boolInt(finalStatus == ItemFailed), now); err != nil {
-		return false, fmt.Errorf("update artist artwork batch counts: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit artist artwork item completion: %w", err)
-	}
-	return true, nil
 }
 
 type artistArtworkBatchCompletionPayload struct {

@@ -1,7 +1,7 @@
 import { createApp, type App } from "vue";
 import type { DesktopLyricsWindowPlacement } from "../application/ports/DesktopLyricsWindowPlacement";
 import DesktopLyricsApp from "./DesktopLyricsApp.vue";
-import type { DesktopLyricsBridge } from "./bridge";
+import type { DesktopLyricsBridge } from "../application/ports/DesktopLyricsBridge";
 import type { DesktopLyricsStatePayload } from "./protocol";
 
 export interface MountDesktopLyricsAppOptions {
@@ -45,7 +45,6 @@ export async function bootstrapDesktopLyricsApp(
 }
 
 export { default as DesktopLyricsApp } from "./DesktopLyricsApp.vue";
-export * from "./bridge";
 export * from "./protocol";
 export * from "./timeline";
 export * from "./windowPlacement";

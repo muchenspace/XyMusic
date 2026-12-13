@@ -9,7 +9,6 @@ fun ArtworkColumns?.toDomainArtwork(): Artwork? = this?.assetId?.let { assetId -
         url = requireNotNull(url),
         cacheKey = requireNotNull(cacheKey),
         mimeType = requireNotNull(mimeType),
-        expiresAtEpochMillis = expiresAtEpochMs,
         width = width,
         height = height,
     )

@@ -34,7 +34,7 @@ const { page: trackPage, pageSize: trackPageSize, cursor: trackCursor, reset: re
 });
 const query = useQuery({
   queryKey: computed(() => musicQueryKeys.album(albumId.value, { page: trackPage.value, pageSize: trackPageSize.value, cursor: trackCursor.value })),
-  queryFn: ({ signal, queryKey: [, , id, params] }) => musicAdmin.getAlbum(id, { ...params, cursor: params.cursor || undefined, cursorMode: "cursor" }, signal),
+  queryFn: ({ signal, queryKey: [, , id, params] }) => musicAdmin.getAlbum(id, { ...params, cursor: params.cursor || undefined }, signal),
 });
 const duplicatesQuery = useQuery({
   queryKey: computed(() => musicQueryKeys.albumDuplicateGroup(albumId.value)),
@@ -101,7 +101,7 @@ function trackPosition(discNumber: number, trackNumber: number | null): string {
     <StatePanel v-else-if="query.isError.value" state="error" @retry="query.refetch()" />
     <template v-else-if="query.data.value">
       <section class="ui-card grid gap-6 p-6 sm:grid-cols-[160px_1fr]">
-        <span class="grid aspect-square w-full place-items-center overflow-hidden rounded-2xl bg-[var(--surface-muted)]">
+        <span class="grid aspect-square w-full place-items-center overflow-hidden rounded-[10px] bg-[var(--surface-muted)]">
           <img v-if="query.data.value.artwork" :src="query.data.value.artwork.url" :alt="`${query.data.value.title} 封面`" class="h-full w-full object-cover" decoding="async" />
           <Disc3 v-else :size="42" />
         </span>
@@ -135,7 +135,7 @@ function trackPosition(discNumber: number, trackNumber: number | null): string {
           <template #default="{ item: track }">
 <tr>
                 <td class="font-mono text-xs">{{ trackPosition(track.discNumber, track.trackNumber) }}</td>
-                <td><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center overflow-hidden rounded-lg bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="track.artwork.url" class="h-full w-full object-cover" alt="封面" width="40" height="40" loading="lazy" decoding="async" /><FileAudio v-else :size="17" /></span><div class="min-w-0"><p class="max-w-md truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-md truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
+                <td><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center overflow-hidden rounded-[6px] bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="track.artwork.url" class="h-full w-full object-cover" alt="封面" width="40" height="40" loading="lazy" decoding="async" /><FileAudio v-else :size="17" /></span><div class="min-w-0"><p class="max-w-md truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-md truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
                 <td><p class="font-mono text-xs">{{ formatDuration(track.durationMs) }}</p><p class="text-[10px] text-[var(--muted)]">{{ track.source?.format ?? '—' }}</p></td>
                 <td><AudioStatusBadge :status="track.audioStatus" :source-status="track.source?.status" /></td>
               </tr>

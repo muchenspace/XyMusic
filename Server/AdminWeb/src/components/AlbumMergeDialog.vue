@@ -79,7 +79,7 @@ function descriptionLabel(album: AlbumSummary): string {
       <section>
         <h3 class="text-sm font-bold">1. 选择参与专辑（至少 2 个）</h3>
         <div class="mt-3 grid gap-2 md:grid-cols-2">
-          <label v-for="album in albums" :key="album.id" class="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] p-3 hover:bg-[var(--surface-muted)]">
+          <label v-for="album in albums" :key="album.id" class="flex cursor-pointer items-start gap-3 rounded-[8px] border border-[var(--border)] p-3 hover:bg-[var(--surface-muted)]">
             <input v-model="draft.selectedIds" class="mt-1" type="checkbox" :value="album.id" />
             <span class="min-w-0">
               <span class="block truncate font-semibold">{{ album.title }}</span>
@@ -92,7 +92,7 @@ function descriptionLabel(album: AlbumSummary): string {
       <section>
         <h3 class="text-sm font-bold">2. 选择最终保留的专辑</h3>
         <div class="mt-3 grid gap-2 md:grid-cols-2">
-          <label v-for="album in albums" :key="album.id" class="flex items-start gap-3 rounded-xl bg-[var(--surface-muted)] p-3" :class="!draft.selectedIds.includes(album.id) && 'opacity-45'">
+          <label v-for="album in albums" :key="album.id" class="flex items-start gap-3 rounded-[8px] bg-[var(--surface-muted)] p-3" :class="!draft.selectedIds.includes(album.id) && 'opacity-45'">
             <input v-model="draft.survivorId" class="mt-1" type="radio" :value="album.id" :disabled="!draft.selectedIds.includes(album.id)" />
             <span><span class="block font-semibold">{{ album.title }}</span><span class="text-xs text-[var(--muted)]">{{ albumIdentity(album) }}</span></span>
           </label>
@@ -111,8 +111,8 @@ function descriptionLabel(album: AlbumSummary): string {
         </div>
       </section>
 
-      <p class="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">合并不可撤销。提交时会检查所有参与专辑的版本，期间被修改的专辑不会被合并。</p>
-      <p v-if="errorMessage" class="rounded-xl bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ errorMessage }}</p>
+      <p class="rounded-[8px] bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">合并不可撤销。提交时会检查所有参与专辑的版本，期间被修改的专辑不会被合并。</p>
+      <p v-if="errorMessage" class="rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ errorMessage }}</p>
     </div>
     <template #footer>
       <AppButton :disabled="mutation.isPending.value" @click="open = false">取消</AppButton>

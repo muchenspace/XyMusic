@@ -314,14 +314,14 @@ func TestApplyWithClaimedMetadataSkipsMetadataReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.applyWithMetadata(context.Background(), "admin", "track", ApplyInput{
+	_, err = service.ApplyWithMetadata(context.Background(), "admin", "track", ApplyInput{
 		ExpectedVersion: 1,
 		Candidate:       Candidate{ID: "candidate", Name: "Changed", Source: SourceQMusic},
 		Fields:          ApplyFields{Title: true, Overwrite: true},
 		Reason:          "claimed metadata",
 	}, metadata)
 	if err != nil {
-		t.Fatalf("applyWithMetadata() error = %v", err)
+		t.Fatalf("ApplyWithMetadata() error = %v", err)
 	}
 	if store.updateCalls != 1 {
 		t.Fatalf("metadata update calls = %d, want 1", store.updateCalls)
@@ -834,7 +834,7 @@ type storeStub struct {
 	cancelRequests              int
 	retryRequests               int
 	recoverCalls                int
-	claim                       ClaimResult
+	claim                       BatchClaimResult
 	claimErr                    error
 	cancelled                   bool
 	onUpdateMetadata            func(MetadataPatch)
@@ -842,6 +842,20 @@ type storeStub struct {
 
 func (stub *storeStub) Metadata(context.Context, string) (TrackMetadata, error) {
 	return stub.metadata, stub.metadataErr
+}
+func (stub *storeStub) MetadataBatch(_ context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
+	if stub.metadataErr != nil {
+		return nil, stub.metadataErr
+	}
+	result := make(map[string]TrackMetadata, len(trackIDs))
+	for _, trackID := range trackIDs {
+		metadata := stub.metadata
+		if metadata.TrackID == "" {
+			metadata.TrackID = trackID
+		}
+		result[trackID] = metadata
+	}
+	return result, nil
 }
 func (stub *storeStub) UpdateMetadata(_ context.Context, _, _ string, _ int, patch MetadataPatch, _ string) (TrackMetadata, error) {
 	stub.updateCalls++
@@ -885,7 +899,7 @@ func (stub *storeStub) RecoverExpiredBatchItems(context.Context, time.Time) erro
 	stub.recoverCalls++
 	return nil
 }
-func (stub *storeStub) ClaimBatchItem(context.Context, string, time.Time, time.Duration) (ClaimResult, error) {
+func (stub *storeStub) ClaimBatchItems(context.Context, string, time.Time, time.Duration, int) (BatchClaimResult, error) {
 	return stub.claim, stub.claimErr
 }
 func (stub *storeStub) RenewBatchItemLease(context.Context, string, string, string, string, time.Time) (BatchLeaseControl, error) {
@@ -907,8 +921,12 @@ func (stub *storeStub) RetryBatchItem(
 ) (BatchLeaseControl, error) {
 	return BatchLeaseControl{Owned: true}, nil
 }
-func (stub *storeStub) CompleteBatchItem(context.Context, string, string, string, string, ItemStatus, *Candidate, string, time.Time) (bool, error) {
-	return true, nil
+func (stub *storeStub) CompleteBatchItems(_ context.Context, _, _ string, completions []BatchItemCompletion, _ time.Time) ([]string, error) {
+	ids := make([]string, 0, len(completions))
+	for _, completion := range completions {
+		ids = append(ids, completion.ItemID)
+	}
+	return ids, nil
 }
 func (stub *storeStub) ReleaseBatchItem(context.Context, string, string, string, time.Time) error {
 	return nil

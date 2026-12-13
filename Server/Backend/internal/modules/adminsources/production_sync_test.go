@@ -62,6 +62,38 @@ func TestSyncScannedLyricsRejectsInconsistentTimingBeforeDatabase(t *testing.T) 
 	}
 }
 
+func TestSyncNewScannedLyricsPersistsTranslation(t *testing.T) {
+	translation := "[00:01.00]翻译"
+	transaction := &scannedLyricCaptureTxStub{}
+	err := syncNewScannedLyrics(context.Background(), transaction, "track-1", []scannedLyric{{
+		Format: "LRC", Timing: sharedlyrics.TimingLine,
+		Content: "[00:01.00]hello", Translation: &translation,
+		Language: "und", Origin: "SCAN", IsDefault: true,
+	}})
+	if err != nil {
+		t.Fatalf("syncNewScannedLyrics() error = %v", err)
+	}
+	if !strings.Contains(transaction.sql, "translation") || len(transaction.args) != 8 {
+		t.Fatalf("captured sql/args = %q / %d", transaction.sql, len(transaction.args))
+	}
+	capturedTranslations, ok := transaction.args[5].([]*string)
+	if !ok || len(capturedTranslations) != 1 || capturedTranslations[0] == nil || *capturedTranslations[0] != translation {
+		t.Fatalf("captured translations = %#v", transaction.args[5])
+	}
+}
+
+type scannedLyricCaptureTxStub struct {
+	pgx.Tx
+	sql  string
+	args []any
+}
+
+func (transaction *scannedLyricCaptureTxStub) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	transaction.sql = sql
+	transaction.args = args
+	return pgconn.NewCommandTag("INSERT 1"), nil
+}
+
 type scannedLyricTransactionStub struct {
 	pgx.Tx
 	calls int

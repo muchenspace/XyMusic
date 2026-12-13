@@ -53,7 +53,7 @@ func TestRepositoryQueriesConfiguredProductionCatalog(t *testing.T) {
 			t.Fatalf("ListAlbums %s: %v", sortName, err)
 		}
 		if len(items) > 0 {
-			if _, _, _, err := repository.FindAlbum(ctx, items[0].ID, 25, 0); err != nil {
+			if _, _, _, err := repository.FindAlbum(ctx, items[0].ID, 25, nil, nil); err != nil {
 				t.Fatalf("FindAlbum: %v", err)
 			}
 		}
@@ -69,7 +69,7 @@ func TestRepositoryQueriesConfiguredProductionCatalog(t *testing.T) {
 			t.Fatalf("ListTracks metadata %s: %v", metadataStatus, err)
 		}
 		if len(items) > 0 {
-			if _, _, err := repository.FindTrack(ctx, items[0].ID, 20, 0); err != nil {
+			if _, _, err := repository.FindTrack(ctx, items[0].ID, 20, nil, nil); err != nil {
 				t.Fatalf("FindTrack: %v", err)
 			}
 		}

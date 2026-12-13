@@ -486,7 +486,7 @@ const ReviewRow = defineComponent({
                   <FieldWrap label="IPv4 监听端口" :error="errorFor('ipv4Port')"><input v-model.number="form.http.ipv4Port" class="ui-input" type="number" min="1" max="65535" /></FieldWrap>
                   <FieldWrap label="IPv6 监听 IP" :error="errorFor('ipv6Host')"><input v-model="form.http.ipv6Host" class="ui-input font-mono" placeholder="::" /></FieldWrap>
                   <FieldWrap label="IPv6 监听端口" :error="errorFor('ipv6Port')"><input v-model.number="form.http.ipv6Port" class="ui-input" type="number" min="1" max="65535" /></FieldWrap>
-                  <details class="sm:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                  <details class="sm:col-span-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
                     <summary class="cursor-pointer font-semibold">反向代理（可选）</summary>
                     <div class="mt-5 grid gap-5">
                       <FieldWrap label="反向代理 IP（每行一个）" :error="errorFor('trustedProxyAddresses')" hint="仅用于识别代理传入的真实客户端 IP，不是访问白名单；直接访问服务端时留空。"><textarea v-model="trustedProxiesText" class="ui-input min-h-24 font-mono" placeholder="127.0.0.1" /></FieldWrap>
@@ -515,7 +515,7 @@ const ReviewRow = defineComponent({
                   <FieldWrap label="数据库名" :error="errorFor('database')"><input v-model="form.database.database" class="ui-input" /></FieldWrap>
                   <FieldWrap label="用户名" :error="errorFor('username')"><input v-model="form.database.username" class="ui-input" autocomplete="username" /></FieldWrap>
                   <FieldWrap label="密码" :error="errorFor('password')"><PasswordInput v-model="form.database.password" v-model:reveal="reveal.database" autocomplete="current-password" /></FieldWrap>
-                  <details class="sm:col-span-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                  <details class="sm:col-span-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
                     <summary class="cursor-pointer font-semibold">高级选项</summary>
                     <div class="mt-5 grid gap-5 sm:grid-cols-2">
                       <FieldWrap label="SSL 模式" :error="errorFor('sslMode')"><select v-model="form.database.sslMode" class="ui-input"><option value="disable">不使用 SSL</option><option value="prefer">优先 SSL</option><option value="require">必须使用 SSL</option><option value="verify-full">验证证书</option></select></FieldWrap>

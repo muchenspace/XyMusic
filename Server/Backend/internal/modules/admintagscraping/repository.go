@@ -19,8 +19,6 @@ type metadataDatabase interface {
 }
 
 var _ Store = (*Repository)(nil)
-var _ BatchClaimStore = (*Repository)(nil)
-var _ BatchCompleteStore = (*Repository)(nil)
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 

@@ -302,13 +302,9 @@ func TestArchiveAndPermanentDeleteCoordinateMetadataWritebacks(t *testing.T) {
 		WHERE id=$1`, processingJobID, processingAttemptID); err != nil {
 		t.Fatal(err)
 	}
-	recoveryBackup := filepath.Join(rootPath, ".recovery-"+suffix+".legacy.bak")
-	if err := os.WriteFile(recoveryBackup, []byte("recovery-backup"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `
-		UPDATE metadata_writeback_jobs SET backup_path=$2,stage='PREPARED'
-		WHERE id=$1`, recoveryJobID, recoveryBackup); err != nil {
+		UPDATE metadata_writeback_jobs SET stage='PREPARED'
+		WHERE id=$1`, recoveryJobID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -343,24 +339,16 @@ func TestArchiveAndPermanentDeleteCoordinateMetadataWritebacks(t *testing.T) {
 		t.Fatalf("processing delete metadata=%v", err)
 	}
 
-	processingBackup := filepath.Join(rootPath, ".processing-"+suffix+".legacy.bak")
-	if err := os.WriteFile(processingBackup, []byte("processing-backup"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `
-		UPDATE metadata_writeback_jobs SET status='FAILED',backup_path=$2,stage='PREPARED',
+		UPDATE metadata_writeback_jobs SET status='FAILED',stage='PREPARED',
 			locked_by=NULL,locked_until=NULL,completed_at=now()
-		WHERE id=$1`, processingJobID, processingBackup); err != nil {
+		WHERE id=$1`, processingJobID); err != nil {
 		t.Fatal(err)
 	}
 	readyJobID := createWriteback(pendingSource, "READY")
-	readyBackup := filepath.Join(rootPath, ".ready-"+suffix+".legacy.bak")
-	if err := os.WriteFile(readyBackup, []byte("ready-backup"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `
-		UPDATE metadata_writeback_jobs SET backup_path=$2,stage='COMMITTED',completed_at=now()
-		WHERE id=$1`, readyJobID, readyBackup); err != nil {
+		UPDATE metadata_writeback_jobs SET stage='COMMITTED',completed_at=now()
+		WHERE id=$1`, readyJobID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -374,16 +362,6 @@ func TestArchiveAndPermanentDeleteCoordinateMetadataWritebacks(t *testing.T) {
 	for _, path := range []string{pendingSource.absolute, processingSource.absolute, recoverySource.absolute} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("deleted path remains %q: %v", path, err)
-		}
-	}
-	for path, expected := range map[string]string{
-		processingBackup: "processing-backup",
-		recoveryBackup:   "recovery-backup",
-		readyBackup:      "ready-backup",
-	} {
-		contents, err := os.ReadFile(path)
-		if err != nil || string(contents) != expected {
-			t.Fatalf("legacy backup was touched %q: contents=%q error=%v", path, contents, err)
 		}
 	}
 }

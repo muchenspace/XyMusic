@@ -95,7 +95,7 @@ function showSegment(key: string, event?: Event): void {
         </div>
       </div>
       <Transition name="chart-tooltip">
-        <div v-if="activeSegment" class="pointer-events-none absolute z-10 w-36 -translate-x-1/2 -translate-y-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-solid)] px-3 py-2 text-left shadow-lg" :style="{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }" role="tooltip">
+        <div v-if="activeSegment" class="pointer-events-none absolute z-10 w-36 -translate-x-1/2 -translate-y-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-solid)] px-3 py-2 text-left" :style="{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }" role="tooltip">
           <div class="flex items-center gap-2"><span class="h-2 w-2 rounded-full" :style="{ backgroundColor: activeSegment.color }" /><span class="text-xs font-semibold">{{ activeSegment.label }}</span></div>
           <div class="mt-1 flex items-baseline justify-between gap-3"><strong>{{ activeSegment.value.toLocaleString() }} 首</strong><span class="text-xs text-[var(--muted)]">{{ activeSegment.percentage.toFixed(1) }}%</span></div>
         </div>

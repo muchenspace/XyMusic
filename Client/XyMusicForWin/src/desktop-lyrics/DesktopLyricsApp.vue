@@ -6,8 +6,7 @@ import {
   DEFAULT_DESKTOP_LYRICS_TEXT_COLOR,
 } from "../application/ports/UserInterfacePreferences";
 import type { Lyrics } from "../domain/music";
-import type { DesktopLyricsBridge, DesktopLyricsUnlisten } from "./bridge";
-import { createDesktopLyricsBridge } from "./bridge";
+import type { DesktopLyricsBridge, DesktopLyricsUnlisten } from "../application/ports/DesktopLyricsBridge";
 import type {
   DesktopLyricsActionPayload,
   DesktopLyricsClockPayload,
@@ -42,7 +41,7 @@ const READY_RETRY_INITIAL_DELAY_MS = 250;
 const READY_RETRY_MAX_DELAY_MS = 4_000;
 
 const props = defineProps<{
-  bridge?: DesktopLyricsBridge;
+  bridge: DesktopLyricsBridge;
   initialState?: DesktopLyricsStatePayload | null;
 }>();
 
@@ -68,7 +67,7 @@ const bottomLineElement = ref<HTMLElement | null>(null);
 const transitionLineDistancePx = ref(DESKTOP_LYRICS_TRANSITION_LINE_DISTANCE_PX);
 const optimisticLocked = ref(false);
 const optimisticFontScale = ref<number | null>(null);
-const bridge = props.bridge ?? createDesktopLyricsBridge();
+const bridge = props.bridge;
 const unlisteners: DesktopLyricsUnlisten[] = [];
 let disposed = false;
 let animationFrame: number | null = null;

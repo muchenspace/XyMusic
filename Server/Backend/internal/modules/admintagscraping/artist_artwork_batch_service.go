@@ -294,66 +294,7 @@ func (service *ArtistArtworkBatchService) Retry(
 }
 
 func (service *ArtistArtworkBatchService) runWorkers(ctx context.Context, done chan struct{}) {
-	if batchStore, ok := service.store.(ArtistArtworkBatchClaimStore); ok {
-		service.runBatchWorkers(ctx, batchStore)
-		close(done)
-		return
-	}
-	var group sync.WaitGroup
-	for index := 0; index < service.workers; index++ {
-		group.Add(1)
-		go func() {
-			defer group.Done()
-			service.run(ctx)
-		}()
-	}
-	group.Wait()
-	close(done)
-}
-
-func (service *ArtistArtworkBatchService) runBatchWorkers(
-	ctx context.Context,
-	store ArtistArtworkBatchClaimStore,
-) {
-	delay := time.Duration(0)
-	for {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-service.wake:
-				timer.Stop()
-			case <-timer.C:
-			}
-		} else {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-		}
-		worked, err := service.processBatchNext(ctx, store)
-		if err != nil {
-			service.logger.Error("artist_artwork.batch.poll_failed", map[string]any{
-				"workerId": service.workerID, "message": messageOf(err),
-			})
-			delay = service.idlePoll
-			continue
-		}
-		if worked {
-			delay = service.workingPoll
-		} else {
-			delay = service.idlePoll
-		}
-	}
-}
-
-func (service *ArtistArtworkBatchService) run(ctx context.Context, done ...chan struct{}) {
-	if len(done) > 0 && done[0] != nil {
-		defer close(done[0])
-	}
+	defer close(done)
 	delay := time.Duration(0)
 	for {
 		if delay > 0 {
@@ -390,30 +331,7 @@ func (service *ArtistArtworkBatchService) run(ctx context.Context, done ...chan 
 }
 
 func (service *ArtistArtworkBatchService) processNext(ctx context.Context) (bool, error) {
-	claim, err := service.store.ClaimArtistArtworkBatchItem(
-		ctx, service.workerID, service.now().UTC(), service.lease,
-	)
-	if err != nil {
-		return false, err
-	}
-	if claim.FinishJobID != "" {
-		finished, err := service.store.FinishArtistArtworkBatch(
-			ctx, claim.FinishJobID, service.now().UTC(),
-		)
-		return finished, err
-	}
-	if claim.Item == nil {
-		return false, nil
-	}
-	service.processItem(ctx, *claim.Item)
-	return true, nil
-}
-
-func (service *ArtistArtworkBatchService) processBatchNext(
-	ctx context.Context,
-	store ArtistArtworkBatchClaimStore,
-) (bool, error) {
-	result, err := store.ClaimArtistArtworkBatchItems(
+	result, err := service.store.ClaimArtistArtworkBatchItems(
 		ctx, service.workerID, service.now().UTC(), service.lease, service.claimWindow,
 	)
 	if err != nil {
@@ -425,34 +343,10 @@ func (service *ArtistArtworkBatchService) processBatchNext(
 		)
 		return finished, err
 	}
-	claims := result.Items
-	if len(claims) == 0 && result.Item != nil {
-		claims = []ClaimedArtistArtworkBatchItem{*result.Item}
-	}
-	if len(claims) == 0 {
+	if len(result.Items) == 0 {
 		return false, nil
 	}
-	if completeStore, ok := service.store.(ArtistArtworkBatchCompleteStore); ok {
-		service.processBatchItemsWithCompletion(ctx, completeStore, claims)
-		return true, nil
-	}
-	claimQueue := make(chan ClaimedArtistArtworkBatchItem)
-	var group sync.WaitGroup
-	workerCount := min(service.workers, len(claims))
-	group.Add(workerCount)
-	for index := 0; index < workerCount; index++ {
-		go func() {
-			defer group.Done()
-			for claim := range claimQueue {
-				service.processItem(ctx, claim)
-			}
-		}()
-	}
-	for index := range claims {
-		claimQueue <- claims[index]
-	}
-	close(claimQueue)
-	group.Wait()
+	service.processBatchItemsWithCompletion(ctx, result.Items)
 	return true, nil
 }
 
@@ -463,7 +357,6 @@ type artistArtworkBatchCompletionResult struct {
 
 func (service *ArtistArtworkBatchService) processBatchItemsWithCompletion(
 	ctx context.Context,
-	store ArtistArtworkBatchCompleteStore,
 	claims []ClaimedArtistArtworkBatchItem,
 ) {
 	results := make(chan artistArtworkBatchCompletionResult, len(claims))
@@ -500,7 +393,7 @@ func (service *ArtistArtworkBatchService) processBatchItemsWithCompletion(
 		for _, result := range completed {
 			completions = append(completions, result.completion)
 		}
-		completedIDs, err := store.CompleteArtistArtworkBatchItems(
+		completedIDs, err := service.store.CompleteArtistArtworkBatchItems(
 			context.WithoutCancel(ctx), jobID, service.workerID,
 			completions, service.now().UTC(),
 		)
@@ -511,7 +404,9 @@ func (service *ArtistArtworkBatchService) processBatchItemsWithCompletion(
 					"attemptId": result.completion.AttemptID, "workerId": service.workerID,
 					"message": messageOf(err),
 				})
-				service.completeItemResult(context.WithoutCancel(ctx), result.claim, result.completion)
+				if len(completed) > 1 {
+					service.completeSingleItemResult(context.WithoutCancel(ctx), result.claim, result.completion)
+				}
 			}
 			continue
 		}
@@ -532,7 +427,6 @@ func (service *ArtistArtworkBatchService) processBatchItemsWithCompletion(
 			}
 			if _, ok := accepted[result.completion.ItemID]; !ok {
 				service.logger.Warn("artist_artwork.batch.complete_rejected", fields)
-				service.completeItemResult(context.WithoutCancel(ctx), result.claim, result.completion)
 				continue
 			}
 			fields["status"] = string(result.completion.Status)
@@ -547,13 +441,6 @@ type artistArtworkBatchExecution struct {
 	message    string
 	retry      bool
 	retryAfter time.Duration
-}
-
-func (service *ArtistArtworkBatchService) processItem(
-	workerContext context.Context,
-	claim ClaimedArtistArtworkBatchItem,
-) {
-	service.processItemWithCompletion(workerContext, claim, nil)
 }
 
 func (service *ArtistArtworkBatchService) processItemWithCompletion(
@@ -670,20 +557,20 @@ func (service *ArtistArtworkBatchService) processItemWithCompletion(
 		})
 		return
 	}
-	service.completeItemResult(context.WithoutCancel(itemContext), claim, ArtistArtworkBatchItemCompletion{
+	service.completeSingleItemResult(context.WithoutCancel(itemContext), claim, ArtistArtworkBatchItemCompletion{
 		ItemID: claim.Item.ID, AttemptID: claim.AttemptID,
 		Status: execution.status, Candidate: execution.candidate, Message: execution.message,
 	})
 }
 
-func (service *ArtistArtworkBatchService) completeItemResult(
+func (service *ArtistArtworkBatchService) completeSingleItemResult(
 	workerContext context.Context,
 	claim ClaimedArtistArtworkBatchItem,
 	completion ArtistArtworkBatchItemCompletion,
 ) {
-	completed, err := service.store.CompleteArtistArtworkBatchItem(
-		context.WithoutCancel(workerContext), claim.Job.ID, completion.ItemID, completion.AttemptID,
-		service.workerID, completion.Status, completion.Candidate, completion.Message, service.now().UTC(),
+	completedIDs, err := service.store.CompleteArtistArtworkBatchItems(
+		context.WithoutCancel(workerContext), claim.Job.ID, service.workerID,
+		[]ArtistArtworkBatchItemCompletion{completion}, service.now().UTC(),
 	)
 	if err != nil {
 		if !errors.Is(err, ErrArtistArtworkBatchLeaseLost) {
@@ -695,7 +582,7 @@ func (service *ArtistArtworkBatchService) completeItemResult(
 		}
 		return
 	}
-	if completed {
+	if len(completedIDs) > 0 {
 		service.logger.Info("artist_artwork.batch.item_completed", map[string]any{
 			"jobId": claim.Job.ID, "itemId": completion.ItemID,
 			"attemptId": completion.AttemptID, "workerId": service.workerID,

@@ -43,10 +43,6 @@ var (
 	_ BatchProcessor = (*Service)(nil)
 )
 
-type batchMetadataStore interface {
-	MetadataBatch(context.Context, []string) (map[string]TrackMetadata, error)
-}
-
 func NewService(dependencies ServiceDependencies) (*Service, error) {
 	if dependencies.Store == nil {
 		return nil, errors.New("admin tag scraping store is required")
@@ -192,9 +188,7 @@ func (service *Service) TrackMetadataBatch(
 		}
 	}
 	if validIDs {
-		if batchStore, ok := service.store.(batchMetadataStore); ok {
-			return batchStore.MetadataBatch(ctx, trackIDs)
-		}
+		return service.store.MetadataBatch(ctx, trackIDs)
 	}
 	result := make(map[string]TrackMetadata, len(trackIDs))
 	for _, trackID := range trackIDs {
@@ -216,10 +210,10 @@ func (service *Service) Apply(
 	return service.apply(ctx, actorID, trackID, input, nil)
 }
 
-// applyWithMetadata is used by the batch worker when the claim transaction
+// ApplyWithMetadata is used by the batch worker when the claim transaction
 // already loaded the metadata snapshot. UpdateMetadata still fences the
 // expected version before any projection or writeback mutation is committed.
-func (service *Service) applyWithMetadata(
+func (service *Service) ApplyWithMetadata(
 	ctx context.Context,
 	actorID string,
 	trackID string,

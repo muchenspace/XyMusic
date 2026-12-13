@@ -284,7 +284,7 @@ func TestPresentSettingsHidesSecretsAndReportsRestartFields(t *testing.T) {
 func settingsTestConfig(t *testing.T) config.Config {
 	t.Helper()
 	cfg, err := config.Parse(map[string]string{
-		"NODE_ENV": "production", "DATABASE_URL": "postgres://xymusic:password@127.0.0.1:5432/xymusic?sslmode=disable",
+		"APP_ENV": "production", "DATABASE_URL": "postgres://xymusic:password@127.0.0.1:5432/xymusic?sslmode=disable",
 		"DATABASE_MAX_CONNECTIONS": "10", "ACCESS_TOKEN_SECRET": "12345678901234567890123456789012",
 		"IDEMPOTENCY_ENCRYPTION_SECRET": "22345678901234567890123456789012",
 		"CURSOR_SIGNING_SECRET":         "32345678901234567890123456789012",

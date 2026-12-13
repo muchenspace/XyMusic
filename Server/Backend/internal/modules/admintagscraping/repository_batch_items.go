@@ -12,26 +12,6 @@ import (
 	"xymusic/server/internal/shared/apperror"
 )
 
-func (repository *Repository) ClaimBatchItem(
-	ctx context.Context,
-	workerID string,
-	now time.Time,
-	lease time.Duration,
-) (ClaimResult, error) {
-	result, err := repository.claimBatchItems(ctx, workerID, now, lease, 1)
-	if err != nil {
-		return ClaimResult{}, err
-	}
-	if result.FinishJobID != "" {
-		return ClaimResult{FinishJobID: result.FinishJobID}, nil
-	}
-	if len(result.Items) == 0 {
-		return ClaimResult{}, nil
-	}
-	item := result.Items[0]
-	return ClaimResult{Item: &item}, nil
-}
-
 func (repository *Repository) ClaimBatchItems(
 	ctx context.Context,
 	workerID string,
@@ -367,96 +347,6 @@ func (repository *Repository) RetryBatchItem(
 		return BatchLeaseControl{}, fmt.Errorf("commit tag scraping item retry: %w", err)
 	}
 	return BatchLeaseControl{Owned: true}, nil
-}
-
-func (repository *Repository) CompleteBatchItem(
-	ctx context.Context,
-	jobID string,
-	itemID string,
-	attemptID string,
-	workerID string,
-	status ItemStatus,
-	candidate *Candidate,
-	message string,
-	now time.Time,
-) (bool, error) {
-	tx, err := repository.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return false, fmt.Errorf("begin tag scraping item completion: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	var candidateJSON []byte
-	var source *string
-	if candidate != nil {
-		candidateJSON, _ = json.Marshal(candidate)
-		value := string(candidate.Source)
-		source = &value
-	}
-	if len(message) > 4_000 {
-		message = message[:4_000]
-	}
-	var jobStatus string
-	var cancelRequested bool
-	err = tx.QueryRow(ctx, `SELECT status::text, cancel_requested FROM tag_scraping_jobs
-		WHERE id = $1 FOR UPDATE`, jobID).Scan(&jobStatus, &cancelRequested)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, ErrBatchLeaseLost
-	}
-	if err != nil {
-		return false, fmt.Errorf("lock tag scraping item completion: %w", err)
-	}
-	if jobStatus != string(JobPending) && jobStatus != string(JobRunning) {
-		return false, ErrBatchLeaseLost
-	}
-	var itemStatus string
-	var currentAttempt, currentWorker *string
-	var leaseActive bool
-	err = tx.QueryRow(ctx, `
-		SELECT status::text, attempt_id::text, locked_by,
-		       COALESCE(locked_until > clock_timestamp(), false)
-		FROM tag_scraping_job_items
-		WHERE id = $1 AND job_id = $2
-		FOR UPDATE`, itemID, jobID).Scan(&itemStatus, &currentAttempt, &currentWorker, &leaseActive)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, ErrBatchLeaseLost
-	}
-	if err != nil {
-		return false, fmt.Errorf("lock tag scraping completion item: %w", err)
-	}
-	if itemStatus != string(ItemRunning) || currentAttempt == nil || *currentAttempt != attemptID ||
-		currentWorker == nil || *currentWorker != workerID || !leaseActive {
-		return false, ErrBatchLeaseLost
-	}
-	finalStatus := status
-	if cancelRequested {
-		finalStatus, candidateJSON, source, message = ItemSkipped, nil, nil, "The batch was cancelled"
-	}
-	command, err := tx.Exec(ctx, `
-		UPDATE tag_scraping_job_items SET
-			status = $4, attempt_id = NULL, locked_by = NULL, locked_until = NULL,
-			candidate = $5::jsonb, source = $6, message = $7,
-			completed_at = $8, updated_at = $8
-		WHERE id = $1 AND job_id = $2 AND attempt_id = $3`, itemID, jobID, attemptID,
-		string(finalStatus), nullableJSON(candidateJSON), source, message, now)
-	if err != nil {
-		return false, fmt.Errorf("complete tag scraping item: %w", err)
-	}
-	if command.RowsAffected() != 1 {
-		return false, ErrBatchLeaseLost
-	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE tag_scraping_jobs SET
-			processed = processed + 1,
-			succeeded = succeeded + $2,
-			failed = failed + $3,
-			updated_at = $4
-		WHERE id = $1`, jobID, boolInt(finalStatus == ItemSucceeded), boolInt(finalStatus == ItemFailed), now); err != nil {
-		return false, fmt.Errorf("update tag scraping batch counts: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit tag scraping item completion: %w", err)
-	}
-	return true, nil
 }
 
 type batchCompletionPayload struct {

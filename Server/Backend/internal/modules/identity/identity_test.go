@@ -532,9 +532,6 @@ func TestCurrentUserPresentsAvatarAndLaterUpdateTimestamp(t *testing.T) {
 	if result.Avatar.CacheKey != "asset-1:"+checksum {
 		t.Fatalf("avatar metadata = %#v", result.Avatar)
 	}
-	if result.Avatar.ExpiresAt != nil {
-		t.Fatalf("stable avatar must not expire: %#v", result.Avatar)
-	}
 	if result.UpdatedAt != "2026-07-16T08:00:00.000Z" {
 		t.Fatalf("updatedAt = %q", result.UpdatedAt)
 	}

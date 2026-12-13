@@ -208,7 +208,7 @@ func (service *Service) releasePendingClaim(ctx context.Context, claimID uuid.UU
 	return cause
 }
 
-// CanonicalJSON matches the legacy stableJson function by sorting every object
+// CanonicalJSON produces deterministic JSON by sorting every object
 // key recursively while preserving array order.
 func CanonicalJSON(value any) ([]byte, error) {
 	raw, err := json.Marshal(value)

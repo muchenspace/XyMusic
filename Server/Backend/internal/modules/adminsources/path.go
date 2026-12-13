@@ -12,7 +12,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/pagination"
 )
 
 func validateRootInput(rootDirectory string, probe RootProbe, input RootMutation) (RootMutation, error) {
@@ -66,21 +65,6 @@ func validateRootInput(rootDirectory string, probe RootProbe, input RootMutation
 		input.Status = RootStatusDisabled
 	}
 	return input, nil
-}
-
-func browseDirectory(browser DirectoryBrowser, rootDirectory, value string, page, pageSize, offset int) (BrowseDTO, error) {
-	path, directories, err := readBrowseDirectories(browser, rootDirectory, value)
-	if err != nil {
-		return BrowseDTO{}, err
-	}
-	total := len(directories)
-	start := min(offset, total)
-	end := min(start+pageSize, total)
-	directories = directories[start:end]
-	return BrowseDTO{
-		Path: path, Directories: directories, Page: page, PageSize: pageSize,
-		Total: total, TotalPages: pagination.BoundedTotalPages(total, pageSize),
-	}, nil
 }
 
 func readBrowseDirectories(browser DirectoryBrowser, rootDirectory, value string) (string, []DirectoryDTO, error) {

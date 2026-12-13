@@ -1,4 +1,5 @@
-import { apiRequest, uploadBinary } from "@/api/client";
+import { apiRequest } from "@/api/transport";
+import { uploadBinary } from "@/api/upload";
 import type { MediaUploadGateway } from "@/features/music/application/media-upload-gateway";
 import type { MediaUploadCompletion, MediaUploadPurpose, MediaUploadReservation } from "@/shared/domain/media-upload";
 

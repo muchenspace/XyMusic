@@ -15,7 +15,6 @@ data class ArtworkColumns(
     @ColumnInfo(name = "url") val url: String?,
     @ColumnInfo(name = "cache_key") val cacheKey: String?,
     @ColumnInfo(name = "mime_type") val mimeType: String?,
-    @ColumnInfo(name = "expires_at_epoch_ms") val expiresAtEpochMs: Long?,
     @ColumnInfo(name = "width") val width: Int?,
     @ColumnInfo(name = "height") val height: Int?,
 )

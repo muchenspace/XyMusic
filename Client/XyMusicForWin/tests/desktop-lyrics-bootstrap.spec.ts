@@ -1,5 +1,5 @@
 import type { DesktopLyricsWindowPlacement } from "../src/application/ports/DesktopLyricsWindowPlacement";
-import type { DesktopLyricsBridge } from "../src/desktop-lyrics/bridge";
+import type { DesktopLyricsBridge } from "../src/application/ports/DesktopLyricsBridge";
 import { describe, expect, it, vi } from "vitest";
 
 const appFixture = vi.hoisted(() => {

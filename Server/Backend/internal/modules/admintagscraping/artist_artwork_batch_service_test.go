@@ -199,12 +199,12 @@ func TestArtistArtworkBatchProcessItemRetriesTransientFailureThenFailsAtLimit(t 
 				Clock: func() time.Time { return now }, RetryBase: 10 * time.Second,
 				RetryMax: time.Minute, Heartbeat: time.Hour, Lease: 2 * time.Hour,
 			})
-			service.processItem(context.Background(), artistArtworkBatchClaim(
+			service.processItemWithCompletion(context.Background(), artistArtworkBatchClaim(
 				ArtistArtworkBatchTarget{
 					ID: "artist-1", Name: "Artist", NormalizedName: "artist",
 					Version: 1, PerformerRole: true,
 				}, 1, test.attempts, 3,
-			))
+			), nil)
 			if store.retryCalls != test.wantRetries || store.completeCalls != test.wantCompletes {
 				t.Fatalf("retry=%d complete=%d", store.retryCalls, store.completeCalls)
 			}
@@ -247,12 +247,12 @@ func TestArtistArtworkBatchUsesClaimWindow(t *testing.T) {
 	service := newArtistArtworkBatchTestServiceWith(t, store, processor, ArtistArtworkBatchServiceDependencies{
 		Workers: 2, ClaimWindow: 2, Heartbeat: time.Hour, Lease: 2 * time.Hour,
 	})
-	worked, err := service.processBatchNext(context.Background(), store)
+	worked, err := service.processNext(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("worked/error = %t/%v", worked, err)
 	}
-	if store.claimLimit != 2 || store.claimCalls.Load() != 1 || store.completeCalls.Load() != 2 {
-		t.Fatalf("claim limit/calls/completions = %d/%d/%d", store.claimLimit, store.claimCalls.Load(), store.completeCalls.Load())
+	if store.claimLimit != 2 || store.claimCalls.Load() != 1 || store.completeCalls.Load() != 1 || store.completedItems.Load() != 2 {
+		t.Fatalf("claim limit/calls/completions/items = %d/%d/%d/%d", store.claimLimit, store.claimCalls.Load(), store.completeCalls.Load(), store.completedItems.Load())
 	}
 }
 
@@ -283,7 +283,7 @@ func TestArtistArtworkBatchClaimWindowDoesNotIncreaseProcessingConcurrency(t *te
 		Workers: workers, ClaimWindow: claimWindow, Heartbeat: time.Hour, Lease: 2 * time.Hour,
 	})
 
-	worked, err := service.processBatchNext(context.Background(), store)
+	worked, err := service.processNext(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("worked/error = %t/%v", worked, err)
 	}
@@ -323,7 +323,7 @@ func TestArtistArtworkBatchGroupsCompletionByJob(t *testing.T) {
 		Workers: 2, ClaimWindow: 2, Heartbeat: time.Hour, Lease: 2 * time.Hour,
 	})
 
-	worked, err := service.processBatchNext(context.Background(), store)
+	worked, err := service.processNext(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("worked/error = %t/%v", worked, err)
 	}
@@ -342,16 +342,21 @@ func TestArtistArtworkBatchGroupsCompletionByJob(t *testing.T) {
 	}
 }
 
-func TestArtistArtworkBatchFallsBackWhenBatchCompletionIsIncomplete(t *testing.T) {
+func TestArtistArtworkBatchFallsBackToSingleItemCompletionOnMultiItemError(t *testing.T) {
 	store := &artistArtworkBatchCompletionWindowStoreStub{
 		artistArtworkBatchWindowStoreStub: &artistArtworkBatchWindowStoreStub{
 			artistArtworkBatchStoreStub: &artistArtworkBatchStoreStub{},
 		},
-		acceptedIDs: []string{},
+		failMultiItemErr: errors.New("batch completion temporarily unavailable"),
 	}
-	store.claims = []ClaimedArtistArtworkBatchItem{artistArtworkBatchClaim(ArtistArtworkBatchTarget{
-		ID: "artist-1", Name: "Artist", NormalizedName: "artist", Version: 1, PerformerRole: true,
-	}, 1, 1, 3)}
+	first := artistArtworkBatchClaim(ArtistArtworkBatchTarget{
+		ID: "artist-1", Name: "Artist 1", NormalizedName: "artist 1", Version: 1, PerformerRole: true,
+	}, 1, 1, 3)
+	second := artistArtworkBatchClaim(ArtistArtworkBatchTarget{
+		ID: "artist-2", Name: "Artist 2", NormalizedName: "artist 2", Version: 1, PerformerRole: true,
+	}, 1, 1, 3)
+	second.Item.ID = "item-2"
+	store.claims = []ClaimedArtistArtworkBatchItem{first, second}
 	processor := artistArtworkBatchProcessorStub{
 		search: func(_ context.Context, input ArtistSearchInput) ([]ArtistCandidate, error) {
 			return []ArtistCandidate{{
@@ -364,15 +369,15 @@ func TestArtistArtworkBatchFallsBackWhenBatchCompletionIsIncomplete(t *testing.T
 		},
 	}
 	service := newArtistArtworkBatchTestServiceWith(t, store, processor, ArtistArtworkBatchServiceDependencies{
-		Workers: 1, ClaimWindow: 1, Heartbeat: time.Hour, Lease: 2 * time.Hour,
+		Workers: 2, ClaimWindow: 2, Heartbeat: time.Hour, Lease: 2 * time.Hour,
 	})
 
-	worked, err := service.processBatchNext(context.Background(), store)
+	worked, err := service.processNext(context.Background())
 	if err != nil || !worked {
 		t.Fatalf("worked/error = %t/%v", worked, err)
 	}
-	if len(store.completedJobIDs) != 1 || store.artistArtworkBatchWindowStoreStub.completeCalls.Load() != 1 {
-		t.Fatalf("batch completion calls = %d/%d", len(store.completedJobIDs), store.artistArtworkBatchWindowStoreStub.completeCalls.Load())
+	if len(store.completedJobIDs) != 2 || store.multiItemFailures != 1 {
+		t.Fatalf("fallback completions = %d, multi failures = %d", len(store.completedJobIDs), store.multiItemFailures)
 	}
 }
 
@@ -560,18 +565,21 @@ type artistArtworkBatchStoreStub struct {
 
 type artistArtworkBatchWindowStoreStub struct {
 	*artistArtworkBatchStoreStub
-	claims        []ClaimedArtistArtworkBatchItem
-	claimLimit    int
-	claimCalls    atomic.Int32
-	completeCalls atomic.Int32
+	claims         []ClaimedArtistArtworkBatchItem
+	claimLimit     int
+	claimCalls     atomic.Int32
+	completeCalls  atomic.Int32
+	completedItems atomic.Int32
 }
 
 type artistArtworkBatchCompletionWindowStoreStub struct {
 	*artistArtworkBatchWindowStoreStub
-	completedJobIDs  []string
-	completedItemIDs [][]string
-	acceptedIDs      []string
-	completeErr      error
+	completedJobIDs   []string
+	completedItemIDs  [][]string
+	acceptedIDs       []string
+	completeErr       error
+	failMultiItemErr  error
+	multiItemFailures int
 }
 
 func (store *artistArtworkBatchWindowStoreStub) ClaimArtistArtworkBatchItems(
@@ -582,13 +590,20 @@ func (store *artistArtworkBatchWindowStoreStub) ClaimArtistArtworkBatchItems(
 	return ArtistArtworkBatchClaimResult{Items: store.claims}, nil
 }
 
-func (store *artistArtworkBatchWindowStoreStub) CompleteArtistArtworkBatchItem(
-	context.Context,
-	string, string, string, string,
-	ItemStatus, *ArtistCandidate, string, time.Time,
-) (bool, error) {
+func (store *artistArtworkBatchWindowStoreStub) CompleteArtistArtworkBatchItems(
+	_ context.Context,
+	_ string,
+	_ string,
+	completions []ArtistArtworkBatchItemCompletion,
+	_ time.Time,
+) ([]string, error) {
 	store.completeCalls.Add(1)
-	return true, nil
+	store.completedItems.Add(int32(len(completions)))
+	ids := make([]string, 0, len(completions))
+	for _, completion := range completions {
+		ids = append(ids, completion.ItemID)
+	}
+	return ids, nil
 }
 
 func (store *artistArtworkBatchCompletionWindowStoreStub) CompleteArtistArtworkBatchItems(
@@ -600,6 +615,10 @@ func (store *artistArtworkBatchCompletionWindowStoreStub) CompleteArtistArtworkB
 ) ([]string, error) {
 	if store.completeErr != nil {
 		return nil, store.completeErr
+	}
+	if store.failMultiItemErr != nil && len(completions) > 1 {
+		store.multiItemFailures++
+		return nil, store.failMultiItemErr
 	}
 	itemIDs := make([]string, 0, len(completions))
 	for _, completion := range completions {
@@ -642,8 +661,8 @@ func (stub *artistArtworkBatchStoreStub) RecoverExpiredArtistArtworkBatchItems(c
 	return nil
 }
 
-func (stub *artistArtworkBatchStoreStub) ClaimArtistArtworkBatchItem(
-	context.Context, string, time.Time, time.Duration,
+func (stub *artistArtworkBatchStoreStub) ClaimArtistArtworkBatchItems(
+	context.Context, string, time.Time, time.Duration, int,
 ) (ArtistArtworkBatchClaimResult, error) {
 	return ArtistArtworkBatchClaimResult{}, nil
 }
@@ -671,17 +690,19 @@ func (stub *artistArtworkBatchStoreStub) RetryArtistArtworkBatchItem(
 	return stub.retryControl, nil
 }
 
-func (stub *artistArtworkBatchStoreStub) CompleteArtistArtworkBatchItem(
+func (stub *artistArtworkBatchStoreStub) CompleteArtistArtworkBatchItems(
 	_ context.Context,
-	_, _, _, _ string,
-	status ItemStatus,
-	_ *ArtistCandidate,
-	_ string,
+	_, _ string,
+	completions []ArtistArtworkBatchItemCompletion,
 	_ time.Time,
-) (bool, error) {
+) ([]string, error) {
 	stub.completeCalls++
-	stub.completeStatus = status
-	return true, nil
+	ids := make([]string, 0, len(completions))
+	for _, completion := range completions {
+		stub.completeStatus = completion.Status
+		ids = append(ids, completion.ItemID)
+	}
+	return ids, nil
 }
 
 func (stub *artistArtworkBatchStoreStub) ReleaseArtistArtworkBatchItem(

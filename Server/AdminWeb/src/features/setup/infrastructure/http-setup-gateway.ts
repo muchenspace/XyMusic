@@ -1,4 +1,4 @@
-import { apiRequest } from "@/api/client";
+import { apiRequest } from "@/api/transport";
 import type { SetupGateway } from "@/features/setup/application/setup-gateway";
 import type {
   ObjectStorageConfig,

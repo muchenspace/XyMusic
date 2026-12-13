@@ -116,12 +116,12 @@ func (connection *productionInstallationDatabase) Inspect(ctx context.Context, m
 		return InstallationInspection{}, fmt.Errorf("read migrations for inspection: %w", err)
 	}
 	var migrationRelation *string
-	if err := connection.QueryRow(ctx, "select to_regclass('drizzle.__drizzle_migrations')::text").Scan(&migrationRelation); err != nil {
+	if err := connection.QueryRow(ctx, "select to_regclass('public.schema_migrations')::text").Scan(&migrationRelation); err != nil {
 		return InstallationInspection{}, fmt.Errorf("inspect migration journal: %w", err)
 	}
 	appliedCount := 0
 	if migrationRelation != nil {
-		if err := connection.QueryRow(ctx, "select count(*)::int from drizzle.__drizzle_migrations").Scan(&appliedCount); err != nil {
+		if err := connection.QueryRow(ctx, "select count(*)::int from public.schema_migrations").Scan(&appliedCount); err != nil {
 			return InstallationInspection{}, fmt.Errorf("count applied migrations: %w", err)
 		}
 		inspection.State = DatabaseStatePartial

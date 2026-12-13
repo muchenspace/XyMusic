@@ -24,17 +24,16 @@ func TestLibrarySourcePathsResolveRelativeToExecutableRoot(t *testing.T) {
 	if mutation.Name != "Music" || mutation.Path != music || mutation.NormalizedPath != normalizeRootPath(music) {
 		t.Fatalf("validated mutation=%+v", mutation)
 	}
-	browse, err := browseDirectory(OSDirectoryBrowser{}, root, "music", 1, 100, 0)
+	resolved, directories, err := readBrowseDirectories(OSDirectoryBrowser{}, root, "music")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if browse.Path != music || len(browse.Directories) != 1 || browse.Directories[0].Path != child ||
-		browse.Page != 1 || browse.PageSize != 100 || browse.Total != 1 || browse.TotalPages != 1 {
-		t.Fatalf("browse=%+v", browse)
+	if resolved != music || len(directories) != 1 || directories[0].Path != child {
+		t.Fatalf("browse=%q %+v", resolved, directories)
 	}
 }
 
-func TestBrowseDirectorySortsAndPaginatesWithoutTruncation(t *testing.T) {
+func TestReadBrowseDirectoriesSortsWithoutTruncation(t *testing.T) {
 	root := t.TempDir()
 	for index := 0; index < 505; index++ {
 		name := fmt.Sprintf("dir-%03d", index)
@@ -42,13 +41,13 @@ func TestBrowseDirectorySortsAndPaginatesWithoutTruncation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	browse, err := browseDirectory(OSDirectoryBrowser{}, root, "", 6, 100, 500)
+	resolved, directories, err := readBrowseDirectories(OSDirectoryBrowser{}, root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if browse.Total != 505 || browse.TotalPages != 6 || len(browse.Directories) != 5 ||
-		browse.Directories[0].Name != "dir-500" || browse.Directories[4].Name != "dir-504" {
-		t.Fatalf("browse=%+v", browse)
+	if resolved != root || len(directories) != 505 ||
+		directories[0].Name != "dir-000" || directories[504].Name != "dir-504" {
+		t.Fatalf("browse=%q len=%d", resolved, len(directories))
 	}
 }
 

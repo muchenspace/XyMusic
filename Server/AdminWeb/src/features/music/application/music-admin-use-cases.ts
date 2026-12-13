@@ -84,7 +84,7 @@ export class MusicAdminUseCases {
     return this.gateway.listAlbums(query, signal);
   }
 
-  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor" | "cursorMode">, signal?: AbortSignal): Promise<AlbumDetail> {
+  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<AlbumDetail> {
     return this.gateway.getAlbum(albumId, query, signal);
   }
 
@@ -105,9 +105,7 @@ export class MusicAdminUseCases {
         albumId,
         albumPage,
         albumPageSize,
-        cursorMode: "cursor",
         albumCursor: albumCursor || undefined,
-        albumCursorMode: "cursor",
       }, signal);
       const group = result.groups[0];
       if (!group) {

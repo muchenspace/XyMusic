@@ -15,12 +15,12 @@ import (
 func TestBindListAcceptsDeepCursorPages(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	context, _ := gin.CreateTestContext(httptest.NewRecorder())
-	context.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/tracks?page=100001&pageSize=100&cursor=signed-cursor&cursorMode=cursor", nil)
+	context.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/tracks?page=100001&pageSize=100&cursor=signed-cursor", nil)
 	input, err := bindList(context, []string{"title", "createdAt", "updatedAt", "status"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if input.Page != 100001 || input.PageSize != 100 || input.Cursor != "signed-cursor" || !input.CursorMode {
+	if input.Page != 100001 || input.PageSize != 100 || input.Cursor != "signed-cursor" {
 		t.Fatalf("deep cursor input = %#v", input)
 	}
 }

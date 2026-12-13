@@ -1,5 +1,5 @@
 /**
- * Canonical cursor/offset pagination contracts shared by every feature.
+ * Canonical cursor pagination contracts shared by every feature.
  * Feature domains keep their existing names as aliases so current imports
  * continue to work without a repository-wide rename.
  */
@@ -19,5 +19,4 @@ export interface PageQuery {
   sort?: string;
   order?: "asc" | "desc";
   cursor?: string;
-  cursorMode?: "cursor" | "offset";
 }

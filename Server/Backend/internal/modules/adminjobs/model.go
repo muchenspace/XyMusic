@@ -44,28 +44,25 @@ const (
 )
 
 type ListInput struct {
-	Page       int
-	PageSize   int
-	Search     string
-	Status     JobStatus
-	Type       JobType
-	Sort       SortField
-	Order      SortOrder
-	Cursor     string
-	CursorMode bool
+	Page     int
+	PageSize int
+	Search   string
+	Status   JobStatus
+	Type     JobType
+	Sort     SortField
+	Order    SortOrder
+	Cursor   string
 }
 
 type ListQuery struct {
-	Search     string
-	Status     JobStatus
-	Type       JobType
-	Sort       SortField
-	Order      SortOrder
-	Limit      int
-	Offset     int
-	After      *JobCursor
-	CursorMode bool
-	TotalHint  *int
+	Search    string
+	Status    JobStatus
+	Type      JobType
+	Sort      SortField
+	Order     SortOrder
+	Limit     int
+	After     *JobCursor
+	TotalHint *int
 }
 
 type JobCursor struct {

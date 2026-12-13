@@ -29,16 +29,10 @@ const (
 
 type BatchProcessor interface {
 	TrackMetadata(context.Context, string) (TrackMetadata, error)
+	TrackMetadataBatch(context.Context, []string) (map[string]TrackMetadata, error)
 	Search(context.Context, SearchInput) ([]Candidate, error)
 	Apply(context.Context, string, string, ApplyInput) (ApplyResult, error)
-}
-
-type BatchMetadataProcessor interface {
-	TrackMetadataBatch(context.Context, []string) (map[string]TrackMetadata, error)
-}
-
-type batchMetadataApplyProcessor interface {
-	applyWithMetadata(context.Context, string, string, ApplyInput, TrackMetadata) (ApplyResult, error)
+	ApplyWithMetadata(context.Context, string, string, ApplyInput, TrackMetadata) (ApplyResult, error)
 }
 
 type BatchServiceDependencies struct {
@@ -257,17 +251,13 @@ func (service *BatchService) Create(ctx context.Context, actorID string, input C
 	}
 	filterMissingFields := len(input.Options.MissingFields) > 0
 	eligible := make([]BatchItemInput, 0, len(input.Items))
-	metadataByTrack := make(map[string]TrackMetadata, len(input.Items))
-	if batchProcessor, ok := service.processor.(BatchMetadataProcessor); ok {
-		trackIDs := make([]string, 0, len(input.Items))
-		for _, item := range input.Items {
-			trackIDs = append(trackIDs, item.TrackID)
-		}
-		var err error
-		metadataByTrack, err = batchProcessor.TrackMetadataBatch(ctx, trackIDs)
-		if err != nil {
-			return BatchJobDTO{}, err
-		}
+	trackIDs := make([]string, 0, len(input.Items))
+	for _, item := range input.Items {
+		trackIDs = append(trackIDs, item.TrackID)
+	}
+	metadataByTrack, err := service.processor.TrackMetadataBatch(ctx, trackIDs)
+	if err != nil {
+		return BatchJobDTO{}, err
 	}
 	for _, item := range input.Items {
 		metadata, exists := metadataByTrack[item.TrackID]
@@ -340,64 +330,7 @@ func (service *BatchService) Retry(ctx context.Context, jobID string) (BatchJobD
 }
 
 func (service *BatchService) runWorkers(ctx context.Context, done chan struct{}) {
-	if batchStore, ok := service.store.(BatchClaimStore); ok {
-		service.runBatchWorkers(ctx, batchStore)
-		close(done)
-		return
-	}
-	var group sync.WaitGroup
-	for index := 0; index < service.workers; index++ {
-		group.Add(1)
-		go func() {
-			defer group.Done()
-			service.run(ctx)
-		}()
-	}
-	group.Wait()
-	close(done)
-}
-
-func (service *BatchService) runBatchWorkers(ctx context.Context, store BatchClaimStore) {
-	delay := time.Duration(0)
-	for {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-service.wake:
-				timer.Stop()
-			case <-timer.C:
-			}
-		} else {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-		}
-		worked, err := service.processBatchNext(ctx, store)
-		if err != nil {
-			service.logger.Error("tag_scraping.batch.poll_failed", map[string]any{
-				"workerId": service.workerID,
-				"message":  messageOf(err),
-			})
-			delay = service.idlePoll
-			continue
-		}
-		if worked {
-			delay = service.workingPoll
-		} else {
-			delay = service.idlePoll
-		}
-	}
-}
-
-func (service *BatchService) run(ctx context.Context, done ...chan struct{}) {
-	if len(done) > 0 && done[0] != nil {
-		defer close(done[0])
-	}
+	defer close(done)
 	delay := time.Duration(0)
 	for {
 		if delay > 0 {
@@ -436,24 +369,7 @@ func (service *BatchService) run(ctx context.Context, done ...chan struct{}) {
 
 func (service *BatchService) processNext(ctx context.Context) (bool, error) {
 	now := service.now().UTC()
-	claim, err := service.store.ClaimBatchItem(ctx, service.workerID, now, service.lease)
-	if err != nil {
-		return false, err
-	}
-	if claim.FinishJobID != "" {
-		finished, err := service.store.FinishBatch(ctx, claim.FinishJobID, service.now().UTC())
-		return finished, err
-	}
-	if claim.Item == nil {
-		return false, nil
-	}
-	service.processItem(ctx, *claim.Item)
-	return true, nil
-}
-
-func (service *BatchService) processBatchNext(ctx context.Context, store BatchClaimStore) (bool, error) {
-	now := service.now().UTC()
-	result, err := store.ClaimBatchItems(ctx, service.workerID, now, service.lease, service.claimWindow)
+	result, err := service.store.ClaimBatchItems(ctx, service.workerID, now, service.lease, service.claimWindow)
 	if err != nil {
 		return false, err
 	}
@@ -504,59 +420,40 @@ func (service *BatchService) processBatchNext(ctx context.Context, store BatchCl
 		jobID := execution.claim.Job.ID
 		completionsByJob[jobID] = append(completionsByJob[jobID], execution.completion)
 	}
-	if batchStore, ok := service.store.(BatchCompleteStore); ok {
-		for jobID, completions := range completionsByJob {
-			completedIDs, completeErr := batchStore.CompleteBatchItems(
-				context.WithoutCancel(ctx), jobID, service.workerID, completions, service.now().UTC(),
-			)
-			if completeErr != nil {
-				for _, completion := range completions {
-					execution := findBatchExecution(ready, jobID, completion.ItemID)
-					service.logBatchCompletionFailure(jobID, completion, completeErr)
-					service.completeItem(context.WithoutCancel(ctx), execution)
+	for jobID, completions := range completionsByJob {
+		completedIDs, completeErr := service.store.CompleteBatchItems(
+			context.WithoutCancel(ctx), jobID, service.workerID, completions, service.now().UTC(),
+		)
+		if completeErr != nil {
+			for _, completion := range completions {
+				execution := findBatchExecution(ready, jobID, completion.ItemID)
+				service.logBatchCompletionFailure(jobID, completion, completeErr)
+				if len(completions) > 1 {
+					service.completeSingleItem(context.WithoutCancel(ctx), execution)
 				}
+			}
+			continue
+		}
+		completed := make(map[string]struct{}, len(completedIDs))
+		for _, itemID := range completedIDs {
+			completed[itemID] = struct{}{}
+		}
+		if len(completed) < len(completions) {
+			service.logger.Warn("tag_scraping.batch.complete_partial", map[string]any{
+				"jobId": jobID, "workerId": service.workerID,
+				"expected": len(completions), "completed": len(completed),
+			})
+		}
+		for _, completion := range completions {
+			execution := executionsByKey[batchExecutionKey(jobID, completion.ItemID)]
+			if _, accepted := completed[completion.ItemID]; !accepted {
+				service.logBatchCompletionRejected(execution.claim)
 				continue
 			}
-			completed := make(map[string]struct{}, len(completedIDs))
-			for _, itemID := range completedIDs {
-				completed[itemID] = struct{}{}
-			}
-			if len(completed) < len(completions) {
-				service.logger.Warn("tag_scraping.batch.complete_partial", map[string]any{
-					"jobId": jobID, "workerId": service.workerID,
-					"expected": len(completions), "completed": len(completed),
-				})
-			}
-			for _, completion := range completions {
-				execution := executionsByKey[batchExecutionKey(jobID, completion.ItemID)]
-				if _, accepted := completed[completion.ItemID]; !accepted {
-					service.logBatchCompletionRejected(execution.claim)
-					service.completeItem(context.WithoutCancel(ctx), execution)
-					continue
-				}
-				service.logBatchCompletion(execution.claim, completion.Status)
-			}
+			service.logBatchCompletion(execution.claim, completion.Status)
 		}
-		return true, nil
-	}
-	for _, execution := range ready {
-		service.completeItem(ctx, execution)
 	}
 	return true, nil
-}
-
-func (service *BatchService) processItem(workerContext context.Context, claim ClaimedBatchItem) {
-	execution := service.executeClaim(workerContext, claim)
-	if execution.shouldRelease {
-		service.releaseItem(workerContext, claim)
-		return
-	}
-	if execution.shouldRetry && service.retryItem(workerContext, &execution) {
-		return
-	}
-	if execution.shouldComplete {
-		service.completeItem(workerContext, execution)
-	}
 }
 
 type batchItemExecution struct {
@@ -739,18 +636,18 @@ func (service *BatchService) releaseItem(workerContext context.Context, claim Cl
 	}
 }
 
-func (service *BatchService) completeItem(workerContext context.Context, execution batchItemExecution) {
+func (service *BatchService) completeSingleItem(workerContext context.Context, execution batchItemExecution) {
 	claim := execution.claim
 	completion := execution.completion
-	completed, err := service.store.CompleteBatchItem(
-		context.WithoutCancel(workerContext), claim.Job.ID, completion.ItemID, completion.AttemptID,
-		service.workerID, completion.Status, completion.Candidate, completion.Message, service.now().UTC(),
+	completedIDs, err := service.store.CompleteBatchItems(
+		context.WithoutCancel(workerContext), claim.Job.ID, service.workerID,
+		[]BatchItemCompletion{completion}, service.now().UTC(),
 	)
 	if err != nil {
 		service.logBatchCompletionFailure(claim.Job.ID, completion, err)
 		return
 	}
-	if !completed {
+	if len(completedIDs) == 0 {
 		service.logBatchCompletionRejected(claim)
 		return
 	}
@@ -1008,8 +905,8 @@ func (service *BatchService) executeItem(
 		},
 	}
 	var result ApplyResult
-	if batchProcessor, ok := service.processor.(batchMetadataApplyProcessor); ok && claim.Metadata != nil {
-		result, err = batchProcessor.applyWithMetadata(
+	if claim.Metadata != nil {
+		result, err = service.processor.ApplyWithMetadata(
 			ctx, *claim.Job.RequestedBy, claim.Item.TrackID, applyInput, *claim.Metadata,
 		)
 	} else {

@@ -31,7 +31,7 @@ func (repository *Repository) ClaimWriteback(
 		update metadata_writeback_jobs set
 			status = 'CANCELLED', locked_by = null, locked_until = null,
 			completed_at = now(), last_error_code = null, last_error = null,
-			stage = 'QUEUED', backup_path = null, backup_expires_at = null,
+			stage = 'QUEUED',
 			output_checksum_sha256 = null,
 			version = version + 1, updated_at = now()
 		where cancel_requested = true and (
@@ -51,7 +51,7 @@ func (repository *Repository) ClaimWriteback(
 			status = 'FAILED', locked_by = null, locked_until = null,
 			completed_at = now(), last_error_code = 'WORKER_LEASE_EXPIRED',
 			last_error = 'The final worker lease expired before completion',
-			stage = 'QUEUED', backup_path = null, backup_expires_at = null,
+			stage = 'QUEUED',
 			output_checksum_sha256 = null,
 			version = version + 1, updated_at = now()
 		where cancel_requested = false and attempts >= max_attempts and (
@@ -97,8 +97,8 @@ func (repository *Repository) ClaimWriteback(
 		job, err := scanWriteback(tx.QueryRow(ctx, `
 			update metadata_writeback_jobs set
 				status = 'CANCELLED', completed_at = now(), locked_by = null,
-				locked_until = null, stage = 'QUEUED', backup_path = null,
-				backup_expires_at = null, output_checksum_sha256 = null,
+				locked_until = null, stage = 'QUEUED',
+				output_checksum_sha256 = null,
 				version = version + 1, updated_at = now()
 			where id = $1 returning `+writebackColumns, candidate.ID))
 		if err != nil {
@@ -113,7 +113,6 @@ func (repository *Repository) ClaimWriteback(
 		job, err := scanWriteback(tx.QueryRow(ctx, `
 			update metadata_writeback_jobs set locked_by = $2,
 				locked_until = now() + ($3::double precision * interval '1 microsecond'),
-				backup_path = null, backup_expires_at = null,
 				version = version + 1, updated_at = now()
 			where id = $1 and version = $4 returning `+writebackColumns,
 			candidate.ID, workerID, leaseMicroseconds, candidate.Version))
@@ -131,7 +130,7 @@ func (repository *Repository) ClaimWriteback(
 			status = 'PROCESSING',
 			attempts = attempts + 1,
 			attempt_id = $2,
-			stage = 'PREPARING', backup_path = null, backup_expires_at = null,
+			stage = 'PREPARING',
 			output_checksum_sha256 = null,
 			locked_by = $3,
 			locked_until = now() + ($4::double precision * interval '1 microsecond'),
@@ -204,7 +203,6 @@ func (repository *Repository) MarkWritebackPrepared(
 ) error {
 	command, err := repository.pool.Exec(ctx, `
 		update metadata_writeback_jobs set stage = 'PREPARED',
-			backup_path = null, backup_expires_at = null,
 			output_checksum_sha256 = $4, updated_at = now()
 		where id = $1 and status = 'PROCESSING' and locked_by = $2
 		  and attempt_id = $3`,
@@ -266,7 +264,7 @@ func (repository *Repository) CompleteTransientRollback(
 		update metadata_writeback_jobs set status = $4::metadata_writeback_status,
 			attempt_id = null, stage = 'QUEUED', locked_by = null, locked_until = null,
 			next_attempt_at = now(), completed_at = case when $4 = 'PENDING' then null else now() end,
-			backup_path = null, backup_expires_at = null, output_checksum_sha256 = null,
+			output_checksum_sha256 = null,
 			last_error_code = $5, last_error = $6,
 			version = version + 1, updated_at = now()
 		where id = $1 and version = $2 and attempt_id = $3`,
@@ -302,7 +300,6 @@ func (repository *Repository) ReleaseTransientRollback(
 	command, err := repository.pool.Exec(ctx, `
 		update metadata_writeback_jobs set locked_by = null, locked_until = null,
 			next_attempt_at = now() + ($4::double precision * interval '1 microsecond'),
-			backup_path = null, backup_expires_at = null,
 			last_error_code = $5, last_error = $6,
 			version = version + 1, updated_at = now()
 		where id = $1 and status = 'PROCESSING' and locked_by = $2 and attempt_id = $3
@@ -390,7 +387,6 @@ func (repository *Repository) CommitWriteback(ctx context.Context, input Writeba
 		update metadata_writeback_jobs set stage = 'COMMITTED',
 			locked_until = greatest(coalesce(locked_until, now()), now() + interval '2 minutes'),
 			next_attempt_at = now(), completed_at = null,
-			backup_path = null, backup_expires_at = null,
 			output_checksum_sha256 = $4, last_error_code = null, last_error = null,
 			version = version + 1, updated_at = now()
 		where id = $1 and version = $2 and attempt_id = $3`, contextRecord.Job.ID,
@@ -429,7 +425,6 @@ func (repository *Repository) CompleteCommittedRollback(
 		update metadata_writeback_jobs set status = 'READY', attempt_id = null,
 			locked_by = null, locked_until = null,
 			cancel_requested = false, completed_at = now(),
-			backup_path = null, backup_expires_at = null,
 			last_error_code = null, last_error = null,
 			version = version + 1, updated_at = now()
 		where id = $1 and version = $2 and attempt_id = $3`, job.ID, job.Version, attemptID)
@@ -464,7 +459,6 @@ func (repository *Repository) ReleaseCommittedRollback(
 	command, err := repository.pool.Exec(ctx, `
 		update metadata_writeback_jobs set locked_by = null, locked_until = null,
 			next_attempt_at = now() + ($4::double precision * interval '1 microsecond'),
-			backup_path = null, backup_expires_at = null,
 			last_error_code = $5, last_error = $6,
 			version = version + 1, updated_at = now()
 		where id = $1 and status = 'PROCESSING' and stage = 'COMMITTED'
@@ -537,7 +531,6 @@ func (repository *Repository) FailWriteback(
 		command, err := tx.Exec(ctx, `
 			update metadata_writeback_jobs set locked_by = null, locked_until = null,
 				next_attempt_at = now() + ($4::double precision * interval '1 microsecond'),
-				backup_path = null, backup_expires_at = null,
 				last_error_code = $5, last_error = $6,
 				version = version + 1, updated_at = now()
 			where id = $1 and version = $2 and attempt_id = $3`,
@@ -572,7 +565,6 @@ func (repository *Repository) FailWriteback(
 			next_attempt_at = case when $4 = 'PENDING'
 				then now() + ($5::double precision * interval '1 microsecond') else now() end,
 			completed_at = case when $4 = 'PENDING' then null else now() end,
-			backup_path = null, backup_expires_at = null,
 			output_checksum_sha256 = null,
 			last_error_code = $6, last_error = $7,
 			version = version + 1, updated_at = now()
@@ -644,8 +636,8 @@ func scanWritebackContext(row scanRow) (WritebackContext, error) {
 		&result.Job.Attempts, &result.Job.MaxAttempts, &result.Job.Version,
 		&result.Job.CancelRequested, &result.Job.AttemptID, &result.Job.Stage,
 		&result.Job.LockedBy, &result.Job.LockedUntil, &result.Job.NextAttemptAt,
-		&result.Job.StartedAt, &result.Job.CompletedAt, &result.Job.BackupPath,
-		&result.Job.BackupExpiresAt, &result.Job.OutputChecksumSHA256,
+		&result.Job.StartedAt, &result.Job.CompletedAt,
+		&result.Job.OutputChecksumSHA256,
 		&result.Job.LastErrorCode, &result.Job.LastError,
 		&result.Job.CreatedAt, &result.Job.UpdatedAt,
 		&result.Metadata.TrackID, &result.Metadata.SourceID, &result.Metadata.Raw,
@@ -729,5 +721,5 @@ const qualifiedWritebackColumns = `
 	job.status::text, job.attempts, job.max_attempts,
 	job.version, job.cancel_requested, job.attempt_id::text, job.stage, job.locked_by,
 	job.locked_until, job.next_attempt_at, job.started_at, job.completed_at,
-	job.backup_path, job.backup_expires_at, job.output_checksum_sha256,
+	job.output_checksum_sha256,
 	job.last_error_code, job.last_error, job.created_at, job.updated_at`

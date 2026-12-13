@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "@/app/query-client";
-import { resetApiClientAuthState } from "@/api/client";
+import { resetApiClientAuthState } from "@/api/auth-session";
 import { useAuthStore } from "@/stores/auth";
 
 describe("administrator auth store", () => {

@@ -144,73 +144,48 @@ func (service *Service) ListWritebacks(
 	if !validWritebackStatus(input.Status, true) {
 		return WritebackJobPageDTO{}, apperror.Validation("Metadata writeback filters are invalid")
 	}
-	if input.CursorMode {
-		page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
-		if err != nil {
-			return WritebackJobPageDTO{}, err
-		}
-		if service.cursors == nil {
-			return WritebackJobPageDTO{}, errors.New("admin metadata cursor codec is required")
-		}
-		if page.Page > 1 && input.Cursor == "" {
-			return WritebackJobPageDTO{}, apperror.Validation("cursor is required for deep writeback pages")
-		}
-		scope := writebackCursorScope(input)
-		after, err := decodeWritebackCursor(service.cursors, scope, input.Cursor)
-		if err != nil {
-			return WritebackJobPageDTO{}, err
-		}
-		records, total, err := service.store.ListWritebacks(ctx, WritebackListQuery{
-			Limit: pagination.CursorLimit(page.Page, page.PageSize), Status: input.Status, TrackID: input.TrackID,
-			After: after, CursorMode: true, TotalHint: writebackCursorTotalHint(after),
-		})
-		if err != nil {
-			return WritebackJobPageDTO{}, err
-		}
-		hasNext := len(records) > page.PageSize
-		if len(records) > page.PageSize {
-			records = records[:page.PageSize]
-		}
-		items := make([]WritebackJobDTO, 0, len(records))
-		for _, record := range records {
-			items = append(items, presentWriteback(record))
-		}
-		result := WritebackJobPageDTO{
-			Items: items, Page: page.Page, PageSize: page.PageSize, Total: total,
-			TotalPages: exactWritebackTotalPages(total, page.PageSize),
-		}
-		if hasNext && len(records) > 0 {
-			encoded, err := encodeWritebackCursor(service.cursors, scope, records[len(records)-1], total)
-			if err != nil {
-				return WritebackJobPageDTO{}, err
-			}
-			result.NextCursor = &encoded
-		}
-		return result, nil
+	page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
+	if err != nil {
+		return WritebackJobPageDTO{}, err
 	}
-
-	page, err := pagination.ParseOffset(input.Page, input.PageSize, 25)
+	if service.cursors == nil {
+		return WritebackJobPageDTO{}, errors.New("admin metadata cursor codec is required")
+	}
+	if page.Page > 1 && input.Cursor == "" {
+		return WritebackJobPageDTO{}, apperror.Validation("cursor is required for deep writeback pages")
+	}
+	scope := writebackCursorScope(input)
+	after, err := decodeWritebackCursor(service.cursors, scope, input.Cursor)
 	if err != nil {
 		return WritebackJobPageDTO{}, err
 	}
 	records, total, err := service.store.ListWritebacks(ctx, WritebackListQuery{
-		Limit: page.PageSize, Offset: page.Offset, Status: input.Status, TrackID: input.TrackID,
+		Limit: pagination.CursorLimit(page.Page, page.PageSize), Status: input.Status, TrackID: input.TrackID,
+		After: after, TotalHint: writebackCursorTotalHint(after),
 	})
 	if err != nil {
 		return WritebackJobPageDTO{}, err
+	}
+	hasNext := len(records) > page.PageSize
+	if len(records) > page.PageSize {
+		records = records[:page.PageSize]
 	}
 	items := make([]WritebackJobDTO, 0, len(records))
 	for _, record := range records {
 		items = append(items, presentWriteback(record))
 	}
-	return WritebackJobPageDTO{
+	result := WritebackJobPageDTO{
 		Items: items, Page: page.Page, PageSize: page.PageSize, Total: total,
-		TotalPages: pagination.BoundedTotalPages(total, page.PageSize),
-	}, nil
-}
-
-func exactWritebackTotalPages(total, pageSize int) int {
-	return pagination.BoundedTotalPages(total, pageSize)
+		TotalPages: pagination.TotalPages(total, page.PageSize),
+	}
+	if hasNext && len(records) > 0 {
+		encoded, err := encodeWritebackCursor(service.cursors, scope, records[len(records)-1], total)
+		if err != nil {
+			return WritebackJobPageDTO{}, err
+		}
+		result.NextCursor = &encoded
+	}
+	return result, nil
 }
 
 func (service *Service) WritebackJob(ctx context.Context, jobID string) (WritebackJobDTO, error) {

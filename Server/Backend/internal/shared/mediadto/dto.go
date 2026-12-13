@@ -8,10 +8,8 @@ type ArtworkDTO struct {
 	URL      string `json:"url"`
 	CacheKey string `json:"cacheKey"`
 	MimeType string `json:"mimeType"`
-	// ExpiresAt remains in API v1 for client compatibility. Stable artwork resources set it to null.
-	ExpiresAt *string `json:"expiresAt"`
-	Width     *int    `json:"width,omitempty"`
-	Height    *int    `json:"height,omitempty"`
+	Width    *int   `json:"width,omitempty"`
+	Height   *int   `json:"height,omitempty"`
 }
 
 type AlbumReferenceDTO struct {

@@ -379,12 +379,14 @@ func TestProductionBatchRetryItemFencingBackoffAndCancellation(t *testing.T) {
 	if err != nil || !control.Owned || !control.CancelRequested {
 		t.Fatalf("cancelled retry control=%+v error=%v", control, err)
 	}
-	completed, err := repository.CompleteBatchItem(
-		ctx, jobID, secondClaim.Item.ID, secondClaim.AttemptID, "retry-worker-b",
-		ItemSkipped, nil, "The batch was cancelled", nextAttemptAt.Add(2*time.Second),
+	completedIDs, err := repository.CompleteBatchItems(
+		ctx, jobID, "retry-worker-b", []BatchItemCompletion{{
+			ItemID: secondClaim.Item.ID, AttemptID: secondClaim.AttemptID,
+			Status: ItemSkipped, Message: "The batch was cancelled",
+		}}, nextAttemptAt.Add(2*time.Second),
 	)
-	if err != nil || !completed {
-		t.Fatalf("cancelled completion=%v error=%v", completed, err)
+	if err != nil || len(completedIDs) != 1 || completedIDs[0] != secondClaim.Item.ID {
+		t.Fatalf("cancelled completion=%v error=%v", completedIDs, err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT status::text,attempts,candidate
 		FROM tag_scraping_job_items WHERE id = $1`, secondClaim.Item.ID).Scan(
@@ -623,13 +625,14 @@ func TestProductionBatchCancellationAcrossServiceInstances(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	claim, err := repository.ClaimBatchItem(ctx, workerID, now, 2*time.Minute)
-	if err != nil || claim.Item == nil || claim.Item.Job.ID != jobID {
-		t.Fatalf("claim=%+v error=%v", claim, err)
+	claimResult, err := repository.ClaimBatchItems(ctx, workerID, now, 2*time.Minute, 1)
+	if err != nil || len(claimResult.Items) != 1 || claimResult.Items[0].Job.ID != jobID {
+		t.Fatalf("claim=%+v error=%v", claimResult, err)
 	}
+	claimed := claimResult.Items[0]
 	processed := make(chan struct{})
 	go func() {
-		worker.processItem(context.Background(), *claim.Item)
+		runSingleBatchClaim(context.Background(), worker, claimed)
 		close(processed)
 	}()
 	waitForSignal(t, processor.started, "production batch search did not start")
@@ -638,8 +641,8 @@ func TestProductionBatchCancellationAcrossServiceInstances(t *testing.T) {
 	}
 	fencedContext := withBatchMutationFence(ctx, &BatchMutationFence{
 		JobID:     jobID,
-		ItemID:    claim.Item.Item.ID,
-		AttemptID: claim.Item.AttemptID,
+		ItemID:    claimed.Item.ID,
+		AttemptID: claimed.AttemptID,
 		WorkerID:  workerID,
 	})
 	if _, err := repository.UpdateMetadata(
@@ -654,7 +657,7 @@ func TestProductionBatchCancellationAcrossServiceInstances(t *testing.T) {
 		t.Fatalf("cancelled writeback enqueue error = %v", err)
 	}
 	control, err := repository.RenewBatchItemLease(
-		ctx, jobID, claim.Item.Item.ID, claim.Item.AttemptID, workerID, now.Add(2*time.Minute),
+		ctx, jobID, claimed.Item.ID, claimed.AttemptID, workerID, now.Add(2*time.Minute),
 	)
 	if err != nil || !control.Owned || !control.CancelRequested {
 		t.Fatalf("lease control=%+v error=%v", control, err)
@@ -772,16 +775,18 @@ func TestProductionBatchAttemptFenceAndCancelledCompletion(t *testing.T) {
 
 	jobID := createBatch(1)
 	now := time.Now().UTC()
-	claimA, err := repository.ClaimBatchItem(ctx, "attempt-worker-a", now, time.Minute)
-	if err != nil || claimA.Item == nil || claimA.Item.Job.ID != jobID {
-		t.Fatalf("claim A=%+v error=%v", claimA, err)
+	claimAResult, err := repository.ClaimBatchItems(ctx, "attempt-worker-a", now, time.Minute, 1)
+	if err != nil || len(claimAResult.Items) != 1 || claimAResult.Items[0].Job.ID != jobID {
+		t.Fatalf("claim A=%+v error=%v", claimAResult, err)
 	}
-	claimB, err := repository.ClaimBatchItem(ctx, "attempt-worker-b", now.Add(2*time.Minute), time.Minute)
-	if err != nil || claimB.Item == nil || claimB.Item.Job.ID != jobID || claimB.Item.AttemptID == claimA.Item.AttemptID {
-		t.Fatalf("claim B=%+v error=%v", claimB, err)
+	claimA := claimAResult.Items[0]
+	claimBResult, err := repository.ClaimBatchItems(ctx, "attempt-worker-b", now.Add(2*time.Minute), time.Minute, 1)
+	if err != nil || len(claimBResult.Items) != 1 || claimBResult.Items[0].Job.ID != jobID || claimBResult.Items[0].AttemptID == claimA.AttemptID {
+		t.Fatalf("claim B=%+v error=%v", claimBResult, err)
 	}
+	claimB := claimBResult.Items[0]
 	fenceAContext := withBatchMutationFence(ctx, &BatchMutationFence{
-		JobID: jobID, ItemID: claimA.Item.Item.ID, AttemptID: claimA.Item.AttemptID, WorkerID: "attempt-worker-a",
+		JobID: jobID, ItemID: claimA.Item.ID, AttemptID: claimA.AttemptID, WorkerID: "attempt-worker-a",
 	})
 	if _, err := repository.Metadata(fenceAContext, trackID); !errors.Is(err, ErrBatchLeaseLost) {
 		t.Fatalf("stale Metadata error = %v", err)
@@ -792,12 +797,14 @@ func TestProductionBatchAttemptFenceAndCancelledCompletion(t *testing.T) {
 	); !errors.Is(err, ErrBatchLeaseLost) {
 		t.Fatalf("stale UpdateMetadata error = %v", err)
 	}
-	completed, err := repository.CompleteBatchItem(
-		ctx, jobID, claimA.Item.Item.ID, claimA.Item.AttemptID, "attempt-worker-a",
-		ItemSucceeded, nil, "stale completion", now.Add(2*time.Minute),
+	staleCompletedIDs, err := repository.CompleteBatchItems(
+		ctx, jobID, "attempt-worker-a", []BatchItemCompletion{{
+			ItemID: claimA.Item.ID, AttemptID: claimA.AttemptID,
+			Status: ItemSucceeded, Message: "stale completion",
+		}}, now.Add(2*time.Minute),
 	)
-	if completed || !errors.Is(err, ErrBatchLeaseLost) {
-		t.Fatalf("stale CompleteBatchItem=%v error=%v", completed, err)
+	if err != nil || len(staleCompletedIDs) != 0 {
+		t.Fatalf("stale CompleteBatchItems=%v error=%v", staleCompletedIDs, err)
 	}
 	var metadataRows int
 	if err := pool.QueryRow(ctx, "SELECT count(*)::int FROM track_metadata WHERE track_id = $1", trackID).Scan(&metadataRows); err != nil {
@@ -805,12 +812,12 @@ func TestProductionBatchAttemptFenceAndCancelledCompletion(t *testing.T) {
 	}
 	job, items, err := repository.Batch(ctx, jobID, nil)
 	if err != nil || metadataRows != 0 || job.Processed != 0 || job.Succeeded != 0 || job.Failed != 0 ||
-		len(items) != 1 || items[0].Status != ItemRunning || items[0].AttemptID == nil || *items[0].AttemptID != claimB.Item.AttemptID {
+		len(items) != 1 || items[0].Status != ItemRunning || items[0].AttemptID == nil || *items[0].AttemptID != claimB.AttemptID {
 		t.Fatalf("state after stale attempt: metadata=%d job=%+v items=%+v error=%v", metadataRows, job, items, err)
 	}
 
 	fenceBContext := withBatchMutationFence(ctx, &BatchMutationFence{
-		JobID: jobID, ItemID: claimB.Item.Item.ID, AttemptID: claimB.Item.AttemptID, WorkerID: "attempt-worker-b",
+		JobID: jobID, ItemID: claimB.Item.ID, AttemptID: claimB.AttemptID, WorkerID: "attempt-worker-b",
 	})
 	baseline, err := repository.Metadata(fenceBContext, trackID)
 	if err != nil || baseline.Version != 1 {
@@ -825,10 +832,10 @@ func TestProductionBatchAttemptFenceAndCancelledCompletion(t *testing.T) {
 		t.Fatalf("current attempt update=%+v error=%v", updated, err)
 	}
 	acceptedIDs, err := repository.CompleteBatchItems(ctx, jobID, "attempt-worker-b", []BatchItemCompletion{{
-		ItemID: claimB.Item.Item.ID, AttemptID: claimB.Item.AttemptID,
+		ItemID: claimB.Item.ID, AttemptID: claimB.AttemptID,
 		Status: ItemSucceeded, Message: "completed by current attempt",
 	}}, now.Add(2*time.Minute))
-	if err != nil || len(acceptedIDs) != 1 || acceptedIDs[0] != claimB.Item.Item.ID {
+	if err != nil || len(acceptedIDs) != 1 || acceptedIDs[0] != claimB.Item.ID {
 		t.Fatalf("current CompleteBatchItems=%v error=%v", acceptedIDs, err)
 	}
 	if finished, err := repository.FinishBatch(ctx, jobID, now.Add(2*time.Minute)); err != nil || !finished {
@@ -841,19 +848,20 @@ func TestProductionBatchAttemptFenceAndCancelledCompletion(t *testing.T) {
 	}
 
 	cancelledJobID := createBatch(updated.Version)
-	cancelledClaim, err := repository.ClaimBatchItem(ctx, "cancelled-completion-worker", now.Add(3*time.Minute), time.Minute)
-	if err != nil || cancelledClaim.Item == nil || cancelledClaim.Item.Job.ID != cancelledJobID {
-		t.Fatalf("cancelled completion claim=%+v error=%v", cancelledClaim, err)
+	cancelledClaimResult, err := repository.ClaimBatchItems(ctx, "cancelled-completion-worker", now.Add(3*time.Minute), time.Minute, 1)
+	if err != nil || len(cancelledClaimResult.Items) != 1 || cancelledClaimResult.Items[0].Job.ID != cancelledJobID {
+		t.Fatalf("cancelled completion claim=%+v error=%v", cancelledClaimResult, err)
 	}
+	cancelledClaim := cancelledClaimResult.Items[0]
 	if err := repository.RequestBatchCancel(ctx, cancelledJobID); err != nil {
 		t.Fatal(err)
 	}
 	candidate := &Candidate{ID: "must-be-discarded", Name: "Must Be Discarded", Source: SourceQMusic}
 	acceptedIDs, err = repository.CompleteBatchItems(ctx, cancelledJobID, "cancelled-completion-worker", []BatchItemCompletion{{
-		ItemID: cancelledClaim.Item.Item.ID, AttemptID: cancelledClaim.Item.AttemptID,
+		ItemID: cancelledClaim.Item.ID, AttemptID: cancelledClaim.AttemptID,
 		Status: ItemSucceeded, Candidate: candidate, Message: "must be replaced",
 	}}, now.Add(3*time.Minute))
-	if err != nil || len(acceptedIDs) != 1 || acceptedIDs[0] != cancelledClaim.Item.Item.ID {
+	if err != nil || len(acceptedIDs) != 1 || acceptedIDs[0] != cancelledClaim.Item.ID {
 		t.Fatalf("cancelled CompleteBatchItems=%v error=%v", acceptedIDs, err)
 	}
 	cancelledJob, cancelledItems, err := repository.Batch(ctx, cancelledJobID, nil)
@@ -957,11 +965,12 @@ func TestProductionStaleBatchAttemptCannotCommitMutations(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update tag_scraping_jobs set created_at = '1999-01-01' where id = $1`, jobID); err != nil {
 		t.Fatal(err)
 	}
-	attemptA, err := repository.ClaimBatchItem(ctx, "worker-a", time.Now().UTC(), time.Minute)
-	if err != nil || attemptA.Item == nil || attemptA.Item.Job.ID != jobID ||
-		attemptA.Item.Item.LockedUntil == nil {
-		t.Fatalf("attempt A claim = %+v error=%v", attemptA, err)
+	attemptAResult, err := repository.ClaimBatchItems(ctx, "worker-a", time.Now().UTC(), time.Minute, 1)
+	if err != nil || len(attemptAResult.Items) != 1 || attemptAResult.Items[0].Job.ID != jobID ||
+		attemptAResult.Items[0].Item.LockedUntil == nil {
+		t.Fatalf("attempt A claim = %+v error=%v", attemptAResult, err)
 	}
+	attemptA := attemptAResult.Items[0]
 	laterJobID, err = repository.CreateBatch(ctx, actorID, batchInput)
 	if err != nil {
 		t.Fatal(err)
@@ -969,28 +978,29 @@ func TestProductionStaleBatchAttemptCannotCommitMutations(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update tag_scraping_jobs set created_at = '2000-01-01' where id = $1`, laterJobID); err != nil {
 		t.Fatal(err)
 	}
-	leaseStillActiveNow := attemptA.Item.Item.LockedUntil.Add(-time.Second)
-	laterClaim, err := repository.ClaimBatchItem(ctx, "later-worker", leaseStillActiveNow, time.Minute)
-	if err != nil || laterClaim.Item == nil || laterClaim.Item.Job.ID != laterJobID {
-		t.Fatalf("claim behind active lease = %+v error=%v", laterClaim, err)
+	leaseStillActiveNow := attemptA.Item.LockedUntil.Add(-time.Second)
+	laterClaimResult, err := repository.ClaimBatchItems(ctx, "later-worker", leaseStillActiveNow, time.Minute, 1)
+	if err != nil || len(laterClaimResult.Items) != 1 || laterClaimResult.Items[0].Job.ID != laterJobID {
+		t.Fatalf("claim behind active lease = %+v error=%v", laterClaimResult, err)
 	}
 	if finished, err := repository.FinishBatch(ctx, jobID, leaseStillActiveNow); err != nil || finished {
 		t.Fatalf("active leased batch finished=%v error=%v", finished, err)
 	}
 	leasedJob, leasedItems, err := repository.Batch(ctx, jobID, nil)
 	if err != nil || leasedJob.Status != JobRunning || len(leasedItems) != 1 ||
-		leasedItems[0].AttemptID == nil || *leasedItems[0].AttemptID != attemptA.Item.AttemptID {
+		leasedItems[0].AttemptID == nil || *leasedItems[0].AttemptID != attemptA.AttemptID {
 		t.Fatalf("active leased batch changed job=%+v items=%+v error=%v", leasedJob, leasedItems, err)
 	}
-	attemptBNow := attemptA.Item.Item.LockedUntil.Add(time.Second)
-	attemptB, err := repository.ClaimBatchItem(ctx, "worker-b", attemptBNow, time.Minute)
-	if err != nil || attemptB.Item == nil || attemptB.Item.Item.ID != attemptA.Item.Item.ID ||
-		attemptB.Item.AttemptID == attemptA.Item.AttemptID {
-		t.Fatalf("attempt B claim = %+v error=%v", attemptB, err)
+	attemptBNow := attemptA.Item.LockedUntil.Add(time.Second)
+	attemptBResult, err := repository.ClaimBatchItems(ctx, "worker-b", attemptBNow, time.Minute, 1)
+	if err != nil || len(attemptBResult.Items) != 1 || attemptBResult.Items[0].Item.ID != attemptA.Item.ID ||
+		attemptBResult.Items[0].AttemptID == attemptA.AttemptID {
+		t.Fatalf("attempt B claim = %+v error=%v", attemptBResult, err)
 	}
+	attemptB := attemptBResult.Items[0]
 	staleContext := withBatchMutationFence(ctx, &BatchMutationFence{
-		JobID: jobID, ItemID: attemptA.Item.Item.ID,
-		AttemptID: attemptA.Item.AttemptID, WorkerID: "worker-a",
+		JobID: jobID, ItemID: attemptA.Item.ID,
+		AttemptID: attemptA.AttemptID, WorkerID: "worker-a",
 	})
 	if _, err := repository.UpdateMetadata(
 		staleContext,
@@ -1124,8 +1134,8 @@ func TestProductionStaleBatchAttemptCannotCommitMutations(t *testing.T) {
 		t.Fatal(err)
 	}
 	currentContext := withBatchMutationFence(ctx, &BatchMutationFence{
-		JobID: jobID, ItemID: attemptB.Item.Item.ID,
-		AttemptID: attemptB.Item.AttemptID, WorkerID: "worker-b",
+		JobID: jobID, ItemID: attemptB.Item.ID,
+		AttemptID: attemptB.AttemptID, WorkerID: "worker-b",
 	})
 	completionContext, cancelCompletion := artworkFollowupContext(currentContext)
 	defer cancelCompletion()
@@ -1169,14 +1179,14 @@ func TestProductionStaleBatchAttemptCannotCommitMutations(t *testing.T) {
 	}
 	var runningAttempt, lockedBy, itemStatus string
 	if err := pool.QueryRow(ctx, `select attempt_id::text,locked_by,status::text
-		from tag_scraping_job_items where id = $1`, attemptB.Item.Item.ID).Scan(
+		from tag_scraping_job_items where id = $1`, attemptB.Item.ID).Scan(
 		&runningAttempt,
 		&lockedBy,
 		&itemStatus,
 	); err != nil {
 		t.Fatal(err)
 	}
-	if runningAttempt != attemptB.Item.AttemptID || lockedBy != "worker-b" || itemStatus != string(ItemRunning) {
+	if runningAttempt != attemptB.AttemptID || lockedBy != "worker-b" || itemStatus != string(ItemRunning) {
 		t.Fatalf("current attempt ownership = %q / %q / %q", runningAttempt, lockedBy, itemStatus)
 	}
 }

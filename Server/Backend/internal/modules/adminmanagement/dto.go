@@ -83,20 +83,18 @@ type DashboardDTO struct {
 }
 
 type ListUsersInput struct {
-	Page       int
-	PageSize   int
-	Query      string
-	Role       UserRole
-	Status     UserStatus
-	Cursor     string
-	CursorMode bool
+	Page     int
+	PageSize int
+	Query    string
+	Role     UserRole
+	Status   UserStatus
+	Cursor   string
 }
 
 type SessionPageInput struct {
-	Page       int
-	PageSize   int
-	Cursor     string
-	CursorMode bool
+	Page     int
+	PageSize int
+	Cursor   string
 }
 
 type CreateUserInput struct {

@@ -7,7 +7,7 @@ import (
 )
 
 // OptionalString preserves whether an optional JSON property was supplied.
-// JSON null is intentionally rejected to match the legacy TypeBox contract.
+// Explicit JSON null is rejected.
 type OptionalString struct {
 	Set   bool
 	Value string

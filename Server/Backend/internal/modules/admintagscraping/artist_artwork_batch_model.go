@@ -87,7 +87,6 @@ type ArtistArtworkBatchItemCompletion struct {
 }
 
 type ArtistArtworkBatchClaimResult struct {
-	Item        *ClaimedArtistArtworkBatchItem
 	Items       []ClaimedArtistArtworkBatchItem
 	FinishJobID string
 }

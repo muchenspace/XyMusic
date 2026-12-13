@@ -30,7 +30,7 @@ func TestListArtistsAppliesDefaultsAndPresentsArtwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if query.Sort != "name" || query.Order != SortAscending || query.Limit != 100 || query.Offset != 0 {
+	if query.Sort != "name" || query.Order != SortAscending || query.Limit != 101 || query.After != nil || !query.HasNextProbe {
 		t.Fatalf("query = %#v", query)
 	}
 	if len(result.Items) != 1 || result.Items[0].Artwork == nil || result.Items[0].Artwork.URL != "signed" ||
@@ -56,8 +56,15 @@ func TestDuplicateAlbumsGroupsSortsAndDeduplicatesPrimaryArtists(t *testing.T) {
 		}, nil
 	}}
 	service := newCatalogService(t, store, catalogArtworkStub{})
+	albumCursor, err := encodeDuplicateAlbumCursor(
+		service.cursors, duplicateAlbumCursorScope(DuplicateAlbumInput{AlbumID: "album-1"}),
+		AlbumRecord{ID: "album-0"}, 202,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	result, err := service.DuplicateAlbums(context.Background(), DuplicateAlbumInput{
-		AlbumID: "album-1", AlbumPage: 2, AlbumPageSize: 100,
+		AlbumID: "album-1", AlbumPage: 2, AlbumPageSize: 100, AlbumCursor: albumCursor,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,8 +75,8 @@ func TestDuplicateAlbumsGroupsSortsAndDeduplicatesPrimaryArtists(t *testing.T) {
 		result.Groups[0].AlbumTotal != 202 || result.Groups[0].AlbumTotalPages != 3 {
 		t.Fatalf("result = %#v", result)
 	}
-	if query.AlbumID != "album-1" || query.Limit != 100 || query.Offset != 0 ||
-		query.AlbumLimit != 100 || query.AlbumOffset != 100 {
+	if query.AlbumID != "album-1" || query.Limit != 101 || query.After != nil ||
+		query.AlbumLimit != 101 || query.AlbumAfter == nil || query.AlbumAfter.ID != "album-0" {
 		t.Fatalf("query = %#v", query)
 	}
 	artists := result.Groups[0].PrimaryArtists
@@ -80,20 +87,28 @@ func TestDuplicateAlbumsGroupsSortsAndDeduplicatesPrimaryArtists(t *testing.T) {
 
 func TestAlbumPaginatesTracksAndReturnsTrackTotals(t *testing.T) {
 	now := time.Now().UTC()
-	var limit, offset int
-	store := &catalogStoreStub{findAlbum: func(_ context.Context, _ string, pageLimit, pageOffset int) (AlbumRecord, []TrackRecord, int, error) {
-		limit, offset = pageLimit, pageOffset
+	var limit int
+	var after *AlbumTrackCursor
+	store := &catalogStoreStub{findAlbum: func(_ context.Context, _ string, pageLimit int, cursor *AlbumTrackCursor, _ *int) (AlbumRecord, []TrackRecord, int, error) {
+		limit, after = pageLimit, cursor
 		return AlbumRecord{ID: "album-1", Title: "Album", Version: 1, CreatedAt: now, UpdatedAt: now},
 			[]TrackRecord{{ID: "track-1", Title: "Track", Status: TrackStatusReady, AudioStatus: AudioStatusReady, Version: 1, CreatedAt: now, UpdatedAt: now}}, 52, nil
 	}}
 	service := newCatalogService(t, store, catalogArtworkStub{})
-	result, err := service.Album(context.Background(), "album-1", PageInput{Page: 2, PageSize: 20})
+	cursor, err := encodeAlbumTrackCursor(
+		service.cursors, albumTrackCursorScope("album-1"),
+		TrackRecord{ID: "track-0", NormalizedTitle: "track 0"}, 52,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if limit != 20 || offset != 20 || result.TrackPage != 2 || result.TrackPageSize != 20 ||
+	result, err := service.Album(context.Background(), "album-1", PageInput{Page: 2, PageSize: 20, Cursor: cursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limit != 21 || after == nil || after.ID != "track-0" || result.TrackPage != 2 || result.TrackPageSize != 20 ||
 		result.TrackTotal != 52 || result.TrackTotalPages != 3 || len(result.Tracks) != 1 {
-		t.Fatalf("query/result=%d/%d %#v", limit, offset, result)
+		t.Fatalf("query/result=%d/%+v %#v", limit, after, result)
 	}
 }
 
@@ -125,14 +140,21 @@ func TestTrackPresentsAdminOperationalProjection(t *testing.T) {
 		LatestWritebackError:     &writebackError,
 		Lyrics:                   []LyricRecord{{ID: "lyric-1", Language: "zh", Format: "LRC", Timing: "LINE", Content: &content, IsDefault: true, Version: 1, UpdatedAt: now}},
 	}
-	store := &catalogStoreStub{findTrack: func(_ context.Context, id string, limit, offset int) (TrackRecord, int, error) {
-		if id != "track-1" || limit != 1 || offset != 1 {
-			t.Fatalf("track lyric query=%q/%d/%d", id, limit, offset)
+	store := &catalogStoreStub{findTrack: func(_ context.Context, id string, limit int, after *TrackLyricCursor, _ *int) (TrackRecord, int, error) {
+		if id != "track-1" || limit != 2 || after == nil || after.ID != "lyric-0" {
+			t.Fatalf("track lyric query=%q/%d/%+v", id, limit, after)
 		}
 		return record, 3, nil
 	}}
 	service := newCatalogService(t, store, catalogArtworkStub{})
-	result, err := service.Track(context.Background(), "track-1", PageInput{Page: 2, PageSize: 1})
+	cursor, err := encodeTrackLyricCursor(
+		service.cursors, trackLyricCursorScope("track-1"),
+		LyricRecord{ID: "lyric-0", Language: "en", IsDefault: true}, 3,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Track(context.Background(), "track-1", PageInput{Page: 2, PageSize: 1, Cursor: cursor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +178,7 @@ func TestTrackPresentsAdminOperationalProjection(t *testing.T) {
 
 func TestTrackRejectsStoredLyricsWithInconsistentTiming(t *testing.T) {
 	content := "[00:01.00]<00:01.00>word\n[00:02.00]ordinary line"
-	store := &catalogStoreStub{findTrack: func(context.Context, string, int, int) (TrackRecord, int, error) {
+	store := &catalogStoreStub{findTrack: func(context.Context, string, int, *TrackLyricCursor, *int) (TrackRecord, int, error) {
 		return TrackRecord{
 			ID: "track-1", Title: "Track", Credits: []CreditRecord{},
 			Lyrics: []LyricRecord{{ID: "lyric-1", Language: "und", Format: "LRC", Timing: "WORD", Content: &content}},
@@ -169,7 +191,7 @@ func TestTrackRejectsStoredLyricsWithInconsistentTiming(t *testing.T) {
 	}
 }
 
-func TestListTracksCursorModeUsesSeekAndReturnsNextCursor(t *testing.T) {
+func TestListTracksUsesSeekAndReturnsNextCursor(t *testing.T) {
 	now := time.Date(2026, 7, 16, 1, 2, 3, 456000000, time.UTC)
 	records := []TrackRecord{
 		{ID: "track-1", Title: "One", NormalizedTitle: "one", AudioStatus: AudioStatusReady, CreatedAt: now, UpdatedAt: now},
@@ -186,26 +208,26 @@ func TestListTracksCursorModeUsesSeekAndReturnsNextCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := service.ListTracks(context.Background(), TrackListInput{
-		ListInput: ListInput{Page: 1, PageSize: 2, Sort: "title", Order: SortAscending, CursorMode: true},
+		ListInput: ListInput{Page: 1, PageSize: 2, Sort: "title", Order: SortAscending},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !query.CursorMode || !query.HasNextProbe || query.After != nil || query.Limit != 3 || query.Offset != 0 {
+	if !query.HasNextProbe || query.After != nil || query.Limit != 3 {
 		t.Fatalf("cursor query = %#v", query)
 	}
 	if len(result.Items) != 2 || result.Total != 3 || result.TotalPages != 2 || result.NextCursor == nil {
 		t.Fatalf("cursor result = %#v", result)
 	}
 	decoded, err := decodeTrackCursor(service.cursors, trackCursorScope(TrackListInput{
-		ListInput: ListInput{Sort: "title", Order: SortAscending, CursorMode: true},
+		ListInput: ListInput{Sort: "title", Order: SortAscending},
 	}), *result.NextCursor, "title")
 	if err != nil || decoded == nil || decoded.ID != "track-2" || decoded.Value != "two" {
 		t.Fatalf("decoded next cursor = %#v/%v", decoded, err)
 	}
 }
 
-func TestListAlbumsCursorModeSupportsNullableReleaseDate(t *testing.T) {
+func TestListAlbumsSupportsNullableReleaseDateCursor(t *testing.T) {
 	now := time.Date(2026, 7, 16, 1, 2, 3, 456000000, time.UTC)
 	records := []AlbumRecord{
 		{ID: "album-1", Title: "One", NormalizedTitle: "one", ReleaseDate: nil, CreatedAt: now, UpdatedAt: now},
@@ -221,19 +243,19 @@ func TestListAlbumsCursorModeSupportsNullableReleaseDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := service.ListAlbums(context.Background(), ListInput{
-		Page: 1, PageSize: 1, Sort: "releaseDate", Order: SortDescending, CursorMode: true,
+		Page: 1, PageSize: 1, Sort: "releaseDate", Order: SortDescending,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !query.CursorMode || !query.HasNextProbe || query.After != nil || query.Limit != 2 || query.Offset != 0 {
+	if !query.HasNextProbe || query.After != nil || query.Limit != 2 {
 		t.Fatalf("album cursor query = %#v", query)
 	}
 	if len(result.Items) != 1 || result.TotalPages != 2 || result.NextCursor == nil {
 		t.Fatalf("album cursor result = %#v", result)
 	}
 	decoded, err := decodeCatalogCursor(service.cursors, albumCursorScope(ListInput{
-		Sort: "releaseDate", Order: SortDescending, CursorMode: true,
+		Sort: "releaseDate", Order: SortDescending,
 	}), *result.NextCursor, "releaseDate", true)
 	if err != nil || decoded == nil || !decoded.Null || decoded.ID != "album-1" {
 		t.Fatalf("decoded album cursor = %#v/%v", decoded, err)
@@ -254,7 +276,7 @@ func TestListTracksFiltersByAudioStatus(t *testing.T) {
 	if query.Status != AudioStatusProcessing || result.Items == nil {
 		t.Fatalf("query/result = %#v / %#v", query, result)
 	}
-	if query.Limit != 100 || query.Offset != 0 || result.PageSize != 100 {
+	if query.Limit != 101 || query.After != nil || result.PageSize != 100 {
 		t.Fatalf("pagination defaults = %#v / %#v", query, result)
 	}
 	if _, err := service.ListTracks(context.Background(), TrackListInput{Status: AudioStatus("PENDING")}); err == nil {
@@ -264,7 +286,7 @@ func TestListTracksFiltersByAudioStatus(t *testing.T) {
 
 func newCatalogService(t *testing.T, store Store, artworks ArtworkPresenter) *Service {
 	t.Helper()
-	service, err := NewServiceWithOptions(store, artworks, nil)
+	service, err := NewServiceWithOptions(store, artworks, pagination.NewCursorCodec("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,9 +310,9 @@ type catalogStoreStub struct {
 	findArtist  func(context.Context, string) (ArtistRecord, error)
 	listAlbums  func(context.Context, AlbumQuery) ([]AlbumRecord, int, error)
 	duplicates  func(context.Context, DuplicateAlbumQuery) (DuplicateAlbumPage, error)
-	findAlbum   func(context.Context, string, int, int) (AlbumRecord, []TrackRecord, int, error)
+	findAlbum   func(context.Context, string, int, *AlbumTrackCursor, *int) (AlbumRecord, []TrackRecord, int, error)
 	listTracks  func(context.Context, TrackQuery) ([]TrackRecord, int, error)
-	findTrack   func(context.Context, string, int, int) (TrackRecord, int, error)
+	findTrack   func(context.Context, string, int, *TrackLyricCursor, *int) (TrackRecord, int, error)
 }
 
 func (stub *catalogStoreStub) ListArtists(ctx context.Context, query ArtistQuery) ([]ArtistRecord, int, error) {
@@ -317,11 +339,11 @@ func (stub *catalogStoreStub) FindDuplicateAlbums(ctx context.Context, query Dup
 	}
 	return stub.duplicates(ctx, query)
 }
-func (stub *catalogStoreStub) FindAlbum(ctx context.Context, id string, limit, offset int) (AlbumRecord, []TrackRecord, int, error) {
+func (stub *catalogStoreStub) FindAlbum(ctx context.Context, id string, limit int, after *AlbumTrackCursor, totalHint *int) (AlbumRecord, []TrackRecord, int, error) {
 	if stub.findAlbum == nil {
 		return AlbumRecord{}, nil, 0, errors.New("unexpected FindAlbum call")
 	}
-	return stub.findAlbum(ctx, id, limit, offset)
+	return stub.findAlbum(ctx, id, limit, after, totalHint)
 }
 func (stub *catalogStoreStub) ListTracks(ctx context.Context, query TrackQuery) ([]TrackRecord, int, error) {
 	if stub.listTracks == nil {
@@ -329,9 +351,9 @@ func (stub *catalogStoreStub) ListTracks(ctx context.Context, query TrackQuery) 
 	}
 	return stub.listTracks(ctx, query)
 }
-func (stub *catalogStoreStub) FindTrack(ctx context.Context, id string, limit, offset int) (TrackRecord, int, error) {
+func (stub *catalogStoreStub) FindTrack(ctx context.Context, id string, limit int, after *TrackLyricCursor, totalHint *int) (TrackRecord, int, error) {
 	if stub.findTrack == nil {
 		return TrackRecord{}, 0, errors.New("unexpected FindTrack call")
 	}
-	return stub.findTrack(ctx, id, limit, offset)
+	return stub.findTrack(ctx, id, limit, after, totalHint)
 }
