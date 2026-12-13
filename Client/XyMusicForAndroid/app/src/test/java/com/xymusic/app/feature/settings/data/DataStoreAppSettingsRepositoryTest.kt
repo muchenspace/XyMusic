@@ -63,6 +63,8 @@ class DataStoreAppSettingsRepositoryTest {
                 theme = ThemePreference.DARK,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 4_096,
+                showLyricsTranslation = false,
+                showPlayerLyricsTranslationButton = false,
             )
 
         repository.update(expected)
@@ -78,6 +80,8 @@ class DataStoreAppSettingsRepositoryTest {
                 theme = ThemePreference.DARK,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 2_048,
+                showLyricsTranslation = false,
+                showPlayerLyricsTranslationButton = false,
             ),
         )
 

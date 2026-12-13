@@ -96,6 +96,7 @@ data class PlayerUiState(
     val lyricsTiming: LyricsTiming = LyricsTiming.LINE,
     val hasLyricsTranslation: Boolean = false,
     val showLyricsTranslation: Boolean = true,
+    val showLyricsTranslationButton: Boolean = true,
     val sleepTimerRemainingMs: Long? = null,
     val backdropPath: AmbientBackdropPath = DefaultAmbientBackdropPath,
 )

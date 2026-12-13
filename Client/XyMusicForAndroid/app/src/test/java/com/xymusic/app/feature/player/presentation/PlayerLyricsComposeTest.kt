@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -869,6 +870,97 @@ class PlayerLyricsComposeTest {
 
         composeRule.onNodeWithText("Shared position first lyric").assertIsNotSelected()
         composeRule.onNodeWithText("Shared position second lyric").assertIsSelected()
+    }
+
+    @Test
+    fun translationShortcutButtonTogglesAndReflectsSelectedState() {
+        var toggleCalls = 0
+        val uiState =
+            mutableStateOf(
+                PlayerUiState(
+                    player = PlayerState(positionMs = 0, durationMs = 2_000),
+                    lyrics =
+                    listOf(
+                        PlayerLyricLineUi(0, "Original line", translation = "Translated line"),
+                    ),
+                    synchronizedLyrics = true,
+                    hasLyricsTranslation = true,
+                    showLyricsTranslation = true,
+                    showLyricsTranslationButton = true,
+                ),
+            )
+        composeRule.setContent {
+            XyMusicTheme {
+                Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
+                    LyricsContent(
+                        uiState = uiState.value,
+                        onSeek = {},
+                        onToggleLyricsTranslation = {
+                            toggleCalls += 1
+                            uiState.value = uiState.value.copy(
+                                showLyricsTranslation = !uiState.value.showLyricsTranslation,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Translated line").assertIsDisplayed()
+        composeRule
+            .onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation)
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertThat(toggleCalls).isEqualTo(1)
+        composeRule.onNodeWithText("Translated line").assertDoesNotExist()
+        composeRule
+            .onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation)
+            .assertIsDisplayed()
+            .assertIsNotSelected()
+    }
+
+    @Test
+    fun hidingTranslationShortcutButtonLeavesLyricsTranslationControlledBySetting() {
+        val uiState =
+            mutableStateOf(
+                PlayerUiState(
+                    player = PlayerState(positionMs = 0, durationMs = 2_000),
+                    lyrics =
+                    listOf(
+                        PlayerLyricLineUi(0, "Original line", translation = "Translated line"),
+                    ),
+                    synchronizedLyrics = true,
+                    hasLyricsTranslation = true,
+                    showLyricsTranslation = true,
+                    showLyricsTranslationButton = false,
+                ),
+            )
+        composeRule.setContent {
+            XyMusicTheme {
+                Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
+                    LyricsContent(
+                        uiState = uiState.value,
+                        onSeek = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation).assertDoesNotExist()
+        composeRule.onNodeWithText("Translated line").assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            uiState.value = uiState.value.copy(showLyricsTranslation = false)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation).assertDoesNotExist()
+        composeRule.onNodeWithText("Translated line").assertDoesNotExist()
     }
 
     private fun secondLineCenter(): Float = composeRule

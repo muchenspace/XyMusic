@@ -159,6 +159,38 @@ class SettingsViewModelTest {
         }
     }
 
+    @Test
+    fun lyricsTranslationAndShortcutButtonTogglesUpdateAppSettingsIndependently() = runTest {
+        val appSettingsRepository = FakeAppSettingsRepository()
+        val viewModel =
+            viewModel(
+                repository = FakeProfileRepository(),
+                normalizer = normalizer(),
+                appSettingsRepository = appSettingsRepository,
+            )
+
+        viewModel.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+
+            viewModel.setShowLyricsTranslation(false)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.settings.showLyricsTranslation).isFalse()
+            assertThat(viewModel.uiState.value.settings.showPlayerLyricsTranslationButton).isTrue()
+
+            viewModel.setShowPlayerLyricsTranslationButton(false)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.settings.showLyricsTranslation).isFalse()
+            assertThat(viewModel.uiState.value.settings.showPlayerLyricsTranslationButton).isFalse()
+
+            viewModel.setShowLyricsTranslation(true)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.settings.showLyricsTranslation).isTrue()
+            assertThat(viewModel.uiState.value.settings.showPlayerLyricsTranslationButton).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun viewModel(
         repository: FakeProfileRepository,
         normalizer: AvatarImageNormalizer,

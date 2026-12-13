@@ -24,4 +24,12 @@ class AppSettingsTest {
         assertThat(ThemePreference.LIGHT.toggled()).isEqualTo(ThemePreference.DARK)
         assertThat(ThemePreference.DARK.toggled()).isEqualTo(ThemePreference.LIGHT)
     }
+
+    @Test
+    fun lyricsTranslationSettingsDefaultToEnabled() {
+        val defaults = AppSettings()
+
+        assertThat(defaults.showLyricsTranslation).isTrue()
+        assertThat(defaults.showPlayerLyricsTranslationButton).isTrue()
+    }
 }

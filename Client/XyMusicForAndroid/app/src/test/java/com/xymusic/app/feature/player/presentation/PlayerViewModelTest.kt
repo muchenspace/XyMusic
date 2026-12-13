@@ -14,6 +14,10 @@ import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
 import com.xymusic.app.core.paging.asPagedStream
 import com.xymusic.app.domain.paging.PagedStream
+import com.xymusic.app.domain.settings.AppSettings
+import com.xymusic.app.domain.settings.AppSettingsRepository
+import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
@@ -59,13 +63,7 @@ class PlayerViewModelTest {
     @Test
     fun bufferingToggleDelegatesToOnePlayerCommandWhileAudioIsNotPlaying() = runTest {
         val player = FakePlayerRepository(PlayerState(playbackState = PlaybackState.BUFFERING, isPlaying = false))
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player)
 
         viewModel.togglePlayback()
         runCurrent()
@@ -81,13 +79,7 @@ class PlayerViewModelTest {
                 PlayerState(queue = listOf(item), currentQueueItemId = item.queueItemId),
             )
         val catalog = RefreshingCatalogRepository()
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(catalog),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player, lyricsSource = lyricsSource(catalog))
         backgroundScope.launch { viewModel.structuralUiState.collect() }
 
         advanceUntilIdle()
@@ -108,11 +100,9 @@ class PlayerViewModelTest {
                 PlayerState(queue = listOf(item), currentQueueItemId = item.queueItemId),
             )
         val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository(wordLyrics = true)),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
+            createPlayerViewModel(
+                player = player,
+                lyricsSource = lyricsSource(RefreshingCatalogRepository(wordLyrics = true)),
             )
         backgroundScope.launch { viewModel.structuralUiState.collect() }
 
@@ -134,13 +124,7 @@ class PlayerViewModelTest {
                 PlayerState(queue = listOf(item), currentQueueItemId = item.queueItemId),
             )
         val catalog = RefreshingCatalogRepository()
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(catalog),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player, lyricsSource = lyricsSource(catalog))
         backgroundScope.launch { viewModel.structuralUiState.collect() }
         advanceUntilIdle()
         assertThat(viewModel.structuralUiState.value.lyricsTiming).isEqualTo(LyricsTiming.LINE)
@@ -163,13 +147,7 @@ class PlayerViewModelTest {
                 PlayerState(queue = listOf(item), currentQueueItemId = item.queueItemId),
             )
         val catalog = BlockingRefreshCatalogRepository("track-1")
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(catalog),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player, lyricsSource = lyricsSource(catalog))
         backgroundScope.launch { viewModel.structuralUiState.collect() }
 
         runCurrent()
@@ -214,13 +192,7 @@ class PlayerViewModelTest {
 
             override suspend fun refresh(trackId: String) = Unit
         }
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                source,
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player, lyricsSource = source)
         backgroundScope.launch { viewModel.structuralUiState.collect() }
 
         advanceUntilIdle()
@@ -252,13 +224,7 @@ class PlayerViewModelTest {
                 PlayerState(queue = listOf(item), currentQueueItemId = item.queueItemId),
             )
         val catalog = RefreshingCatalogRepository()
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(catalog),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player, lyricsSource = lyricsSource(catalog))
         backgroundScope.launch { viewModel.structuralUiState.collect() }
         advanceUntilIdle()
         val parsedLyrics = viewModel.structuralUiState.value.lyrics
@@ -273,13 +239,7 @@ class PlayerViewModelTest {
     @Test
     fun structuralUiStateDoesNotEmitForPositionOnlySamples() = runTest {
         val player = FakePlayerRepository(PlayerState(positionMs = 1_000))
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player)
         val emissions = mutableListOf<PlayerUiState>()
         backgroundScope.launch {
             viewModel.structuralUiState.collect { emissions += it }
@@ -296,13 +256,7 @@ class PlayerViewModelTest {
     @Test
     fun playbackSpeedIsForwardedToPlayerRepository() = runTest {
         val player = FakePlayerRepository(PlayerState())
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player)
 
         viewModel.setPlaybackSpeed(1.5f)
         advanceUntilIdle()
@@ -313,13 +267,7 @@ class PlayerViewModelTest {
     @Test
     fun playbackModeCyclesThroughRepeatAllRepeatOneAndShuffle() = runTest {
         val player = FakePlayerRepository(PlayerState())
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player)
         backgroundScope.launch { viewModel.structuralUiState.collect() }
         runCurrent()
 
@@ -345,13 +293,7 @@ class PlayerViewModelTest {
     @Test
     fun sleepTimerUsesRepositoryStateAcrossViewModelRecreation() = runTest {
         val player = FakePlayerRepository(PlayerState(isPlaying = true))
-        val firstViewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val firstViewModel = createPlayerViewModel(player = player)
         backgroundScope.launch { firstViewModel.structuralUiState.collect() }
 
         firstViewModel.setSleepTimer(15)
@@ -361,13 +303,7 @@ class PlayerViewModelTest {
         assertThat(firstViewModel.structuralUiState.value.sleepTimerRemainingMs)
             .isEqualTo(15 * 60_000L)
 
-        val recreatedViewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val recreatedViewModel = createPlayerViewModel(player = player)
         backgroundScope.launch { recreatedViewModel.structuralUiState.collect() }
         advanceUntilIdle()
 
@@ -386,13 +322,7 @@ class PlayerViewModelTest {
     @Test
     fun playbackFailuresPublishSpecificMessagesWithoutRepeatingForStateUpdates() = runTest {
         val player = FakePlayerRepository(PlayerState())
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player)
 
         viewModel.effects.test {
             player.updateFailure(PlayerFailure.ConnectionUnavailable)
@@ -432,13 +362,7 @@ class PlayerViewModelTest {
     @Test
     fun recoveredTransientFailureDoesNotPublishAStaleErrorMessage() = runTest {
         val player = FakePlayerRepository(PlayerState())
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player)
 
         viewModel.effects.test {
             player.updateFailure(PlayerFailure.Unexpected("ERROR_CODE_DECODING_FAILED"))
@@ -465,13 +389,7 @@ class PlayerViewModelTest {
                     playWhenReady = true,
                 ),
             )
-        val viewModel =
-            PlayerViewModel(
-                PlayerUseCases(player),
-                lyricsSource(RefreshingCatalogRepository()),
-                PlaybackQueueUseCases(EmptyPlaybackQueueStore),
-                mainDispatcherRule.dispatcher,
-            )
+        val viewModel = createPlayerViewModel(player = player)
 
         val firstSubscription = backgroundScope.launch { viewModel.structuralUiState.collect() }
         advanceUntilIdle()
@@ -506,6 +424,96 @@ class PlayerViewModelTest {
 
         secondSubscription.cancel()
     }
+
+    @Test
+    fun lyricsTranslationStatePersistsAcrossViewModelRecreationAndSyncsWithSettings() = runTest {
+        val player = FakePlayerRepository(PlayerState())
+        val settingsRepository = FakeAppSettingsRepository()
+        val firstViewModel = createPlayerViewModel(player = player, settingsRepository = settingsRepository)
+        val firstSubscription = backgroundScope.launch { firstViewModel.structuralUiState.collect() }
+        advanceUntilIdle()
+
+        assertThat(firstViewModel.structuralUiState.value.showLyricsTranslation).isTrue()
+        assertThat(firstViewModel.structuralUiState.value.showLyricsTranslationButton).isTrue()
+
+        firstViewModel.toggleLyricsTranslation()
+        advanceUntilIdle()
+        assertThat(settingsRepository.current.showLyricsTranslation).isFalse()
+        assertThat(firstViewModel.structuralUiState.value.showLyricsTranslation).isFalse()
+        assertThat(firstViewModel.structuralUiState.value.showLyricsTranslationButton).isTrue()
+        firstSubscription.cancel()
+
+        val recreatedViewModel = createPlayerViewModel(player = player, settingsRepository = settingsRepository)
+        val secondSubscription = backgroundScope.launch { recreatedViewModel.structuralUiState.collect() }
+        advanceUntilIdle()
+        assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslation).isFalse()
+        assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslationButton).isTrue()
+
+        settingsRepository.mutate {
+            it.copy(
+                showLyricsTranslation = true,
+                showPlayerLyricsTranslationButton = false,
+            )
+        }
+        advanceUntilIdle()
+        assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslation).isTrue()
+        assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslationButton).isFalse()
+        secondSubscription.cancel()
+    }
+
+    @Test
+    fun unrelatedSettingsChangesDoNotEmitRedundantStructuralUiState() = runTest {
+        val player = FakePlayerRepository(PlayerState())
+        val settingsRepository = FakeAppSettingsRepository()
+        val viewModel = createPlayerViewModel(player = player, settingsRepository = settingsRepository)
+        val emissions = mutableListOf<PlayerUiState>()
+        val subscription = backgroundScope.launch {
+            viewModel.structuralUiState.collect { emissions += it }
+        }
+        advanceUntilIdle()
+        emissions.clear()
+
+        settingsRepository.mutate {
+            it.copy(
+                theme = ThemePreference.DARK,
+                cacheLimitMiB = 2_048,
+            )
+        }
+        advanceUntilIdle()
+
+        assertThat(emissions).isEmpty()
+        subscription.cancel()
+    }
+
+    @Test
+    fun toggleLyricsTranslationFailureEmitsSaveFailedMessage() = runTest {
+        val player = FakePlayerRepository(PlayerState())
+        val settingsRepository = FakeAppSettingsRepository().apply {
+            mutateFailure = IllegalStateException("disk full")
+        }
+        val viewModel = createPlayerViewModel(player = player, settingsRepository = settingsRepository)
+
+        viewModel.effects.test {
+            viewModel.toggleLyricsTranslation()
+            advanceUntilIdle()
+
+            assertThat(awaitItem()).isEqualTo(
+                PlayerUiEffect.ShowMessage(R.string.settings_save_failed),
+            )
+        }
+    }
+
+    private fun createPlayerViewModel(
+        player: FakePlayerRepository,
+        lyricsSource: LyricsSource = lyricsSource(RefreshingCatalogRepository()),
+        settingsRepository: FakeAppSettingsRepository = FakeAppSettingsRepository(),
+    ) = PlayerViewModel(
+        playerUseCases = PlayerUseCases(player),
+        lyricsSource = lyricsSource,
+        playbackQueueUseCases = PlaybackQueueUseCases(EmptyPlaybackQueueStore),
+        appSettingsUseCases = AppSettingsUseCases(settingsRepository),
+        defaultDispatcher = mainDispatcherRule.dispatcher,
+    )
 
     private fun queueItem(trackId: String) = PlayerQueueItem(
         queueItemId = "queue-$trackId",
@@ -766,4 +774,25 @@ private class FakePlayerRepository(initialState: PlayerState) : PlayerRepository
     }
 
     private fun success(): PlayerResult<Unit> = PlayerResult.Success(Unit)
+}
+
+private class FakeAppSettingsRepository(initialSettings: AppSettings = AppSettings()) : AppSettingsRepository {
+    private val state = MutableStateFlow(initialSettings)
+    override val settings: Flow<AppSettings> = state
+    val current: AppSettings
+        get() = state.value
+    var mutateFailure: Throwable? = null
+
+    override suspend fun update(settings: AppSettings) {
+        state.value = settings
+    }
+
+    override suspend fun mutate(transform: (AppSettings) -> AppSettings) {
+        mutateFailure?.let { throw it }
+        state.value = transform(state.value)
+    }
+
+    override suspend fun reset() {
+        state.value = AppSettings()
+    }
 }

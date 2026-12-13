@@ -207,6 +207,10 @@
     <string name="settings_playback_summary">网络、缓存与歌词显示</string>
     <string name="settings_wifi_only">仅通过 Wi-Fi 播放</string>
     <string name="settings_wifi_only_summary">开启后，移动网络不会开始新的在线播放</string>
+    <string name="settings_lyrics_translation">显示歌词翻译</string>
+    <string name="settings_lyrics_translation_summary">播放带翻译歌词的歌曲时显示译文</string>
+    <string name="settings_player_lyrics_translation_button">播放页快捷翻译按键</string>
+    <string name="settings_player_lyrics_translation_button_summary">在播放页歌词界面显示“译”快捷开关按键</string>
     <string name="settings_cache_limit">播放缓存上限</string>
     <string name="settings_cache_limit_value">%1$d MiB</string>
     <string name="settings_account">账户与数据</string>

@@ -53,6 +53,8 @@ constructor(@ApplicationContext context: Context) :
             values[Keys.THEME] = settings.theme.name
             values[Keys.MOBILE_DATA_POLICY] = settings.mobileDataPolicy.name
             values[Keys.CACHE_LIMIT_MIB] = settings.cacheLimitMiB
+            values[Keys.SHOW_LYRICS_TRANSLATION] = settings.showLyricsTranslation
+            values[Keys.SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON] = settings.showPlayerLyricsTranslationButton
             values[Keys.CUSTOM_DNS_ENABLED] = settings.dnsSettings.customDnsEnabled
             values[Keys.DNS_SERVER] = settings.dnsSettings.dnsServer
             values[Keys.DOH_ENABLED] = settings.dnsSettings.dohEnabled
@@ -76,6 +78,8 @@ constructor(@ApplicationContext context: Context) :
             MIN_CACHE_LIMIT_MIB,
             MAX_CACHE_LIMIT_MIB,
         ),
+        showLyricsTranslation = values[Keys.SHOW_LYRICS_TRANSLATION] ?: true,
+        showPlayerLyricsTranslationButton = values[Keys.SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON] ?: true,
         dnsSettings = DnsSettings(
             customDnsEnabled = values[Keys.CUSTOM_DNS_ENABLED] ?: true,
             dnsServer = values[Keys.DNS_SERVER] ?: DnsSettings.DEFAULT_DNS_SERVER,
@@ -92,6 +96,8 @@ constructor(@ApplicationContext context: Context) :
         val THEME = stringPreferencesKey("theme")
         val MOBILE_DATA_POLICY = stringPreferencesKey("mobile_data_policy")
         val CACHE_LIMIT_MIB = intPreferencesKey("cache_limit_mib")
+        val SHOW_LYRICS_TRANSLATION = booleanPreferencesKey("show_lyrics_translation")
+        val SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON = booleanPreferencesKey("show_player_lyrics_translation_button")
         val CUSTOM_DNS_ENABLED = booleanPreferencesKey("custom_dns_enabled")
         val DNS_SERVER = stringPreferencesKey("dns_server")
         val DOH_ENABLED = booleanPreferencesKey("doh_enabled")

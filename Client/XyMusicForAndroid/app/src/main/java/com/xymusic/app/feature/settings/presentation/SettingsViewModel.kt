@@ -156,6 +156,14 @@ constructor(
         copy(cacheLimitMiB = limit.coerceIn(128, 4_096))
     }
 
+    fun setShowLyricsTranslation(enabled: Boolean) = updateSettings {
+        copy(showLyricsTranslation = enabled)
+    }
+
+    fun setShowPlayerLyricsTranslationButton(enabled: Boolean) = updateSettings {
+        copy(showPlayerLyricsTranslationButton = enabled)
+    }
+
     fun resetSettings() {
         viewModelScope.launch {
             runCatchingPreservingCancellation { appSettingsUseCases.reset() }

@@ -8,6 +8,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -131,6 +133,26 @@ private fun PlaybackSettingsPage(
                 checked = uiState.settings.mobileDataPolicy == MobileDataPolicy.WIFI_ONLY,
                 onCheckedChange = viewModel::setWifiOnly,
                 position = SettingsRowPosition.First,
+            )
+        }
+        item(key = "lyrics-translation") {
+            SettingsToggleItem(
+                icon = Icons.Outlined.Translate,
+                title = stringResource(R.string.settings_lyrics_translation),
+                summary = stringResource(R.string.settings_lyrics_translation_summary),
+                checked = uiState.settings.showLyricsTranslation,
+                onCheckedChange = viewModel::setShowLyricsTranslation,
+                position = SettingsRowPosition.Middle,
+            )
+        }
+        item(key = "player-lyrics-translation-button") {
+            SettingsToggleItem(
+                icon = Icons.Outlined.TouchApp,
+                title = stringResource(R.string.settings_player_lyrics_translation_button),
+                summary = stringResource(R.string.settings_player_lyrics_translation_button_summary),
+                checked = uiState.settings.showPlayerLyricsTranslationButton,
+                onCheckedChange = viewModel::setShowPlayerLyricsTranslationButton,
+                position = SettingsRowPosition.Middle,
             )
         }
         item(key = "cache") {

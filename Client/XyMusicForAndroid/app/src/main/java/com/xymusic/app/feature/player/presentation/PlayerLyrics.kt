@@ -655,7 +655,7 @@ internal fun LyricsContent(
                 }
             }
         }
-        if (uiState.hasLyricsTranslation) {
+        if (uiState.hasLyricsTranslation && uiState.showLyricsTranslationButton) {
             val toggleDescription =
                 stringResource(
                     if (uiState.showLyricsTranslation) {

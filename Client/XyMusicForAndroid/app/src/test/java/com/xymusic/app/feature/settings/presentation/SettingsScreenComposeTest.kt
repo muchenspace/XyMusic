@@ -98,6 +98,32 @@ class SettingsScreenComposeTest {
     }
 
     @Test
+    fun lyricsTranslationRowsPersistBothTogglesIndependently() {
+        val settingsRepository = InMemoryAppSettingsRepository()
+        composeRule.setSettingsContent(settingsRepository = settingsRepository)
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
+        composeRule
+            .onNodeWithText(context.getString(R.string.settings_lyrics_translation))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertThat(settingsRepository.current.showLyricsTranslation).isFalse()
+        assertThat(settingsRepository.current.showPlayerLyricsTranslationButton).isTrue()
+
+        composeRule
+            .onNodeWithText(context.getString(R.string.settings_player_lyrics_translation_button))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertThat(settingsRepository.current.showLyricsTranslation).isFalse()
+        assertThat(settingsRepository.current.showPlayerLyricsTranslationButton).isFalse()
+    }
+
+    @Test
     fun profileAndServerDetailsKeepTheirExistingActions() {
         composeRule.setSettingsContent()
 

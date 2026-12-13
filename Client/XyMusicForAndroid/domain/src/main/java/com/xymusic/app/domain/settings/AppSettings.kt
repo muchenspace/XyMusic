@@ -4,6 +4,8 @@ data class AppSettings(
     val theme: ThemePreference = ThemePreference.LIGHT,
     val mobileDataPolicy: MobileDataPolicy = MobileDataPolicy.ALLOW_STREAMING,
     val cacheLimitMiB: Int = 512,
+    val showLyricsTranslation: Boolean = true,
+    val showPlayerLyricsTranslationButton: Boolean = true,
     val dnsSettings: DnsSettings = DnsSettings(),
 ) {
     init {

@@ -8,6 +8,7 @@ import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.core.model.media.Lyrics
 import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
+import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.feature.player.domain.LyricsSource
 import com.xymusic.app.feature.player.domain.PlaybackQueueUseCases
 import com.xymusic.app.feature.player.domain.PlayerResult
@@ -22,10 +23,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -50,13 +49,13 @@ constructor(
     private val playerUseCases: PlayerUseCases,
     private val lyricsSource: LyricsSource,
     private val playbackQueueUseCases: PlaybackQueueUseCases,
+    private val appSettingsUseCases: AppSettingsUseCases,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val mutableEffects = MutableSharedFlow<PlayerUiEffect>(extraBufferCapacity = 1)
     private val lyricsRefreshMutex = Mutex()
     private val playbackSessionStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val backdropPathTracker = PlayerBackdropPathTracker()
-    private val showLyricsTranslation = MutableStateFlow(true)
     val effects = mutableEffects.asSharedFlow()
 
     private val selectedLyrics =
@@ -126,6 +125,15 @@ constructor(
                 previous.isStructurallyEqualTo(current)
             }.map(PlayerState::withoutPlaybackPosition)
 
+    private val lyricsTranslationSettings =
+        appSettingsUseCases.settings
+            .map { settings ->
+                LyricsTranslationSettings(
+                    showLyricsTranslation = settings.showLyricsTranslation,
+                    showPlayerLyricsTranslationButton = settings.showPlayerLyricsTranslationButton,
+                )
+            }.distinctUntilChanged()
+
     /**
      * State consumed by the composed player tree. It is built from the
      * position-free player projection, so position samples never rebuild the
@@ -135,9 +143,9 @@ constructor(
         combine(
             structuralPlayerState,
             parsedLyrics,
-            showLyricsTranslation,
-        ) { player, lyrics, showTranslation ->
-            buildPlayerUiState(player, lyrics, showTranslation, backdropPathTracker)
+            lyricsTranslationSettings,
+        ) { player, lyrics, translationSettings ->
+            buildPlayerUiState(player, lyrics, translationSettings, backdropPathTracker)
         }
             .stateIn(
                 scope = viewModelScope,
@@ -145,7 +153,7 @@ constructor(
                 initialValue = buildPlayerUiState(
                     playerUseCases.state.value.withoutPlaybackPosition(),
                     parsedLyrics.value,
-                    showLyricsTranslation.value,
+                    LyricsTranslationSettings(),
                     backdropPathTracker,
                 ),
             )
@@ -246,7 +254,15 @@ constructor(
     }
 
     fun toggleLyricsTranslation() {
-        showLyricsTranslation.update { !it }
+        viewModelScope.launch {
+            runCatchingPreservingCancellation {
+                appSettingsUseCases.mutate { settings ->
+                    settings.copy(showLyricsTranslation = !settings.showLyricsTranslation)
+                }
+            }.onFailure {
+                mutableEffects.emit(PlayerUiEffect.ShowMessage(R.string.settings_save_failed))
+            }
+        }
     }
 
     private suspend fun refreshLyricsForTrack(trackId: String) {
@@ -285,7 +301,7 @@ constructor(
 private fun buildPlayerUiState(
     player: PlayerState,
     parsedLyrics: ParsedLyricsForTrack,
-    showLyricsTranslation: Boolean,
+    translationSettings: LyricsTranslationSettings,
     backdropPathTracker: PlayerBackdropPathTracker,
 ): PlayerUiState {
     val lyrics =
@@ -301,7 +317,8 @@ private fun buildPlayerUiState(
         synchronizedLyrics = lyrics.synchronized,
         lyricsTiming = lyrics.timing,
         hasLyricsTranslation = lyrics.hasTranslation,
-        showLyricsTranslation = showLyricsTranslation,
+        showLyricsTranslation = translationSettings.showLyricsTranslation,
+        showLyricsTranslationButton = translationSettings.showPlayerLyricsTranslationButton,
         sleepTimerRemainingMs = player.sleepTimerRemainingMs,
         backdropPath = backdropPathTracker.resolveForTrack(trackKey),
     )
@@ -323,6 +340,11 @@ private data class SelectedLyricsContent(
     val timing: LyricsTiming,
     val content: String,
     val translation: String? = null,
+)
+
+private data class LyricsTranslationSettings(
+    val showLyricsTranslation: Boolean = true,
+    val showPlayerLyricsTranslationButton: Boolean = true,
 )
 
 private data class ParsedLyricsForTrack(val trackId: String?, val lyrics: ParsedPlayerLyrics) {
