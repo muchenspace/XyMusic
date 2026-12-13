@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.ui.graphics.Color
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -212,5 +213,20 @@ class PlayerLyricsAnimationStateContractTest {
                 currentDelta = Float.NaN,
             ),
         ).isFalse()
+    }
+
+    @Test
+    fun lineDisplayColorInterpolatesExactlyWithoutDoubleDrawInflation() {
+        val base = Color.White.copy(alpha = 0.38f)
+        val highlight = Color.White.copy(alpha = 0.72f)
+
+        assertThat(lyricLineDisplayColor(base, highlight, emphasis = 0f)).isEqualTo(base)
+        assertThat(lyricLineDisplayColor(base, highlight, emphasis = 1f)).isEqualTo(highlight)
+        assertThat(lyricLineDisplayColor(base, highlight, emphasis = -0.5f)).isEqualTo(base)
+        assertThat(lyricLineDisplayColor(base, highlight, emphasis = 1.5f)).isEqualTo(highlight)
+        assertThat(lyricLineDisplayColor(base, highlight, emphasis = Float.NaN)).isEqualTo(base)
+
+        val midpoint = lyricLineDisplayColor(base, highlight, emphasis = 0.5f)
+        assertThat(midpoint.alpha).isWithin(1f / 255f).of((base.alpha + highlight.alpha) / 2f)
     }
 }

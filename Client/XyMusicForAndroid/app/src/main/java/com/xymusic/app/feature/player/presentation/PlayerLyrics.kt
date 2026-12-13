@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -601,15 +602,15 @@ internal fun LyricsContent(
                                     text = translationText,
                                     modifier = Modifier.fillMaxWidth(),
                                     lineEmphasis = lineEmphasis,
-                                    baseColor = PlayerMutedContent.copy(alpha = 0.72f),
-                                    highlightColor = PlayerSecondaryContent,
+                                    baseColor = PlayerMutedContent,
+                                    highlightColor = PlayerPrimaryContent,
                                     style = translationTextStyle,
                                 )
                             } else {
                                 Text(
                                     text = translationText,
                                     modifier = Modifier.fillMaxWidth(),
-                                    color = PlayerSecondaryContent,
+                                    color = PlayerPrimaryContent.copy(alpha = 0.88f),
                                     style = translationTextStyle,
                                     softWrap = true,
                                     overflow = TextOverflow.Clip,
@@ -1110,6 +1111,19 @@ internal fun lyricLineKeys(lines: List<PlayerLyricLineUi>): List<String> {
     }
 }
 
+internal fun lyricLineDisplayColor(
+    baseColor: Color,
+    highlightColor: Color,
+    emphasis: Float,
+): Color {
+    val smoothed = emphasis.smoothLyricEmphasis()
+    return when {
+        smoothed <= 0f -> baseColor
+        smoothed >= 1f -> highlightColor
+        else -> lerp(baseColor, highlightColor, smoothed)
+    }
+}
+
 @Composable
 private fun AnimatedLyricLineText(
     text: String,
@@ -1123,12 +1137,14 @@ private fun AnimatedLyricLineText(
     Text(
         text = text,
         modifier = modifier.drawWithContent {
-            drawContent()
-            drawCache.drawHighlight(
-                drawScope = this,
+            val resolvedColor = lyricLineDisplayColor(
+                baseColor = baseColor,
                 highlightColor = highlightColor,
-                alpha = lineEmphasis.value,
+                emphasis = lineEmphasis.value,
             )
+            if (!drawCache.drawSinglePass(drawScope = this, color = resolvedColor)) {
+                drawContent()
+            }
         },
         style = style,
         color = baseColor,
@@ -1146,13 +1162,12 @@ private class LyricLineDrawCache {
         this.layoutResult = layoutResult
     }
 
-    fun drawHighlight(drawScope: ContentDrawScope, highlightColor: Color, alpha: Float) {
-        if (alpha <= 0f) return
-        layoutResult?.let { layout ->
-            with(drawScope) {
-                drawText(layout, color = highlightColor, alpha = alpha.coerceIn(0f, 1f))
-            }
+    fun drawSinglePass(drawScope: ContentDrawScope, color: Color): Boolean {
+        val layout = layoutResult ?: return false
+        with(drawScope) {
+            drawText(layout, color = color)
         }
+        return true
     }
 }
 

@@ -85,7 +85,8 @@ internal fun WordByWordLyricText(
  * zero slope at both ends, so a line never appears as a one-frame flash when a frame lands exactly
  * on a lyric boundary.  The function is intentionally allocation-free and is called from draw.
  */
-private fun Float.smoothLyricEmphasis(): Float {
+internal fun Float.smoothLyricEmphasis(): Float {
+    if (!isFinite()) return 0f
     val value = coerceIn(0f, 1f)
     return value * value * (3f - 2f * value)
 }
