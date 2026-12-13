@@ -148,8 +148,9 @@ export function resolveLyricWordProgress(
   const playback = finiteNumber(playbackSeconds);
   const start = finiteNumber(word.time);
   const end = resolveLyricWordEnd(word, nextWordStartSeconds, nextLineStartSeconds);
-  if (playback <= start || !Number.isFinite(end) || end <= start) return 0;
-  const progress = Math.min(1, Math.max(0, (playback - start) / (end - start)));
+  if (!Number.isFinite(end) || playback < start) return 0;
+  if (playback >= end) return 1;
+  const progress = (playback - start) / (end - start);
   return Math.round(progress * 1_000_000) / 1_000_000;
 }
 

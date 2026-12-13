@@ -53,6 +53,23 @@ describe("playback lyrics timeline", () => {
 		expect(resolveLyricWordProgress(word, 12)).toBe(1);
 	});
 
+	it("completes zero-duration words once playback reaches their start time", () => {
+		const explicitZeroDuration = { time: 10, endTime: 10, text: "也" };
+		expect(resolveLyricWordProgress(explicitZeroDuration, 9.999)).toBe(0);
+		expect(resolveLyricWordProgress(explicitZeroDuration, 10)).toBe(1);
+		expect(resolveLyricWordProgress(explicitZeroDuration, 10.5)).toBe(1);
+
+		const clampedByAdjacentWord = { time: 2, text: "島" };
+		expect(resolveLyricWordProgress(clampedByAdjacentWord, 1.999, 2)).toBe(0);
+		expect(resolveLyricWordProgress(clampedByAdjacentWord, 2, 2)).toBe(1);
+		expect(resolveLyricWordProgress(clampedByAdjacentWord, 2.5, 1.5)).toBe(1);
+
+		const clampedByNextLine = { time: 2, text: "手" };
+		expect(resolveLyricWordProgress(clampedByNextLine, 1.999, undefined, 2)).toBe(0);
+		expect(resolveLyricWordProgress(clampedByNextLine, 2, undefined, 2)).toBe(1);
+		expect(resolveLyricWordProgress(clampedByNextLine, 2.5, undefined, 1.5)).toBe(1);
+	});
+
 	it("uses a bounded grapheme duration for an unterminated final word", () => {
 		expect(resolveLyricWordEnd({ time: 1, text: "A" })).toBe(1.24);
 		expect(resolveLyricWordEnd({ time: 1, text: "final" })).toBe(1.45);
@@ -181,6 +198,31 @@ describe("playback lyrics timeline", () => {
 		expect(resolveLyricPlaybackRenderPlan(lyrics, 1)).toEqual({
 			requiresAnimationFrame: false,
 			nextChangeAtSeconds: 4,
+		});
+	});
+
+	it("wakes at a zero-duration word boundary and resolves it complete immediately", () => {
+		const zeroWord = { time: 2, endTime: 2, text: "也" };
+		const lyrics = synchronizedLyrics("WORD", [
+			{
+				time: 1,
+				text: "卡也没有",
+				words: [
+					{ time: 1, endTime: 1.5, text: "卡" },
+					zeroWord,
+					{ time: 3, endTime: 4, text: "没有" },
+				],
+			},
+		]);
+
+		expect(resolveLyricPlaybackRenderPlan(lyrics, 1.7)).toEqual({
+			requiresAnimationFrame: false,
+			nextChangeAtSeconds: 2,
+		});
+		expect(resolveLyricWordProgress(zeroWord, 2, 3)).toBe(1);
+		expect(resolveLyricPlaybackRenderPlan(lyrics, 2)).toEqual({
+			requiresAnimationFrame: false,
+			nextChangeAtSeconds: 3,
 		});
 	});
 });
