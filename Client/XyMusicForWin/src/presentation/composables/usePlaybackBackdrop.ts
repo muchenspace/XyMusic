@@ -32,7 +32,7 @@ export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackB
   return {
     palette: computed(() => store.palette),
     colors,
-    hasAlbumBackdrop: computed(() => colors.value !== null),
+    hasAlbumBackdrop: computed(() => store.palette !== null),
     style,
   };
 }

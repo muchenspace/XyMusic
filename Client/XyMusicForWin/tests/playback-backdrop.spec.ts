@@ -1,7 +1,8 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createPinia } from "pinia";
+import { createPinia, disposePinia } from "pinia";
 import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
+import App from "../src/App.vue";
 import {
   DEFAULT_PLAYBACK_LYRICS_COLORS,
   type UserInterfacePreferences,
@@ -19,10 +20,9 @@ import {
 import type { Track } from "../src/domain/music";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
 import MiniPlayer from "../src/presentation/components/MiniPlayer.vue";
-import PlayerBar from "../src/presentation/components/PlayerBar.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
-import { usePlaybackBackdropStore } from "../src/presentation/stores/playbackBackdropStore";
+import { useNavigationStore } from "../src/presentation/stores/navigationStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferencePersistence";
@@ -39,7 +39,7 @@ const CRIMSON_PALETTE: ArtworkPalette = {
   highlight: { r: 236, g: 112, b: 92 },
 };
 
-describe("playback page album backdrop integration", () => {
+describe("album backdrop integration", () => {
   it("computes backdrop once on track selection, adapts themes without re-extracting, and holds previous gradient during decode", async () => {
     let resolveSecond!: (palette: ArtworkPalette | null) => void;
     const extract = vi.fn((url: string) => {
@@ -164,7 +164,7 @@ describe("playback page album backdrop integration", () => {
     }
   });
 
-  it("keeps the docked bar plain, reuses the gradient on playback page reopen and preserves mini player tint", async () => {
+  it("shares the playback gradient with the window only when enabled and preserves mini player tint", async () => {
     const tealPalette: ArtworkPalette = {
       primary: { r: 38, g: 168, b: 152 },
       secondary: { r: 24, g: 120, b: 132 },
@@ -210,6 +210,21 @@ describe("playback page album backdrop integration", () => {
       lyricsPreferencePersistence: createTestLyricsPreferencePersistence(uiPreferences),
       lyricsCache: new LyricsCacheService({ getLyrics: vi.fn(async () => null) }),
       artworkPalette,
+      session: {
+        serverConfig: () => ({ protocol: "https", host: "music.test", port: "443" }),
+        sessionOwnerKey: () => "listener",
+        restore: async () => ({
+          kind: "success", current: true,
+          value: { user: { id: "listener", username: "listener", displayName: "Listener", role: "USER" } },
+        }),
+      },
+      homeFeed: {
+        loadHome: async () => ({ kind: "success", value: { playlists: [], albums: [], tracks: [] } }),
+        loadRandomAlbums: async () => ({ kind: "success", value: [] }),
+        loadRandomTracks: async () => ({ kind: "success", value: [] }),
+        cancelPending() {},
+      },
+      libraryBrowser: { invalidateList() {}, cancelRequest() {} },
       desktopLyricsController: {
         state: () => ({
           visible: false,
@@ -222,12 +237,17 @@ describe("playback page album backdrop integration", () => {
           highlightColor: "#ffffff",
         }),
         subscribe: () => () => undefined,
+        subscribePlaybackRequests: () => () => undefined,
+        initialize: async () => undefined,
+        requestSnapshot() {},
+        cancelPendingSends() {},
         dispose: () => undefined,
         toggleVisible: () => undefined,
       },
       desktopWindowController: {
         state: () => ({ maximized: false, fullscreen: false, miniMode: false }),
         subscribe: () => () => undefined,
+        setTheme: vi.fn(async () => undefined),
         setMiniMode: vi.fn(async () => undefined),
         minimize: vi.fn(async () => undefined),
         close: vi.fn(async () => undefined),
@@ -235,19 +255,19 @@ describe("playback page album backdrop integration", () => {
       },
     } as unknown as ApplicationServices;
 
-    const barWrapper = mount(PlayerBar, {
+    const initialTheme = document.documentElement.dataset.theme;
+    const initialColorScheme = document.documentElement.style.colorScheme;
+    const app = mount(App, {
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services },
-        stubs: { ArtworkImage: { template: "<div />" } },
-      },
-    });
-    const lyricsWrapper = mount(LyricsView, {
-      props: { theme: "light" },
-      global: {
-        plugins: [pinia],
-        provide: { [applicationServicesKey as symbol]: services },
-        stubs: { ArtworkImage: { template: "<div />" } },
+        stubs: {
+          ArtworkImage: true,
+          DiscoverView: true,
+          QueuePanel: true,
+          PlaylistDialog: true,
+          AddToPlaylistDialog: true,
+        },
       },
     });
     const miniWrapper = mount(MiniPlayer, {
@@ -264,45 +284,64 @@ describe("playback page album backdrop integration", () => {
       await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(1);
-      const expectPlainBar = () => {
-        const bar = barWrapper.get(".player-bar");
-        expect(bar.classes()).not.toContain("has-album-backdrop");
-        expect(bar.attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
+      const shell = app.get(".window-shell");
+      const expectPlainWindow = () => {
+        expect(shell.classes()).not.toContain("has-album-backdrop");
+        expect(shell.attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
       };
-      expectPlainBar();
-      expect(lyricsWrapper.find(".lyrics-view").exists()).toBe(false);
+      expectPlainWindow();
+      expect(app.get(".player-bar").attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
+      expect(app.find(".lyrics-view").exists()).toBe(false);
       expect(miniWrapper.get(".mini-player").classes()).toContain("has-album-tint");
       expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
       );
 
-      // Selecting a different cover outside the playback page must not tint the docked bar.
+      // Enabling the setting applies the selected track immediately, without a second extraction.
+      useNavigationStore(pinia).push({ kind: "library", view: "settings" });
+      await nextTick();
+      await vi.dynamicImportSettled();
+      await app.get("#settings-category-system").trigger("click");
+      const toggle = app.get('input[role="switch"]');
+      await toggle.setValue(true);
+      expect(shell.classes()).toContain("has-album-backdrop");
+      expect(shell.attributes("style")).toContain(resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start);
+      expect(extract).toHaveBeenCalledTimes(1);
+
       playbackSession.update({ currentIndex: 1 });
       await flushPromises();
       await nextTick();
 
       expect(abortedUrls).toEqual([]);
       expect(extract).toHaveBeenCalledTimes(2);
-      expectPlainBar();
-      await barWrapper.get(".now-playing").trigger("click");
+      const windowStyle = shell.attributes("style");
+      expect(windowStyle).toContain(resolvePlaybackBackdropTheme(tealPalette, "light").start);
+      await toggle.setValue(false);
+      expectPlainWindow();
+      await app.get(".now-playing").trigger("click");
       await flushPromises();
 
       expect(extract).toHaveBeenCalledTimes(2);
-      const page = lyricsWrapper.get(".lyrics-view");
+      const page = app.get(".lyrics-view");
       expect(page.classes()).toContain("has-album-backdrop");
       const pageStyle = page.attributes("style") ?? "";
+      expect(pageStyle).toBe(windowStyle);
       const angle = extractAngle(pageStyle);
       expect(angle).toBeTruthy();
       expect(pageStyle).toContain(`--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(tealPalette, "light").start}`);
       expect(pageStyle).toContain("--lyrics-orb-1-x:");
       expect(pageStyle).toContain("--lyrics-orb-2-x:");
 
-      await lyricsWrapper.get(".lyrics-now-playing").trigger("click");
-      expect(lyricsWrapper.find(".lyrics-view").exists()).toBe(false);
-      expectPlainBar();
-      await barWrapper.get(".now-playing").trigger("click");
+      await app.get(".lyrics-now-playing").trigger("click");
+      expect(app.find(".lyrics-view").exists()).toBe(false);
+      expectPlainWindow();
+      await toggle.setValue(true);
+      useNavigationStore(pinia).back();
+      await nextTick();
+      expect(shell.attributes("style")).toBe(windowStyle);
+      await app.get(".now-playing").trigger("click");
       await flushPromises();
-      expect(lyricsWrapper.get(".lyrics-view").attributes("style")).toBe(pageStyle);
+      expect(app.get(".lyrics-view").attributes("style")).toBe(pageStyle);
 
       // Another track on the same album reuses its palette but gets a new gradient direction.
       playbackSession.update({ currentIndex: 2 });
@@ -310,15 +349,16 @@ describe("playback page album backdrop integration", () => {
       await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(2);
-      const sameAlbumAngle = extractAngle(lyricsWrapper.get(".lyrics-view").attributes("style") ?? "");
+      const sameAlbumAngle = extractAngle(app.get(".lyrics-view").attributes("style") ?? "");
       expect(sameAlbumAngle).toBeTruthy();
       expect(sameAlbumAngle).not.toBe(angle);
+      expect(extractAngle(shell.attributes("style") ?? "")).toBe(sameAlbumAngle);
 
       // Monochrome artwork still gives the playback page a backdrop and the mini player a tint.
       playbackSession.update({ currentIndex: 3 });
       await flushPromises();
       await nextTick();
-      expect(lyricsWrapper.get(".lyrics-view").classes()).toContain("has-album-backdrop");
+      expect(app.get(".lyrics-view").classes()).toContain("has-album-backdrop");
       expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(monoPalette, "light")}`,
       );
@@ -327,16 +367,16 @@ describe("playback page album backdrop integration", () => {
       playbackSession.update({ currentIndex: 4 });
       await flushPromises();
       await nextTick();
-      expectPlainBar();
-      expect(lyricsWrapper.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
+      expectPlainWindow();
+      expect(app.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
       expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
-
-      // Disposing the backdrop store cleans up safely.
-      usePlaybackBackdropStore(pinia).$dispose();
     } finally {
-      barWrapper.unmount();
-      lyricsWrapper.unmount();
+      app.unmount();
       miniWrapper.unmount();
+      disposePinia(pinia);
+      if (initialTheme === undefined) delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = initialTheme;
+      document.documentElement.style.colorScheme = initialColorScheme;
     }
   });
 });
@@ -364,6 +404,8 @@ function createUiPreferences(): UserInterfacePreferences {
   return {
     readTheme: () => "light",
     writeTheme() {},
+    readWindowBackdropEnabled: () => false,
+    writeWindowBackdropEnabled() {},
     readLyrics: () => ({
       fontScale: 1,
       secondaryLyricsMode: "translation",

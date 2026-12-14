@@ -10,6 +10,7 @@ import DesktopShell from "./presentation/layouts/DesktopShell.vue";
 import { useMusicActions } from "./presentation/composables/useMusicActions";
 import { useNavigationActions, type ScrollContainer } from "./presentation/composables/useNavigationActions";
 import { usePlaylistActions } from "./presentation/composables/usePlaylistActions";
+import { usePlaybackBackdrop } from "./presentation/composables/usePlaybackBackdrop";
 import { usePlaybackShortcuts } from "./presentation/composables/usePlaybackShortcuts";
 import { useDesktopLyricsBridge } from "./presentation/composables/useDesktopLyricsBridge";
 import { useSessionLifecycle } from "./presentation/composables/useSessionLifecycle";
@@ -20,7 +21,6 @@ import { useDesktopWindowStore } from "./presentation/stores/desktopWindowStore"
 import { useLibraryStore } from "./presentation/stores/libraryStore";
 import { useLyricsStore } from "./presentation/stores/lyricsStore";
 import { useNavigationStore } from "./presentation/stores/navigationStore";
-import { usePlaybackBackdropStore } from "./presentation/stores/playbackBackdropStore";
 import { usePlayerStore } from "./presentation/stores/playerStore";
 import { useSessionStore } from "./presentation/stores/sessionStore";
 import { useThemeStore } from "./presentation/stores/themeStore";
@@ -45,9 +45,14 @@ const library = useLibraryStore();
 const lyrics = useLyricsStore();
 const navigation = useNavigationStore();
 const player = usePlayerStore();
-usePlaybackBackdropStore();
 const session = useSessionStore();
 const theme = useThemeStore();
+const playbackBackdrop = usePlaybackBackdrop({ theme: () => theme.theme });
+const windowBackdropStyle = computed(() =>
+  theme.windowBackdropEnabled && session.session && !session.restoring && playbackBackdrop.hasAlbumBackdrop.value
+    ? playbackBackdrop.style.value
+    : undefined,
+);
 const toast = useToastStore();
 const shell = ref<ScrollContainer | null>(null);
 
@@ -209,7 +214,7 @@ function playCurrentCollectionTrack(index: number): void {
 
 <template>
   <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />
-  <div v-else class="window-shell">
+  <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdropStyle }" :style="windowBackdropStyle">
     <TopBar
       :inert="player.lyricsOpen || undefined"
       :model-value="session.session ? home.search : ''"
@@ -324,6 +329,7 @@ function playCurrentCollectionTrack(index: number): void {
             :notifications-enabled="player.notificationsEnabled"
             :theme="theme.theme"
             :theme-preference="theme.preference"
+            :window-backdrop-enabled="theme.windowBackdropEnabled"
             :lyrics-font-scale="lyrics.fontScale"
             :lyrics-text-color="lyricsTextColor"
             :lyrics-highlight-color="lyricsHighlightColor"
@@ -341,6 +347,7 @@ function playCurrentCollectionTrack(index: number): void {
             @update:crossfade-seconds="player.crossfadeSeconds = $event"
             @update:notifications-enabled="player.notificationsEnabled = $event"
             @update:theme-preference="theme.setPreference"
+            @update:window-backdrop-enabled="theme.setWindowBackdropEnabled"
             @update:lyrics-font-scale="lyrics.setFontScale"
             @update:lyrics-text-color="lyrics.setTextColor(theme.theme, $event)"
             @update:lyrics-highlight-color="lyrics.setHighlightColor(theme.theme, $event)"

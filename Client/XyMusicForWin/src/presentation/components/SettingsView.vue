@@ -13,6 +13,7 @@ const props = defineProps<{
   notificationsEnabled: boolean;
   theme: "dark" | "light";
   themePreference: ThemePreference;
+  windowBackdropEnabled: boolean;
   lyricsFontScale: number;
   lyricsTextColor: string;
   lyricsHighlightColor: string;
@@ -32,6 +33,7 @@ const emit = defineEmits<{
   "update:crossfadeSeconds": [value: number];
   "update:notificationsEnabled": [value: boolean];
   "update:themePreference": [value: ThemePreference];
+  "update:windowBackdropEnabled": [value: boolean];
   "update:lyricsFontScale": [value: number];
   "update:lyricsTextColor": [value: string];
   "update:lyricsHighlightColor": [value: string];
@@ -292,7 +294,7 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 
           <template v-else>
             <section class="settings-card">
-              <div class="settings-card-heading"><span class="settings-icon"><Palette :size="19" /></span><div><h3>界面外观</h3><p>选择客户端使用的明暗主题</p></div></div>
+              <div class="settings-card-heading"><span class="settings-icon"><Palette :size="19" /></span><div><h3>界面外观</h3><p>设置明暗主题和主窗口背景</p></div></div>
               <label class="field-group">
                 <span>界面主题</span>
                 <select :value="themePreference" @change="emit('update:themePreference', ($event.target as HTMLSelectElement).value as ThemePreference)">
@@ -300,6 +302,15 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
                   <option value="light">浅色</option>
                   <option value="dark">深色</option>
                 </select>
+              </label>
+              <label class="field-group settings-switch">
+                <span>主窗口背景跟随专辑封面</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  :checked="windowBackdropEnabled"
+                  @change="emit('update:windowBackdropEnabled', ($event.target as HTMLInputElement).checked)"
+                />
               </label>
             </section>
 

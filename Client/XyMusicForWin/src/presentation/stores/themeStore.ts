@@ -12,6 +12,7 @@ export const useThemeStore = defineStore("theme", () => {
   const uiPreferences = services.uiPreferences;
   const theme = ref<Theme>("dark");
   const preference = ref<ThemePreference>(uiPreferences.readTheme());
+  const windowBackdropEnabled = ref(uiPreferences.readWindowBackdropEnabled());
   let initialized = false;
   let mediaQuery: MediaQueryList | null = null;
 
@@ -39,6 +40,11 @@ export const useThemeStore = defineStore("theme", () => {
     preference.value = value;
   }
 
+  function setWindowBackdropEnabled(enabled: boolean): void {
+    windowBackdropEnabled.value = enabled;
+    uiPreferences.writeWindowBackdropEnabled(enabled);
+  }
+
   function syncSystemTheme(event: MediaQueryListEvent): void {
     if (preference.value === "system") theme.value = event.matches ? "light" : "dark";
   }
@@ -52,7 +58,7 @@ export const useThemeStore = defineStore("theme", () => {
 
   onScopeDispose(() => mediaQuery?.removeEventListener("change", syncSystemTheme));
 
-  return { theme, preference, initialize, toggle, setPreference };
+  return { theme, preference, windowBackdropEnabled, initialize, toggle, setPreference, setWindowBackdropEnabled };
 });
 
 function resolveTheme(preference: ThemePreference, systemLight: boolean): Theme {

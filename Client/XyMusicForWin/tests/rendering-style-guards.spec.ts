@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const baseStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/base.css"), "utf8");
+const backdropStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/album-backdrop.css"), "utf8");
 const contentStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/content.css"), "utf8");
 const desktopLyricsStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/desktop-lyrics.css"), "utf8");
 const overlayStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/overlays.css"), "utf8");
@@ -99,15 +100,21 @@ describe("rendering style guards", () => {
     expect(declarationsFor(contentStyles, ".album-card .cover-play")).toBe("");
   });
 
-  it("uses the theme color for the docked bar and keeps the gradient behind the playback page controls", () => {
+  it("shares the playback gradient across the window and reveals it through all four surfaces only when active", () => {
     const lyricsControls = declarationsFor(overlayStyles, ".lyrics-player-controls");
     expect(lyricsControls).toMatch(/\bbackground\s*:\s*transparent/u);
-    expect(overlayStyles).not.toContain("--lyrics-backdrop-controls");
-
-    const playerBar = declarationsFor(shellStyles, ".player-bar");
-    expect(playerBar).toMatch(/\bbackground\s*:\s*var\(--bg\)/u);
-    expect(playerBar).not.toMatch(/gradient\(|--lyrics-backdrop/u);
-    expect(declarationsFor(overlayStyles, ".lyrics-view")).toContain("linear-gradient(");
+    expect(backdropStyles).not.toContain("--lyrics-backdrop-controls");
+    const windowGradient = declarationsFor(backdropStyles, ".window-shell.has-album-backdrop");
+    expect(windowGradient).toContain("linear-gradient(");
+    expect(windowGradient.match(/radial-gradient\(/gu)).toHaveLength(2);
+    expect(declarationsFor(backdropStyles, ".lyrics-view")).toContain(windowGradient);
+    expect(declarationsFor(backdropStyles, ".window-shell")).not.toContain("gradient(");
+    const transparentSurfaces = /\.window-shell\.has-album-backdrop\s+:is\(([^)]+)\)\s*\{\s*background:\s*transparent/u
+      .exec(shellStyles)?.[1]?.split(",").map((selector) => selector.trim());
+    for (const surface of [".topbar", ".sidebar", ".main-view", ".player-bar"]) {
+      expect(declarationsFor(shellStyles, surface)).toMatch(/\bbackground\s*:\s*var\(--(?:sidebar-)?bg\)/u);
+      expect(transparentSurfaces).toContain(surface);
+    }
   });
 });
 

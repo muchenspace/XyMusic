@@ -16,7 +16,7 @@ describe("theme store", () => {
     document.documentElement.style.colorScheme = initialColorScheme;
   });
 
-  it("applies the initial system theme to native chrome once", async () => {
+  it("applies the initial system theme once and persists the window backdrop independently", async () => {
     const mediaQuery = {
       matches: true,
       addEventListener: vi.fn(),
@@ -24,16 +24,23 @@ describe("theme store", () => {
     } as unknown as MediaQueryList;
     vi.spyOn(window, "matchMedia").mockReturnValue(mediaQuery);
     const setTheme = vi.fn(async () => undefined);
+    const writeWindowBackdropEnabled = vi.fn();
+    const pinia = createPinia();
     const app = createApp(defineComponent({
       setup() {
         useThemeStore().initialize();
         return () => h("div");
       },
     }));
-    app.use(createPinia());
+    app.use(pinia);
     app.provide(applicationServicesKey, {
       desktopWindowController: { setTheme },
-      uiPreferences: { readTheme: () => "system", writeTheme: vi.fn() },
+      uiPreferences: {
+        readTheme: () => "system",
+        writeTheme: vi.fn(),
+        readWindowBackdropEnabled: () => true,
+        writeWindowBackdropEnabled,
+      },
     } as unknown as ApplicationServices);
     const element = document.createElement("div");
     document.body.appendChild(element);
@@ -41,6 +48,13 @@ describe("theme store", () => {
     await nextTick();
 
     expect(document.documentElement.dataset.theme).toBe("light");
+    const theme = useThemeStore(pinia);
+    expect(theme.windowBackdropEnabled).toBe(true);
+    expect(writeWindowBackdropEnabled).not.toHaveBeenCalled();
+    theme.setWindowBackdropEnabled(false);
+    await nextTick();
+    expect(theme.windowBackdropEnabled).toBe(false);
+    expect(writeWindowBackdropEnabled).toHaveBeenCalledExactlyOnceWith(false);
     expect(setTheme).toHaveBeenCalledExactlyOnceWith("light");
 
     app.unmount();

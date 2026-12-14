@@ -6,67 +6,67 @@
 
 @property --lyrics-backdrop-base {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 
 @property --lyrics-backdrop-start {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 
 @property --lyrics-backdrop-center {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 
 @property --lyrics-backdrop-highlight {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 
 @property --lyrics-backdrop-end {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 
 @property --lyrics-backdrop-glow {
   syntax: "<color>";
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 
 @property --lyrics-backdrop-angle {
   syntax: "<angle>";
-  inherits: true;
+  inherits: false;
   initial-value: 145deg;
 }
 
 @property --lyrics-orb-1-x {
   syntax: "<percentage>";
-  inherits: true;
+  inherits: false;
   initial-value: 20%;
 }
 
 @property --lyrics-orb-1-y {
   syntax: "<percentage>";
-  inherits: true;
+  inherits: false;
   initial-value: 22%;
 }
 
 @property --lyrics-orb-2-x {
   syntax: "<percentage>";
-  inherits: true;
+  inherits: false;
   initial-value: 84%;
 }
 
 @property --lyrics-orb-2-y {
   syntax: "<percentage>";
-  inherits: true;
+  inherits: false;
   initial-value: 36%;
 }
 

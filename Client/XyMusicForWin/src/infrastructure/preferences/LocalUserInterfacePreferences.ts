@@ -29,6 +29,14 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
     this.set(THEME_KEY, value);
   }
 
+  readWindowBackdropEnabled(): boolean {
+    return normalizeBoolean(this.get(WINDOW_BACKDROP_KEY), false);
+  }
+
+  writeWindowBackdropEnabled(enabled: boolean): void {
+    this.set(WINDOW_BACKDROP_KEY, String(enabled));
+  }
+
   readLyrics(): LyricsPreferencesSnapshot {
     return {
       fontScale: normalizeFontScale(Number(this.get(FONT_SCALE_KEY))),
@@ -203,6 +211,7 @@ function normalizeOffset(value: number): number {
 }
 
 const THEME_KEY = "xy-music-theme";
+const WINDOW_BACKDROP_KEY = "xymusic.appearance.window-backdrop";
 const FONT_SCALE_KEY = "xymusic.desktop.lyrics.font-scale";
 const SECONDARY_MODE_KEY = "xymusic.desktop.lyrics.secondary-mode";
 const LYRICS_DARK_TEXT_COLOR_KEY = "xymusic.playback-lyrics.dark.text-color";

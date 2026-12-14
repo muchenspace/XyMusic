@@ -16,6 +16,7 @@ const props = {
   notificationsEnabled: false,
   theme: "dark" as const,
   themePreference: "system" as const,
+  windowBackdropEnabled: false,
   lyricsFontScale: 1,
   lyricsTextColor: "#8e98a3",
   lyricsHighlightColor: "#d7e6f3",
@@ -33,6 +34,22 @@ const props = {
 };
 
 describe("settings view", () => {
+  it("allows the main window backdrop to be toggled independently of the theme", async () => {
+    const wrapper = mount(SettingsView, { props });
+    await wrapper.get("#settings-category-system").trigger("click");
+    const toggle = wrapper.get<HTMLInputElement>('input[role="switch"]');
+    expect(toggle.element.labels?.[0]?.textContent).toContain("主窗口背景跟随专辑封面");
+    expect(toggle.element.checked).toBe(false);
+
+    await toggle.setValue(true);
+    await wrapper.setProps({ windowBackdropEnabled: true, theme: "light" });
+    expect(toggle.element.checked).toBe(true);
+    await toggle.setValue(false);
+    expect(wrapper.emitted("update:windowBackdropEnabled")).toEqual([[true], [false]]);
+    expect(wrapper.emitted("update:themePreference")).toBeUndefined();
+    wrapper.unmount();
+  });
+
   it("switches second-level categories and emits playback lyrics font changes", async () => {
     const wrapper = mount(SettingsView, { props });
 

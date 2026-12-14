@@ -34,6 +34,8 @@ export interface DesktopLyricsPreferencesSnapshot {
 export interface UserInterfacePreferences {
   readTheme(): ThemePreference;
   writeTheme(value: ThemePreference): void;
+  readWindowBackdropEnabled(): boolean;
+  writeWindowBackdropEnabled(enabled: boolean): void;
   readLyrics(): LyricsPreferencesSnapshot;
   writeLyricsFontScale(value: number): void;
   writeLyricsSecondaryMode(mode: SecondaryLyricsMode): void;

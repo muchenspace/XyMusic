@@ -14,8 +14,8 @@ import { useApplicationServices } from "../services";
 import { usePlayerStore } from "./playerStore";
 
 /**
- * Cache the palette for LyricsView and MiniPlayer. Keep the playback page's
- * gradient direction stable when the same track is closed and reopened.
+ * Share one palette across the main window, lyrics and mini player. Keep the
+ * gradient layout stable until the selected track changes.
  */
 export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
   const services = useApplicationServices();

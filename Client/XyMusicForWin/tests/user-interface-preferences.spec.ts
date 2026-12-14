@@ -2,9 +2,20 @@ import { describe, expect, it } from "vitest";
 import { LocalUserInterfacePreferences } from "../src/infrastructure/preferences/LocalUserInterfacePreferences";
 
 describe("local user interface preferences", () => {
+  it("enables the window backdrop only after an explicit opt-in and remembers both choices", () => {
+    const storage = new MemoryStorage();
+    const preferences = new LocalUserInterfacePreferences(storage);
+    expect(preferences.readWindowBackdropEnabled()).toBe(false);
+    preferences.writeWindowBackdropEnabled(true);
+    expect(new LocalUserInterfacePreferences(storage).readWindowBackdropEnabled()).toBe(true);
+    preferences.writeWindowBackdropEnabled(false);
+    expect(new LocalUserInterfacePreferences(storage).readWindowBackdropEnabled()).toBe(false);
+  });
+
   it("normalizes malformed theme, lyrics, and offset values", () => {
     const storage = new MemoryStorage({
       "xy-music-theme": "sepia",
+      "xymusic.appearance.window-backdrop": "sometimes",
       "xymusic.desktop.lyrics.font-scale": "8",
       "xymusic.desktop.lyrics.secondary-mode": "sometimes",
       "xymusic.playback-lyrics.dark.text-color": "white",
@@ -22,6 +33,7 @@ describe("local user interface preferences", () => {
     const preferences = new LocalUserInterfacePreferences(storage);
 
     expect(preferences.readTheme()).toBe("system");
+    expect(preferences.readWindowBackdropEnabled()).toBe(false);
     expect(preferences.readLyrics()).toEqual({
       fontScale: 1,
       secondaryLyricsMode: "translation",
@@ -91,6 +103,8 @@ describe("local user interface preferences", () => {
       removeItem: () => { throw new DOMException("denied"); },
     });
 
+    preferences.writeWindowBackdropEnabled(true);
+    expect(preferences.readWindowBackdropEnabled()).toBe(false);
     expect(preferences.readTheme()).toBe("system");
     expect(preferences.readLyrics()).toEqual({
       fontScale: 1,
