@@ -43,10 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XyMarqueeText
 import com.xymusic.app.core.ui.component.pressScale
-import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
@@ -57,6 +57,7 @@ internal val CompactPlayerMiniBarHeight = 52.dp
 @Composable
 fun PlayerMiniBar(
     uiState: PlayerUiState,
+    ambientPalette: ArtworkAmbientPalette?,
     onOpenPlayer: () -> Unit,
     onTogglePlayback: () -> Unit,
     onNext: () -> Unit,
@@ -73,7 +74,6 @@ fun PlayerMiniBar(
         current.artistLine.ifBlank {
             stringResource(R.string.catalog_unknown_artist)
         }
-    val ambientPalette = rememberArtworkAmbientPalette(current.artworkUrl, current.artworkCacheKey)
     val capsuleColor by animateColorAsState(
         targetValue = resolveMiniBarCapsuleSurface(xyColors, ambientPalette),
         animationSpec = MiniBarColorAnimationSpec,

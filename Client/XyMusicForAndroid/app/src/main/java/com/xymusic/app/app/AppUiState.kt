@@ -10,6 +10,7 @@ import com.xymusic.app.domain.settings.ThemePreference
 data class AppUiState(
     val sessionState: AppSessionState = AppSessionState.Loading,
     val themePreference: ThemePreference = ThemePreference.LIGHT,
+    val mainBackdropEnabled: Boolean = false,
     val serverEndpoint: ServerEndpoint? = null,
     val serverSwitchState: ServerSwitchState = ServerSwitchState.Idle,
     val dnsSettings: DnsSettings = DnsSettings(),

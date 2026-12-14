@@ -31,12 +31,13 @@ class DataStoreAppSettingsRepositoryTest {
     }
 
     @Test
-    fun emptyStoreUsesLightTheme() = runTest {
+    fun emptyStoreUsesLightThemeWithoutMainBackdrop() = runTest {
         val repository = repository().also { it.reset() }
 
         val settings = repository.settings.first()
 
         assertThat(settings.theme).isEqualTo(ThemePreference.LIGHT)
+        assertThat(settings.mainBackdropEnabled).isFalse()
     }
 
     @Test
@@ -68,6 +69,7 @@ class DataStoreAppSettingsRepositoryTest {
         val expected =
             AppSettings(
                 theme = ThemePreference.DARK,
+                mainBackdropEnabled = true,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 4_096,
                 secondaryLyricsMode = SecondaryLyricsMode.ROMANIZATION,
@@ -85,6 +87,7 @@ class DataStoreAppSettingsRepositoryTest {
         repository.update(
             AppSettings(
                 theme = ThemePreference.DARK,
+                mainBackdropEnabled = true,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 2_048,
                 secondaryLyricsMode = SecondaryLyricsMode.OFF,

@@ -204,7 +204,9 @@
     <string name="settings_profile_saved">个人资料已保存</string>
     <string name="settings_profile_refresh_failed">无法刷新个人资料</string>
     <string name="settings_playback">播放与歌词</string>
-    <string name="settings_playback_summary">网络、缓存与歌词显示</string>
+    <string name="settings_playback_summary">网络、缓存、主界面背景与歌词显示</string>
+    <string name="settings_main_backdrop">主界面背景跟随专辑封面</string>
+    <string name="settings_main_backdrop_summary">根据当前播放歌曲的专辑封面生成渐变背景</string>
     <string name="settings_wifi_only">仅通过 Wi-Fi 播放</string>
     <string name="settings_wifi_only_summary">开启后，移动网络不会开始新的在线播放</string>
     <string name="settings_lyrics_translation">歌词翻译与音译</string>

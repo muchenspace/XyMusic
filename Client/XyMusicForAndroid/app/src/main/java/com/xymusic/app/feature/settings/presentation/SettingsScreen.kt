@@ -55,6 +55,7 @@ import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.settings.domain.AvatarImageSource
 import com.xymusic.app.feature.settings.domain.model.UserProfile
+import com.xymusic.app.ui.theme.screenContainerColor
 
 @Immutable
 private data class SettingsDialogState(
@@ -215,7 +216,7 @@ fun SettingsScreen(
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = screenContainerColor(),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
@@ -259,7 +260,7 @@ fun SettingsScreen(
                     },
                     colors =
                     TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
+                        containerColor = screenContainerColor(),
                     ),
                 )
             },

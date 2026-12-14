@@ -26,6 +26,7 @@ import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.testing.ComposeTestApplication
+import com.xymusic.app.ui.theme.MainBackdropTheme
 import com.xymusic.app.ui.theme.XyMusicTheme
 import org.junit.Rule
 import org.junit.Test
@@ -212,8 +213,23 @@ class PlaylistScreenComposeTest {
         assertThat(updatedVisibility).isEqualTo(PlaylistVisibility.PUBLIC)
     }
 
+    @Test
+    @Config(qualifiers = "w1024dp-h768dp-land")
+    fun landscapeTabletKeepsPlaylistAndTrackActionsVisibleOverTheBackdrop() {
+        var played: String? = null
+        composeRule.setPlaylistContent(
+            uiState = PlaylistUiState(detail = detail()),
+            backdropEnabled = true,
+            onPlay = { played = it },
+        )
+        composeRule.onNodeWithTag(PlaylistDetailTestTags.LandscapeHeader).assertIsDisplayed()
+        composeRule.onNodeWithText("First Track").assertIsDisplayed().performClick()
+        assertThat(played).isEqualTo("entry-1")
+    }
+
     private fun ComposeContentTestRule.setPlaylistContent(
         uiState: PlaylistUiState,
+        backdropEnabled: Boolean = false,
         onBack: () -> Unit = {},
         onRefresh: () -> Unit = {},
         onPlay: (String?) -> Unit = {},
@@ -223,19 +239,21 @@ class PlaylistScreenComposeTest {
     ) {
         setContent {
             XyMusicTheme(darkTheme = false) {
-                PlaylistScreen(
-                    uiState = uiState,
-                    snackbarHostState = SnackbarHostState(),
-                    onBack = onBack,
-                    onRefresh = onRefresh,
-                    onLoadMore = {},
-                    onPlay = onPlay,
-                    onUpdate = onUpdate,
-                    onDelete = onDelete,
-                    onRemove = {},
-                    onReorder = onReorder,
-                    onTrackMore = {},
-                )
+                MainBackdropTheme(active = backdropEnabled) {
+                    PlaylistScreen(
+                        uiState = uiState,
+                        snackbarHostState = SnackbarHostState(),
+                        onBack = onBack,
+                        onRefresh = onRefresh,
+                        onLoadMore = {},
+                        onPlay = onPlay,
+                        onUpdate = onUpdate,
+                        onDelete = onDelete,
+                        onRemove = {},
+                        onReorder = onReorder,
+                        onTrackMore = {},
+                    )
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Wifi
@@ -135,6 +136,16 @@ private fun PlaybackSettingsPage(
                 checked = uiState.settings.mobileDataPolicy == MobileDataPolicy.WIFI_ONLY,
                 onCheckedChange = viewModel::setWifiOnly,
                 position = SettingsRowPosition.First,
+            )
+        }
+        item(key = "main-backdrop") {
+            SettingsToggleItem(
+                icon = Icons.Outlined.Palette,
+                title = stringResource(R.string.settings_main_backdrop),
+                summary = stringResource(R.string.settings_main_backdrop_summary),
+                checked = uiState.settings.mainBackdropEnabled,
+                onCheckedChange = viewModel::setMainBackdropEnabled,
+                position = SettingsRowPosition.Middle,
             )
         }
         item(key = "lyrics-translation") {

@@ -5,12 +5,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
@@ -19,7 +22,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.testing.ComposeTestApplication
+import com.xymusic.app.ui.theme.DarkColors
+import com.xymusic.app.ui.theme.LightColors
 import com.xymusic.app.ui.theme.XyMusicTheme
+import com.xymusic.app.ui.theme.screenContainerColor
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +37,54 @@ import org.robolectric.annotation.Config
 class MainNavigationLayoutComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun backdropKeepsRouteStateAndOnlyRevealsTheBackgroundWhenArtworkIsAvailable() {
+        var enabled by mutableStateOf(false)
+        var dark by mutableStateOf(false)
+        val draw: DrawScope.() -> Unit = { drawRect(Color.Blue) }
+        var container = Color.Unspecified
+        var bar = Color.Unspecified
+        var card = Color.Unspecified
+        lateinit var routeState: Any
+        composeRule.setContent {
+            XyMusicTheme(darkTheme = dark) {
+                MainNavigationLayout(
+                    config = phoneConfig(),
+                    chromeState = homeChrome(),
+                    snackbarHostState = remember { SnackbarHostState() },
+                    navigationRail = {},
+                    bottomNavigation = { bar = screenContainerColor(MaterialTheme.colorScheme.surface) },
+                    miniPlayer = {},
+                    drawBackdrop = if (enabled) draw else null,
+                ) {
+                    routeState = remember { Any() }
+                    container = screenContainerColor()
+                    card = MaterialTheme.colorScheme.surfaceContainerLow
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val original = routeState
+        assertThat(container).isEqualTo(LightColors.background)
+        assertThat(bar).isEqualTo(LightColors.surface)
+
+        composeRule.runOnIdle { enabled = true }
+        composeRule.waitForIdle()
+        assertThat(container).isEqualTo(Color.Transparent)
+        assertThat(bar).isEqualTo(Color.Transparent)
+        assertThat(card).isEqualTo(LightColors.surfaceContainerLow)
+
+        composeRule.runOnIdle { dark = true }
+        composeRule.waitForIdle()
+        assertThat(container).isEqualTo(Color.Transparent)
+        assertThat(card).isEqualTo(DarkColors.surfaceContainerLow)
+        composeRule.runOnIdle { enabled = false }
+        composeRule.waitForIdle()
+        assertThat(container).isEqualTo(DarkColors.background)
+        assertThat(bar).isEqualTo(DarkColors.surface)
+        assertThat(routeState).isSameInstanceAs(original)
+    }
 
     @Test
     fun primaryContentChangesInsetAtTheChromeStateBoundaryOnly() {

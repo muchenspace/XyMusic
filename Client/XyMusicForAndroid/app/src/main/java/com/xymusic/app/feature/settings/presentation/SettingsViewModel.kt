@@ -157,6 +157,10 @@ constructor(
         copy(cacheLimitMiB = limit.coerceIn(128, 4_096))
     }
 
+    fun setMainBackdropEnabled(enabled: Boolean) = updateSettings {
+        copy(mainBackdropEnabled = enabled)
+    }
+
     fun setSecondaryLyricsMode(mode: SecondaryLyricsMode) = updateSettings {
         copy(secondaryLyricsMode = mode)
     }

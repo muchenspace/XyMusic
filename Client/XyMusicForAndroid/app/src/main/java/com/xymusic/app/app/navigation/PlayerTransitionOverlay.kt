@@ -14,7 +14,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,7 +41,7 @@ private enum class PlayerOverlayPhase {
     Exiting,
 }
 
-private data class PlayerOverlayMetrics(
+internal data class PlayerOverlayMetrics(
     val dismissTargetOffset: Float,
     val dismissThreshold: Float,
     val dismissVelocityThreshold: Float,
@@ -54,7 +53,7 @@ private data class PlayerOverlayMetrics(
  * invalidate the player composition.
  */
 @Stable
-private class PlayerOverlayMotion(initialVisible: Boolean) {
+internal class PlayerOverlayMotion(initialVisible: Boolean) {
     private val offsetY = Animatable(0f)
     private var phase by mutableStateOf(
         if (initialVisible) PlayerOverlayPhase.Visible else PlayerOverlayPhase.Hidden,
@@ -65,6 +64,10 @@ private class PlayerOverlayMotion(initialVisible: Boolean) {
 
     val shouldCompose: Boolean
         get() = phase != PlayerOverlayPhase.Hidden
+
+    // Read in the draw phase so a covered background stops observing the animation clock.
+    val coversContent: Boolean
+        get() = phase == PlayerOverlayPhase.Visible && !isDragging && offsetY.value == 0f
 
     val dragEnabled: Boolean
         get() = !dismissRequested && phase != PlayerOverlayPhase.Exiting
@@ -227,6 +230,7 @@ private class PlayerOverlayMotion(initialVisible: Boolean) {
 
 @Composable
 internal fun PlayerTransitionOverlay(
+    motion: PlayerOverlayMotion,
     visible: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
@@ -237,7 +241,6 @@ internal fun PlayerTransitionOverlay(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val motion = remember { PlayerOverlayMotion(initialVisible = visible) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val dismissTargetOffset = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)

@@ -4,13 +4,6 @@ package com.xymusic.app.feature.player.presentation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,39 +17,25 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
-import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
-import com.xymusic.app.ui.theme.AmbientBackdropPath
-import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.sin
 
 @Composable
-fun PlayerScreen(
+internal fun PlayerScreen(
     uiState: PlayerUiState,
+    artwork: PlaybackArtwork,
     onBack: () -> Unit,
     onTogglePlayback: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -121,12 +100,12 @@ fun PlayerScreen(
         // fight the root effect on dispose (it re-shows the bar while the root
         // hides it again), so the player relies on the app-wide behavior.
         LandscapeKeepScreenOnEffect(enabled = isLandscape)
-        val ambientPalette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
-        val drawBackdrop = rememberPlayerBackdrop(
-            ambientPalette = ambientPalette ?: PlayerFallbackAmbientPalette,
-            backdropPath = uiState.backdropPath,
-            isPlaying = uiState.player.shouldPauseOnToggle,
-        )
+        val drawBackdrop =
+            artwork.mainBackdrop ?: rememberPlayerBackdrop(
+                ambientPalette = artwork.palette ?: PlayerFallbackAmbientPalette,
+                backdropPath = uiState.backdropPath,
+                isPlaying = uiState.player.shouldPauseOnToggle,
+            )
         if (!isLandscape && showSpeedDialog) {
             PlayerChoiceDialog(
                 title = stringResource(R.string.player_playback_speed),
@@ -157,7 +136,7 @@ fun PlayerScreen(
             )
         }
         val artworkShadowTint by animateColorAsState(
-            targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, ambientPalette),
+            targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, artwork.palette),
             animationSpec = PlayerAmbientColorAnimationSpec,
             label = "playerArtworkShadowTint",
         )
@@ -360,168 +339,3 @@ private fun LandscapeKeepScreenOnEffect(enabled: Boolean) {
         }
     }
 }
-
-@Composable
-private fun rememberPlayerBackdrop(
-    ambientPalette: ArtworkAmbientPalette,
-    backdropPath: AmbientBackdropPath,
-    isPlaying: Boolean,
-): DrawScope.() -> Unit {
-    val themeColors = MaterialTheme.xyColors
-    val animatedPrimary = animateColorAsState(
-        targetValue = ambientPalette.primary,
-        animationSpec = PlayerAmbientColorAnimationSpec,
-        label = "playerAmbientPrimary",
-    )
-    val animatedSecondary = animateColorAsState(
-        targetValue = ambientPalette.secondary,
-        animationSpec = PlayerAmbientColorAnimationSpec,
-        label = "playerAmbientSecondary",
-    )
-    val animatedHighlight = animateColorAsState(
-        targetValue = ambientPalette.highlight,
-        animationSpec = PlayerAmbientColorAnimationSpec,
-        label = "playerAmbientHighlight",
-    )
-    var targetAngleDeg by remember { mutableFloatStateOf(backdropPath.angleDeg) }
-    LaunchedEffect(backdropPath.angleDeg) {
-        val delta = shortestBackdropAngleDelta(targetAngleDeg, backdropPath.angleDeg)
-        if (delta != 0f) {
-            targetAngleDeg += delta
-        }
-    }
-    val animatedAngleDeg =
-        animateFloatAsState(
-            targetValue = targetAngleDeg,
-            animationSpec = PlayerAmbientPathAnimationSpec,
-            label = "playerAmbientAngle",
-        )
-    val animatedOrb1X =
-        animateFloatAsState(
-            targetValue = backdropPath.orb1XFraction,
-            animationSpec = PlayerAmbientPathAnimationSpec,
-            label = "playerAmbientOrb1X",
-        )
-    val animatedOrb1Y =
-        animateFloatAsState(
-            targetValue = backdropPath.orb1YFraction,
-            animationSpec = PlayerAmbientPathAnimationSpec,
-            label = "playerAmbientOrb1Y",
-        )
-    val animatedOrb2X =
-        animateFloatAsState(
-            targetValue = backdropPath.orb2XFraction,
-            animationSpec = PlayerAmbientPathAnimationSpec,
-            label = "playerAmbientOrb2X",
-        )
-    val animatedOrb2Y =
-        animateFloatAsState(
-            targetValue = backdropPath.orb2YFraction,
-            animationSpec = PlayerAmbientPathAnimationSpec,
-            label = "playerAmbientOrb2Y",
-        )
-    val driftTransition = rememberInfiniteTransition(label = "playerAmbientDrift")
-    val driftProgress =
-        driftTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = AMBIENT_DRIFT_CYCLE_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "playerAmbientDriftProgress",
-        )
-    val driftAmplitude =
-        animateFloatAsState(
-            targetValue = if (isPlaying) 1f else 0f,
-            animationSpec = tween(durationMillis = XyMotion.Slow, easing = XyMotion.EaseOutQuart),
-            label = "playerAmbientDriftAmplitude",
-        )
-    // Both surfaces share the color stops. Only a palette or theme change needs to recalculate them.
-    val colors = remember(themeColors, animatedPrimary, animatedSecondary, animatedHighlight) {
-        derivedStateOf {
-            resolvePlayerBackdropColors(
-                themeColors = themeColors,
-                ambientPalette = ArtworkAmbientPalette(
-                    primary = animatedPrimary.value,
-                    secondary = animatedSecondary.value,
-                    highlight = animatedHighlight.value,
-                ),
-            )
-        }
-    }
-    // Read the shared animation during draw, using the size of the screen or the popup.
-    return {
-        drawRect(themeColors.nowPlayingBg)
-        val backdropColors = colors.value
-        val angle = (driftProgress.value * 2.0 * PI).toFloat()
-        val amplitude = driftAmplitude.value
-        val endpoints =
-            resolveAmbientLinearGradientEndpoints(
-                width = size.width,
-                height = size.height,
-                angleDeg = animatedAngleDeg.value,
-            )
-        val baseWash =
-            Brush.linearGradient(
-                0f to backdropColors.start,
-                0.46f to backdropColors.center,
-                1f to backdropColors.end,
-                start = endpoints.start,
-                end = endpoints.end,
-            )
-        drawRect(baseWash)
-
-        val orbBaseRadius = min(size.width, size.height) * 1.02f
-        val orbOneCenter =
-            Offset(
-                x = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle)),
-                y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle)),
-            )
-        val orbTwoCenter =
-            Offset(
-                x = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(angle * 0.85f)),
-                y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(angle * 0.85f)),
-            )
-        val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
-
-        drawRect(
-            Brush.radialGradient(
-                0f to backdropColors.start.copy(alpha = orbAlpha),
-                0.48f to backdropColors.start.copy(alpha = orbAlpha * 0.36f),
-                1f to Color.Transparent,
-                center = orbOneCenter,
-                radius = orbBaseRadius,
-            ),
-        )
-        drawRect(
-            Brush.radialGradient(
-                0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.90f),
-                0.48f to backdropColors.highlight.copy(alpha = orbAlpha * 0.32f),
-                1f to Color.Transparent,
-                center = orbTwoCenter,
-                radius = orbBaseRadius * 0.94f,
-            ),
-        )
-    }
-}
-
-private const val AMBIENT_DRIFT_CYCLE_MS = 22_000
-private const val AMBIENT_PATH_TRANSITION_MS = 680
-
-private val PlayerAmbientColorAnimationSpec = tween<Color>(
-    durationMillis = XyMotion.Emphasized,
-    easing = XyMotion.EaseOutQuart,
-)
-
-private val PlayerAmbientPathAnimationSpec = tween<Float>(
-    durationMillis = AMBIENT_PATH_TRANSITION_MS,
-    easing = XyMotion.EaseOutQuart,
-)
-
-private val PlayerFallbackAmbientPalette = ArtworkAmbientPalette(
-    primary = Color(0xFF684032),
-    secondary = Color(0xFF344B50),
-    highlight = Color(0xFF563950),
-)

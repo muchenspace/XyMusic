@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,12 +21,15 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.xymusic.app.feature.player.presentation.CompactPlayerMiniBarHeight
 import com.xymusic.app.feature.player.presentation.PlayerMiniBarHeight
+import com.xymusic.app.ui.theme.MainBackdropTheme
 import com.xymusic.app.ui.theme.XyMotion
 
 @Immutable
@@ -73,18 +77,24 @@ internal fun MainNavigationLayout(
     bottomNavigation: @Composable () -> Unit,
     miniPlayer: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    drawBackdrop: (DrawScope.() -> Unit)? = null,
     content: @Composable (MainNavigationChromeInsets) -> Unit,
 ) {
     val chromeMotion = rememberMainNavigationChromeMotion(config, chromeState)
 
     Box(modifier = modifier.fillMaxSize()) {
-        content(chromeMotion.insets)
-        MainNavigationChrome(
-            motion = chromeMotion,
-            navigationRail = navigationRail,
-            bottomNavigation = bottomNavigation,
-            miniPlayer = miniPlayer,
-        )
+        if (drawBackdrop != null) {
+            Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind(drawBackdrop))
+        }
+        MainBackdropTheme(active = drawBackdrop != null) {
+            content(chromeMotion.insets)
+            MainNavigationChrome(
+                motion = chromeMotion,
+                navigationRail = navigationRail,
+                bottomNavigation = bottomNavigation,
+                miniPlayer = miniPlayer,
+            )
+        }
         MainNavigationSnackbar(
             snackbarHostState = snackbarHostState,
             insets = chromeMotion.insets,

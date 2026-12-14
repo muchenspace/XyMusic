@@ -112,11 +112,14 @@ class PlayerTransitionOverlayComposeTest {
 
         composeRule.mainClock.autoAdvance = false
         startOpening(fixture)
+        assertThat(fixture.coversContent()).isFalse()
         composeRule.mainClock.advanceTimeBy(XyMotion.Emphasized.toLong() + SETTLE_MILLIS)
         composeRule.waitForIdle()
+        assertThat(fixture.coversContent()).isTrue()
 
         fixture.requestDismiss()
         composeRule.waitForIdle()
+        assertThat(fixture.coversContent()).isFalse()
         composeRule.mainClock.advanceTimeBy(XyMotion.Standard.toLong() + SETTLE_MILLIS)
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
@@ -151,6 +154,7 @@ class PlayerTransitionOverlayComposeTest {
     }
 
     private fun setFixture(): OverlayFixture {
+        val motion = PlayerOverlayMotion(initialVisible = false)
         lateinit var setVisible: (Boolean) -> Unit
         lateinit var requestDismiss: () -> Unit
         lateinit var dismissRequestCount: () -> Int
@@ -166,6 +170,7 @@ class PlayerTransitionOverlayComposeTest {
                 Box(modifier = Modifier.fillMaxSize().testTag(ROOT_TAG)) {
                     Box(modifier = Modifier.fillMaxSize().testTag(HOME_TAG))
                     PlayerTransitionOverlay(
+                        motion = motion,
                         visible = visible,
                         onDismissRequest = {
                             dismissRequests++
@@ -187,6 +192,7 @@ class PlayerTransitionOverlayComposeTest {
         composeRule.waitForIdle()
 
         return OverlayFixture(
+            coversContent = { composeRule.runOnIdle { motion.coversContent } },
             setVisible = { visible -> composeRule.runOnIdle { setVisible(visible) } },
             requestDismiss = { composeRule.runOnIdle { requestDismiss() } },
             dismissRequestCount = { composeRule.runOnIdle { dismissRequestCount() } },
@@ -228,6 +234,7 @@ class PlayerTransitionOverlayComposeTest {
     }
 
     private data class OverlayFixture(
+        val coversContent: () -> Boolean,
         val setVisible: (Boolean) -> Unit,
         val requestDismiss: () -> Unit,
         val dismissRequestCount: () -> Int,

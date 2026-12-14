@@ -1,6 +1,5 @@
 package com.xymusic.app.feature.catalog.presentation
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,6 +65,7 @@ import com.xymusic.app.core.ui.media.CatalogArtistLinks
 import com.xymusic.app.core.ui.media.CatalogPagedList
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 import kotlinx.coroutines.flow.Flow
 
@@ -538,18 +538,13 @@ private fun CatalogDetailScaffold(
     content: @Composable () -> Unit,
 ) {
     Scaffold(
+        containerColor = screenContainerColor(),
         modifier =
-        modifier
-            .background(MaterialTheme.colorScheme.background)
-            .then(
-                if (horizontalSafeDrawing) {
-                    Modifier.windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                    )
-                } else {
-                    Modifier
-                },
-            ),
+        if (horizontalSafeDrawing) {
+            modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        } else {
+            modifier
+        },
         topBar = {
             Row(
                 modifier =

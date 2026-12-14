@@ -3,7 +3,6 @@ package com.xymusic.app.feature.playlist.presentation
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,6 +33,7 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
+import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
 internal object PlaylistDetailTestTags {
@@ -72,14 +72,13 @@ internal fun PlaylistLandscapeScreen(
     val detail = uiState.detail
     val listState = rememberLazyListState()
     Scaffold(
-        modifier =
-        modifier
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        containerColor = screenContainerColor(),
         topBar = {
             PlaylistTopBar(
                 title = detail?.name ?: stringResource(R.string.playlist_title),
                 collapsed = true,
+                overlaysContent = false,
                 refreshing = uiState.isRefreshing,
                 menuExpanded = menuExpanded,
                 menuEnabled = detail != null && !uiState.isMutating,

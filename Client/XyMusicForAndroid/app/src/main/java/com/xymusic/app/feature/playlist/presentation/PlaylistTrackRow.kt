@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.xymusic.app.R
+import com.xymusic.app.ui.theme.screenContainerColor
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -107,7 +108,7 @@ internal fun PlaylistTrackRow(
         )
     val dragSpec = tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
     val draggingContainerColor = MaterialTheme.colorScheme.primaryContainer
-    val settledContainerColor = MaterialTheme.colorScheme.background
+    val settledContainerColor = screenContainerColor()
     val draggingPrimaryContentColor = MaterialTheme.colorScheme.onPrimaryContainer
     val settledPrimaryContentColor = MaterialTheme.colorScheme.onSurface
     val draggingSecondaryContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.74f)

@@ -1,6 +1,5 @@
 package com.xymusic.app.feature.search.presentation
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -62,6 +61,7 @@ import com.xymusic.app.core.ui.media.CatalogPagedList
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.search.domain.model.SearchScope
+import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 import kotlinx.coroutines.flow.Flow
 
@@ -365,8 +365,8 @@ fun SearchContent(
     }
 
     Scaffold(
-        modifier = modifier.background(MaterialTheme.colorScheme.surface),
-        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = modifier,
+        containerColor = screenContainerColor(MaterialTheme.colorScheme.surface),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { contentPadding ->
         BoxWithConstraints(

@@ -179,7 +179,7 @@ class AppViewModelTest {
 
     @Test
     fun toggleThemeSwitchesBetweenLightAndDarkWithoutMessage() = runTest {
-        val settings = InMemorySettingsRepository()
+        val settings = InMemorySettingsRepository(AppSettings(mainBackdropEnabled = true))
         val repository = InMemoryServerConfigRepository(null)
         val viewModel = AppViewModel(
             sessionProvider = Lazy {
@@ -207,11 +207,14 @@ class AppViewModelTest {
             advanceUntilIdle()
             assertThat(settings.state.value.theme).isEqualTo(ThemePreference.DARK)
             assertThat(viewModel.uiState.value.themePreference).isEqualTo(ThemePreference.DARK)
+            assertThat(viewModel.uiState.value.mainBackdropEnabled).isTrue()
 
+            settings.mutate { it.copy(mainBackdropEnabled = false) }
             viewModel.toggleTheme()
             advanceUntilIdle()
             assertThat(settings.state.value.theme).isEqualTo(ThemePreference.LIGHT)
             assertThat(viewModel.uiState.value.themePreference).isEqualTo(ThemePreference.LIGHT)
+            assertThat(viewModel.uiState.value.mainBackdropEnabled).isFalse()
             expectNoEvents()
         }
     }

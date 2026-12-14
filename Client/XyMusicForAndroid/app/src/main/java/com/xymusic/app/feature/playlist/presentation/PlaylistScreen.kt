@@ -3,7 +3,6 @@ package com.xymusic.app.feature.playlist.presentation
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +47,7 @@ import com.xymusic.app.core.ui.media.PlaylistEditorDialog
 import com.xymusic.app.core.ui.media.toPlaylistEditorOption
 import com.xymusic.app.core.ui.media.toPlaylistVisibility
 import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
+import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
 @Composable
@@ -179,7 +179,7 @@ fun PlaylistScreen(
             )
         } else {
             Scaffold(
-                modifier = Modifier.background(MaterialTheme.colorScheme.background),
+                containerColor = screenContainerColor(),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
             ) { contentPadding ->
@@ -307,6 +307,7 @@ fun PlaylistScreen(
                     PlaylistTopBar(
                         title = detail?.name ?: stringResource(R.string.playlist_title),
                         collapsed = collapsedTopBar || detail == null,
+                        overlaysContent = true,
                         refreshing = uiState.isRefreshing,
                         menuExpanded = menuExpanded,
                         menuEnabled = detail != null && !uiState.isMutating,

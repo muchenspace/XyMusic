@@ -55,6 +55,7 @@ import com.xymusic.app.core.ui.media.CatalogPagedList
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
+import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 import kotlinx.coroutines.flow.Flow
 
@@ -192,7 +193,7 @@ internal fun PlaylistRow(
             .fillMaxWidth()
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(0.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = screenContainerColor(MaterialTheme.colorScheme.surface),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),

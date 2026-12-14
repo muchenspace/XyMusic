@@ -1,6 +1,5 @@
 package com.xymusic.app.feature.playlist.presentation
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,9 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +43,53 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.ui.theme.LocalMainBackdropActive
 import com.xymusic.app.ui.theme.xyColors
+
+@Composable
+private fun PlaylistCover(detail: PlaylistDetailUi, landscape: Boolean) {
+    val background = MaterialTheme.colorScheme.background
+    val fade = remember(background, landscape) {
+        if (landscape) {
+            Brush.verticalGradient(
+                0f to background.copy(alpha = 0.08f),
+                0.36f to background.copy(alpha = 0.16f),
+                0.7f to background.copy(alpha = 0.88f),
+                1f to background,
+            )
+        } else {
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.48f to Color.Transparent,
+                0.72f to background.copy(alpha = 0.82f),
+                1f to background,
+            )
+        }
+    }
+    // Fade just the cover into the shared backdrop, keeping the title and controls opaque.
+    val revealBackdrop = LocalMainBackdropActive.current
+    val layer = if (revealBackdrop) {
+        Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    } else {
+        Modifier
+    }
+    MediaArtwork(
+        url = detail.cover?.url,
+        cacheKey = detail.cover?.cacheKey,
+        contentDescription = null,
+        fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+        modifier =
+        Modifier
+            .fillMaxSize()
+            .then(layer)
+            .drawWithContent {
+                drawContent()
+                drawRect(fade, blendMode = if (revealBackdrop) BlendMode.DstOut else BlendMode.SrcOver)
+            },
+        shape = RectangleShape,
+        contentScale = ContentScale.Crop,
+    )
+}
 
 @Composable
 internal fun PlaylistHeader(
@@ -55,28 +104,7 @@ internal fun PlaylistHeader(
             .fillMaxWidth()
             .height(510.dp),
     ) {
-        MediaArtwork(
-            url = detail.cover?.url,
-            cacheKey = detail.cover?.cacheKey,
-            contentDescription = null,
-            fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-            modifier = Modifier.fillMaxSize(),
-            shape = RectangleShape,
-            contentScale = ContentScale.Crop,
-        )
-        Box(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.48f to Color.Transparent,
-                        0.72f to MaterialTheme.colorScheme.background.copy(alpha = 0.82f),
-                        1f to MaterialTheme.colorScheme.background,
-                    ),
-                ),
-        )
+        PlaylistCover(detail, landscape = false)
         Column(
             modifier =
             Modifier
@@ -132,28 +160,7 @@ internal fun PlaylistLandscapeHeader(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
-        MediaArtwork(
-            url = detail.cover?.url,
-            cacheKey = detail.cover?.cacheKey,
-            contentDescription = null,
-            fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-            modifier = Modifier.fillMaxSize(),
-            shape = RectangleShape,
-            contentScale = ContentScale.Crop,
-        )
-        Box(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to MaterialTheme.colorScheme.background.copy(alpha = 0.08f),
-                        0.36f to MaterialTheme.colorScheme.background.copy(alpha = 0.16f),
-                        0.7f to MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
-                        1f to MaterialTheme.colorScheme.background,
-                    ),
-                ),
-        )
+        PlaylistCover(detail, landscape = true)
         Column(
             modifier =
             Modifier

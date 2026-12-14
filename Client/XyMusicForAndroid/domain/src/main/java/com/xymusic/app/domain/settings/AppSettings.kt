@@ -2,6 +2,7 @@ package com.xymusic.app.domain.settings
 
 data class AppSettings(
     val theme: ThemePreference = ThemePreference.LIGHT,
+    val mainBackdropEnabled: Boolean = false,
     val mobileDataPolicy: MobileDataPolicy = MobileDataPolicy.ALLOW_STREAMING,
     val cacheLimitMiB: Int = 512,
     val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,

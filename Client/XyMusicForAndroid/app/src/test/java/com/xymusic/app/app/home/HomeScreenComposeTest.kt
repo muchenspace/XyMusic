@@ -28,6 +28,7 @@ import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.testing.ComposeTestApplication
+import com.xymusic.app.ui.theme.MainBackdropTheme
 import com.xymusic.app.ui.theme.XyMusicTheme
 import org.junit.Rule
 import org.junit.Test
@@ -199,31 +200,39 @@ class HomeScreenComposeTest {
 
     @Test
     @Config(qualifiers = "w390dp-h600dp-port")
-    fun activeTrackStateUpdatePreservesDiscoverListScrollPosition() {
+    fun activeTrackStateUpdatePreservesDiscoverListScrollPosition() = checkTrackChangeScrollPosition(false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h600dp-port")
+    fun showingTheBackdropOnFirstPlaybackKeepsTheDiscoverListInPlace() = checkTrackChangeScrollPosition(true)
+
+    private fun checkTrackChangeScrollPosition(backdropEnabled: Boolean) {
         var activeTrackId by mutableStateOf<String?>(null)
         composeRule.setContent {
             XyMusicTheme {
-                HomeContent(
-                    randomUiState =
-                    CatalogRandomUiState(
-                        featuredAlbums = listOf(album("album-1", "Album One"), album("album-2", "Album Two")),
-                        recommendedTracks =
-                        listOf(
-                            track("track-1", "Track One"),
-                            track("track-2", "Track Two"),
-                            track("track-3", "Track Three"),
-                            track("track-4", "Track Four"),
+                MainBackdropTheme(active = backdropEnabled && activeTrackId != null) {
+                    HomeContent(
+                        randomUiState =
+                        CatalogRandomUiState(
+                            featuredAlbums = listOf(album("album-1", "Album One"), album("album-2", "Album Two")),
+                            recommendedTracks =
+                            listOf(
+                                track("track-1", "Track One"),
+                                track("track-2", "Track Two"),
+                                track("track-3", "Track Three"),
+                                track("track-4", "Track Four"),
+                            ),
                         ),
-                    ),
-                    profileUiState = HomeProfileUiState(),
-                    activeTrackId = activeTrackId,
-                    onSearchClick = {},
-                    onAlbumClick = {},
-                    onRecommendedTrackPlay = { activeTrackId = it.id },
-                    onTrackMore = {},
-                    onRetryFeatured = {},
-                    onRetryRecommended = {},
-                )
+                        profileUiState = HomeProfileUiState(),
+                        activeTrackId = activeTrackId,
+                        onSearchClick = {},
+                        onAlbumClick = {},
+                        onRecommendedTrackPlay = { activeTrackId = it.id },
+                        onTrackMore = {},
+                        onRetryFeatured = {},
+                        onRetryRecommended = {},
+                    )
+                }
             }
         }
 

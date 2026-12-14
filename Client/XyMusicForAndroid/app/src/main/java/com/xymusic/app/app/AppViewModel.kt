@@ -69,6 +69,7 @@ constructor(
                     AppUiState(
                         sessionState = sessionState,
                         themePreference = appSettings.theme,
+                        mainBackdropEnabled = appSettings.mainBackdropEnabled,
                         serverEndpoint = serverEndpoint,
                         serverSwitchState = serverSwitchState,
                         dnsSettings = appSettings.dnsSettings,

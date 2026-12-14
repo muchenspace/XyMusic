@@ -46,10 +46,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.presentation.PlayerMiniBar
 import com.xymusic.app.feature.player.presentation.PlayerUiState
+import com.xymusic.app.ui.theme.LocalMainBackdropActive
 import com.xymusic.app.ui.theme.XyMotion
+import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
 internal val MainNavigationBarHeight = 56.5.dp
@@ -74,6 +77,7 @@ private val PRIMARY_DESTINATIONS =
 @Composable
 internal fun PlayerMiniBarRoute(
     uiState: PlayerUiState,
+    ambientPalette: ArtworkAmbientPalette?,
     playbackPosition: State<Float>,
     onOpenPlayer: () -> Unit,
     onTogglePlayback: () -> Unit,
@@ -84,6 +88,7 @@ internal fun PlayerMiniBarRoute(
     if (uiState.player.currentItem == null) return
     PlayerMiniBar(
         uiState = uiState,
+        ambientPalette = ambientPalette,
         playbackPosition = playbackPosition,
         onOpenPlayer = onOpenPlayer,
         onTogglePlayback = onTogglePlayback,
@@ -112,7 +117,7 @@ internal fun GlassNavigationBar(
         modifier =
         Modifier
             .fillMaxWidth()
-            .background(fadeBackdrop)
+            .then(if (LocalMainBackdropActive.current) Modifier else Modifier.background(fadeBackdrop))
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
         Row(
@@ -225,7 +230,7 @@ internal fun MainNavigationRail(
             )
             .width(MainNavigationRailWidth)
             .fillMaxHeight(),
-        color = colorScheme.surface,
+        color = screenContainerColor(colorScheme.surface),
     ) {
         Column(
             modifier =

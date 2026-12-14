@@ -35,11 +35,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.ui.theme.LocalMainBackdropActive
+import com.xymusic.app.ui.theme.screenContainerColor
 
 @Composable
 internal fun PlaylistTopBar(
     title: String,
     collapsed: Boolean,
+    overlaysContent: Boolean,
     refreshing: Boolean,
     menuExpanded: Boolean,
     menuEnabled: Boolean,
@@ -50,11 +53,17 @@ internal fun PlaylistTopBar(
     onDelete: () -> Unit,
 ) {
     val contentColor = if (collapsed) MaterialTheme.colorScheme.onSurface else Color.White
+    val containerColor = when {
+        !collapsed -> Color.Transparent
+        !overlaysContent -> screenContainerColor()
+        LocalMainBackdropActive.current -> MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+        else -> MaterialTheme.colorScheme.background
+    }
     Row(
         modifier =
         Modifier
             .fillMaxWidth()
-            .background(if (collapsed) MaterialTheme.colorScheme.background else Color.Transparent)
+            .background(containerColor)
             .windowInsetsPadding(WindowInsets.statusBars)
             .height(64.dp)
             .padding(horizontal = 8.dp),
@@ -145,7 +154,7 @@ internal fun PlaylistTrackToolbar(
         modifier =
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(screenContainerColor())
             .padding(
                 start = if (compact) 16.dp else 24.dp,
                 end = 8.dp,

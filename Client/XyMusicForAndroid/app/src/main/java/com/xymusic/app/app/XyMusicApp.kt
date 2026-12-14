@@ -95,6 +95,7 @@ fun XyMusicApp(
                     MainContent(
                         snackbarHostState = snackbarHostState,
                         isDarkTheme = uiState.themePreference == ThemePreference.DARK,
+                        mainBackdropEnabled = uiState.mainBackdropEnabled,
                         onToggleTheme = onToggleTheme,
                         serverEndpoint = serverEndpoint,
                         onServerEndpointChanged = onServerEndpointChanged,
@@ -177,6 +178,7 @@ private fun AuthContent(
 private fun MainContent(
     snackbarHostState: SnackbarHostState,
     isDarkTheme: Boolean,
+    mainBackdropEnabled: Boolean,
     onToggleTheme: () -> Unit,
     serverEndpoint: ServerEndpoint,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
@@ -184,6 +186,7 @@ private fun MainContent(
     MainNavigation(
         snackbarHostState = snackbarHostState,
         isDarkTheme = isDarkTheme,
+        mainBackdropEnabled = mainBackdropEnabled,
         onToggleTheme = onToggleTheme,
         serverEndpoint = serverEndpoint,
         onServerEndpointChanged = onServerEndpointChanged,

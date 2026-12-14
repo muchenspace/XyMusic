@@ -56,6 +56,7 @@ import com.xymusic.app.core.ui.media.PlaylistEditorDialog
 import com.xymusic.app.core.ui.media.toPlaylistEditorOption
 import com.xymusic.app.core.ui.media.toPlaylistVisibility
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
+import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
 internal object LibraryTestTags {
@@ -169,8 +170,8 @@ fun LibraryScreen(
         }
 
     Scaffold(
-        modifier = modifier.background(MaterialTheme.colorScheme.background),
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier,
+        containerColor = screenContainerColor(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { contentPadding ->
         BoxWithConstraints(

@@ -86,6 +86,7 @@ import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.feature.settings.presentation.SettingsUiEffect
 import com.xymusic.app.feature.settings.presentation.SettingsUiState
 import com.xymusic.app.feature.settings.presentation.SettingsViewModel
+import com.xymusic.app.ui.theme.screenContainerColor
 
 internal object MineTestTags {
     const val Root = "mine_root"
@@ -148,8 +149,8 @@ fun MineScreen(
     }
 
     Scaffold(
-        modifier = modifier.background(MaterialTheme.colorScheme.surface),
-        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = modifier,
+        containerColor = screenContainerColor(MaterialTheme.colorScheme.surface),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { contentPadding ->
@@ -217,7 +218,6 @@ private fun PortraitMineContent(
     LazyColumn(
         modifier =
         modifier
-            .background(MaterialTheme.colorScheme.surface)
             .testTag(MineTestTags.Root),
         contentPadding = PaddingValues(top = statusTop, bottom = 16.dp),
     ) {
@@ -290,7 +290,6 @@ private fun LandscapeMineContent(
     Row(
         modifier =
         modifier
-            .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 12.dp)
             .testTag(MineTestTags.Root),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

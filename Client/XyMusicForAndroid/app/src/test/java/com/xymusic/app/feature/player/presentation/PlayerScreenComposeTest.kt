@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -29,6 +30,9 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
+import com.xymusic.app.core.ui.component.cacheArtworkAmbientPaletteForTest
+import com.xymusic.app.core.ui.component.clearArtworkAmbientPaletteCacheForTest
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
@@ -48,6 +52,54 @@ import org.robolectric.annotation.Config
 class PlayerScreenComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun mainBackdropUsesTheCurrentPaletteOnlyWhenEnabledAndClearsWithTheQueue() {
+        val first = ArtworkAmbientPalette(Color.Red, Color.Magenta, Color.Yellow)
+        val second = ArtworkAmbientPalette(Color.Blue, Color.Green, Color.Cyan)
+        val enabled = mutableStateOf(false)
+        fun track(key: String) = queueItem(
+            queueItemId = key,
+            artworkUrl = "https://media.example.test/$key",
+            artworkCacheKey = key,
+        )
+        val player = mutableStateOf(playerState(listOf(track("red"))))
+        lateinit var artwork: PlaybackArtwork
+        cacheArtworkAmbientPaletteForTest("red", first)
+        cacheArtworkAmbientPaletteForTest("blue", second)
+        try {
+            composeRule.setContent {
+                XyMusicTheme {
+                    artwork = rememberPlaybackArtwork(PlayerUiState(player = player.value), enabled.value)
+                }
+            }
+            composeRule.waitForIdle()
+            assertThat(artwork.palette).isEqualTo(first)
+            assertThat(artwork.mainBackdrop).isNull()
+
+            composeRule.runOnIdle { enabled.value = true }
+            composeRule.waitForIdle()
+            assertThat(artwork.mainBackdrop).isNotNull()
+            composeRule.runOnIdle { player.value = playerState(listOf(track("blue"))) }
+            composeRule.waitForIdle()
+            assertThat(artwork.palette).isEqualTo(second)
+            assertThat(artwork.mainBackdrop).isNotNull()
+
+            composeRule.runOnIdle { player.value = playerState() }
+            composeRule.waitForIdle()
+            assertThat(artwork.palette).isNull()
+            assertThat(artwork.mainBackdrop).isNull()
+
+            composeRule.runOnIdle { player.value = playerState(listOf(track("red"))) }
+            composeRule.waitForIdle()
+            assertThat(artwork.mainBackdrop).isNotNull()
+            composeRule.runOnIdle { player.value = PlayerState() }
+            composeRule.waitForIdle()
+            assertThat(artwork.mainBackdrop).isNull()
+        } finally {
+            clearArtworkAmbientPaletteCacheForTest()
+        }
+    }
 
     @Test
     fun miniBarWithArtworkShowsMetadataAndDispatchesCallbacks() {
@@ -116,6 +168,7 @@ class PlayerScreenComposeTest {
         composeRule.setContent {
             XyMusicTheme(darkTheme = false) {
                 PlayerMiniBar(
+                    ambientPalette = null,
                     uiState = PlayerUiState(player = player.value),
                     onOpenPlayer = {},
                     onTogglePlayback = {
@@ -495,6 +548,7 @@ class PlayerScreenComposeTest {
             XyMusicTheme(darkTheme = false) {
                 if (showPlayer.value) {
                     PlayerScreen(
+                        artwork = PlaybackArtwork(palette = null, mainBackdrop = null),
                         uiState = PlayerUiState(player = playerState()),
                         onBack = {},
                         onTogglePlayback = {},
@@ -665,6 +719,7 @@ class PlayerScreenComposeTest {
             XyMusicTheme(darkTheme = false) {
                 Box(modifier = Modifier.width(320.dp)) {
                     PlayerMiniBar(
+                        ambientPalette = null,
                         uiState =
                         PlayerUiState(
                             player =
@@ -726,6 +781,7 @@ class PlayerScreenComposeTest {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 PlayerScreen(
+                    artwork = rememberPlaybackArtwork(uiState, mainBackdropEnabled = false),
                     uiState = uiState,
                     onBack = onBack,
                     onTogglePlayback = onTogglePlayback,

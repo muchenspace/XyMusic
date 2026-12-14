@@ -78,6 +78,7 @@ import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiEffect
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.feature.catalog.presentation.CatalogViewModel
+import com.xymusic.app.ui.theme.screenContainerColor
 
 internal object HomeTestTags {
     const val ThemeToggle = "home_theme_toggle"
@@ -183,7 +184,7 @@ internal fun HomeContent(
         modifier =
         modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .background(screenContainerColor(MaterialTheme.colorScheme.surface)),
     ) {
         DiscoverContent(
             randomUiState = randomUiState,

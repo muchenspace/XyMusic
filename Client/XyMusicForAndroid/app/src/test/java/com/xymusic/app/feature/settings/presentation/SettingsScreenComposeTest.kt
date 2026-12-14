@@ -99,6 +99,22 @@ class SettingsScreenComposeTest {
     }
 
     @Test
+    fun mainBackdropSwitchIsOffByDefaultAndPersistsBothChoices() {
+        val repository = InMemoryAppSettingsRepository()
+        composeRule.setSettingsContent(settingsRepository = repository)
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
+        val toggle = composeRule.onNodeWithText(context.getString(R.string.settings_main_backdrop))
+        toggle.assertIsDisplayed()
+        assertThat(repository.current.mainBackdropEnabled).isFalse()
+        toggle.performClick()
+        composeRule.waitForIdle()
+        assertThat(repository.current).isEqualTo(AppSettings(mainBackdropEnabled = true))
+        toggle.performClick()
+        composeRule.waitForIdle()
+        assertThat(repository.current).isEqualTo(AppSettings())
+    }
+
+    @Test
     fun secondaryLyricsModeDialogAndShortcutTogglePersistIndependently() {
         val settingsRepository = InMemoryAppSettingsRepository()
         composeRule.setSettingsContent(settingsRepository = settingsRepository)

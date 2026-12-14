@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.xymusic.app.ui.theme.LocalMainBackdropActive
 
 /**
  * Soft top status-bar mist that lets scrolled edge-to-edge content fade smoothly behind system
@@ -23,11 +24,12 @@ import androidx.compose.ui.unit.dp
 fun TopStatusBarScrim(modifier: Modifier = Modifier, containerColor: Color = MaterialTheme.colorScheme.surface) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     if (statusTop <= 0.dp) return
+    val opacity = if (LocalMainBackdropActive.current) 0.58f else 1f
     val gradient =
-        remember(containerColor) {
+        remember(containerColor, opacity) {
             Brush.verticalGradient(
-                0f to containerColor,
-                0.68f to containerColor.copy(alpha = 0.88f),
+                0f to containerColor.copy(alpha = containerColor.alpha * opacity),
+                0.68f to containerColor.copy(alpha = 0.88f * opacity),
                 1f to containerColor.copy(alpha = 0f),
             )
         }

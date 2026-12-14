@@ -33,10 +33,12 @@ import com.xymusic.app.app.trackactions.TrackActionsUiState
 import com.xymusic.app.app.trackactions.TrackActionsViewModel
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.domain.server.ServerEndpoint
+import com.xymusic.app.feature.player.presentation.PlaybackArtwork
 import com.xymusic.app.feature.player.presentation.PlayerScreen
 import com.xymusic.app.feature.player.presentation.PlayerUiEffect
 import com.xymusic.app.feature.player.presentation.PlayerUiState
 import com.xymusic.app.feature.player.presentation.PlayerViewModel
+import com.xymusic.app.feature.player.presentation.rememberPlaybackArtwork
 import com.xymusic.app.feature.player.presentation.rememberPlaybackPositionState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.map
 fun MainNavigation(
     snackbarHostState: SnackbarHostState,
     isDarkTheme: Boolean,
+    mainBackdropEnabled: Boolean,
     onToggleTheme: () -> Unit,
     serverEndpoint: ServerEndpoint,
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
@@ -67,6 +70,8 @@ fun MainNavigation(
     val playerUiState by playerViewModel.structuralUiState.collectAsStateWithLifecycle()
     val loadingAlbumId by catalogPlaybackViewModel.loadingAlbumId.collectAsStateWithLifecycle()
     var playerPresented by rememberSaveable { mutableStateOf(false) }
+    val playerMotion = remember { PlayerOverlayMotion(initialVisible = playerPresented) }
+    val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled)
     // The expanded player and lyrics need VSync; the collapsed mini bar only draws a
     // thin progress line and is served by a coarse tick.
     val playbackPosition = rememberPlaybackPositionState(playerViewModel.playbackState, highFrequency = playerPresented)
@@ -132,6 +137,9 @@ fun MainNavigation(
         MainNavigationLayout(
             config = layoutConfig,
             chromeState = chromeState,
+            drawBackdrop = artwork.mainBackdrop?.let { draw ->
+                { if (!playerMotion.coversContent) draw() }
+            },
             snackbarHostState = snackbarHostState,
             navigationRail = {
                 MainNavigationRail(
@@ -149,6 +157,7 @@ fun MainNavigation(
                 if (!imeVisible) {
                     PlayerMiniBarRoute(
                         uiState = playerUiState,
+                        ambientPalette = artwork.palette,
                         playbackPosition = playbackPosition,
                         onOpenPlayer = {
                             playerPresented = true
@@ -184,12 +193,14 @@ fun MainNavigation(
             )
         }
         PlayerTransitionOverlay(
+            motion = playerMotion,
             visible = playerPresented,
             onDismissRequest = { playerPresented = false },
             modifier = Modifier.fillMaxSize(),
         ) { onDismiss, dismissGestureModifier ->
             PlayerOverlayContent(
                 uiState = playerUiState,
+                artwork = artwork,
                 playerViewModel = playerViewModel,
                 playbackPosition = playbackPosition,
                 onBack = onDismiss,
@@ -232,6 +243,7 @@ internal fun NavHostController.navigateMain(route: String, restoreState: Boolean
 @Composable
 private fun PlayerOverlayContent(
     uiState: PlayerUiState,
+    artwork: PlaybackArtwork,
     playerViewModel: PlayerViewModel,
     playbackPosition: State<Float>,
     onBack: () -> Unit,
@@ -242,6 +254,7 @@ private fun PlayerOverlayContent(
 ) {
     PlayerScreen(
         uiState = uiState,
+        artwork = artwork,
         onBack = onBack,
         onTogglePlayback = playerViewModel::togglePlayback,
         onSeek = playerViewModel::seekTo,
