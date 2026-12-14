@@ -51,3 +51,39 @@ func TestValidateTranslationRejectsNullByteAndEmpty(t *testing.T) {
 		t.Fatalf("valid translation rejected: %v", err)
 	}
 }
+
+func TestCleanScrapedRomanizationStripsQQAINoticeAndPlaceholders(t *testing.T) {
+	primary := "[00:00.00]海阔天空 - BEYOND\n[00:19.349]今天我\n[00:22.999]寒夜里看雪飘过"
+	raw := "[by:qq]\n[00:00.000]以下音译标注由AI工具生产\n[00:07.256]   \n[00:19.349]gan tin o\n[00:22.999]hon ye lui hon su piu gwo"
+
+	got := CleanScrapedRomanization(primary, raw)
+	want := "[00:19.349]gan tin o\n[00:22.999]hon ye lui hon su piu gwo"
+	if got != want {
+		t.Fatalf("CleanScrapedRomanization() =\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestCleanScrapedRomanizationDropsIdenticalPrimaryMirror(t *testing.T) {
+	primary := "[00:01.00]Hello world"
+	if got := CleanScrapedRomanization(primary, "[00:01.00]hello world"); got != "" {
+		t.Fatalf("identical romanization should be dropped, got %q", got)
+	}
+}
+
+func TestValidateRomanizationRejectsNullByteAndEmpty(t *testing.T) {
+	if err := ValidateRomanization(nil); err != nil {
+		t.Fatalf("nil romanization should be valid: %v", err)
+	}
+	empty := "  \t "
+	if err := ValidateRomanization(&empty); err == nil {
+		t.Fatal("blank romanization pointer should be rejected")
+	}
+	withNull := "[00:01.00]gam tin o\x00"
+	if err := ValidateRomanization(&withNull); err == nil {
+		t.Fatal("romanization with NUL byte should be rejected")
+	}
+	valid := "[00:01.00]gam tin o"
+	if err := ValidateRomanization(&valid); err != nil {
+		t.Fatalf("valid romanization rejected: %v", err)
+	}
+}

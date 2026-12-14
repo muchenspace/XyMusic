@@ -9,6 +9,7 @@ import com.xymusic.app.core.model.media.Lyrics
 import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.player.domain.LyricsSource
 import com.xymusic.app.feature.player.domain.PlaybackQueueUseCases
 import com.xymusic.app.feature.player.domain.PlayerResult
@@ -92,6 +93,7 @@ constructor(
                         timing = it.timing,
                         content = it.content,
                         translation = it.translation,
+                        romanization = it.romanization,
                     )
                 }
             }.distinctUntilChanged()
@@ -107,6 +109,7 @@ constructor(
                                     timing = it.timing,
                                     language = it.language,
                                     translation = it.translation,
+                                    romanization = it.romanization,
                                 )
                             }.getOrDefault(ParsedPlayerLyrics.Empty),
                         )
@@ -129,7 +132,7 @@ constructor(
         appSettingsUseCases.settings
             .map { settings ->
                 LyricsTranslationSettings(
-                    showLyricsTranslation = settings.showLyricsTranslation,
+                    secondaryLyricsMode = settings.secondaryLyricsMode,
                     showPlayerLyricsTranslationButton = settings.showPlayerLyricsTranslationButton,
                 )
             }.distinctUntilChanged()
@@ -254,10 +257,20 @@ constructor(
     }
 
     fun toggleLyricsTranslation() {
+        val currentTrackId = playerUseCases.state.value.currentItem?.trackId
+        val activeLyrics =
+            parsedLyrics.value.lyrics.takeIf {
+                parsedLyrics.value.trackId != null && parsedLyrics.value.trackId == currentTrackId
+            } ?: ParsedPlayerLyrics.Empty
         viewModelScope.launch {
             runCatchingPreservingCancellation {
                 appSettingsUseCases.mutate { settings ->
-                    settings.copy(showLyricsTranslation = !settings.showLyricsTranslation)
+                    settings.copy(
+                        secondaryLyricsMode = settings.secondaryLyricsMode.cycled(
+                            hasTranslation = activeLyrics.hasTranslation,
+                            hasRomanization = activeLyrics.hasRomanization,
+                        ),
+                    )
                 }
             }.onFailure {
                 mutableEffects.emit(PlayerUiEffect.ShowMessage(R.string.settings_save_failed))
@@ -310,6 +323,11 @@ private fun buildPlayerUiState(
         }
             ?: ParsedPlayerLyrics.Empty
     val trackKey = player.currentItem?.let { item -> item.queueItemId.ifBlank { item.trackId } }
+    val activeSecondaryTrack =
+        translationSettings.secondaryLyricsMode.resolveActiveTrack(
+            hasTranslation = lyrics.hasTranslation,
+            hasRomanization = lyrics.hasRomanization,
+        )
     return PlayerUiState(
         player = player,
         lyrics = lyrics.lines,
@@ -317,7 +335,9 @@ private fun buildPlayerUiState(
         synchronizedLyrics = lyrics.synchronized,
         lyricsTiming = lyrics.timing,
         hasLyricsTranslation = lyrics.hasTranslation,
-        showLyricsTranslation = translationSettings.showLyricsTranslation,
+        hasLyricsRomanization = lyrics.hasRomanization,
+        secondaryLyricsMode = translationSettings.secondaryLyricsMode,
+        activeSecondaryLyricsTrack = activeSecondaryTrack,
         showLyricsTranslationButton = translationSettings.showPlayerLyricsTranslationButton,
         sleepTimerRemainingMs = player.sleepTimerRemainingMs,
         backdropPath = backdropPathTracker.resolveForTrack(trackKey),
@@ -340,10 +360,11 @@ private data class SelectedLyricsContent(
     val timing: LyricsTiming,
     val content: String,
     val translation: String? = null,
+    val romanization: String? = null,
 )
 
 private data class LyricsTranslationSettings(
-    val showLyricsTranslation: Boolean = true,
+    val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
     val showPlayerLyricsTranslationButton: Boolean = true,
 )
 

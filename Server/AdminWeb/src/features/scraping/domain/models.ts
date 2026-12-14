@@ -18,6 +18,7 @@ export interface TagCandidateLyrics {
   language: string;
   timing: "LINE" | "WORD";
   translation?: string | null;
+  romanization?: string | null;
 }
 
 export interface TagCandidateDetailInput {

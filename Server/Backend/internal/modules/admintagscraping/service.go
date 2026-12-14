@@ -531,12 +531,20 @@ func metadataLyrics(result LyricResult) (*MetadataLyrics, error) {
 	if err := lyrics.ValidateTranslation(translation); err != nil {
 		return nil, apperror.Validation("Lyrics translation is invalid")
 	}
+	var romanization *string
+	if cleaned := lyrics.NormalizeRomanization(result.Romanization); cleaned != "" {
+		romanization = &cleaned
+	}
+	if err := lyrics.ValidateRomanization(romanization); err != nil {
+		return nil, apperror.Validation("Lyrics romanization is invalid")
+	}
 	return &MetadataLyrics{
-		Content:     result.Content,
-		Format:      format,
-		Language:    "und",
-		Timing:      result.Timing,
-		Translation: translation,
+		Content:      result.Content,
+		Format:       format,
+		Language:     "und",
+		Timing:       result.Timing,
+		Translation:  translation,
+		Romanization: romanization,
 	}, nil
 }
 

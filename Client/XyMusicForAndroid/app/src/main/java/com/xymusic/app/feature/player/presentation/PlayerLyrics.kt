@@ -25,11 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.ButtonDefaults
@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
 import com.xymusic.app.core.model.media.LyricsTiming
+import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -559,8 +560,8 @@ internal fun LyricsContent(
                             ).semantics {
                                 if (uiState.synchronizedLyrics) selected = active
                             }
-                    val translationText = line.translation?.takeIf { uiState.showLyricsTranslation && it.isNotBlank() }
-                    if (translationText != null) {
+                    val secondaryText = line.secondaryText(uiState.activeSecondaryLyricsTrack)
+                    if (secondaryText != null) {
                         Column(modifier = lineModifier) {
                             if (wordTimed && line.timeMs != null && line.words.isNotEmpty()) {
                                 WordByWordLyricText(
@@ -599,7 +600,7 @@ internal fun LyricsContent(
                             Spacer(modifier = Modifier.height(4.dp))
                             if (uiState.synchronizedLyrics) {
                                 AnimatedLyricLineText(
-                                    text = translationText,
+                                    text = secondaryText,
                                     modifier = Modifier.fillMaxWidth(),
                                     lineEmphasis = lineEmphasis,
                                     baseColor = PlayerMutedContent,
@@ -608,7 +609,7 @@ internal fun LyricsContent(
                                 )
                             } else {
                                 Text(
-                                    text = translationText,
+                                    text = secondaryText,
                                     modifier = Modifier.fillMaxWidth(),
                                     color = PlayerPrimaryContent.copy(alpha = 0.88f),
                                     style = translationTextStyle,
@@ -655,13 +656,40 @@ internal fun LyricsContent(
                 }
             }
         }
-        if (uiState.hasLyricsTranslation && uiState.showLyricsTranslationButton) {
+        if (uiState.hasSecondaryLyrics && uiState.showLyricsTranslationButton) {
+            val isSecondaryActive = uiState.activeSecondaryLyricsTrack != ActiveSecondaryLyricsTrack.NONE
+            val buttonLabelRes =
+                when (uiState.activeSecondaryLyricsTrack) {
+                    ActiveSecondaryLyricsTrack.TRANSLATION -> R.string.player_lyrics_translation_short
+                    ActiveSecondaryLyricsTrack.ROMANIZATION -> R.string.player_lyrics_romanization_short
+                    ActiveSecondaryLyricsTrack.NONE ->
+                        if (!uiState.hasLyricsTranslation && uiState.hasLyricsRomanization) {
+                            R.string.player_lyrics_romanization_short
+                        } else {
+                            R.string.player_lyrics_translation_short
+                        }
+                }
             val toggleDescription =
                 stringResource(
-                    if (uiState.showLyricsTranslation) {
-                        R.string.player_hide_lyrics_translation
-                    } else {
-                        R.string.player_show_lyrics_translation
+                    when {
+                        uiState.hasLyricsTranslation && uiState.hasLyricsRomanization ->
+                            when (uiState.activeSecondaryLyricsTrack) {
+                                ActiveSecondaryLyricsTrack.TRANSLATION -> R.string.player_switch_lyrics_to_romanization
+                                ActiveSecondaryLyricsTrack.ROMANIZATION -> R.string.player_hide_lyrics_secondary
+                                ActiveSecondaryLyricsTrack.NONE -> R.string.player_show_lyrics_translation
+                            }
+                        uiState.hasLyricsRomanization ->
+                            if (isSecondaryActive) {
+                                R.string.player_hide_lyrics_romanization
+                            } else {
+                                R.string.player_show_lyrics_romanization
+                            }
+                        else ->
+                            if (isSecondaryActive) {
+                                R.string.player_hide_lyrics_translation
+                            } else {
+                                R.string.player_show_lyrics_translation
+                            }
                     },
                 )
             FilledTonalButton(
@@ -679,14 +707,14 @@ internal fun LyricsContent(
                     .testTag(PlayerTestTags.ToggleLyricsTranslation)
                     .semantics {
                         contentDescription = toggleDescription
-                        selected = uiState.showLyricsTranslation
+                        selected = isSecondaryActive
                     },
                 colors =
                 ButtonDefaults.filledTonalButtonColors(
                     containerColor = PlayerPrimaryContent.copy(
-                        alpha = if (uiState.showLyricsTranslation) 0.24f else 0.12f,
+                        alpha = if (isSecondaryActive) 0.24f else 0.12f,
                     ),
-                    contentColor = if (uiState.showLyricsTranslation) {
+                    contentColor = if (isSecondaryActive) {
                         PlayerPrimaryContent
                     } else {
                         PlayerSecondaryContent
@@ -694,7 +722,7 @@ internal fun LyricsContent(
                 ),
             ) {
                 Text(
-                    text = stringResource(R.string.player_lyrics_translation_short),
+                    text = stringResource(buttonLabelRes),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1111,11 +1139,7 @@ internal fun lyricLineKeys(lines: List<PlayerLyricLineUi>): List<String> {
     }
 }
 
-internal fun lyricLineDisplayColor(
-    baseColor: Color,
-    highlightColor: Color,
-    emphasis: Float,
-): Color {
+internal fun lyricLineDisplayColor(baseColor: Color, highlightColor: Color, emphasis: Float): Color {
     val smoothed = emphasis.smoothLyricEmphasis()
     return when {
         smoothed <= 0f -> baseColor

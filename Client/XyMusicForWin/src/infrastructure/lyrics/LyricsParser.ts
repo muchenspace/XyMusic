@@ -7,6 +7,7 @@ export interface LyricResource {
   timing: LyricTiming;
   content: string;
   translation?: string | null;
+  romanization?: string | null;
 }
 
 interface ParsedResource {
@@ -66,23 +67,27 @@ function parseResource(resource: LyricResource, content: string): ParsedResource
   if (format !== "LRC" && format !== "PLAIN") throw new Error("Lyrics format is invalid");
   if (format === "PLAIN") {
     if (declaredTiming !== "LINE") throw new Error("Plain lyrics must use LINE timing");
-    const lines = parsePlainLyrics(content);
+    const baseLines = parsePlainLyrics(content);
+    const withTranslation = attachPlainSecondaryTrack(baseLines, resource.translation, "translation");
+    const lines = attachPlainSecondaryTrack(withTranslation, resource.romanization, "romanization");
     return {
       language: resource.language,
       synchronized: false,
       timing: declaredTiming,
-      lines: attachPlainTranslation(lines, resource.translation),
+      lines,
     };
   }
 
   validateLrcAgainstDeclaredTiming(content, declaredTiming);
   const primaryOffsetSeconds = lrcOffsetSeconds(content);
-  const lines = parseTimedLrc(content, declaredTiming, primaryOffsetSeconds);
+  const baseLines = parseTimedLrc(content, declaredTiming, primaryOffsetSeconds);
+  const withTranslation = attachTimedSecondaryTrack(baseLines, primaryOffsetSeconds, resource.translation, "translation");
+  const lines = attachTimedSecondaryTrack(withTranslation, primaryOffsetSeconds, resource.romanization, "romanization");
   return {
     language: resource.language,
     synchronized: true,
     timing: declaredTiming,
-    lines: attachTimedTranslation(lines, primaryOffsetSeconds, resource.translation),
+    lines,
   };
 }
 
@@ -212,23 +217,30 @@ function wordTimestampsAreNondecreasing(body: string): boolean {
   return true;
 }
 
-function attachPlainTranslation(lines: LyricLine[], rawTranslation?: string | null): LyricLine[] {
-  if (!rawTranslation || !lines.length) return lines;
-  const normalized = normalizeContent(rawTranslation);
-  const translatedLines = normalized.split("\n")
+type SecondaryTrackField = "translation" | "romanization";
+
+function attachPlainSecondaryTrack(
+  lines: LyricLine[],
+  rawSecondary: string | null | undefined,
+  field: SecondaryTrackField,
+): LyricLine[] {
+  if (!rawSecondary || !lines.length) return lines;
+  const normalized = normalizeContent(rawSecondary);
+  const secondaryLines = normalized.split("\n")
     .map(goTrimSpace)
     .filter((text) => text.length > 0 && !TRANSLATION_PLACEHOLDER.test(text));
-  if (translatedLines.length !== lines.length) return lines;
-  return lines.map((line, index) => ({ ...line, translation: translatedLines[index] }));
+  if (secondaryLines.length !== lines.length) return lines;
+  return lines.map((line, index) => ({ ...line, [field]: secondaryLines[index] }));
 }
 
-function attachTimedTranslation(
+function attachTimedSecondaryTrack(
   lines: LyricLine[],
   primaryOffsetSeconds: number,
-  rawTranslation?: string | null,
+  rawSecondary: string | null | undefined,
+  field: SecondaryTrackField,
 ): LyricLine[] {
-  if (!rawTranslation || !lines.length) return lines;
-  const normalized = normalizeContent(rawTranslation);
+  if (!rawSecondary || !lines.length) return lines;
+  const normalized = normalizeContent(rawSecondary);
   if (!goTrimSpace(normalized)) return lines;
   const offsetSeconds = hasLrcOffsetTag(normalized) ? lrcOffsetSeconds(normalized) : primaryOffsetSeconds;
   const entries = parseTimedTranslationEntries(normalized, offsetSeconds);
@@ -291,7 +303,7 @@ function attachTimedTranslation(
   }
 
   return lines.map((line, index) => (
-    matched[index] !== undefined ? { ...line, translation: matched[index] } : line
+    matched[index] !== undefined ? { ...line, [field]: matched[index] } : line
   ));
 }
 

@@ -14,9 +14,11 @@ import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
 import com.xymusic.app.core.paging.asPagedStream
 import com.xymusic.app.domain.paging.PagedStream
+import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
@@ -426,39 +428,129 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun lyricsTranslationStatePersistsAcrossViewModelRecreationAndSyncsWithSettings() = runTest {
-        val player = FakePlayerRepository(PlayerState())
+    fun secondaryLyricsModePersistsAcrossViewModelRecreationAndCyclesByAvailableTracks() = runTest {
+        val item = queueItem("track-yue")
+        val player =
+            FakePlayerRepository(
+                PlayerState(
+                    queue = listOf(item),
+                    currentQueueItemId = item.queueItemId,
+                ),
+            )
+        val catalogRepository =
+            RefreshingCatalogRepository(
+                romanization = "[00:00.00]jat hang\n[00:10.00]ji hang",
+            )
         val settingsRepository = FakeAppSettingsRepository()
-        val firstViewModel = createPlayerViewModel(player = player, settingsRepository = settingsRepository)
+        val firstViewModel =
+            createPlayerViewModel(
+                player = player,
+                lyricsSource = lyricsSource(catalogRepository),
+                settingsRepository = settingsRepository,
+            )
         val firstSubscription = backgroundScope.launch { firstViewModel.structuralUiState.collect() }
         advanceUntilIdle()
 
-        assertThat(firstViewModel.structuralUiState.value.showLyricsTranslation).isTrue()
+        // Default TRANSLATION mode automatically falls back to ROMANIZATION on Cantonese tracks.
+        assertThat(firstViewModel.structuralUiState.value.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.TRANSLATION)
+        assertThat(firstViewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.ROMANIZATION)
         assertThat(firstViewModel.structuralUiState.value.showLyricsTranslationButton).isTrue()
 
+        // Single-track Cantonese song toggles directly OFF, then back to ROMANIZATION.
         firstViewModel.toggleLyricsTranslation()
         advanceUntilIdle()
-        assertThat(settingsRepository.current.showLyricsTranslation).isFalse()
-        assertThat(firstViewModel.structuralUiState.value.showLyricsTranslation).isFalse()
+        assertThat(settingsRepository.current.secondaryLyricsMode).isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(firstViewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.NONE)
         assertThat(firstViewModel.structuralUiState.value.showLyricsTranslationButton).isTrue()
         firstSubscription.cancel()
 
-        val recreatedViewModel = createPlayerViewModel(player = player, settingsRepository = settingsRepository)
+        val recreatedViewModel =
+            createPlayerViewModel(
+                player = player,
+                lyricsSource = lyricsSource(catalogRepository),
+                settingsRepository = settingsRepository,
+            )
         val secondSubscription = backgroundScope.launch { recreatedViewModel.structuralUiState.collect() }
         advanceUntilIdle()
-        assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslation).isFalse()
-        assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslationButton).isTrue()
+        assertThat(recreatedViewModel.structuralUiState.value.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(recreatedViewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.NONE)
+
+        recreatedViewModel.toggleLyricsTranslation()
+        advanceUntilIdle()
+        assertThat(settingsRepository.current.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
+        assertThat(recreatedViewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.ROMANIZATION)
 
         settingsRepository.mutate {
             it.copy(
-                showLyricsTranslation = true,
+                secondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
                 showPlayerLyricsTranslationButton = false,
             )
         }
         advanceUntilIdle()
-        assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslation).isTrue()
+        assertThat(recreatedViewModel.structuralUiState.value.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.TRANSLATION)
+        assertThat(recreatedViewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.ROMANIZATION)
         assertThat(recreatedViewModel.structuralUiState.value.showLyricsTranslationButton).isFalse()
         secondSubscription.cancel()
+    }
+
+    @Test
+    fun dualTrackLyricsShortcutCyclesTranslationRomanizationAndOff() = runTest {
+        val item = queueItem("track-ja")
+        val player =
+            FakePlayerRepository(
+                PlayerState(
+                    queue = listOf(item),
+                    currentQueueItemId = item.queueItemId,
+                ),
+            )
+        val catalogRepository =
+            RefreshingCatalogRepository(
+                translation = "[00:00.00]第一行\n[00:10.00]第二行",
+                romanization = "[00:00.00]dai ichi gyou\n[00:10.00]dai ni gyou",
+            )
+        val settingsRepository = FakeAppSettingsRepository()
+        val viewModel =
+            createPlayerViewModel(
+                player = player,
+                lyricsSource = lyricsSource(catalogRepository),
+                settingsRepository = settingsRepository,
+            )
+        val subscription = backgroundScope.launch { viewModel.structuralUiState.collect() }
+        advanceUntilIdle()
+
+        assertThat(viewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.TRANSLATION)
+
+        viewModel.toggleLyricsTranslation()
+        advanceUntilIdle()
+        assertThat(settingsRepository.current.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
+        assertThat(viewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.ROMANIZATION)
+
+        viewModel.toggleLyricsTranslation()
+        advanceUntilIdle()
+        assertThat(settingsRepository.current.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(viewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.NONE)
+
+        viewModel.toggleLyricsTranslation()
+        advanceUntilIdle()
+        assertThat(settingsRepository.current.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.TRANSLATION)
+        assertThat(viewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.TRANSLATION)
+        subscription.cancel()
     }
 
     @Test
@@ -554,7 +646,11 @@ private object EmptyPlaybackQueueStore : PlaybackQueueStore {
     override suspend fun clear(ownerUserId: String): PlayerResult<Unit> = PlayerResult.Success(Unit)
 }
 
-private class RefreshingCatalogRepository(var wordLyrics: Boolean = false) : CatalogRepository {
+private class RefreshingCatalogRepository(
+    var wordLyrics: Boolean = false,
+    var translation: String? = null,
+    var romanization: String? = null,
+) : CatalogRepository {
     private val details = mutableMapOf<String, MutableStateFlow<TrackDetail?>>()
     val refreshedTrackIds = mutableListOf<String>()
 
@@ -590,6 +686,8 @@ private class RefreshingCatalogRepository(var wordLyrics: Boolean = false) : Cat
                         } else {
                             "[00:00.00]First line\n[00:10.00]Second line"
                         },
+                        translation = translation,
+                        romanization = romanization,
                         trackVersion = 1,
                         updatedAtEpochMillis = 1,
                     ),

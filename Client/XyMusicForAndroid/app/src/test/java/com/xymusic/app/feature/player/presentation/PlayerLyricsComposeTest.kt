@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
@@ -873,7 +875,7 @@ class PlayerLyricsComposeTest {
     }
 
     @Test
-    fun translationShortcutButtonTogglesAndReflectsSelectedState() {
+    fun translationShortcutButtonCyclesSecondaryTracksAndRendersSingleSecondaryLine() {
         var toggleCalls = 0
         val uiState =
             mutableStateOf(
@@ -881,11 +883,18 @@ class PlayerLyricsComposeTest {
                     player = PlayerState(positionMs = 0, durationMs = 2_000),
                     lyrics =
                     listOf(
-                        PlayerLyricLineUi(0, "Original line", translation = "Translated line"),
+                        PlayerLyricLineUi(
+                            timeMs = 0,
+                            text = "Original line",
+                            translation = "Translated line",
+                            romanization = "Romanized line",
+                        ),
                     ),
                     synchronizedLyrics = true,
                     hasLyricsTranslation = true,
-                    showLyricsTranslation = true,
+                    hasLyricsRomanization = true,
+                    secondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
+                    activeSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.TRANSLATION,
                     showLyricsTranslationButton = true,
                 ),
             )
@@ -897,8 +906,17 @@ class PlayerLyricsComposeTest {
                         onSeek = {},
                         onToggleLyricsTranslation = {
                             toggleCalls += 1
+                            val nextMode =
+                                uiState.value.secondaryLyricsMode.cycled(
+                                    hasTranslation = uiState.value.hasLyricsTranslation,
+                                    hasRomanization = uiState.value.hasLyricsRomanization,
+                                )
                             uiState.value = uiState.value.copy(
-                                showLyricsTranslation = !uiState.value.showLyricsTranslation,
+                                secondaryLyricsMode = nextMode,
+                                activeSecondaryLyricsTrack = nextMode.resolveActiveTrack(
+                                    hasTranslation = uiState.value.hasLyricsTranslation,
+                                    hasRomanization = uiState.value.hasLyricsRomanization,
+                                ),
                             )
                         },
                     )
@@ -907,7 +925,10 @@ class PlayerLyricsComposeTest {
         }
         composeRule.waitForIdle()
 
+        // Step 1: TRANSLATION active — displays translation only, never both secondary lines.
         composeRule.onNodeWithText("Translated line").assertIsDisplayed()
+        composeRule.onNodeWithText("Romanized line").assertDoesNotExist()
+        composeRule.onNodeWithText("译").assertIsDisplayed()
         composeRule
             .onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation)
             .assertIsDisplayed()
@@ -915,8 +936,22 @@ class PlayerLyricsComposeTest {
             .performClick()
         composeRule.waitForIdle()
 
+        // Step 2: ROMANIZATION active — displays romanization only and switches label to "音".
         assertThat(toggleCalls).isEqualTo(1)
         composeRule.onNodeWithText("Translated line").assertDoesNotExist()
+        composeRule.onNodeWithText("Romanized line").assertIsDisplayed()
+        composeRule.onNodeWithText("音").assertIsDisplayed()
+        composeRule
+            .onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation)
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .performClick()
+        composeRule.waitForIdle()
+
+        // Step 3: OFF — hides secondary line and marks button unselected.
+        assertThat(toggleCalls).isEqualTo(2)
+        composeRule.onNodeWithText("Translated line").assertDoesNotExist()
+        composeRule.onNodeWithText("Romanized line").assertDoesNotExist()
         composeRule
             .onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation)
             .assertIsDisplayed()
@@ -924,18 +959,24 @@ class PlayerLyricsComposeTest {
     }
 
     @Test
-    fun hidingTranslationShortcutButtonLeavesLyricsTranslationControlledBySetting() {
+    fun hidingTranslationShortcutButtonLeavesSecondaryLyricsControlledBySetting() {
         val uiState =
             mutableStateOf(
                 PlayerUiState(
                     player = PlayerState(positionMs = 0, durationMs = 2_000),
                     lyrics =
                     listOf(
-                        PlayerLyricLineUi(0, "Original line", translation = "Translated line"),
+                        PlayerLyricLineUi(
+                            timeMs = 0,
+                            text = "Original line",
+                            romanization = "jyun loeng ngo",
+                        ),
                     ),
                     synchronizedLyrics = true,
-                    hasLyricsTranslation = true,
-                    showLyricsTranslation = true,
+                    hasLyricsTranslation = false,
+                    hasLyricsRomanization = true,
+                    secondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
+                    activeSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.ROMANIZATION,
                     showLyricsTranslationButton = false,
                 ),
             )
@@ -952,15 +993,18 @@ class PlayerLyricsComposeTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation).assertDoesNotExist()
-        composeRule.onNodeWithText("Translated line").assertIsDisplayed()
+        composeRule.onNodeWithText("jyun loeng ngo").assertIsDisplayed()
 
         composeRule.runOnIdle {
-            uiState.value = uiState.value.copy(showLyricsTranslation = false)
+            uiState.value = uiState.value.copy(
+                secondaryLyricsMode = SecondaryLyricsMode.OFF,
+                activeSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.NONE,
+            )
         }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(PlayerTestTags.ToggleLyricsTranslation).assertDoesNotExist()
-        composeRule.onNodeWithText("Translated line").assertDoesNotExist()
+        composeRule.onNodeWithText("jyun loeng ngo").assertDoesNotExist()
     }
 
     private fun secondLineCenter(): Float = composeRule

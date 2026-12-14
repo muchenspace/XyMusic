@@ -6,7 +6,6 @@ import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.core.model.media.normalizeLyricsContent
 import com.xymusic.app.core.model.media.requireValidLyricsDocument
-
 import kotlin.math.abs
 
 internal data class ParsedPlayerLyrics(
@@ -16,6 +15,8 @@ internal data class ParsedPlayerLyrics(
     val timing: LyricsTiming,
 ) {
     val hasTranslation: Boolean = lines.any { !it.translation.isNullOrBlank() }
+    val hasRomanization: Boolean = lines.any { !it.romanization.isNullOrBlank() }
+    val hasSecondaryLyrics: Boolean = hasTranslation || hasRomanization
 
     fun currentLineIndex(positionMs: Long): Int = if (synchronized) playbackLyricIndex(lines, positionMs) else -1
 
@@ -30,6 +31,7 @@ internal fun parsePlayerLyrics(
     timing: LyricsTiming,
     language: String?,
     translation: String? = null,
+    romanization: String? = null,
 ): ParsedPlayerLyrics {
     val normalizedContent = normalizeLyricsContent(content)
     requireValidLyricsDocument(format, timing, normalizedContent)
@@ -37,10 +39,16 @@ internal fun parsePlayerLyrics(
         when (format) {
             LyricsFormat.PLAIN -> {
                 require(timing == LyricsTiming.LINE) { "Plain lyrics must use line timing" }
-                val lines = attachPlainTranslation(parsePlainLyrics(normalizedContent), translation)
+                val baseLines = parsePlainLyrics(normalizedContent)
+                val withTranslation = attachPlainSecondaryTrack(baseLines, translation) { line, text ->
+                    line.copy(translation = text)
+                }
+                val lines = attachPlainSecondaryTrack(withTranslation, romanization) { line, text ->
+                    line.copy(romanization = text)
+                }
                 ParsedLrcLyrics(lines, timing)
             }
-            LyricsFormat.LRC -> parseLrcLyrics(normalizedContent, timing, translation)
+            LyricsFormat.LRC -> parseLrcLyrics(normalizedContent, timing, translation, romanization)
         }
     return ParsedPlayerLyrics(
         lines = parsed.lines,
@@ -67,6 +75,7 @@ private fun parseLrcLyrics(
     content: String,
     timing: LyricsTiming,
     translation: String? = null,
+    romanization: String? = null,
 ): ParsedLrcLyrics {
     val offsetMs = parseLrcOffsetMs(content)
     val lines =
@@ -116,32 +125,41 @@ private fun parseLrcLyrics(
         timing != LyricsTiming.WORD ||
             (lines.isNotEmpty() && lines.all { line -> line.words.isNotEmpty() }),
     ) { "Word-timed lyrics must contain word timestamps for every line" }
-    val finalizedLines = attachTimedTranslation(lines.withInferredFinalWordEnds(), offsetMs, translation)
+    val withTranslation =
+        attachTimedSecondaryTrack(lines.withInferredFinalWordEnds(), offsetMs, translation) { line, text ->
+            line.copy(translation = text)
+        }
+    val finalizedLines =
+        attachTimedSecondaryTrack(withTranslation, offsetMs, romanization) { line, text ->
+            line.copy(romanization = text)
+        }
     return ParsedLrcLyrics(finalizedLines, timing)
 }
 
-private fun attachPlainTranslation(
+private fun attachPlainSecondaryTrack(
     lines: List<PlayerLyricLineUi>,
-    rawTranslation: String?,
+    rawSecondary: String?,
+    assign: (PlayerLyricLineUi, String) -> PlayerLyricLineUi,
 ): List<PlayerLyricLineUi> {
-    if (rawTranslation.isNullOrBlank() || lines.isEmpty()) return lines
-    val translatedLines =
-        normalizeLyricsContent(rawTranslation)
+    if (rawSecondary.isNullOrBlank() || lines.isEmpty()) return lines
+    val secondaryLines =
+        normalizeLyricsContent(rawSecondary)
             .lineSequence()
             .map(String::trim)
             .filter { text -> text.isNotEmpty() && !TRANSLATION_PLACEHOLDER_REGEX.matches(text) }
             .toList()
-    if (translatedLines.size != lines.size) return lines
-    return lines.mapIndexed { index, line -> line.copy(translation = translatedLines[index]) }
+    if (secondaryLines.size != lines.size) return lines
+    return lines.mapIndexed { index, line -> assign(line, secondaryLines[index]) }
 }
 
-private fun attachTimedTranslation(
+private fun attachTimedSecondaryTrack(
     lines: List<PlayerLyricLineUi>,
     primaryOffsetMs: Long,
-    rawTranslation: String?,
+    rawSecondary: String?,
+    assign: (PlayerLyricLineUi, String) -> PlayerLyricLineUi,
 ): List<PlayerLyricLineUi> {
-    if (rawTranslation.isNullOrBlank() || lines.isEmpty()) return lines
-    val normalized = normalizeLyricsContent(rawTranslation)
+    if (rawSecondary.isNullOrBlank() || lines.isEmpty()) return lines
+    val normalized = normalizeLyricsContent(rawSecondary)
     if (normalized.isBlank()) return lines
     val offsetMs = if (hasLrcOffsetTag(normalized)) parseLrcOffsetMs(normalized) else primaryOffsetMs
     val entries = parseTimedTranslationEntries(normalized, offsetMs)
@@ -153,17 +171,7 @@ private fun attachTimedTranslation(
     // Pass 1: exact / rounding matches (<= 25ms) preserve exact alignment and duplicate timestamps.
     for (entryIndex in entries.indices) {
         val entry = entries[entryIndex]
-        var bestLineIndex = -1
-        var bestDelta = Long.MAX_VALUE
-        for (lineIndex in lines.indices) {
-            if (matched[lineIndex] != null) continue
-            val lineTime = lines[lineIndex].timeMs ?: continue
-            val delta = abs(lineTime - entry.timeMs)
-            if (delta <= TRANSLATION_EXACT_TOLERANCE_MS && delta < bestDelta) {
-                bestDelta = delta
-                bestLineIndex = lineIndex
-            }
-        }
+        val bestLineIndex = findNearestUnmatchedLineIndex(lines, matched, entry.timeMs, TRANSLATION_EXACT_TOLERANCE_MS)
         if (bestLineIndex >= 0) {
             matched[bestLineIndex] = entry.text
             usedEntry[entryIndex] = true
@@ -174,36 +182,58 @@ private fun attachTimedTranslation(
     for (entryIndex in entries.indices) {
         if (usedEntry[entryIndex]) continue
         val entry = entries[entryIndex]
-        var bestLineIndex = -1
-        var bestDelta = Long.MAX_VALUE
-        for (lineIndex in lines.indices) {
-            if (matched[lineIndex] != null) continue
-            val lineTime = lines[lineIndex].timeMs ?: continue
-            val delta = abs(lineTime - entry.timeMs)
-            if (delta <= TRANSLATION_NEAREST_TOLERANCE_MS && delta < bestDelta) {
+        val bestLineIndex =
+            findNearestUnmatchedLineIndex(lines, matched, entry.timeMs, TRANSLATION_NEAREST_TOLERANCE_MS)
+        val bestLineTime = lines.getOrNull(bestLineIndex)?.timeMs
+        val isNearestLine =
+            bestLineTime != null &&
+                !hasCloserLine(
+                    lines = lines,
+                    candidateIndex = bestLineIndex,
+                    targetTimeMs = entry.timeMs,
+                    candidateDeltaMs = abs(bestLineTime - entry.timeMs),
+                )
+        if (isNearestLine) {
+            matched[bestLineIndex] = entry.text
+            usedEntry[entryIndex] = true
+        }
+    }
+
+    return lines.mapIndexed { index, line ->
+        val matchedText = matched[index]
+        if (matchedText != null) assign(line, matchedText) else line
+    }
+}
+
+private fun findNearestUnmatchedLineIndex(
+    lines: List<PlayerLyricLineUi>,
+    matched: Array<String?>,
+    targetTimeMs: Long,
+    maxDeltaMs: Long,
+): Int {
+    var bestLineIndex = -1
+    var bestDelta = Long.MAX_VALUE
+    for (lineIndex in lines.indices) {
+        val lineTime = if (matched[lineIndex] == null) lines[lineIndex].timeMs else null
+        if (lineTime != null) {
+            val delta = abs(lineTime - targetTimeMs)
+            if (delta <= maxDeltaMs && delta < bestDelta) {
                 bestDelta = delta
                 bestLineIndex = lineIndex
             }
         }
-        if (bestLineIndex < 0) continue
-        var closerNeighborExists = false
-        for (otherIndex in lines.indices) {
-            if (otherIndex == bestLineIndex) continue
-            val otherTime = lines[otherIndex].timeMs ?: continue
-            if (abs(otherTime - entry.timeMs) < bestDelta - 1L) {
-                closerNeighborExists = true
-                break
-            }
-        }
-        if (closerNeighborExists) continue
-        matched[bestLineIndex] = entry.text
-        usedEntry[entryIndex] = true
     }
+    return bestLineIndex
+}
 
-    return lines.mapIndexed { index, line ->
-        val translated = matched[index]
-        if (translated != null) line.copy(translation = translated) else line
-    }
+private fun hasCloserLine(
+    lines: List<PlayerLyricLineUi>,
+    candidateIndex: Int,
+    targetTimeMs: Long,
+    candidateDeltaMs: Long,
+): Boolean = lines.indices.any { otherIndex ->
+    val otherTime = if (otherIndex != candidateIndex) lines[otherIndex].timeMs else null
+    otherTime != null && abs(otherTime - targetTimeMs) < candidateDeltaMs - 1L
 }
 
 private fun parseTimedTranslationEntries(content: String, offsetMs: Long): List<TimedTranslationEntry> = content

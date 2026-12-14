@@ -205,6 +205,15 @@ func routeLyrics(value any) (map[string]any, error) {
 			result["translation"] = cleaned
 		}
 	}
+	if rawRomanization, hasRomanization := item["romanization"]; hasRomanization && rawRomanization != nil {
+		romanization, ok := routeString(rawRomanization, 0, sharedlyrics.MaxRomanizationLength, nil)
+		if !ok {
+			return nil, routeContractError()
+		}
+		if cleaned := sharedlyrics.NormalizeRomanization(romanization); cleaned != "" {
+			result["romanization"] = cleaned
+		}
+	}
 	return result, nil
 }
 

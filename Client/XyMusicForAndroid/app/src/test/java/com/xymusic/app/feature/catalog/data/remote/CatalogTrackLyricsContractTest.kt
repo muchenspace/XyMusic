@@ -33,6 +33,7 @@ class CatalogTrackLyricsContractTest {
         assertThat(calls).isEqualTo(1)
         assertThat(result.lyric?.id).isEqualTo("lyric-1")
         assertThat(result.lyric?.timing).isEqualTo("LINE")
+        assertThat(result.lyric?.romanization).isEqualTo("jyun loeng ngo")
     }
 
     @Test
@@ -88,6 +89,7 @@ class CatalogTrackLyricsContractTest {
         format = "PLAIN",
         timing = timing,
         content = "Line",
+        romanization = "jyun loeng ngo",
         trackVersion = 1,
         updatedAt = TIMESTAMP,
     )

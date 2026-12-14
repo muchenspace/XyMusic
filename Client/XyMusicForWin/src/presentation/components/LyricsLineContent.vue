@@ -2,6 +2,7 @@
 import { computed, inject, type Ref } from "vue";
 import type { LyricLine, LyricTiming } from "../../domain/music";
 import { resolveLyricWordProgress } from "../../domain/lyricsTimeline";
+import { resolveSecondaryLyricText, type ActiveSecondaryTrack } from "../../domain/secondaryLyrics";
 import { smoothLyricEmphasis } from "./lyricsTransition";
 import { lyricsPlaybackPositionKey } from "./lyricsPlaybackPosition";
 import WordByWordLyricText from "../../shared/lyrics/WordByWordLyricText.vue";
@@ -11,7 +12,7 @@ const props = defineProps<{
   outgoingState: Readonly<Ref<boolean>>;
   line: LyricLine;
   offset: number;
-  showTranslation: boolean;
+  activeSecondaryTrack: ActiveSecondaryTrack;
   timing: LyricTiming;
   lineEmphasisState?: Readonly<Ref<number>>;
   nextLineTime?: number | null;
@@ -48,6 +49,8 @@ const wordProgresses = computed(() => {
   return wordProgressesAt(playbackPosition.value + props.offset);
 });
 
+const secondaryText = computed(() => resolveSecondaryLyricText(props.line, props.activeSecondaryTrack));
+
 </script>
 
 <template>
@@ -78,7 +81,7 @@ const wordProgresses = computed(() => {
   </strong>
   <strong v-else class="lyric-line-text">{{ line.text }}</strong>
   <span
-    v-if="showTranslation && line.translation"
+    v-if="secondaryText"
     class="lyric-translation"
-  >{{ line.translation }}</span>
+  >{{ secondaryText }}</span>
 </template>

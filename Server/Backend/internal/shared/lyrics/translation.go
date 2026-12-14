@@ -9,7 +9,10 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-const MaxTranslationLength = 500_000
+const (
+	MaxTranslationLength  = 500_000
+	MaxRomanizationLength = 500_000
+)
 
 var (
 	translationNoiseTagPattern = regexp.MustCompile(
@@ -19,11 +22,22 @@ var (
 		`(?i)^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$`,
 	)
 	translationPlaceholderPattern = regexp.MustCompile(`^/+$`)
+	romanizationNoticePattern     = regexp.MustCompile(`(?i)^以下音译标注由.*生产$`)
 )
 
 // NormalizeTranslation normalizes line endings, applies Unicode NFC, and trims
 // surrounding whitespace. Empty or whitespace-only values collapse to "".
 func NormalizeTranslation(value string) string {
+	return normalizeSecondaryTrack(value)
+}
+
+// NormalizeRomanization normalizes line endings, applies Unicode NFC, and trims
+// surrounding whitespace. Empty or whitespace-only values collapse to "".
+func NormalizeRomanization(value string) string {
+	return normalizeSecondaryTrack(value)
+}
+
+func normalizeSecondaryTrack(value string) string {
 	value = strings.ReplaceAll(value, "\r\n", "\n")
 	value = strings.ReplaceAll(value, "\r", "\n")
 	return strings.TrimSpace(norm.NFC.String(value))
@@ -31,18 +45,27 @@ func NormalizeTranslation(value string) string {
 
 // ValidateTranslation validates an optional translation document.
 func ValidateTranslation(translation *string) error {
-	if translation == nil {
+	return validateSecondaryTrack(translation, "translation", MaxTranslationLength)
+}
+
+// ValidateRomanization validates an optional romanization/transliteration document.
+func ValidateRomanization(romanization *string) error {
+	return validateSecondaryTrack(romanization, "romanization", MaxRomanizationLength)
+}
+
+func validateSecondaryTrack(track *string, field string, maximum int) error {
+	if track == nil {
 		return nil
 	}
-	if strings.ContainsRune(*translation, '\x00') {
-		return fmt.Errorf("lyrics translation contains an invalid character")
+	if strings.ContainsRune(*track, '\x00') {
+		return fmt.Errorf("lyrics %s contains an invalid character", field)
 	}
-	cleaned := NormalizeTranslation(*translation)
+	cleaned := normalizeSecondaryTrack(*track)
 	if cleaned == "" {
-		return fmt.Errorf("lyrics translation must not be empty when set")
+		return fmt.Errorf("lyrics %s must not be empty when set", field)
 	}
-	if len(utf16.Encode([]rune(cleaned))) > MaxTranslationLength {
-		return fmt.Errorf("lyrics translation exceeds %d characters", MaxTranslationLength)
+	if len(utf16.Encode([]rune(cleaned))) > maximum {
+		return fmt.Errorf("lyrics %s exceeds %d characters", field, maximum)
 	}
 	return nil
 }
@@ -52,7 +75,19 @@ func ValidateTranslation(translation *string) error {
 // if no meaningful translated text remains or if the translation duplicates
 // the primary lyrics text verbatim.
 func CleanScrapedTranslation(primary, rawTranslation string) string {
-	normalized := NormalizeTranslation(rawTranslation)
+	return cleanScrapedSecondaryTrack(primary, rawTranslation, nil)
+}
+
+// CleanScrapedRomanization removes provider noise tags, AI attribution notice
+// lines (such as QQ Music's AI disclaimer), empty timed lines, and "//"
+// placeholders. Returns "" if no meaningful romanized text remains or if it
+// duplicates the primary lyrics text verbatim.
+func CleanScrapedRomanization(primary, rawRomanization string) string {
+	return cleanScrapedSecondaryTrack(primary, rawRomanization, romanizationNoticePattern)
+}
+
+func cleanScrapedSecondaryTrack(primary, raw string, extraNoiseBody *regexp.Regexp) string {
+	normalized := normalizeSecondaryTrack(raw)
 	if normalized == "" {
 		return ""
 	}
@@ -78,7 +113,8 @@ func CleanScrapedTranslation(primary, rawTranslation string) string {
 		if prefix := lineTimestampPrefixPattern.FindStringIndex(trimmed); prefix != nil {
 			timestamps := strings.TrimSpace(trimmed[:prefix[1]])
 			body := strings.TrimSpace(trimmed[prefix[1]:])
-			if body == "" || translationPlaceholderPattern.MatchString(body) {
+			if body == "" || translationPlaceholderPattern.MatchString(body) ||
+				(extraNoiseBody != nil && extraNoiseBody.MatchString(body)) {
 				continue
 			}
 			kept = append(kept, timestamps+body)
@@ -88,7 +124,8 @@ func CleanScrapedTranslation(primary, rawTranslation string) string {
 		if metadataOnlyLinePattern.MatchString(trimmed) {
 			continue
 		}
-		if translationPlaceholderPattern.MatchString(trimmed) {
+		if translationPlaceholderPattern.MatchString(trimmed) ||
+			(extraNoiseBody != nil && extraNoiseBody.MatchString(trimmed)) {
 			continue
 		}
 		kept = append(kept, trimmed)

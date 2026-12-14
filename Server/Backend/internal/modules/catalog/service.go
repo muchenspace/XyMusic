@@ -147,6 +147,12 @@ func (s *Service) GetTrack(ctx context.Context, userID, trackID string, _ GetTra
 				translation = &cleaned
 			}
 		}
+		var romanization *string
+		if lyric.Romanization != nil {
+			if cleaned := sharedlyrics.NormalizeRomanization(*lyric.Romanization); cleaned != "" {
+				romanization = &cleaned
+			}
+		}
 		lyricDTO = &LyricDTO{
 			ID:           lyric.ID,
 			TrackID:      lyric.TrackID,
@@ -155,6 +161,7 @@ func (s *Service) GetTrack(ctx context.Context, userID, trackID string, _ GetTra
 			Timing:       lyric.Timing,
 			Content:      lyric.Content,
 			Translation:  translation,
+			Romanization: romanization,
 			TrackVersion: record.Version,
 			UpdatedAt:    formatTimestamp(lyric.UpdatedAt),
 		}

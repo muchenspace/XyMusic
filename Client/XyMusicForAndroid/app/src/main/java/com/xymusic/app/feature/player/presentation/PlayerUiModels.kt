@@ -7,6 +7,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import com.xymusic.app.core.model.media.LyricsTiming
+import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
@@ -85,7 +87,14 @@ data class PlayerLyricLineUi(
     val text: String,
     val words: List<PlayerLyricWordUi> = emptyList(),
     val translation: String? = null,
-)
+    val romanization: String? = null,
+) {
+    fun secondaryText(activeTrack: ActiveSecondaryLyricsTrack): String? = when (activeTrack) {
+        ActiveSecondaryLyricsTrack.NONE -> null
+        ActiveSecondaryLyricsTrack.TRANSLATION -> translation?.takeIf(String::isNotBlank)
+        ActiveSecondaryLyricsTrack.ROMANIZATION -> romanization?.takeIf(String::isNotBlank)
+    }
+}
 
 @Immutable
 data class PlayerUiState(
@@ -95,11 +104,16 @@ data class PlayerUiState(
     val synchronizedLyrics: Boolean = false,
     val lyricsTiming: LyricsTiming = LyricsTiming.LINE,
     val hasLyricsTranslation: Boolean = false,
-    val showLyricsTranslation: Boolean = true,
+    val hasLyricsRomanization: Boolean = false,
+    val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
+    val activeSecondaryLyricsTrack: ActiveSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.NONE,
     val showLyricsTranslationButton: Boolean = true,
     val sleepTimerRemainingMs: Long? = null,
     val backdropPath: AmbientBackdropPath = DefaultAmbientBackdropPath,
-)
+) {
+    val hasSecondaryLyrics: Boolean
+        get() = hasLyricsTranslation || hasLyricsRomanization
+}
 
 /**
  * Keeps high-frequency playback samples in the frame clock instead of making the player tree recompose.

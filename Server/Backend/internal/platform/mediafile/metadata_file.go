@@ -109,6 +109,9 @@ func RemuxMetadataToFile(
 		if err := sharedlyrics.ValidateTranslation(metadata.Lyrics.Translation); err != nil {
 			return fmt.Errorf("validate lyrics translation before metadata writeback: %w", err)
 		}
+		if err := sharedlyrics.ValidateRomanization(metadata.Lyrics.Romanization); err != nil {
+			return fmt.Errorf("validate lyrics romanization before metadata writeback: %w", err)
+		}
 	}
 	containerArguments, format, err := ffmpegContainerArguments(sourcePath)
 	if err != nil {
@@ -277,15 +280,20 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 			timing = sharedlyrics.Timing(timingTag)
 		}
 		var translation *string
-		if cleaned := CleanMultiline(firstTag(tags, "lyrics_translation")); cleaned != "" {
+		if cleaned := CleanMultiline(firstTag(tags, "lyrics_translation", "lyrics-translation")); cleaned != "" {
 			translation = &cleaned
 		}
+		var romanization *string
+		if cleaned := CleanMultiline(firstTag(tags, "lyrics_romanization", "lyrics-romanization")); cleaned != "" {
+			romanization = &cleaned
+		}
 		lyrics = &MetadataLyrics{
-			Content:     lyricsContent,
-			Format:      lyricsFormat,
-			Language:    language,
-			Timing:      timing,
-			Translation: translation,
+			Content:      lyricsContent,
+			Format:       lyricsFormat,
+			Language:     language,
+			Timing:       timing,
+			Translation:  translation,
+			Romanization: romanization,
 		}
 	}
 	releaseDate := parseReleaseDateTag(firstTag(tags, "date", "year"))
@@ -406,6 +414,8 @@ func ffmetadataValues(metadata MetadataSnapshot) [][2]string {
 		{"lyrics_timing", lyricsTiming}, {"lyrics-timing", lyricsTiming},
 		{"lyrics_translation", lyricsTranslationValue(metadata.Lyrics)},
 		{"lyrics-translation", lyricsTranslationValue(metadata.Lyrics)},
+		{"lyrics_romanization", lyricsRomanizationValue(metadata.Lyrics)},
+		{"lyrics-romanization", lyricsRomanizationValue(metadata.Lyrics)},
 		{"language", lyricsLanguageValue(metadata.Lyrics)},
 		{"lyrics-language", lyricsLanguageValue(metadata.Lyrics)},
 	}
@@ -545,7 +555,8 @@ func firstLyricsTag(tags map[string]string) (string, string, string) {
 	keys := make([]string, 0)
 	for key, value := range tags {
 		if strings.HasPrefix(key, "lyrics-") && strings.TrimSpace(value) != "" {
-			if key != "lyrics-format" && key != "lyrics-language" && key != "lyrics-timing" && key != "lyrics-translation" {
+			if key != "lyrics-format" && key != "lyrics-language" && key != "lyrics-timing" &&
+				key != "lyrics-translation" && key != "lyrics-romanization" {
 				keys = append(keys, key)
 			}
 		}
@@ -756,6 +767,13 @@ func lyricsTranslationValue(value *MetadataLyrics) string {
 		return ""
 	}
 	return *value.Translation
+}
+
+func lyricsRomanizationValue(value *MetadataLyrics) string {
+	if value == nil || value.Romanization == nil {
+		return ""
+	}
+	return *value.Romanization
 }
 
 var (

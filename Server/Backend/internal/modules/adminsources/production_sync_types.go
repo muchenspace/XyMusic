@@ -29,13 +29,14 @@ func (source localSourceRecord) matchesDiscoveredFile(file DiscoveredFile, info 
 }
 
 type scannedLyric struct {
-	Content     string
-	Format      string
-	Language    string
-	Timing      sharedlyrics.Timing
-	Translation *string
-	Origin      string
-	IsDefault   bool
+	Content      string
+	Format       string
+	Language     string
+	Timing       sharedlyrics.Timing
+	Translation  *string
+	Romanization *string
+	Origin       string
+	IsDefault    bool
 }
 
 type standardFileMutation struct {

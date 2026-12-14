@@ -609,6 +609,16 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
             :disabled="!tags.lyrics.trim()"
           />
         </div>
+        <div class="sm:col-span-2">
+          <label class="ui-label">歌词音译 / 粤拼（可选）</label>
+          <textarea
+            v-model="tags.lyricsRomanization"
+            class="ui-textarea min-h-[180px] font-mono leading-7"
+            aria-label="歌词音译"
+            placeholder="可选，支持与原歌词时间轴对应的 LRC 粤拼 / 罗马音音译或纯文本音译"
+            :disabled="!tags.lyrics.trim()"
+          />
+        </div>
       </div>
       </Transition>
       <label v-if="editorWritebackCapability.canWriteBack" class="mt-4 flex items-center justify-between rounded-[8px] border border-[var(--border)] p-4"><span><span class="block font-semibold">写回源文件 Tag</span><span class="text-xs text-[var(--muted)]">保存后创建安全写回任务；默认关闭。</span></span><button type="button" class="switch" role="switch" :aria-checked="writeBackAfterSave" @click="writeBackAfterSave = !writeBackAfterSave" /></label><p v-else class="mt-4 rounded-[8px] bg-[var(--surface-muted)] p-4 text-xs leading-5 text-[var(--muted)]">{{ writebackBlockedMessage(editorWritebackCapability) }}，只保存数据库中的 Tag 修改。</p>

@@ -1,4 +1,5 @@
 import type { Lyrics } from "../../domain/music";
+import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import type { DesktopLyricsTrack } from "./DesktopLyrics";
 import type { DesktopLyricsFullscreenBehavior } from "./UserInterfacePreferences";
 
@@ -29,7 +30,7 @@ export interface DesktopLyricsSnapshotInput {
   anchoredAtMs: number;
   positionDiscontinuityVersion?: number;
   offsetSeconds: number;
-  showTranslation: boolean;
+  secondaryLyricsMode: SecondaryLyricsMode;
   locked: boolean;
   fontScale: number;
   textColor: string;

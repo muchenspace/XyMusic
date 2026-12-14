@@ -11,6 +11,8 @@ import {
   DEFAULT_DESKTOP_LYRICS_TEXT_COLOR,
   DEFAULT_PLAYBACK_LYRICS_COLORS,
 } from "../../application/ports/UserInterfacePreferences";
+import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
+import { isSecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import { safeLocalStorage } from "../storage/webStorage";
 
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -30,7 +32,7 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
   readLyrics(): LyricsPreferencesSnapshot {
     return {
       fontScale: normalizeFontScale(Number(this.get(FONT_SCALE_KEY))),
-      showTranslation: normalizeBoolean(this.get(TRANSLATION_KEY), true),
+      secondaryLyricsMode: normalizeSecondaryLyricsMode(this.get(SECONDARY_MODE_KEY)),
       colors: {
         dark: {
           textColor: normalizeColor(this.get(LYRICS_DARK_TEXT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.dark.textColor),
@@ -48,8 +50,8 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
     this.set(FONT_SCALE_KEY, String(normalizeFontScale(value)));
   }
 
-  writeLyricsTranslation(visible: boolean): void {
-    this.set(TRANSLATION_KEY, String(visible));
+  writeLyricsSecondaryMode(mode: SecondaryLyricsMode): void {
+    this.set(SECONDARY_MODE_KEY, normalizeSecondaryLyricsMode(mode));
   }
 
   writeLyricsTextColor(scheme: LyricsColorScheme, value: string): void {
@@ -169,6 +171,10 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
   }
 }
 
+function normalizeSecondaryLyricsMode(value: string | null): SecondaryLyricsMode {
+  return isSecondaryLyricsMode(value) ? value : "translation";
+}
+
 function normalizeBoolean(value: string | null, fallback: boolean): boolean {
   return value === "true" ? true : value === "false" ? false : fallback;
 }
@@ -198,7 +204,7 @@ function normalizeOffset(value: number): number {
 
 const THEME_KEY = "xy-music-theme";
 const FONT_SCALE_KEY = "xymusic.desktop.lyrics.font-scale";
-const TRANSLATION_KEY = "xymusic.desktop.lyrics.translation";
+const SECONDARY_MODE_KEY = "xymusic.desktop.lyrics.secondary-mode";
 const LYRICS_DARK_TEXT_COLOR_KEY = "xymusic.playback-lyrics.dark.text-color";
 const LYRICS_DARK_HIGHLIGHT_COLOR_KEY = "xymusic.playback-lyrics.dark.highlight-color";
 const LYRICS_LIGHT_TEXT_COLOR_KEY = "xymusic.playback-lyrics.light.text-color";

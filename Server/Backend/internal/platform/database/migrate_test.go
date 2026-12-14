@@ -48,6 +48,7 @@ func TestMigrationsCanBeRead(t *testing.T) {
 		"CREATE TABLE LOCAL_MUSIC_SOURCE_TRACKS",
 		"CREATE TABLE MEDIA_UPLOADS",
 		"TRANSLATION TEXT",
+		"ROMANIZATION TEXT",
 	} {
 		if !strings.Contains(sql, expected) {
 			t.Fatalf("baseline migration missing expected element %q", expected)

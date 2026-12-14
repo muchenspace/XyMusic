@@ -190,6 +190,7 @@ type LyricsInput struct {
 	Timing          string                 `json:"timing"`
 	Content         OptionalString         `json:"content"`
 	Translation     OptionalNullableString `json:"translation"`
+	Romanization    OptionalNullableString `json:"romanization"`
 	IsDefault       OptionalBool           `json:"isDefault"`
 }
 type UserStatusInput struct {
@@ -286,6 +287,7 @@ type StoredLyric struct {
 	ID, Language, Format, Content string
 	Timing                        string
 	Translation                   *string
+	Romanization                  *string
 	IsDefault                     bool
 	TrackVersion                  int
 	UpdatedAt                     time.Time

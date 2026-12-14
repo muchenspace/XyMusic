@@ -272,6 +272,9 @@ func encodeScanMetadata(raw mediafile.MetadataSnapshot) ([]byte, error) {
 		if err := sharedlyrics.ValidateTranslation(raw.Lyrics.Translation); err != nil {
 			return nil, fmt.Errorf("validate scanned local library metadata lyric translation: %w", err)
 		}
+		if err := sharedlyrics.ValidateRomanization(raw.Lyrics.Romanization); err != nil {
+			return nil, fmt.Errorf("validate scanned local library metadata lyric romanization: %w", err)
+		}
 	}
 	rawJSON, err := json.Marshal(raw)
 	if err != nil {
@@ -294,6 +297,7 @@ func syncNewScannedLyrics(
 	timings := make([]string, len(incoming))
 	contents := make([]string, len(incoming))
 	translations := make([]*string, len(incoming))
+	romanizations := make([]*string, len(incoming))
 	origins := make([]string, len(incoming))
 	defaults := make([]bool, len(incoming))
 	for index, lyric := range incoming {
@@ -303,16 +307,19 @@ func syncNewScannedLyrics(
 		if err := sharedlyrics.ValidateTranslation(lyric.Translation); err != nil {
 			return fmt.Errorf("validate scanned lyric translation %d: %w", index, err)
 		}
+		if err := sharedlyrics.ValidateRomanization(lyric.Romanization); err != nil {
+			return fmt.Errorf("validate scanned lyric romanization %d: %w", index, err)
+		}
 		languages[index], formats[index], timings[index] = lyric.Language, lyric.Format, string(lyric.Timing)
-		contents[index], translations[index], origins[index], defaults[index] = lyric.Content, lyric.Translation, lyric.Origin, lyric.IsDefault
+		contents[index], translations[index], romanizations[index], origins[index], defaults[index] = lyric.Content, lyric.Translation, lyric.Romanization, lyric.Origin, lyric.IsDefault
 	}
 	if _, err := transaction.Exec(ctx, `INSERT INTO lyrics(
-		track_id,language,format,timing,content,translation,origin,is_default)
+		track_id,language,format,timing,content,translation,romanization,origin,is_default)
 		SELECT $1,lyric.language,lyric.format::lyrics_format,lyric.timing::lyrics_timing,
-			lyric.content,lyric.translation,lyric.origin::lyrics_origin,lyric.is_default
-		FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::bool[])
-			AS lyric(language,format,timing,content,translation,origin,is_default)`,
-		trackID, languages, formats, timings, contents, translations, origins, defaults); err != nil {
+			lyric.content,lyric.translation,lyric.romanization,lyric.origin::lyrics_origin,lyric.is_default
+		FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::bool[])
+			AS lyric(language,format,timing,content,translation,romanization,origin,is_default)`,
+		trackID, languages, formats, timings, contents, translations, romanizations, origins, defaults); err != nil {
 		return fmt.Errorf("store scanned local library lyrics: %w", err)
 	}
 	return nil
@@ -888,6 +895,9 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 		if err := sharedlyrics.ValidateTranslation(lyric.Translation); err != nil {
 			return fmt.Errorf("validate scanned lyric translation %d: %w", index, err)
 		}
+		if err := sharedlyrics.ValidateRomanization(lyric.Romanization); err != nil {
+			return fmt.Errorf("validate scanned lyric romanization %d: %w", index, err)
+		}
 		if desired == "" && lyric.IsDefault {
 			desired = lyric.Language
 		}
@@ -908,6 +918,7 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 	timings := make([]string, 0, len(incoming))
 	contents := make([]string, 0, len(incoming))
 	translations := make([]*string, 0, len(incoming))
+	romanizations := make([]*string, 0, len(incoming))
 	origins := make([]string, 0, len(incoming))
 	for _, lyric := range incoming {
 		languages = append(languages, lyric.Language)
@@ -915,6 +926,7 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 		timings = append(timings, string(lyric.Timing))
 		contents = append(contents, lyric.Content)
 		translations = append(translations, lyric.Translation)
+		romanizations = append(romanizations, lyric.Romanization)
 		origins = append(origins, lyric.Origin)
 	}
 	if len(languages) == 0 {
@@ -928,20 +940,20 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 	}
 	if len(incoming) > 0 {
 		if _, err := transaction.Exec(ctx, `INSERT INTO lyrics(
-			track_id,language,format,timing,content,translation,origin,is_default)
+			track_id,language,format,timing,content,translation,romanization,origin,is_default)
 			SELECT $1,lyric.language,lyric.format::lyrics_format,lyric.timing::lyrics_timing,
-				lyric.content,lyric.translation,lyric.origin::lyrics_origin,false
-			FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[])
-				AS lyric(language,format,timing,content,translation,origin)
+				lyric.content,lyric.translation,lyric.romanization,lyric.origin::lyrics_origin,false
+			FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[])
+				AS lyric(language,format,timing,content,translation,romanization,origin)
 			ON CONFLICT(track_id,language) DO UPDATE SET format=EXCLUDED.format,timing=EXCLUDED.timing,
-				content=EXCLUDED.content,translation=EXCLUDED.translation,origin=EXCLUDED.origin,asset_id=NULL,
+				content=EXCLUDED.content,translation=EXCLUDED.translation,romanization=EXCLUDED.romanization,origin=EXCLUDED.origin,asset_id=NULL,
 				version=lyrics.version+1,updated_at=now()
 			WHERE lyrics.origin IN('SCAN','EXTERNAL') AND (
-				(lyrics.format,lyrics.timing,lyrics.content,lyrics.translation,lyrics.origin) IS DISTINCT FROM
-				(EXCLUDED.format,EXCLUDED.timing,EXCLUDED.content,EXCLUDED.translation,EXCLUDED.origin)
+				(lyrics.format,lyrics.timing,lyrics.content,lyrics.translation,lyrics.romanization,lyrics.origin) IS DISTINCT FROM
+				(EXCLUDED.format,EXCLUDED.timing,EXCLUDED.content,EXCLUDED.translation,EXCLUDED.romanization,EXCLUDED.origin)
 				OR lyrics.asset_id IS NOT NULL
 			)`,
-			trackID, languages, formats, timings, contents, translations, origins); err != nil {
+			trackID, languages, formats, timings, contents, translations, romanizations, origins); err != nil {
 			return fmt.Errorf("store scanned local library lyrics: %w", err)
 		}
 	}

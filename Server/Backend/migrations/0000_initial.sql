@@ -309,6 +309,7 @@ CREATE TABLE lyrics (
   language varchar(35) NOT NULL,
   content text,
   translation text,
+  romanization text,
   asset_id uuid REFERENCES media_assets(id) ON DELETE SET NULL,
   timing lyrics_timing NOT NULL,
   origin lyrics_origin NOT NULL DEFAULT 'SCAN',

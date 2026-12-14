@@ -25,7 +25,7 @@ const props = {
   desktopLyricsFontScale: 1,
   desktopLyricsTextColor: "#f4f5f7",
   desktopLyricsHighlightColor: "#cf9437",
-  desktopLyricsShowTranslation: true,
+  lyricsSecondaryMode: "translation" as const,
   savingProfile: false,
   uploadingAvatar: false,
   switchingServer: false,
@@ -58,6 +58,11 @@ describe("settings view", () => {
 
     await wrapper.get("#playback-lyrics-highlight-color").setValue("#abcdef");
     expect(wrapper.emitted("update:lyricsHighlightColor")).toEqual([["#abcdef"]]);
+
+    const secondarySelect = wrapper.findAll("select").find((select) => select.text().includes("优先音译"));
+    expect(secondarySelect).toBeDefined();
+    await secondarySelect!.setValue("romanization");
+    expect(wrapper.emitted("update:lyricsSecondaryMode")).toEqual([["romanization"]]);
 
     expect(wrapper.find("#desktop-word-lyrics").exists()).toBe(false);
   });

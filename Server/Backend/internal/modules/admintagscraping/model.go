@@ -58,9 +58,10 @@ type Candidate struct {
 }
 
 type LyricResult struct {
-	Content     string
-	Timing      lyrics.Timing
-	Translation string
+	Content      string
+	Timing       lyrics.Timing
+	Translation  string
+	Romanization string
 }
 
 type ApplyFields struct {
@@ -90,11 +91,12 @@ type MetadataCredit struct {
 }
 
 type MetadataLyrics struct {
-	Content     string        `json:"content"`
-	Format      string        `json:"format"`
-	Language    string        `json:"language"`
-	Timing      lyrics.Timing `json:"timing"`
-	Translation *string       `json:"translation,omitempty"`
+	Content      string        `json:"content"`
+	Format       string        `json:"format"`
+	Language     string        `json:"language"`
+	Timing       lyrics.Timing `json:"timing"`
+	Translation  *string       `json:"translation,omitempty"`
+	Romanization *string       `json:"romanization,omitempty"`
 }
 
 type MetadataSnapshot struct {

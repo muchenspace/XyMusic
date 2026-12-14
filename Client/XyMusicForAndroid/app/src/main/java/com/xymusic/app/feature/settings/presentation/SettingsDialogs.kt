@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,12 +31,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.ui.theme.spacing
 
@@ -238,6 +242,71 @@ internal fun ConfirmationDialog(
             modifier = Modifier.widthIn(max = if (wideLandscape) 640.dp else 560.dp),
         )
     }
+}
+
+@Composable
+internal fun SecondaryLyricsModeDialog(
+    selected: SecondaryLyricsMode,
+    onDismiss: () -> Unit,
+    onSelect: (SecondaryLyricsMode) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_lyrics_translation)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SecondaryLyricsMode.entries.forEach { option ->
+                    Row(
+                        modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = option == selected,
+                                onClick = { onSelect(option) },
+                                role = Role.RadioButton,
+                            )
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(
+                            selected = option == selected,
+                            onClick = null,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(option.labelRes()),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                text = stringResource(option.descriptionRes()),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
+}
+
+internal fun SecondaryLyricsMode.labelRes(): Int = when (this) {
+    SecondaryLyricsMode.TRANSLATION -> R.string.settings_lyrics_secondary_mode_translation
+    SecondaryLyricsMode.ROMANIZATION -> R.string.settings_lyrics_secondary_mode_romanization
+    SecondaryLyricsMode.OFF -> R.string.settings_lyrics_secondary_mode_off
+}
+
+private fun SecondaryLyricsMode.descriptionRes(): Int = when (this) {
+    SecondaryLyricsMode.TRANSLATION -> R.string.settings_lyrics_secondary_mode_translation_summary
+    SecondaryLyricsMode.ROMANIZATION -> R.string.settings_lyrics_secondary_mode_romanization_summary
+    SecondaryLyricsMode.OFF -> R.string.settings_lyrics_secondary_mode_off_summary
 }
 
 @Composable

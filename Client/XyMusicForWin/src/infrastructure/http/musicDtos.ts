@@ -22,6 +22,7 @@ export interface LyricDto {
   timing: LyricTiming;
   content: string;
   translation?: string | null;
+  romanization?: string | null;
   trackVersion: number;
   updatedAt: string;
 }

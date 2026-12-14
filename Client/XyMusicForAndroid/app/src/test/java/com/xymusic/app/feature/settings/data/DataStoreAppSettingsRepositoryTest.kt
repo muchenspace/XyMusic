@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -53,6 +54,12 @@ class DataStoreAppSettingsRepositoryTest {
             }
             assertThat(repository.settings.first().mobileDataPolicy).isEqualTo(policy)
         }
+        SecondaryLyricsMode.entries.forEach { mode ->
+            repository.rawDataStore().edit { values ->
+                values[stringPreferencesKey("secondary_lyrics_mode")] = mode.name
+            }
+            assertThat(repository.settings.first().secondaryLyricsMode).isEqualTo(mode)
+        }
     }
 
     @Test
@@ -63,7 +70,7 @@ class DataStoreAppSettingsRepositoryTest {
                 theme = ThemePreference.DARK,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 4_096,
-                showLyricsTranslation = false,
+                secondaryLyricsMode = SecondaryLyricsMode.ROMANIZATION,
                 showPlayerLyricsTranslationButton = false,
             )
 
@@ -80,7 +87,7 @@ class DataStoreAppSettingsRepositoryTest {
                 theme = ThemePreference.DARK,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 2_048,
-                showLyricsTranslation = false,
+                secondaryLyricsMode = SecondaryLyricsMode.OFF,
                 showPlayerLyricsTranslationButton = false,
             ),
         )
@@ -101,6 +108,7 @@ class DataStoreAppSettingsRepositoryTest {
         }
         repository.rawDataStore().edit { values ->
             values[stringPreferencesKey("mobile_data_policy")] = "CELLULAR_ONLY"
+            values[stringPreferencesKey("secondary_lyrics_mode")] = "UNKNOWN_MODE"
             values[intPreferencesKey("cache_limit_mib")] = Int.MIN_VALUE
         }
 

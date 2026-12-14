@@ -48,6 +48,7 @@ data class Lyrics(
     val updatedAtEpochMillis: Long,
     val isDefault: Boolean = false,
     val translation: String? = null,
+    val romanization: String? = null,
 )
 
 data class TrackDetail(val track: Track, val lyrics: List<Lyrics>)

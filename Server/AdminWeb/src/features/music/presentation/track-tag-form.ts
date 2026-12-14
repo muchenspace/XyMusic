@@ -25,6 +25,7 @@ export interface TrackTagForm extends TrackTagScalarInput {
   comment: string;
   lyrics: string;
   lyricsTranslation: string;
+  lyricsRomanization: string;
   lyricsFormat: "PLAIN" | "LRC";
   lyricsTiming: "LINE" | "WORD";
 }
@@ -54,7 +55,7 @@ const fieldInputs = {
   isrc: ["isrc"],
   copyright: ["copyright"],
   comment: ["comment"],
-  lyrics: ["lyrics", "lyricsTranslation", "lyricsFormat", "lyricsTiming", "lyricsLanguage"],
+  lyrics: ["lyrics", "lyricsTranslation", "lyricsRomanization", "lyricsFormat", "lyricsTiming", "lyricsLanguage"],
 } as const satisfies Record<EditableTagField, readonly (keyof TrackTagForm)[]>;
 
 export function trackTagNames(value: string): string[] {
@@ -91,6 +92,7 @@ export function trackTagForm(value?: TrackTagValues): TrackTagForm {
     comment: value?.comment ?? "",
     lyrics: value?.lyrics?.content ?? "",
     lyricsTranslation: value?.lyrics?.translation ?? "",
+    lyricsRomanization: value?.lyrics?.romanization ?? "",
     lyricsFormat: value?.lyrics?.format ?? "PLAIN",
     lyricsTiming: value?.lyrics?.format === "LRC" ? value.lyrics.timing : "LINE",
     lyricsLanguage: value?.lyrics?.language ?? "und",
@@ -123,6 +125,7 @@ export function trackTagPatch(form: TrackTagForm, populated: TrackTagForm, effec
       timing: form.lyricsFormat === "LRC" ? form.lyricsTiming : "LINE",
       language: lyricsLanguage,
       ...(form.lyricsTranslation.trim() ? { translation: form.lyricsTranslation } : {}),
+      ...(form.lyricsRomanization.trim() ? { romanization: form.lyricsRomanization } : {}),
     } : null,
   };
   const patch: TrackTagPatch = {};
@@ -139,12 +142,14 @@ export function trackTagPatch(form: TrackTagForm, populated: TrackTagForm, effec
 function normalizeEffectiveLyrics(lyrics: TrackTagValues["lyrics"]): TrackTagValues["lyrics"] {
   if (!lyrics) return null;
   const translation = lyrics.translation?.trim();
+  const romanization = lyrics.romanization?.trim();
   return {
     content: lyrics.content,
     format: lyrics.format,
     timing: lyrics.timing,
     language: lyrics.language,
     ...(translation ? { translation: lyrics.translation } : {}),
+    ...(romanization ? { romanization: lyrics.romanization } : {}),
   };
 }
 

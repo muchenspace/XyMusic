@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "d5b32b8913615b097ed8d9166f72c860",
+    "identityHash": "ac4fcc8119200af0b6afcfa7cec86724",
     "entities": [
       {
         "tableName": "artists",
@@ -486,7 +486,7 @@
       },
       {
         "tableName": "lyrics",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `track_id` TEXT NOT NULL, `language` TEXT NOT NULL, `format` TEXT NOT NULL, `timing` TEXT NOT NULL, `content` TEXT NOT NULL, `is_default` INTEGER NOT NULL, `track_version` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, `translation` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `track_id` TEXT NOT NULL, `language` TEXT NOT NULL, `format` TEXT NOT NULL, `timing` TEXT NOT NULL, `content` TEXT NOT NULL, `is_default` INTEGER NOT NULL, `track_version` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, `translation` TEXT, `romanization` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -545,6 +545,11 @@
           {
             "fieldPath": "translation",
             "columnName": "translation",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "romanization",
+            "columnName": "romanization",
             "affinity": "TEXT"
           }
         ],
@@ -1486,7 +1491,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd5b32b8913615b097ed8d9166f72c860')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ac4fcc8119200af0b6afcfa7cec86724')"
     ]
   }
 }

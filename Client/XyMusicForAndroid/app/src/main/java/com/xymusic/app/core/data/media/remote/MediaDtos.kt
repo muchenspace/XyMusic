@@ -83,6 +83,7 @@ data class LyricsResourceDto(
     val trackVersion: Long,
     val updatedAt: String,
     val translation: String? = null,
+    val romanization: String? = null,
 )
 
 @Serializable

@@ -30,7 +30,9 @@ const artworkUrl = computed(() => displayedCandidate.value?.albumImg
 const lyrics = computed(() => detail.value?.lyrics);
 const hasLyrics = computed(() => Boolean(lyrics.value?.content.trim()));
 const hasTranslation = computed(() => Boolean(lyrics.value?.translation?.trim()));
-const lyricsTab = ref<"original" | "translation">("original");
+const hasRomanization = computed(() => Boolean(lyrics.value?.romanization?.trim()));
+const hasSecondaryLyrics = computed(() => hasTranslation.value || hasRomanization.value);
+const lyricsTab = ref<"original" | "translation" | "romanization">("original");
 const description = computed(() => {
   const candidate = displayedCandidate.value;
   if (!candidate) return undefined;
@@ -188,9 +190,14 @@ onUnmounted(cancelDetailRequest);
               data-testid="candidate-lyrics-translation-badge"
               class="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)]"
             >含翻译</span>
+            <span
+              v-if="hasRomanization"
+              data-testid="candidate-lyrics-romanization-badge"
+              class="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)]"
+            >含音译</span>
           </div>
           <div class="flex items-center gap-2">
-            <div v-if="hasTranslation" class="inline-flex rounded-[6px] bg-[var(--surface-muted)] p-0.5 text-xs">
+            <div v-if="hasSecondaryLyrics" class="inline-flex rounded-[6px] bg-[var(--surface-muted)] p-0.5 text-xs">
               <button
                 type="button"
                 class="rounded-md px-2.5 py-1 font-semibold transition-colors"
@@ -198,11 +205,19 @@ onUnmounted(cancelDetailRequest);
                 @click="lyricsTab = 'original'"
               >原文</button>
               <button
+                v-if="hasTranslation"
                 type="button"
                 class="rounded-md px-2.5 py-1 font-semibold transition-colors"
                 :class="lyricsTab === 'translation' ? 'bg-[var(--surface-solid)] text-[var(--primary)]' : 'text-[var(--muted)]'"
                 @click="lyricsTab = 'translation'"
               >翻译</button>
+              <button
+                v-if="hasRomanization"
+                type="button"
+                class="rounded-md px-2.5 py-1 font-semibold transition-colors"
+                :class="lyricsTab === 'romanization' ? 'bg-[var(--surface-solid)] text-[var(--primary)]' : 'text-[var(--muted)]'"
+                @click="lyricsTab = 'romanization'"
+              >音译</button>
             </div>
             <span v-if="lyrics" class="text-xs text-[var(--muted)]">{{ lyrics.format }} · {{ lyrics.language || 'und' }}</span>
           </div>
@@ -212,6 +227,7 @@ onUnmounted(cancelDetailRequest);
           <StatePanel v-else-if="error" state="error" compact title="歌词加载失败" :detail="error" @retry="loadDetail" />
           <StatePanel v-else-if="!hasLyrics" state="empty" compact title="未找到歌词" detail="该来源未返回可用于预览的歌词。" />
           <pre v-else-if="lyricsTab === 'translation' && hasTranslation" data-testid="candidate-lyrics-translation" class="h-[min(52vh,520px)] min-h-[360px] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm leading-7 text-[var(--text)]">{{ lyrics?.translation }}</pre>
+          <pre v-else-if="lyricsTab === 'romanization' && hasRomanization" data-testid="candidate-lyrics-romanization" class="h-[min(52vh,520px)] min-h-[360px] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm leading-7 text-[var(--text)]">{{ lyrics?.romanization }}</pre>
           <pre v-else data-testid="candidate-lyrics" class="h-[min(52vh,520px)] min-h-[360px] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm leading-7 text-[var(--text)]">{{ lyrics?.content }}</pre>
         </div>
       </section>

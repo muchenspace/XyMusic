@@ -223,7 +223,7 @@ function desktopLyricsState(overrides: Partial<DesktopLyricsStatePayload> = {}):
     positionSeconds: 0,
     anchoredAtMs: 1,
     offsetSeconds: 0,
-    showTranslation: false,
+    secondaryLyricsMode: "off",
     locked: false,
     fontScale: 1,
     ...overrides,

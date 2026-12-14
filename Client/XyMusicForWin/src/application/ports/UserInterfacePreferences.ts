@@ -1,3 +1,5 @@
+import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
+
 export type ThemePreference = "dark" | "light" | "system";
 export type DesktopLyricsFullscreenBehavior = "show" | "hide";
 export type LyricsColorScheme = "dark" | "light";
@@ -16,7 +18,7 @@ export interface LyricsColors {
 
 export interface LyricsPreferencesSnapshot {
   fontScale: number;
-  showTranslation: boolean;
+  secondaryLyricsMode: SecondaryLyricsMode;
   colors: Record<LyricsColorScheme, LyricsColors>;
 }
 
@@ -34,7 +36,7 @@ export interface UserInterfacePreferences {
   writeTheme(value: ThemePreference): void;
   readLyrics(): LyricsPreferencesSnapshot;
   writeLyricsFontScale(value: number): void;
-  writeLyricsTranslation(visible: boolean): void;
+  writeLyricsSecondaryMode(mode: SecondaryLyricsMode): void;
   writeLyricsTextColor(scheme: LyricsColorScheme, value: string): void;
   writeLyricsHighlightColor(scheme: LyricsColorScheme, value: string): void;
   readDesktopLyrics(): DesktopLyricsPreferencesSnapshot;

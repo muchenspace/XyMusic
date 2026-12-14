@@ -178,4 +178,26 @@ describe("TagCandidateDetailDialog", () => {
     await button(wrapper, "原文").trigger("click");
     expect(wrapper.get("[data-testid='candidate-lyrics']").text()).toBe("[00:01.13]夢ならばどれほどよかったでしょう");
   });
+
+  it("displays a romanization badge and allows switching to romanization lyrics", async () => {
+    const item = candidate("cantonese-1", "海阔天空");
+    scraping.candidateDetail.mockResolvedValue({
+      candidate: item,
+      lyrics: {
+        content: "[00:19.35]今天我",
+        romanization: "[00:19.349]gam tin o",
+        format: "LRC",
+        language: "und",
+        timing: "LINE",
+      },
+    });
+    const wrapper = mountDialog(item);
+    await flushPromises();
+
+    expect(wrapper.get("[data-testid='candidate-lyrics-romanization-badge']").text()).toBe("含音译");
+    expect(wrapper.find("[data-testid='candidate-lyrics-translation-badge']").exists()).toBe(false);
+
+    await button(wrapper, "音译").trigger("click");
+    expect(wrapper.get("[data-testid='candidate-lyrics-romanization']").text()).toBe("[00:19.349]gam tin o");
+  });
 });

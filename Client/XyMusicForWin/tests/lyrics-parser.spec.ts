@@ -591,6 +591,30 @@ describe("lyrics parser", () => {
 			{ time: null, text: "Line two", translation: "第二行" },
 		]);
 	});
+
+	it("aligns both timed translation and romanization independently onto LRC lines", () => {
+		const result = buildLyrics("track-1", [{
+			language: "ja",
+			format: "LRC",
+			timing: "WORD",
+			content: [
+				"[00:01.134]<00:01.134>夢<00:01.462>ならば<00:02.380>",
+				"[00:06.950]<00:06.950>未だに<00:08.000>",
+			].join("\n"),
+			translation: "[00:01.13]要是这是场梦\n[00:06.95]至今仍会梦见你",
+			romanization: "[00:01.134]yu me na ra ba\n[00:06.950]i ma da ni",
+			isDefault: true,
+		}]);
+
+		expect(result?.lines.map((line) => ({
+			text: line.text,
+			translation: line.translation,
+			romanization: line.romanization,
+		}))).toEqual([
+			{ text: "夢ならば", translation: "要是这是场梦", romanization: "yu me na ra ba" },
+			{ text: "未だに", translation: "至今仍会梦见你", romanization: "i ma da ni" },
+		]);
+	});
 });
 
 type TestResource = LyricResource & { isDefault?: boolean };

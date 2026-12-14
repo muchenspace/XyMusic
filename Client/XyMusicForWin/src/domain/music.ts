@@ -52,7 +52,7 @@ export interface SearchCursors { tracks: string | null; artists: string | null; 
 export interface SearchResults { tracks: Track[]; artists: Artist[]; albums: Album[]; nextCursors?: SearchCursors }
 export type LyricTiming = "LINE" | "WORD";
 export interface LyricWord { time: number; endTime?: number; text: string }
-export interface LyricLine { time: number | null; text: string; words?: LyricWord[]; translation?: string }
+export interface LyricLine { time: number | null; text: string; words?: LyricWord[]; translation?: string; romanization?: string }
 export interface Lyrics {
   trackId: string;
   lines: LyricLine[];

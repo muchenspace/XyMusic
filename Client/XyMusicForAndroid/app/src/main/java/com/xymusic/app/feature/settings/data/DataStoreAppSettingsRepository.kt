@@ -12,6 +12,7 @@ import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.DnsSettings
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
@@ -53,7 +54,7 @@ constructor(@ApplicationContext context: Context) :
             values[Keys.THEME] = settings.theme.name
             values[Keys.MOBILE_DATA_POLICY] = settings.mobileDataPolicy.name
             values[Keys.CACHE_LIMIT_MIB] = settings.cacheLimitMiB
-            values[Keys.SHOW_LYRICS_TRANSLATION] = settings.showLyricsTranslation
+            values[Keys.SECONDARY_LYRICS_MODE] = settings.secondaryLyricsMode.name
             values[Keys.SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON] = settings.showPlayerLyricsTranslationButton
             values[Keys.CUSTOM_DNS_ENABLED] = settings.dnsSettings.customDnsEnabled
             values[Keys.DNS_SERVER] = settings.dnsSettings.dnsServer
@@ -78,7 +79,8 @@ constructor(@ApplicationContext context: Context) :
             MIN_CACHE_LIMIT_MIB,
             MAX_CACHE_LIMIT_MIB,
         ),
-        showLyricsTranslation = values[Keys.SHOW_LYRICS_TRANSLATION] ?: true,
+        secondaryLyricsMode =
+        values[Keys.SECONDARY_LYRICS_MODE].enumOrDefault(SecondaryLyricsMode.TRANSLATION),
         showPlayerLyricsTranslationButton = values[Keys.SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON] ?: true,
         dnsSettings = DnsSettings(
             customDnsEnabled = values[Keys.CUSTOM_DNS_ENABLED] ?: true,
@@ -96,7 +98,7 @@ constructor(@ApplicationContext context: Context) :
         val THEME = stringPreferencesKey("theme")
         val MOBILE_DATA_POLICY = stringPreferencesKey("mobile_data_policy")
         val CACHE_LIMIT_MIB = intPreferencesKey("cache_limit_mib")
-        val SHOW_LYRICS_TRANSLATION = booleanPreferencesKey("show_lyrics_translation")
+        val SECONDARY_LYRICS_MODE = stringPreferencesKey("secondary_lyrics_mode")
         val SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON = booleanPreferencesKey("show_player_lyrics_translation_button")
         val CUSTOM_DNS_ENABLED = booleanPreferencesKey("custom_dns_enabled")
         val DNS_SERVER = stringPreferencesKey("dns_server")

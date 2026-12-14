@@ -52,6 +52,7 @@ import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.server.ServerEndpointDialog
 import com.xymusic.app.domain.server.ServerEndpoint
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.settings.domain.AvatarImageSource
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 
@@ -63,6 +64,8 @@ private data class SettingsDialogState(
     val serverEndpoint: ServerEndpoint,
     val editDns: Boolean,
     val dnsSettings: com.xymusic.app.domain.settings.DnsSettings,
+    val editSecondaryLyricsMode: Boolean,
+    val secondaryLyricsMode: SecondaryLyricsMode,
     val confirmReset: Boolean,
     val confirmLogout: Boolean,
     val confirmLogoutAll: Boolean,
@@ -75,6 +78,8 @@ private data class SettingsDialogActions(
     val onSaveServer: (ServerEndpoint) -> Unit,
     val onDismissDns: () -> Unit,
     val onSaveDns: (com.xymusic.app.domain.settings.DnsSettings) -> Unit,
+    val onDismissSecondaryLyricsMode: () -> Unit,
+    val onSelectSecondaryLyricsMode: (SecondaryLyricsMode) -> Unit,
     val onDismissReset: () -> Unit,
     val onConfirmReset: () -> Unit,
     val onDismissLogout: () -> Unit,
@@ -103,6 +108,7 @@ fun SettingsScreen(
     var confirmLogoutAll by remember { mutableStateOf(false) }
     var editServer by remember { mutableStateOf(false) }
     var editDns by remember { mutableStateOf(false) }
+    var editSecondaryLyricsMode by remember { mutableStateOf(false) }
     val avatarPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             uri?.let { selectedUri ->
@@ -129,6 +135,8 @@ fun SettingsScreen(
             serverEndpoint = serverEndpoint,
             editDns = editDns,
             dnsSettings = uiState.settings.dnsSettings,
+            editSecondaryLyricsMode = editSecondaryLyricsMode,
+            secondaryLyricsMode = uiState.settings.secondaryLyricsMode,
             confirmReset = confirmReset,
             confirmLogout = confirmLogout,
             confirmLogoutAll = confirmLogoutAll,
@@ -149,6 +157,11 @@ fun SettingsScreen(
             onSaveDns = { updatedDns ->
                 editDns = false
                 viewModel.updateDnsSettings(updatedDns)
+            },
+            onDismissSecondaryLyricsMode = { editSecondaryLyricsMode = false },
+            onSelectSecondaryLyricsMode = { mode ->
+                editSecondaryLyricsMode = false
+                viewModel.setSecondaryLyricsMode(mode)
             },
             onDismissReset = { confirmReset = false },
             onConfirmReset = {
@@ -190,6 +203,7 @@ fun SettingsScreen(
                 },
                 onEditServer = { editServer = true },
                 onEditDns = { editDns = true },
+                onEditSecondaryLyricsMode = { editSecondaryLyricsMode = true },
                 onReset = { confirmReset = true },
                 onLogoutAll = { confirmLogoutAll = true },
                 onLogout = { confirmLogout = true },
@@ -395,6 +409,13 @@ private fun SettingsDialogs(state: SettingsDialogState, actions: SettingsDialogA
             currentSettings = state.dnsSettings,
             onDismiss = actions.onDismissDns,
             onSave = actions.onSaveDns,
+        )
+    }
+    if (state.editSecondaryLyricsMode) {
+        SecondaryLyricsModeDialog(
+            selected = state.secondaryLyricsMode,
+            onDismiss = actions.onDismissSecondaryLyricsMode,
+            onSelect = actions.onSelectSecondaryLyricsMode,
         )
     }
     if (state.confirmReset) {

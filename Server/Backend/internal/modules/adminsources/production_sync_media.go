@@ -152,7 +152,7 @@ func mergeLyrics(sidecars []scannedLyric, embedded *mediafile.MetadataLyrics) []
 		if _, exists := languages[language]; !exists {
 			result = append(result, scannedLyric{
 				Content: embedded.Content, Format: embedded.Format, Language: language,
-				Timing: embedded.Timing, Translation: embedded.Translation,
+				Timing: embedded.Timing, Translation: embedded.Translation, Romanization: embedded.Romanization,
 				Origin: "SCAN", IsDefault: len(result) == 0,
 			})
 		}

@@ -175,6 +175,17 @@ interface ExplicitLyricSeek {
   phase: "stabilizing" | "animating" | "correcting";
 }
 
+const secondaryLyricsMenuLabel = computed(() => {
+  if (lyricsStore.hasSecondaryLyrics) {
+    if (lyricsStore.activeSecondaryTrack === "translation") return "译文";
+    if (lyricsStore.activeSecondaryTrack === "romanization") return "音译";
+    return "关";
+  }
+  if (lyricsStore.secondaryLyricsMode === "translation") return "译文";
+  if (lyricsStore.secondaryLyricsMode === "romanization") return "音译";
+  return "关";
+});
+
 const focusableSelector = [
   "button:not([disabled])",
   "input:not([disabled])",
@@ -1161,7 +1172,7 @@ function monotonicNow(): number {
             <button
               v-for="(line, index) in lyricsStore.lyrics.lines"
               :key="`${lyricsStore.lyrics.trackId}-${line.time ?? 'plain'}-${index}`"
-              v-memo="[line, lineTimelineRevision, lyricsStore.showTranslation, lyricsStore.lyrics.timing, lyricsStore.offset]"
+              v-memo="[line, lineTimelineRevision, lyricsStore.activeSecondaryTrack, lyricsStore.lyrics.timing, lyricsStore.offset]"
               :ref="(element) => setLineElement(index, element)"
               type="button"
               class="lyric-line"
@@ -1176,7 +1187,7 @@ function monotonicNow(): number {
                 :line="line"
                 :next-line-time="lyricsStore.lyrics.lines[index + 1]?.time"
                 :offset="lyricsStore.offset"
-                :show-translation="lyricsStore.showTranslation"
+                :active-secondary-track="lyricsStore.activeSecondaryTrack"
                 :timing="lyricsStore.lyrics.timing"
               />
             </button>
@@ -1212,7 +1223,7 @@ function monotonicNow(): number {
             <button type="button" title="歌词延后" aria-label="歌词延后0.1秒" :disabled="lyricsStore.offset >= 5" @click="lyricsStore.adjustOffset(0.1)"><Plus :size="16" /></button>
           </div>
         </div>
-        <button type="button" class="lyrics-menu-action" role="menuitemcheckbox" :aria-checked="lyricsStore.showTranslation" @click="lyricsStore.setTranslationVisible(!lyricsStore.showTranslation)"><Languages :size="16" /><span>显示翻译</span><strong>{{ lyricsStore.showTranslation ? "开" : "关" }}</strong></button>
+        <button type="button" class="lyrics-menu-action" role="menuitem" @click="lyricsStore.cycleSecondaryLyricsMode"><Languages :size="16" /><span>翻译 / 音译</span><strong>{{ secondaryLyricsMenuLabel }}</strong></button>
         <button type="button" class="lyrics-menu-action" role="menuitem" @click="lyricsStore.resetOffset"><RotateCcw :size="16" /><span>重置时间偏移</span></button>
       </div>
 

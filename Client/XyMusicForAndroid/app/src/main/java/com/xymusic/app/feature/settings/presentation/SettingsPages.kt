@@ -25,6 +25,7 @@ internal data class SettingsActions(
     val onAvatarClick: () -> Unit,
     val onEditServer: () -> Unit,
     val onEditDns: () -> Unit = {},
+    val onEditSecondaryLyricsMode: () -> Unit = {},
     val onReset: () -> Unit,
     val onLogoutAll: () -> Unit,
     val onLogout: () -> Unit,
@@ -49,7 +50,7 @@ internal fun SettingsPageContent(
             ServerSettingsPage(serverEndpoint, uiState, actions, modifier, showHeading, compact)
 
         SettingsPage.Playback ->
-            PlaybackSettingsPage(uiState, viewModel, modifier, showHeading, compact)
+            PlaybackSettingsPage(uiState, viewModel, actions, modifier, showHeading, compact)
 
         SettingsPage.Account ->
             AccountSettingsPage(actions, modifier, showHeading, compact)
@@ -120,6 +121,7 @@ private fun ServerSettingsPage(
 private fun PlaybackSettingsPage(
     uiState: SettingsUiState,
     viewModel: SettingsViewModel,
+    actions: SettingsActions,
     modifier: Modifier,
     showHeading: Boolean,
     compact: Boolean,
@@ -136,13 +138,12 @@ private fun PlaybackSettingsPage(
             )
         }
         item(key = "lyrics-translation") {
-            SettingsToggleItem(
+            SettingsActionItem(
                 icon = Icons.Outlined.Translate,
                 title = stringResource(R.string.settings_lyrics_translation),
-                summary = stringResource(R.string.settings_lyrics_translation_summary),
-                checked = uiState.settings.showLyricsTranslation,
-                onCheckedChange = viewModel::setShowLyricsTranslation,
+                summary = stringResource(uiState.settings.secondaryLyricsMode.labelRes()),
                 position = SettingsRowPosition.Middle,
+                onClick = actions.onEditSecondaryLyricsMode,
             )
         }
         item(key = "player-lyrics-translation-button") {

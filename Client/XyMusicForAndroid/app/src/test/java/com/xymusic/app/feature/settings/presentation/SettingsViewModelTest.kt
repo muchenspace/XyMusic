@@ -8,6 +8,7 @@ import com.xymusic.app.domain.error.DomainError
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthRepository
 import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
@@ -160,7 +161,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun lyricsTranslationAndShortcutButtonTogglesUpdateAppSettingsIndependently() = runTest {
+    fun secondaryLyricsModeAndShortcutButtonUpdateAppSettingsIndependently() = runTest {
         val appSettingsRepository = FakeAppSettingsRepository()
         val viewModel =
             viewModel(
@@ -173,19 +174,22 @@ class SettingsViewModelTest {
             awaitItem()
             advanceUntilIdle()
 
-            viewModel.setShowLyricsTranslation(false)
+            viewModel.setSecondaryLyricsMode(SecondaryLyricsMode.ROMANIZATION)
             advanceUntilIdle()
-            assertThat(viewModel.uiState.value.settings.showLyricsTranslation).isFalse()
+            assertThat(viewModel.uiState.value.settings.secondaryLyricsMode)
+                .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
             assertThat(viewModel.uiState.value.settings.showPlayerLyricsTranslationButton).isTrue()
 
             viewModel.setShowPlayerLyricsTranslationButton(false)
             advanceUntilIdle()
-            assertThat(viewModel.uiState.value.settings.showLyricsTranslation).isFalse()
+            assertThat(viewModel.uiState.value.settings.secondaryLyricsMode)
+                .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
             assertThat(viewModel.uiState.value.settings.showPlayerLyricsTranslationButton).isFalse()
 
-            viewModel.setShowLyricsTranslation(true)
+            viewModel.setSecondaryLyricsMode(SecondaryLyricsMode.OFF)
             advanceUntilIdle()
-            assertThat(viewModel.uiState.value.settings.showLyricsTranslation).isTrue()
+            assertThat(viewModel.uiState.value.settings.secondaryLyricsMode)
+                .isEqualTo(SecondaryLyricsMode.OFF)
             assertThat(viewModel.uiState.value.settings.showPlayerLyricsTranslationButton).isFalse()
             cancelAndIgnoreRemainingEvents()
         }

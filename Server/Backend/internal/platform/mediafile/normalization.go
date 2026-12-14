@@ -410,6 +410,9 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 		if typed.Translation != nil {
 			entry["translation"] = *typed.Translation
 		}
+		if typed.Romanization != nil {
+			entry["romanization"] = *typed.Romanization
+		}
 		value = entry
 	}
 	if typed, ok := value.(*MetadataLyrics); ok {
@@ -420,6 +423,9 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 		if typed.Translation != nil {
 			entry["translation"] = *typed.Translation
 		}
+		if typed.Romanization != nil {
+			entry["romanization"] = *typed.Romanization
+		}
 		value = entry
 	}
 	input, err := objectValue(value, "lyrics")
@@ -427,7 +433,7 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 		return nil, err
 	}
 	if err := rejectUnknownKeys(input, map[string]struct{}{
-		"content": {}, "format": {}, "language": {}, "timing": {}, "translation": {},
+		"content": {}, "format": {}, "language": {}, "timing": {}, "translation": {}, "romanization": {},
 	}); err != nil {
 		return nil, err
 	}
@@ -462,12 +468,17 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 	if err != nil {
 		return nil, err
 	}
+	romanization, err := normalizeOptionalMultiline(input["romanization"], "lyrics.romanization", lyrics.MaxRomanizationLength)
+	if err != nil {
+		return nil, err
+	}
 	return &MetadataLyrics{
-		Content:     content,
-		Format:      format,
-		Language:    language,
-		Timing:      timing,
-		Translation: translation,
+		Content:      content,
+		Format:       format,
+		Language:     language,
+		Timing:       timing,
+		Translation:  translation,
+		Romanization: romanization,
 	}, nil
 }
 

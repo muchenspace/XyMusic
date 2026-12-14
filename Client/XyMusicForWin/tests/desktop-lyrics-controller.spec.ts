@@ -329,7 +329,7 @@ function snapshotInput() {
     anchoredAtMs: 1,
     positionDiscontinuityVersion: 0,
     offsetSeconds: 0,
-    showTranslation: false,
+    secondaryLyricsMode: "off",
     locked: false,
     fontScale: 1,
     textColor: "#f4f5f7",

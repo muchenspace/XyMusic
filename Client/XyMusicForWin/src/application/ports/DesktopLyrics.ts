@@ -1,4 +1,5 @@
 import type { Lyrics } from "../../domain/music";
+import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import type { DesktopLyricsFullscreenBehavior } from "./UserInterfacePreferences";
 
 // Version 4 adds a per-main-window transport epoch. A revision only orders
@@ -27,7 +28,7 @@ export interface DesktopLyricsSnapshot {
   /** Mirrors the playback session's explicit seek/item discontinuity generation. */
   positionDiscontinuityVersion?: number;
   offsetSeconds: number;
-  showTranslation: boolean;
+  secondaryLyricsMode: SecondaryLyricsMode;
   locked: boolean;
   fontScale: number;
   textColor?: string;

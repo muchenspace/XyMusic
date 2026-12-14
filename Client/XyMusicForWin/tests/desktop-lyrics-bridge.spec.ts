@@ -97,7 +97,7 @@ describe("desktop lyrics bridge", () => {
       const lyricsStore = useLyricsStore(pinia);
       controller.requestSnapshot.mockClear();
 
-      lyricsStore.showTranslation = false;
+      lyricsStore.setSecondaryLyricsMode("off");
       await nextTick();
 
       expect(controller.requestSnapshot).toHaveBeenCalled();
@@ -140,14 +140,14 @@ function mountBridge(controller: FakeDesktopLyricsController, playbackSession: F
   const uiPreferences = {
     readLyrics: () => ({
       fontScale: 1,
-      showTranslation: true,
+      secondaryLyricsMode: "translation",
       colors: {
         dark: { textColor: "#8e98a3", highlightColor: "#d7e6f3" },
         light: { textColor: "#626a74", highlightColor: "#1b4269" },
       },
     }),
     writeLyricsFontScale() {},
-    writeLyricsTranslation() {},
+    writeLyricsSecondaryMode() {},
     writeLyricsTextColor() {},
     writeLyricsHighlightColor() {},
     readLyricsOffset: () => 0,

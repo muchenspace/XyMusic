@@ -9,6 +9,7 @@ import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
 import com.xymusic.app.feature.settings.domain.AvatarImageNormalizer
@@ -156,8 +157,8 @@ constructor(
         copy(cacheLimitMiB = limit.coerceIn(128, 4_096))
     }
 
-    fun setShowLyricsTranslation(enabled: Boolean) = updateSettings {
-        copy(showLyricsTranslation = enabled)
+    fun setSecondaryLyricsMode(mode: SecondaryLyricsMode) = updateSettings {
+        copy(secondaryLyricsMode = mode)
     }
 
     fun setShowPlayerLyricsTranslationButton(enabled: Boolean) = updateSettings {

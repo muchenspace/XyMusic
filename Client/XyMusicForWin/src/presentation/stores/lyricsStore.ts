@@ -1,8 +1,15 @@
-import { onScopeDispose, reactive, ref } from "vue";
+import { computed, onScopeDispose, reactive, ref } from "vue";
 import { defineStore } from "pinia";
 import type { LyricsColorScheme } from "../../application/ports/UserInterfacePreferences";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
 import type { Lyrics } from "../../domain/music";
+import {
+  cycleSecondaryLyricsMode as nextSecondaryLyricsMode,
+  hasLyricRomanization,
+  hasLyricTranslation,
+  resolveActiveSecondaryTrack,
+  type SecondaryLyricsMode,
+} from "../../domain/secondaryLyrics";
 import { useApplicationServices } from "../services";
 import { errorMessage } from "../utils/errorMessage";
 
@@ -16,7 +23,15 @@ export const useLyricsStore = defineStore("lyrics", () => {
   const loading = ref(false);
   const error = ref("");
   const offset = ref(0);
-  const showTranslation = ref(storedPreferences.showTranslation);
+  const secondaryLyricsMode = ref<SecondaryLyricsMode>(storedPreferences.secondaryLyricsMode);
+  const hasTranslation = computed(() => hasLyricTranslation(lyrics.value));
+  const hasRomanization = computed(() => hasLyricRomanization(lyrics.value));
+  const hasSecondaryLyrics = computed(() => hasTranslation.value || hasRomanization.value);
+  const activeSecondaryTrack = computed(() => resolveActiveSecondaryTrack(
+    secondaryLyricsMode.value,
+    hasTranslation.value,
+    hasRomanization.value,
+  ));
   const fontScale = ref(storedPreferences.fontScale);
   const colors = reactive({
     dark: { ...storedPreferences.colors.dark },
@@ -58,9 +73,17 @@ export const useLyricsStore = defineStore("lyrics", () => {
     preferencePersistence.queueFontScale(fontScale.value);
   }
 
-  function setTranslationVisible(visible: boolean) {
-    showTranslation.value = visible;
-    uiPreferences.writeLyricsTranslation(visible);
+  function setSecondaryLyricsMode(mode: SecondaryLyricsMode) {
+    secondaryLyricsMode.value = mode;
+    uiPreferences.writeLyricsSecondaryMode(mode);
+  }
+
+  function cycleSecondaryLyricsMode() {
+    setSecondaryLyricsMode(nextSecondaryLyricsMode(
+      secondaryLyricsMode.value,
+      hasTranslation.value,
+      hasRomanization.value,
+    ));
   }
 
   function setTextColor(scheme: LyricsColorScheme, value: string) {
@@ -102,7 +125,12 @@ export const useLyricsStore = defineStore("lyrics", () => {
     flushPreferences();
   });
 
-  return { lyrics, loading, error, offset, showTranslation, fontScale, colors, load, adjustOffset, adjustFont, setFontScale, setTranslationVisible, setTextColor, setHighlightColor, flushPreferences, resetOffset, reset, clearServerCache };
+  return {
+    lyrics, loading, error, offset, secondaryLyricsMode, hasTranslation, hasRomanization, hasSecondaryLyrics,
+    activeSecondaryTrack, fontScale, colors, load, adjustOffset, adjustFont, setFontScale,
+    setSecondaryLyricsMode, cycleSecondaryLyricsMode, setTextColor, setHighlightColor, flushPreferences,
+    resetOffset, reset, clearServerCache,
+  };
 });
 
 function normalizeColor(value: string, fallback: string): string {

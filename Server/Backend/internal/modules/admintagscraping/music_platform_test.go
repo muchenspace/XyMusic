@@ -370,13 +370,15 @@ func TestOrdinaryLyricProvidersReturnLineTiming(t *testing.T) {
 	}
 }
 
-func TestAllThreeSourcesReturnTranslationsInVerbatimAndLineModes(t *testing.T) {
-	t.Run("netease verbatim prefers ytlrc over tlyric", func(t *testing.T) {
+func TestAllThreeSourcesReturnTranslationsAndRomanizationsInVerbatimAndLineModes(t *testing.T) {
+	t.Run("netease verbatim prefers ytlrc and yromalrc over tlyric and romalrc", func(t *testing.T) {
 		respJSON, _ := json.Marshal(map[string]any{
-			"code":   200,
-			"yrc":    map[string]any{"lyric": "[1000,1000](1000,500,0)Hel(1500,500,0)lo"},
-			"ytlrc":  map[string]any{"lyric": "[00:01.000]你好（逐字对齐）"},
-			"tlyric": map[string]any{"lyric": "[00:01.00]你好（普通翻译）"},
+			"code":     200,
+			"yrc":      map[string]any{"lyric": "[1000,1000](1000,500,0)今(1500,500,0)天"},
+			"ytlrc":    map[string]any{"lyric": "[00:01.000]今天（逐字对齐）"},
+			"tlyric":   map[string]any{"lyric": "[00:01.00]今天（普通翻译）"},
+			"yromalrc": map[string]any{"lyric": "[00:01.000]gam tin"},
+			"romalrc":  map[string]any{"lyric": "[00:01.00]gam1 tin1"},
 		})
 		encryptedResp, err := encryptECB(neteaseEapiKey, respJSON)
 		if err != nil {
@@ -385,16 +387,33 @@ func TestAllThreeSourcesReturnTranslationsInVerbatimAndLineModes(t *testing.T) {
 		platform := NewMusicPlatformClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 			return responseFor(request, http.StatusOK, "application/octet-stream", encryptedResp), nil
 		})})
-		result, err := platform.Lyric(context.Background(), SourceNetease, Candidate{ID: "1948620191", Name: "As It Was"}, true)
+		result, err := platform.Lyric(context.Background(), SourceNetease, Candidate{ID: "1948620191", Name: "海阔天空"}, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Timing != "WORD" || result.Translation != "[00:01.000]你好（逐字对齐）" {
-			t.Fatalf("netease verbatim translation result = %#v", result)
+		if result.Timing != "WORD" || result.Translation != "[00:01.000]今天（逐字对齐）" || result.Romanization != "[00:01.000]gam tin" {
+			t.Fatalf("netease verbatim result = %#v", result)
 		}
 	})
 
-	t.Run("qq music line and verbatim return cleaned translations", func(t *testing.T) {
+	t.Run("netease line returns translation and romalrc", func(t *testing.T) {
+		platform := NewMusicPlatformClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			return responseFor(request, http.StatusOK, "application/json", []byte(`{
+				"lrc":{"lyric":"[00:18.466]今天我"},
+				"tlyric":{"lyric":""},
+				"romalrc":{"lyric":"[00:18.466]gam tin o"}
+			}`)), nil
+		})})
+		result, err := platform.Lyric(context.Background(), SourceNetease, Candidate{ID: "347230", Name: "海阔天空"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Timing != "LINE" || result.Romanization != "[00:18.466]gam tin o" {
+			t.Fatalf("netease line result = %#v", result)
+		}
+	})
+
+	t.Run("qq music line and verbatim return cleaned translations and QRC romanization", func(t *testing.T) {
 		qrcPrimary := `<Lyric_1 LyricType="1" LyricContent="[1134,1246]夢(1134,500)な(1634,500)"/>`
 		encPrimary, err := encryptQRCForTest([]byte(qrcPrimary))
 		if err != nil {
@@ -402,6 +421,11 @@ func TestAllThreeSourcesReturnTranslationsInVerbatimAndLineModes(t *testing.T) {
 		}
 		rawTrans := "[kana:123]\n[00:00.00]//\n[00:01.13]要是这是场梦"
 		encTrans, err := encryptQRCForTest([]byte(rawTrans))
+		if err != nil {
+			t.Fatal(err)
+		}
+		qrcRoma := `<Lyric_1 LyricType="1" LyricContent="[0,500]以(0,250)下音译标注由AI工具生产(250,250)&#10;[1134,1246]yu (1134,500)me (1634,500)"/>`
+		encRoma, err := encryptQRCForTest([]byte(qrcRoma))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -425,6 +449,7 @@ func TestAllThreeSourcesReturnTranslationsInVerbatimAndLineModes(t *testing.T) {
 						"data": map[string]any{
 							"lyric": hex.EncodeToString(encPrimary),
 							"trans": hex.EncodeToString(encTrans),
+							"roma":  hex.EncodeToString(encRoma),
 						},
 					},
 				})
@@ -437,6 +462,7 @@ func TestAllThreeSourcesReturnTranslationsInVerbatimAndLineModes(t *testing.T) {
 					"data": map[string]any{
 						"lyric": base64.StdEncoding.EncodeToString([]byte("[00:01.13]夢ならば")),
 						"trans": base64.StdEncoding.EncodeToString([]byte(rawTrans)),
+						"roma":  hex.EncodeToString(encRoma),
 					},
 				},
 			})
@@ -445,17 +471,17 @@ func TestAllThreeSourcesReturnTranslationsInVerbatimAndLineModes(t *testing.T) {
 		cand := Candidate{ID: "001mid", LyricID: "213086592", Name: "Lemon", Artist: "米津玄师", DurationMS: 255_000}
 
 		lineRes, err := platform.Lyric(context.Background(), SourceQMusic, cand, false)
-		if err != nil || lineRes.Timing != "LINE" || lineRes.Translation != "[00:01.13]要是这是场梦" {
+		if err != nil || lineRes.Timing != "LINE" || lineRes.Translation != "[00:01.13]要是这是场梦" || lineRes.Romanization != "[00:01.134]yu me" {
 			t.Fatalf("QQ line result = %#v, err = %v", lineRes, err)
 		}
 		wordRes, err := platform.Lyric(context.Background(), SourceQMusic, cand, true)
-		if err != nil || wordRes.Timing != "WORD" || wordRes.Translation != "[00:01.13]要是这是场梦" {
+		if err != nil || wordRes.Timing != "WORD" || wordRes.Translation != "[00:01.13]要是这是场梦" || wordRes.Romanization != "[00:01.134]yu me" {
 			t.Fatalf("QQ verbatim result = %#v, err = %v", wordRes, err)
 		}
 	})
 
-	t.Run("kugou krc extracts type 1 translation for both line and verbatim modes", func(t *testing.T) {
-		langJSON := `{"version":1,"content":[{"type":0,"language":0,"lyricContent":[["yo"],["yu me"]]},{"type":1,"language":0,"lyricContent":[[" "],["要是这是场梦"]]}]}`
+	t.Run("kugou krc extracts type 0 romanization and type 1 translation for both line and verbatim modes", func(t *testing.T) {
+		langJSON := `{"version":1,"content":[{"type":0,"language":0,"lyricContent":[["yo "],["yu ","me "]]},{"type":1,"language":0,"lyricContent":[[" "],["要是这是场梦"]]}]}`
 		krc := "[language:" + base64.StdEncoding.EncodeToString([]byte(langJSON)) + "]\n[0,366]<0,366,0>Lemon\n[1134,1246]<0,500,0>夢<500,746,0>ならば"
 		compressed := zlibBytes(t, []byte(krc))
 		xorData := make([]byte, len(compressed))
@@ -475,11 +501,14 @@ func TestAllThreeSourcesReturnTranslationsInVerbatimAndLineModes(t *testing.T) {
 		lineRes, err := platform.Lyric(context.Background(), SourceKugou, cand, false)
 		if err != nil || lineRes.Timing != "LINE" ||
 			lineRes.Content != "[00:00.000]Lemon\n[00:01.134]夢ならば" ||
-			lineRes.Translation != "[00:01.134]要是这是场梦" {
+			lineRes.Translation != "[00:01.134]要是这是场梦" ||
+			lineRes.Romanization != "[00:00.000]yo\n[00:01.134]yu me" {
 			t.Fatalf("Kugou line result = %#v, err = %v", lineRes, err)
 		}
 		wordRes, err := platform.Lyric(context.Background(), SourceKugou, cand, true)
-		if err != nil || wordRes.Timing != "WORD" || wordRes.Translation != "[00:01.134]要是这是场梦" {
+		if err != nil || wordRes.Timing != "WORD" ||
+			wordRes.Translation != "[00:01.134]要是这是场梦" ||
+			wordRes.Romanization != "[00:00.000]yo\n[00:01.134]yu me" {
 			t.Fatalf("Kugou verbatim result = %#v, err = %v", wordRes, err)
 		}
 	})

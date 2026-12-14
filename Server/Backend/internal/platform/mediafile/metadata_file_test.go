@@ -374,18 +374,20 @@ func TestVerifyMetadataRemuxRejectsChangedStreamsAndArtwork(t *testing.T) {
 	}
 }
 
-func TestLyricsTranslationRoundTripsThroughProbeAndFFMetadata(t *testing.T) {
+func TestLyricsTranslationAndRomanizationRoundTripThroughProbeAndFFMetadata(t *testing.T) {
 	translation := "[00:01.00]你好世界"
+	romanization := "[00:01.00]gam tin o"
 	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
 	metadata.Lyrics = &MetadataLyrics{
-		Content:     "[00:01.00]<00:01.00>Hel<00:01.50>lo<00:02.00>",
-		Format:      "LRC",
-		Language:    "en",
-		Timing:      sharedlyrics.TimingWord,
-		Translation: &translation,
+		Content:      "[00:01.00]<00:01.00>Hel<00:01.50>lo<00:02.00>",
+		Format:       "LRC",
+		Language:     "en",
+		Timing:       sharedlyrics.TimingWord,
+		Translation:  &translation,
+		Romanization: &romanization,
 	}
 	runner := &metadataRunnerStub{}
 	if err := RemuxMetadataToFile(
@@ -394,8 +396,10 @@ func TestLyricsTranslationRoundTripsThroughProbeAndFFMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(runner.metadataInput, "lyrics_translation=[00:01.00]你好世界\n") ||
-		!strings.Contains(runner.metadataInput, "lyrics-translation=[00:01.00]你好世界\n") {
-		t.Fatalf("ffmetadata missing translation tags:\n%s", runner.metadataInput)
+		!strings.Contains(runner.metadataInput, "lyrics-translation=[00:01.00]你好世界\n") ||
+		!strings.Contains(runner.metadataInput, "lyrics_romanization=[00:01.00]gam tin o\n") ||
+		!strings.Contains(runner.metadataInput, "lyrics-romanization=[00:01.00]gam tin o\n") {
+		t.Fatalf("ffmetadata missing translation/romanization tags:\n%s", runner.metadataInput)
 	}
 
 	probed, err := metadataSnapshotFromProbe(ProbeOutput{
@@ -404,21 +408,23 @@ func TestLyricsTranslationRoundTripsThroughProbeAndFFMetadata(t *testing.T) {
 			Tags     map[string]any `json:"tags"`
 		}{
 			Tags: map[string]any{
-				"title":              "Song",
-				"artist":             "Artist",
-				"lyrics":             metadata.Lyrics.Content,
-				"lyrics_format":      "LRC",
-				"lyrics_timing":      "WORD",
-				"lyrics_translation": "[00:01.00]你好世界\r\n",
-				"language":           "en",
+				"title":               "Song",
+				"artist":              "Artist",
+				"lyrics":              metadata.Lyrics.Content,
+				"lyrics_format":       "LRC",
+				"lyrics_timing":       "WORD",
+				"lyrics_translation":  "[00:01.00]你好世界\r\n",
+				"lyrics_romanization": "[00:01.00]gam tin o\r\n",
+				"language":            "en",
 			},
 		},
 	}, "fallback")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if probed.Lyrics == nil || probed.Lyrics.Translation == nil || *probed.Lyrics.Translation != translation {
-		t.Fatalf("probed lyrics = %#v, want translation %q", probed.Lyrics, translation)
+	if probed.Lyrics == nil || probed.Lyrics.Translation == nil || *probed.Lyrics.Translation != translation ||
+		probed.Lyrics.Romanization == nil || *probed.Lyrics.Romanization != romanization {
+		t.Fatalf("probed lyrics = %#v, want translation %q romanization %q", probed.Lyrics, translation, romanization)
 	}
 }
 

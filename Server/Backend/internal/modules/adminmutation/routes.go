@@ -483,6 +483,9 @@ func lyricsPayload(i LyricsInput) map[string]any {
 	if i.Translation.Set {
 		payload["translation"] = i.Translation.Value
 	}
+	if i.Romanization.Set {
+		payload["romanization"] = i.Romanization.Value
+	}
 	return payload
 }
 

@@ -88,7 +88,7 @@ class DatabaseSchemaTest {
                     .getValue("columnName")
                     .jsonPrimitive.content
             }
-        assertThat(lyricsColumns).contains("translation")
+        assertThat(lyricsColumns).containsAtLeast("translation", "romanization")
     }
 
     @Test

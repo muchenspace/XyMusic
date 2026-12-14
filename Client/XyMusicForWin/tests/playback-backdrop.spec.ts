@@ -366,14 +366,14 @@ function createUiPreferences(): UserInterfacePreferences {
     writeTheme() {},
     readLyrics: () => ({
       fontScale: 1,
-      showTranslation: true,
+      secondaryLyricsMode: "translation",
       colors: {
         dark: { ...DEFAULT_PLAYBACK_LYRICS_COLORS.dark },
         light: { ...DEFAULT_PLAYBACK_LYRICS_COLORS.light },
       },
     }),
     writeLyricsFontScale() {},
-    writeLyricsTranslation() {},
+    writeLyricsSecondaryMode() {},
     writeLyricsTextColor() {},
     writeLyricsHighlightColor() {},
     readDesktopLyrics: () => ({

@@ -6,6 +6,7 @@ import {
   DEFAULT_DESKTOP_LYRICS_TEXT_COLOR,
 } from "../application/ports/UserInterfacePreferences";
 import type { Lyrics } from "../domain/music";
+import { resolveLyricsActiveSecondaryTrack, resolveSecondaryLyricText } from "../domain/secondaryLyrics";
 import type { DesktopLyricsBridge, DesktopLyricsUnlisten } from "../application/ports/DesktopLyricsBridge";
 import type {
   DesktopLyricsActionPayload,
@@ -119,6 +120,12 @@ const currentLine = computed(() => frame.value?.current ?? null);
 const topLine = computed(() => frame.value?.top ?? null);
 const bottomLine = computed(() => frame.value?.bottom ?? null);
 const activeSlot = computed(() => frame.value?.activeSlot ?? null);
+const activeSecondaryTrack = computed(() => resolveLyricsActiveSecondaryTrack(
+  state.value?.secondaryLyricsMode ?? "off",
+  state.value?.lyrics ?? null,
+));
+const topSecondaryText = computed(() => resolveSecondaryLyricText(topLine.value?.line, activeSecondaryTrack.value));
+const bottomSecondaryText = computed(() => resolveSecondaryLyricText(bottomLine.value?.line, activeSecondaryTrack.value));
 const topWordProgresses = computed(() => {
   const lineFrame = topLine.value;
   if (state.value?.lyrics?.timing !== "WORD" || !lineFrame?.line.words?.length || (activeSlot.value !== "top" && activeSlot.value !== null)) return [];
@@ -409,7 +416,7 @@ watch(
   [
     () => currentLine.value?.index ?? -1,
     fontScale,
-    () => state.value?.showTranslation ?? false,
+    activeSecondaryTrack,
   ],
   queueTransitionDistanceMeasure,
   { flush: "post" },
@@ -711,10 +718,10 @@ function monotonicNow(): number {
             <span v-else data-tauri-drag-region>{{ topLine.line.text }}</span>
           </p>
           <p
-            v-if="state?.showTranslation && topLine.line.translation"
+            v-if="topSecondaryText"
             class="desktop-lyric-translation"
             data-tauri-drag-region
-          >{{ topLine.line.translation }}</p>
+          >{{ topSecondaryText }}</p>
         </div>
         <div v-else class="desktop-lyric-line desktop-lyric-slot-top desktop-lyric-placeholder" aria-hidden="true">&nbsp;</div>
 
@@ -753,10 +760,10 @@ function monotonicNow(): number {
             <span v-else data-tauri-drag-region>{{ bottomLine.line.text }}</span>
           </p>
           <p
-            v-if="state?.showTranslation && bottomLine.line.translation"
+            v-if="bottomSecondaryText"
             class="desktop-lyric-translation"
             data-tauri-drag-region
-          >{{ bottomLine.line.translation }}</p>
+          >{{ bottomSecondaryText }}</p>
         </div>
         <div v-else class="desktop-lyric-line desktop-lyric-slot-bottom desktop-lyric-placeholder" aria-hidden="true">&nbsp;</div>
       </div>

@@ -17,6 +17,7 @@ import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthRepository
 import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
@@ -98,7 +99,7 @@ class SettingsScreenComposeTest {
     }
 
     @Test
-    fun lyricsTranslationRowsPersistBothTogglesIndependently() {
+    fun secondaryLyricsModeDialogAndShortcutTogglePersistIndependently() {
         val settingsRepository = InMemoryAppSettingsRepository()
         composeRule.setSettingsContent(settingsRepository = settingsRepository)
 
@@ -109,8 +110,14 @@ class SettingsScreenComposeTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText(context.getString(R.string.settings_lyrics_secondary_mode_romanization))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
 
-        assertThat(settingsRepository.current.showLyricsTranslation).isFalse()
+        assertThat(settingsRepository.current.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
         assertThat(settingsRepository.current.showPlayerLyricsTranslationButton).isTrue()
 
         composeRule
@@ -119,7 +126,8 @@ class SettingsScreenComposeTest {
             .performClick()
         composeRule.waitForIdle()
 
-        assertThat(settingsRepository.current.showLyricsTranslation).isFalse()
+        assertThat(settingsRepository.current.secondaryLyricsMode)
+            .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
         assertThat(settingsRepository.current.showPlayerLyricsTranslationButton).isFalse()
     }
 

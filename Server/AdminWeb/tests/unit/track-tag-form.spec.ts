@@ -194,6 +194,56 @@ describe("track Tag form normalization", () => {
         },
       });
     });
+
+    it("populates, updates, and clears optional lyrics romanization", () => {
+      const effective: TrackTagValues = {
+        title: "海阔天空",
+        credits: [{ name: "Beyond", role: "PRIMARY" }],
+        albumArtists: ["Beyond"],
+        album: "乐与怒",
+        releaseDate: null,
+        trackNumber: null,
+        trackTotal: null,
+        discNumber: null,
+        discTotal: null,
+        genres: [],
+        bpm: null,
+        isrc: null,
+        comment: null,
+        copyright: null,
+        lyrics: {
+          content: "[00:19.35]今天我",
+          romanization: "[00:19.35]gam tin o",
+          format: "LRC",
+          timing: "LINE",
+          language: "yue",
+        },
+        hasArtwork: false,
+      };
+      const populated = trackTagForm(effective);
+      expect(populated.lyricsRomanization).toBe("[00:19.35]gam tin o");
+
+      const updated = { ...populated, lyricsRomanization: "[00:19.35]gan tin o" };
+      expect(trackTagPatch(updated, populated, effective)).toEqual({
+        lyrics: {
+          content: "[00:19.35]今天我",
+          romanization: "[00:19.35]gan tin o",
+          format: "LRC",
+          timing: "LINE",
+          language: "yue",
+        },
+      });
+
+      const cleared = { ...populated, lyricsRomanization: "   " };
+      expect(trackTagPatch(cleared, populated, effective)).toEqual({
+        lyrics: {
+          content: "[00:19.35]今天我",
+          format: "LRC",
+          timing: "LINE",
+          language: "yue",
+        },
+      });
+    });
   });
 });
 

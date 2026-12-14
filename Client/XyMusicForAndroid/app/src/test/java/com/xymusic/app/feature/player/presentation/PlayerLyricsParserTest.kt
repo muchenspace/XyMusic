@@ -234,10 +234,66 @@ class PlayerLyricsParserTest {
         )
 
         assertThat(parsed.hasTranslation).isTrue()
+        assertThat(parsed.hasRomanization).isFalse()
+        assertThat(parsed.hasSecondaryLyrics).isTrue()
         assertThat(parsed.lines)
             .containsExactly(
                 PlayerLyricLineUi(null, "First line", translation = "第一行"),
                 PlayerLyricLineUi(null, "Second line", translation = "第二行"),
+            ).inOrder()
+    }
+
+    @Test
+    fun wordLyricsAlignBothTranslationAndRomanizationIndependently() {
+        val parsed = parsePlayerLyrics(
+            content =
+            """
+                [00:01.000]<00:01.000>原諒<00:01.500>我<00:02.000>
+                [00:05.000]<00:05.000>愛<00:05.400>自由<00:06.000>
+            """.trimIndent(),
+            format = LyricsFormat.LRC,
+            timing = LyricsTiming.WORD,
+            language = "yue",
+            translation =
+            """
+                [00:01.00]原谅我
+                [00:05.00]爱自由
+            """.trimIndent(),
+            romanization =
+            """
+                [00:01.02]jyun loeng ngo
+                [00:05.01]oi zi jau
+            """.trimIndent(),
+        )
+
+        assertThat(parsed.hasTranslation).isTrue()
+        assertThat(parsed.hasRomanization).isTrue()
+        assertThat(parsed.hasSecondaryLyrics).isTrue()
+        assertThat(parsed.lines.map(PlayerLyricLineUi::translation))
+            .containsExactly("原谅我", "爱自由")
+            .inOrder()
+        assertThat(parsed.lines.map(PlayerLyricLineUi::romanization))
+            .containsExactly("jyun loeng ngo", "oi zi jau")
+            .inOrder()
+    }
+
+    @Test
+    fun plainLyricsAlignRomanizationWithoutTranslation() {
+        val parsed = parsePlayerLyrics(
+            content = "原谅我\n爱自由",
+            format = LyricsFormat.PLAIN,
+            timing = LyricsTiming.LINE,
+            language = "yue",
+            romanization = "jyun loeng ngo\noi zi jau",
+        )
+
+        assertThat(parsed.hasTranslation).isFalse()
+        assertThat(parsed.hasRomanization).isTrue()
+        assertThat(parsed.hasSecondaryLyrics).isTrue()
+        assertThat(parsed.lines)
+            .containsExactly(
+                PlayerLyricLineUi(null, "原谅我", romanization = "jyun loeng ngo"),
+                PlayerLyricLineUi(null, "爱自由", romanization = "oi zi jau"),
             ).inOrder()
     }
 }

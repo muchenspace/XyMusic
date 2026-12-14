@@ -26,10 +26,59 @@ class AppSettingsTest {
     }
 
     @Test
-    fun lyricsTranslationSettingsDefaultToEnabled() {
+    fun lyricsSecondarySettingsDefaultToTranslationAndShortcutEnabled() {
         val defaults = AppSettings()
 
-        assertThat(defaults.showLyricsTranslation).isTrue()
+        assertThat(defaults.secondaryLyricsMode).isEqualTo(SecondaryLyricsMode.TRANSLATION)
         assertThat(defaults.showPlayerLyricsTranslationButton).isTrue()
+    }
+
+    @Test
+    fun secondaryLyricsModeResolvesActiveTrackWithFallback() {
+        assertThat(SecondaryLyricsMode.OFF.resolveActiveTrack(hasTranslation = true, hasRomanization = true))
+            .isEqualTo(ActiveSecondaryLyricsTrack.NONE)
+
+        // Translation-first falls back to romanization on Cantonese tracks without translation.
+        assertThat(SecondaryLyricsMode.TRANSLATION.resolveActiveTrack(hasTranslation = true, hasRomanization = true))
+            .isEqualTo(ActiveSecondaryLyricsTrack.TRANSLATION)
+        assertThat(SecondaryLyricsMode.TRANSLATION.resolveActiveTrack(hasTranslation = false, hasRomanization = true))
+            .isEqualTo(ActiveSecondaryLyricsTrack.ROMANIZATION)
+        assertThat(SecondaryLyricsMode.TRANSLATION.resolveActiveTrack(hasTranslation = false, hasRomanization = false))
+            .isEqualTo(ActiveSecondaryLyricsTrack.NONE)
+
+        // Romanization-first falls back to translation on tracks with only translation.
+        assertThat(SecondaryLyricsMode.ROMANIZATION.resolveActiveTrack(hasTranslation = true, hasRomanization = true))
+            .isEqualTo(ActiveSecondaryLyricsTrack.ROMANIZATION)
+        assertThat(SecondaryLyricsMode.ROMANIZATION.resolveActiveTrack(hasTranslation = true, hasRomanization = false))
+            .isEqualTo(ActiveSecondaryLyricsTrack.TRANSLATION)
+        assertThat(SecondaryLyricsMode.ROMANIZATION.resolveActiveTrack(hasTranslation = false, hasRomanization = false))
+            .isEqualTo(ActiveSecondaryLyricsTrack.NONE)
+    }
+
+    @Test
+    fun secondaryLyricsModeCyclesByAvailableTracks() {
+        // Both tracks: TRANSLATION -> ROMANIZATION -> OFF -> TRANSLATION
+        assertThat(SecondaryLyricsMode.TRANSLATION.cycled(hasTranslation = true, hasRomanization = true))
+            .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
+        assertThat(SecondaryLyricsMode.ROMANIZATION.cycled(hasTranslation = true, hasRomanization = true))
+            .isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(SecondaryLyricsMode.OFF.cycled(hasTranslation = true, hasRomanization = true))
+            .isEqualTo(SecondaryLyricsMode.TRANSLATION)
+
+        // Romanization-only (Cantonese): active fallback toggles directly to OFF, then back to ROMANIZATION
+        assertThat(SecondaryLyricsMode.TRANSLATION.cycled(hasTranslation = false, hasRomanization = true))
+            .isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(SecondaryLyricsMode.ROMANIZATION.cycled(hasTranslation = false, hasRomanization = true))
+            .isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(SecondaryLyricsMode.OFF.cycled(hasTranslation = false, hasRomanization = true))
+            .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
+
+        // Translation-only (English): active fallback toggles directly to OFF, then back to TRANSLATION
+        assertThat(SecondaryLyricsMode.TRANSLATION.cycled(hasTranslation = true, hasRomanization = false))
+            .isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(SecondaryLyricsMode.ROMANIZATION.cycled(hasTranslation = true, hasRomanization = false))
+            .isEqualTo(SecondaryLyricsMode.OFF)
+        assertThat(SecondaryLyricsMode.OFF.cycled(hasTranslation = true, hasRomanization = false))
+            .isEqualTo(SecondaryLyricsMode.TRANSLATION)
     }
 }

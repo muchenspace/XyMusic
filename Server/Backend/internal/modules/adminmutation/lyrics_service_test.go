@@ -69,20 +69,21 @@ func (store *lyricsValidationStoreStub) UpsertLyrics(context.Context, string, Ly
 	return StoredLyric{}, errors.New("unexpected lyric store call")
 }
 
-func TestUpsertLyricsNormalizesOptionalTranslation(t *testing.T) {
+func TestUpsertLyricsNormalizesOptionalTranslationAndRomanization(t *testing.T) {
 	var captured LyricsInput
 	store := &lyricsTranslationStoreStub{
 		onUpsert: func(_ context.Context, _ string, input LyricsInput) (StoredLyric, error) {
 			captured = input
 			return StoredLyric{
 				ID: "lyric-1", Language: input.Language, Format: input.Format, Timing: input.Timing,
-				Content: input.Content.Value, Translation: input.Translation.Value,
+				Content: input.Content.Value, Translation: input.Translation.Value, Romanization: input.Romanization.Value,
 				IsDefault: input.IsDefault.Value, TrackVersion: 2,
 			}, nil
 		},
 	}
 	service := newBatchServiceForTest(t, store)
 	rawTrans := "  [00:01.00]你好\r\n"
+	rawRoma := "  [00:01.00]kon ni chi wa\r\n"
 	dto, err := service.UpsertLyrics(context.Background(), "track", LyricsInput{
 		ExpectedVersion: 1,
 		Language:        "ja",
@@ -90,14 +91,17 @@ func TestUpsertLyricsNormalizesOptionalTranslation(t *testing.T) {
 		Timing:          "LINE",
 		Content:         OptionalString{Set: true, Value: "[00:01.00]こんにちは"},
 		Translation:     OptionalNullableString{Set: true, Value: &rawTrans},
+		Romanization:    OptionalNullableString{Set: true, Value: &rawRoma},
 		IsDefault:       OptionalBool{Set: true, Value: true},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if captured.Translation.Value == nil || *captured.Translation.Value != "[00:01.00]你好" ||
-		dto.Translation == nil || *dto.Translation != "[00:01.00]你好" {
-		t.Fatalf("captured=%#v dto=%#v", captured.Translation, dto)
+		dto.Translation == nil || *dto.Translation != "[00:01.00]你好" ||
+		captured.Romanization.Value == nil || *captured.Romanization.Value != "[00:01.00]kon ni chi wa" ||
+		dto.Romanization == nil || *dto.Romanization != "[00:01.00]kon ni chi wa" {
+		t.Fatalf("captured=%#v dto=%#v", captured, dto)
 	}
 }
 

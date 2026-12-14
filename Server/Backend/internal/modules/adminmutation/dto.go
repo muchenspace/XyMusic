@@ -72,6 +72,7 @@ type LyricDTO struct {
 	Timing       string  `json:"timing"`
 	Content      string  `json:"content"`
 	Translation  *string `json:"translation,omitempty"`
+	Romanization *string `json:"romanization,omitempty"`
 	IsDefault    bool    `json:"isDefault"`
 	TrackVersion int     `json:"trackVersion"`
 	UpdatedAt    string  `json:"updatedAt"`

@@ -50,16 +50,17 @@ func parseQRC(content string) (lyricDocument, error) {
 }
 
 func parseKRC(content string) (lyricDocument, error) {
-	document, _, err := parseKRCWithTranslation(content)
+	document, _, _, err := parseKRCWithSecondaryTracks(content)
 	return document, err
 }
 
-func parseKRCWithTranslation(content string) (lyricDocument, string, error) {
+func parseKRCWithSecondaryTracks(content string) (lyricDocument, string, string, error) {
 	normalized := strings.ReplaceAll(content, "\r", "")
-	translationRows := extractKRCLanguageTranslationRows(normalized)
+	translationRows, romanizationRows := extractKRCLanguageTracks(normalized)
 
 	document := lyricDocument{Lines: make([]lyricLine, 0)}
 	translationLines := make([]string, 0, len(translationRows))
+	romanizationLines := make([]string, 0, len(romanizationRows))
 	rawTimedIndex := 0
 
 	for _, rawLine := range strings.Split(normalized, "\n") {
@@ -76,17 +77,25 @@ func parseKRCWithTranslation(content string) (lyricDocument, string, error) {
 		}
 		start, err := parseInt(lineMatch[1])
 		if err != nil {
-			return lyricDocument{}, "", fmt.Errorf("parse lyric line start: %w", err)
+			return lyricDocument{}, "", "", fmt.Errorf("parse lyric line start: %w", err)
 		}
 		duration, err := parseInt(lineMatch[2])
 		if err != nil {
-			return lyricDocument{}, "", fmt.Errorf("parse lyric line duration: %w", err)
+			return lyricDocument{}, "", "", fmt.Errorf("parse lyric line duration: %w", err)
 		}
 		if rawTimedIndex < len(translationRows) {
-			if translatedText := joinKRCTranslationRow(translationRows[rawTimedIndex]); translatedText != "" {
+			if translatedText := joinKRCLanguageRow(translationRows[rawTimedIndex]); translatedText != "" {
 				translationLines = append(
 					translationLines,
 					formatLyricTimestamp(start, '[', ']')+translatedText,
+				)
+			}
+		}
+		if rawTimedIndex < len(romanizationRows) {
+			if romanizedText := joinKRCLanguageRow(romanizationRows[rawTimedIndex]); romanizedText != "" {
+				romanizationLines = append(
+					romanizationLines,
+					formatLyricTimestamp(start, '[', ']')+romanizedText,
 				)
 			}
 		}
@@ -94,7 +103,7 @@ func parseKRCWithTranslation(content string) (lyricDocument, string, error) {
 
 		line, hasWordTiming, err := parseKRCWords(lyricLine{StartMS: start, EndMS: start + duration}, lineMatch[3])
 		if err != nil {
-			return lyricDocument{}, "", err
+			return lyricDocument{}, "", "", err
 		}
 		if len(line.Words) == 0 {
 			continue
@@ -103,19 +112,25 @@ func parseKRCWithTranslation(content string) (lyricDocument, string, error) {
 		document.HasWordTiming = document.HasWordTiming || hasWordTiming
 	}
 	if len(document.Lines) == 0 {
-		return lyricDocument{}, "", fmt.Errorf("lyric content has no timed lines")
+		return lyricDocument{}, "", "", fmt.Errorf("lyric content has no timed lines")
 	}
-	translation := ""
-	if len(translationLines) > 0 {
-		if document.OffsetMS != 0 {
-			translationLines = append([]string{fmt.Sprintf("[offset:%d]", document.OffsetMS)}, translationLines...)
-		}
-		translation = strings.Join(translationLines, "\n")
-	}
-	return document, translation, nil
+	return document,
+		joinOptionalKRCTrackLines(document.OffsetMS, translationLines),
+		joinOptionalKRCTrackLines(document.OffsetMS, romanizationLines),
+		nil
 }
 
-func extractKRCLanguageTranslationRows(content string) [][]string {
+func joinOptionalKRCTrackLines(offsetMS int, lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	if offsetMS != 0 {
+		lines = append([]string{fmt.Sprintf("[offset:%d]", offsetMS)}, lines...)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func extractKRCLanguageTracks(content string) (translation [][]string, romanization [][]string) {
 	for _, rawLine := range strings.Split(content, "\n") {
 		match := krcLanguagePattern.FindStringSubmatch(rawLine)
 		if len(match) != 2 {
@@ -140,15 +155,20 @@ func extractKRCLanguageTranslationRows(content string) [][]string {
 		for _, entry := range payload.Content {
 			// In Kugou KRC [language:...] metadata, type 1 is the line-aligned
 			// translation track, while type 0 is per-word transliteration/romaji.
-			if entry.Type == 1 && len(entry.LyricContent) > 0 {
-				return entry.LyricContent
+			if entry.Type == 1 && len(entry.LyricContent) > 0 && translation == nil {
+				translation = entry.LyricContent
+			} else if entry.Type == 0 && len(entry.LyricContent) > 0 && romanization == nil {
+				romanization = entry.LyricContent
 			}
 		}
+		if translation != nil || romanization != nil {
+			return translation, romanization
+		}
 	}
-	return nil
+	return nil, nil
 }
 
-func joinKRCTranslationRow(cells []string) string {
+func joinKRCLanguageRow(cells []string) string {
 	parts := make([]string, 0, len(cells))
 	for _, cell := range cells {
 		if trimmed := strings.TrimSpace(cell); trimmed != "" {

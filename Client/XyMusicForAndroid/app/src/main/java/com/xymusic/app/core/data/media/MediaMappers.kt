@@ -236,6 +236,7 @@ private fun LyricsResourceDto.toEntity(): LyricsEntity {
         trackVersion = trackVersion,
         updatedAtEpochMs = Instant.parse(updatedAt).toEpochMilli(),
         translation = translation?.trim()?.takeIf(String::isNotEmpty),
+        romanization = romanization?.trim()?.takeIf(String::isNotEmpty),
     )
 }
 
@@ -255,6 +256,7 @@ internal fun TrackDetailReadModel.toDomain(): TrackDetail = TrackDetail(
             updatedAtEpochMillis = lyric.updatedAtEpochMs,
             isDefault = lyric.isDefault,
             translation = lyric.translation,
+            romanization = lyric.romanization,
         )
     },
 )

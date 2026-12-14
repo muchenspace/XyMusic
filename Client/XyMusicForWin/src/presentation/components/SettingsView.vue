@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { Camera, Headphones, Languages, LogOut, MonitorCog, Palette, Save, Server, ShieldCheck, UserRound } from "@lucide/vue";
 import type { ServerConfig, ServerProtocol, UserProfile } from "../../application/ports/SessionRepository";
 import type { DesktopLyricsFullscreenBehavior } from "../../application/ports/UserInterfacePreferences";
+import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import type { ThemePreference } from "../stores/themeStore";
 
 const props = defineProps<{
@@ -21,7 +22,7 @@ const props = defineProps<{
   desktopLyricsFontScale: number;
   desktopLyricsTextColor: string;
   desktopLyricsHighlightColor: string;
-  desktopLyricsShowTranslation: boolean;
+  lyricsSecondaryMode: SecondaryLyricsMode;
   savingProfile: boolean;
   uploadingAvatar: boolean;
   switchingServer: boolean;
@@ -41,7 +42,7 @@ const emit = defineEmits<{
   "update:desktopLyricsFontScale": [value: number];
   "update:desktopLyricsTextColor": [value: string];
   "update:desktopLyricsHighlightColor": [value: string];
-  "update:desktopLyricsShowTranslation": [value: boolean];
+  "update:lyricsSecondaryMode": [value: SecondaryLyricsMode];
   updateProfile: [value: { displayName: string; bio: string | null }];
   uploadAvatar: [file: File];
   switchServer: [value: ServerConfig];
@@ -235,10 +236,11 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
                 </label>
               </div>
               <label class="field-group">
-                <span>歌词翻译</span>
-                <select :value="String(desktopLyricsShowTranslation)" @change="emit('update:desktopLyricsShowTranslation', ($event.target as HTMLSelectElement).value === 'true')">
-                  <option value="true">有翻译时在播放页与桌面歌词中显示</option>
-                  <option value="false">只显示原文</option>
+                <span>歌词翻译与音译</span>
+                <select :value="lyricsSecondaryMode" @change="emit('update:lyricsSecondaryMode', ($event.target as HTMLSelectElement).value as SecondaryLyricsMode)">
+                  <option value="translation">优先翻译（无翻译时自动显示音译）</option>
+                  <option value="romanization">优先音译（无音译时自动显示翻译）</option>
+                  <option value="off">只显示原文</option>
                 </select>
               </label>
             </section>

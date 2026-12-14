@@ -62,23 +62,28 @@ func TestSyncScannedLyricsRejectsInconsistentTimingBeforeDatabase(t *testing.T) 
 	}
 }
 
-func TestSyncNewScannedLyricsPersistsTranslation(t *testing.T) {
+func TestSyncNewScannedLyricsPersistsTranslationAndRomanization(t *testing.T) {
 	translation := "[00:01.00]翻译"
+	romanization := "[00:01.00]gam tin o"
 	transaction := &scannedLyricCaptureTxStub{}
 	err := syncNewScannedLyrics(context.Background(), transaction, "track-1", []scannedLyric{{
 		Format: "LRC", Timing: sharedlyrics.TimingLine,
-		Content: "[00:01.00]hello", Translation: &translation,
+		Content: "[00:01.00]今天我", Translation: &translation, Romanization: &romanization,
 		Language: "und", Origin: "SCAN", IsDefault: true,
 	}})
 	if err != nil {
 		t.Fatalf("syncNewScannedLyrics() error = %v", err)
 	}
-	if !strings.Contains(transaction.sql, "translation") || len(transaction.args) != 8 {
+	if !strings.Contains(transaction.sql, "translation") || !strings.Contains(transaction.sql, "romanization") || len(transaction.args) != 9 {
 		t.Fatalf("captured sql/args = %q / %d", transaction.sql, len(transaction.args))
 	}
 	capturedTranslations, ok := transaction.args[5].([]*string)
 	if !ok || len(capturedTranslations) != 1 || capturedTranslations[0] == nil || *capturedTranslations[0] != translation {
 		t.Fatalf("captured translations = %#v", transaction.args[5])
+	}
+	capturedRomanizations, ok := transaction.args[6].([]*string)
+	if !ok || len(capturedRomanizations) != 1 || capturedRomanizations[0] == nil || *capturedRomanizations[0] != romanization {
+		t.Fatalf("captured romanizations = %#v", transaction.args[6])
 	}
 }
 

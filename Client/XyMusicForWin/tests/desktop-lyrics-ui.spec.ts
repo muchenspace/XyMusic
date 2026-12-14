@@ -458,7 +458,7 @@ describe("desktop lyrics window UI", () => {
       positionSeconds: 0.5,
       anchoredAtMs: Date.now(),
       offsetSeconds: 0,
-      showTranslation: true,
+      secondaryLyricsMode: "translation",
       locked: false,
       fontScale: 1,
     });
@@ -572,7 +572,7 @@ describe("desktop lyrics window UI", () => {
       positionSeconds: 1.2,
       anchoredAtMs: Date.now(),
       offsetSeconds: 0,
-      showTranslation: false,
+      secondaryLyricsMode: "off",
       locked: false,
       fontScale: 1,
     });
@@ -676,7 +676,7 @@ describe("desktop lyrics window UI", () => {
       positionSeconds: 0,
       anchoredAtMs: Date.now(),
       offsetSeconds: 0,
-      showTranslation: false,
+      secondaryLyricsMode: "off",
       locked: false,
       fontScale: 1,
     });
@@ -694,7 +694,7 @@ describe("desktop lyrics window UI", () => {
       positionSeconds: 0,
       anchoredAtMs: Date.now(),
       offsetSeconds: 0,
-      showTranslation: false,
+      secondaryLyricsMode: "off",
       locked: false,
       fontScale: 1,
     });
@@ -722,7 +722,7 @@ describe("desktop lyrics window UI", () => {
       positionSeconds: 30,
       anchoredAtMs: Date.now(),
       offsetSeconds: 0,
-      showTranslation: false,
+      secondaryLyricsMode: "off",
       locked: false,
       fontScale: 1,
     });
@@ -731,6 +731,64 @@ describe("desktop lyrics window UI", () => {
     expect(wrapper.text()).toContain("New Song");
     expect(wrapper.text()).not.toContain("Old Song Replay");
     expect(wrapper.find(".lucide-pause").exists()).toBe(true);
+
+    wrapper.unmount();
+  });
+
+  it("renders a single secondary line switching cleanly between translation and romanization", async () => {
+    let stateListener!: (state: DesktopLyricsStatePayload) => void;
+    const bridge: DesktopLyricsBridge = {
+      async onState(listener) { stateListener = listener; return () => undefined; },
+      async onClock() { return () => undefined; },
+      async emitAction() {},
+    };
+    const wrapper = mount(DesktopLyricsApp, { props: { bridge } });
+    await flushPromises();
+
+    const dualLyrics = {
+      trackId: "track-jp",
+      source: "ja",
+      synchronized: true,
+      timing: "LINE" as const,
+      lines: [
+        { time: 0, text: "夢ならば", translation: "要是这是场梦", romanization: "yu me na ra ba" },
+      ],
+    };
+    stateListener(desktopLyricsState({
+      revision: 1,
+      track: { id: "track-jp", title: "Lemon", artist: "米津玄师" },
+      lyrics: dualLyrics,
+      secondaryLyricsMode: "translation",
+    }));
+    await nextTick();
+    expect(wrapper.findAll(".desktop-lyric-translation")).toHaveLength(1);
+    expect(wrapper.get(".desktop-lyric-translation").text()).toBe("要是这是场梦");
+
+    stateListener(desktopLyricsState({
+      revision: 2,
+      track: { id: "track-jp", title: "Lemon", artist: "米津玄师" },
+      lyrics: dualLyrics,
+      secondaryLyricsMode: "romanization",
+    }));
+    await nextTick();
+    expect(wrapper.findAll(".desktop-lyric-translation")).toHaveLength(1);
+    expect(wrapper.get(".desktop-lyric-translation").text()).toBe("yu me na ra ba");
+
+    stateListener(desktopLyricsState({
+      revision: 3,
+      track: { id: "track-cantonese", title: "海阔天空", artist: "BEYOND" },
+      lyrics: {
+        trackId: "track-cantonese",
+        source: "yue",
+        synchronized: true,
+        timing: "LINE",
+        lines: [{ time: 0, text: "今天我", romanization: "gam tin o" }],
+      },
+      secondaryLyricsMode: "translation",
+    }));
+    await nextTick();
+    expect(wrapper.findAll(".desktop-lyric-translation")).toHaveLength(1);
+    expect(wrapper.get(".desktop-lyric-translation").text()).toBe("gam tin o");
 
     wrapper.unmount();
   });
@@ -757,7 +815,7 @@ function desktopLyricsState(overrides: Partial<DesktopLyricsStatePayload> = {}):
     positionSeconds: 0.5,
     anchoredAtMs: 100,
     offsetSeconds: 0,
-    showTranslation: false,
+    secondaryLyricsMode: "off",
     locked: false,
     fontScale: 1,
     ...overrides,

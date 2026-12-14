@@ -172,14 +172,14 @@ function services(playbackSession: FakePlaybackSession): ApplicationServices {
   const uiPreferences = {
     readLyrics: () => ({
       fontScale: 1,
-      showTranslation: true,
+      secondaryLyricsMode: "translation",
       colors: {
         dark: { textColor: "#8e98a3", highlightColor: "#d7e6f3" },
         light: { textColor: "#626a74", highlightColor: "#1b4269" },
       },
     }),
     writeLyricsFontScale() {},
-    writeLyricsTranslation() {},
+    writeLyricsSecondaryMode() {},
     writeLyricsTextColor() {},
     writeLyricsHighlightColor() {},
     readLyricsOffset: () => 0,
