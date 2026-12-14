@@ -229,6 +229,12 @@
 .lyrics-empty { display: grid; place-content: center; justify-items: start; gap: 12px; color: var(--text-muted); text-align: left; }
 .lyrics-empty p { margin: 0; color: var(--text-secondary); font-size: 14px; }
 .lyrics-context-menu {
+  /* Use the playback page's animated gradient at menu scale, under the glass rim. */
+  --glass-fill: transparent;
+  background-color: inherit;
+  background-image: inherit;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
   position: fixed;
   z-index: 230;
   display: grid;

@@ -109,6 +109,16 @@ describe("rendering style guards", () => {
     expect(declarationsFor(contentStyles, ".has-player .page-content")).toMatch(/padding-bottom:.*--bar-clearance/u);
   });
 
+  it("fits the playback gradient to the lyrics menu without a neutral glass fill covering it", () => {
+    const menu = declarationsFor(overlayStyles, ".lyrics-context-menu");
+    expect(menu).toContain("background-color: inherit");
+    expect(menu).toContain("background-image: inherit");
+    expect(menu).toContain("background-size: 100% 100%");
+    expect(menu).toContain("background-repeat: no-repeat");
+    expect(menu).toContain("--glass-fill: transparent");
+    expect(declarationsFor(glassStyles, ".glass-surface")).toContain("var(--glass-fill, var(--glass-panel))");
+  });
+
   it("reveals the optional playback gradient through the shell while keeping the player translucent", () => {
     expect(declarationsFor(overlayStyles, ".lyrics-view")).toContain("padding-bottom: var(--bar-clearance)");
     expect(backdropStyles).not.toContain("--lyrics-backdrop-controls");
