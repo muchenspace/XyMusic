@@ -2,7 +2,6 @@
 import { RefreshCw } from "@lucide/vue";
 import type { Album, HomeFeed, Playlist, Track } from "../../domain/music";
 import AlbumRow from "../components/AlbumRow.vue";
-import FeaturedHero from "../components/FeaturedHero.vue";
 import PlaylistRow from "../components/PlaylistRow.vue";
 import RandomTrackGrid from "../components/RandomTrackGrid.vue";
 import EmptyState from "../components/ui/EmptyState.vue";
@@ -19,6 +18,7 @@ defineProps<{
   albumPlayLoadingId?: string;
   playlistPlayLoadingId?: string;
   currentAlbumId?: string;
+  currentPlaylistId?: string;
   currentId?: string;
   isPlaying: boolean;
 }>();
@@ -40,8 +40,6 @@ defineEmits<{
 </script>
 
 <template>
-  <FeaturedHero v-if="feed.featured" :album="feed.featured" :play-loading="albumPlayLoadingId === feed.featured.id" @play="$emit('playAlbum', $event)" @open="$emit('openAlbum', $event)" />
-
   <section v-if="randomAlbumsError && !randomAlbums.length" class="content-section" aria-labelledby="random-albums-heading">
     <div class="section-heading"><div><h2 id="random-albums-heading">今日精选</h2></div></div>
     <EmptyState title="今日精选加载失败" :description="randomAlbumsError" compact>
@@ -52,7 +50,6 @@ defineEmits<{
     v-else-if="randomAlbums.length"
     :albums="randomAlbums"
     title="今日精选"
-    description=""
     :play-loading-id="albumPlayLoadingId"
     :current-album-id="currentAlbumId"
     :is-playing="isPlaying"
@@ -107,5 +104,13 @@ defineEmits<{
     <EmptyState v-else title="暂无可播放歌曲" description="资料库中暂时没有可播放歌曲。" compact />
   </section>
 
-  <PlaylistRow :playlists="feed.playlists" :play-loading-id="playlistPlayLoadingId" @play="$emit('playPlaylist', $event)" @open="$emit('openPlaylist', $event)" />
+  <PlaylistRow
+    :playlists="feed.playlists"
+    :play-loading-id="playlistPlayLoadingId"
+    :current-playlist-id="currentPlaylistId"
+    :is-playing="isPlaying"
+    @play="$emit('playPlaylist', $event)"
+    @open="$emit('openPlaylist', $event)"
+    @toggle="$emit('toggle')"
+  />
 </template>

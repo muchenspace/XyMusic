@@ -10,7 +10,7 @@ describe("window controls", () => {
   it("reflects native maximization updates in the restore control", async () => {
     let stateListener!: (state: { maximized: boolean; fullscreen: boolean }) => void;
     const wrapper = mount(TopBar, {
-      props: { modelValue: "", searching: false },
+      props: { showHistory: true },
       global: {
         plugins: [createPinia()],
         provide: {
@@ -46,8 +46,7 @@ describe("window controls", () => {
     const toggleMaximize = vi.fn(async () => undefined);
     const wrapper = mount(TopBar, {
       props: {
-        modelValue: "",
-        searching: false,
+        showHistory: true,
         fullscreen: true,
       },
       global: {

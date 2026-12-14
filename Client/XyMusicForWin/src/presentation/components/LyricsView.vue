@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, type Ref, watch } from "vue";
-import { Languages, Minus, Plus, RotateCcw } from "@lucide/vue";
+import { ChevronDown, Languages, Minus, Plus, RotateCcw } from "@lucide/vue";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
 import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
-import type { LyricLine, Lyrics, Track } from "../../domain/music";
+import type { LyricLine, Lyrics } from "../../domain/music";
 import {
   resolveLyricPlaybackPosition,
   resolveLyricPlaybackRenderPlan,
@@ -14,8 +14,7 @@ import { useLyricsStore } from "../stores/lyricsStore";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import LyricsLineContent from "./LyricsLineContent.vue";
-import LyricsPlayerControls from "./LyricsPlayerControls.vue";
-import ArtworkImage from "./ui/ArtworkImage.vue";
+import GlassSurface from "./ui/GlassSurface.vue";
 import { lyricsPlaybackPositionKey } from "./lyricsPlaybackPosition";
 import {
   LYRIC_BASELINE_MAX_FRAME_COUNT,
@@ -43,8 +42,10 @@ const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackT
   fullscreen: false,
   theme: "dark",
 });
-const emit = defineEmits<{ favorite: [track: Track] }>();
 const lyricsStore = useLyricsStore();
+// Keep the same surface through interrupted transitions. Release the lyric
+// rows when the fade is finished so hidden songs need no layout work.
+const surfaceVisible = ref(false);
 const playbackBackdrop = usePlaybackBackdrop({
   theme: () => props.theme,
 });
@@ -83,7 +84,6 @@ const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
 });
 provide(lyricsPlaybackPositionKey, displayedPlaybackTime);
 const windowControls = useDesktopWindowStore();
-const viewElement = ref<HTMLElement | null>(null);
 const lyricsScrollElement = ref<HTMLElement | null>(null);
 const lineElements = ref<Array<HTMLElement | undefined>>([]);
 const lineActiveStates: Ref<boolean>[] = [];
@@ -94,7 +94,6 @@ const lyricsMenu = ref({ open: false, x: 0, y: 0 });
 const activeIndex = ref(-1);
 const lineTimelineRevision = ref(0);
 const draggingLyrics = ref(false);
-let previouslyFocused: HTMLElement | null = null;
 let lyricsMenuReturnFocus: HTMLElement | null = null;
 let autoFollowPaused = false;
 let autoFollowTimer = 0;
@@ -816,18 +815,11 @@ watch([activeIndex, () => player.lyricsOpen, lineTimelineRevision], ([index, ope
   if (open) void scrollToActiveLine(index);
 }, { immediate: true });
 
-watch(() => player.lyricsOpen, async (open) => {
-  if (open) {
-    resetAutoFollow();
-    previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    await nextTick();
-    viewElement.value?.focus();
-  } else {
+watch(() => player.lyricsOpen, (open) => {
+  resetAutoFollow();
+  if (!open) {
     lyricsStore.flushPreferences();
     closeLyricsMenu(false);
-    resetAutoFollow();
-    previouslyFocused?.focus();
-    previouslyFocused = null;
   }
 });
 
@@ -856,28 +848,6 @@ function closeOnEscape(event: KeyboardEvent) {
   if (player.lyricsOpen) {
     event.preventDefault();
     player.toggleLyrics();
-  }
-}
-
-function trapFocus(event: KeyboardEvent): void {
-  if (event.key !== "Tab" || !viewElement.value) return;
-  const focusable = Array.from(viewElement.value.querySelectorAll<HTMLElement>(focusableSelector));
-  if (!focusable.length) {
-    event.preventDefault();
-    viewElement.value.focus();
-    return;
-  }
-  const first = focusable[0]!;
-  const last = focusable[focusable.length - 1]!;
-  if (document.activeElement === viewElement.value) {
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
-  } else if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
   }
 }
 
@@ -1104,7 +1074,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", closeLyricsMenuOnResize);
   resetAutoFollow();
   resetLineTransitionState();
-  previouslyFocused?.focus();
 });
 
 const AUTO_FOLLOW_RESUME_MS = 4_000;
@@ -1119,25 +1088,28 @@ function monotonicNow(): number {
 </script>
 
 <template>
-  <Transition name="lyrics-view">
+  <div
+    class="lyrics-surface"
+    :class="{ visible: player.lyricsOpen }"
+    :inert="!player.lyricsOpen || undefined"
+    @transitionstart.self="surfaceVisible = true"
+    @transitionend.self="surfaceVisible = player.lyricsOpen"
+  >
     <section
-      v-if="player.lyricsOpen && player.currentTrack"
-      ref="viewElement"
+      v-if="(player.lyricsOpen || surfaceVisible) && player.currentTrack"
       class="lyrics-view"
       :class="{ 'has-album-backdrop': playbackBackdrop.hasAlbumBackdrop.value }"
       :style="playbackBackdrop.style.value"
-      role="dialog"
-      aria-modal="true"
-      aria-label="歌词全屏视图"
-      tabindex="-1"
-      @keydown="trapFocus"
     >
       <div v-if="props.fullscreen" class="lyrics-titlebar-drag-region" aria-hidden="true"></div>
       <div v-else class="lyrics-titlebar-drag-region" data-tauri-drag-region aria-hidden="true" @dblclick="toggleMaximizeWindow"></div>
+      <button type="button" class="icon-button lyrics-collapse" aria-label="收起播放页" title="收起播放页 (Esc)" @click="player.toggleLyrics">
+        <ChevronDown :size="22" />
+      </button>
       <div class="lyrics-stage">
         <div class="lyrics-content">
           <div class="lyrics-album">
-            <ArtworkImage :src="player.currentTrack.coverUrl" :alt="`${player.currentTrack.title}封面`" kind="track" loading="eager" />
+            <slot />
             <p>正在播放</p>
             <h2>{{ player.currentTrack.title }}</h2>
             <span>{{ player.currentTrack.artist }} · {{ player.currentTrack.album || "未知专辑" }}</span>
@@ -1206,6 +1178,7 @@ function monotonicNow(): number {
         @contextmenu.prevent
         @keydown.esc.stop.prevent="closeLyricsMenu()"
       >
+        <GlassSurface :radius="20" :refraction="16" />
         <span>歌词显示</span>
         <div class="lyrics-menu-row">
           <span>字号</span>
@@ -1226,8 +1199,6 @@ function monotonicNow(): number {
         <button type="button" class="lyrics-menu-action" role="menuitem" @click="lyricsStore.cycleSecondaryLyricsMode"><Languages :size="16" /><span>翻译 / 音译</span><strong>{{ secondaryLyricsMenuLabel }}</strong></button>
         <button type="button" class="lyrics-menu-action" role="menuitem" @click="lyricsStore.resetOffset"><RotateCcw :size="16" /><span>重置时间偏移</span></button>
       </div>
-
-      <LyricsPlayerControls @favorite="emit('favorite', $event)" />
     </section>
-  </Transition>
+  </div>
 </template>

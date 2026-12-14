@@ -4,6 +4,7 @@ import { ArrowRight, LockKeyhole, Server, UserPlus, UserRound } from "@lucide/vu
 import brandMark from "../../assets/brand-mark-512.webp";
 import type { ServerProtocol } from "../../application/ports/SessionRepository";
 import { useSessionStore } from "../stores/sessionStore";
+import GlassSurface from "./ui/GlassSurface.vue";
 
 const session = useSessionStore();
 const protocol = ref<ServerProtocol>(session.serverConfig.protocol);
@@ -80,9 +81,10 @@ function validPort(value: string): boolean {
     </section>
 
     <section class="login-form-panel">
+      <GlassSurface :radius="30" :refraction="24" :diffusion="18" />
       <form class="login-card" :aria-busy="submitting" @submit.prevent="submit">
-        <div class="login-heading"><p>Windows 客户端</p><h1>{{ mode === 'login' ? '登录 XY Music' : '创建 XY Music 账号' }}</h1><span>{{ mode === 'login' ? '输入服务器地址和账号信息。' : '账号将创建在当前连接的服务器。' }}</span></div>
-        <div class="auth-mode-switch" role="tablist" aria-label="账号操作">
+        <div class="login-heading"><h1>{{ mode === 'login' ? '登录 XY Music' : '创建 XY Music 账号' }}</h1><span>{{ mode === 'login' ? '输入服务器地址和账号信息。' : '账号将创建在当前连接的服务器。' }}</span></div>
+        <div class="auth-mode-switch" role="tablist" aria-label="账号操作" :class="{ registering: mode === 'register' }">
           <button type="button" role="tab" :aria-selected="mode === 'login'" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
           <button type="button" role="tab" :aria-selected="mode === 'register'" :class="{ active: mode === 'register' }" @click="switchMode('register')">创建账号</button>
         </div>

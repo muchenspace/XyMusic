@@ -1,92 +1,126 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
-import { Heart, ListMusic, LoaderCircle, Monitor, PanelTopOpen, Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from "@lucide/vue";
+import { computed } from "vue";
+import { Check, Ellipsis, Heart, ListMusic, LoaderCircle, Monitor, PanelTopOpen, Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward } from "@lucide/vue";
+import { PLAY_MODE_ORDER, type PlayMode } from "../../application/playbackMode";
+import type { PlaybackBackdropColors } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopLyricsStore } from "../stores/desktopLyricsStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
-import ArtworkImage from "./ui/ArtworkImage.vue";
 import PlaybackProgress from "./PlaybackProgress.vue";
+import GlassSurface from "./ui/GlassSurface.vue";
+import PlayerMenu from "./PlayerMenu.vue";
+import PlayerVolume from "./PlayerVolume.vue";
 
+defineProps<{ colors?: PlaybackBackdropColors | null }>();
+defineEmits<{ favorite: [track: Track] }>();
 const player = usePlayerStore();
 const desktopLyrics = useDesktopLyricsStore();
 const windowControls = useDesktopWindowStore();
-defineEmits<{ favorite: [track: Track] }>();
-let volumeBeforeMute = player.volume > 0 ? player.volume : 72;
-watch(() => player.volume, (value) => { if (value > 0) volumeBeforeMute = value; });
-const playModeIcon = computed(() => {
-  switch (player.playMode) {
-    case "repeat-one": return Repeat1;
-    case "shuffle": return Shuffle;
-    default: return Repeat2;
-  }
-});
-const playModeLabel = computed(() => {
-  switch (player.playMode) {
-    case "repeat-one": return "单曲循环";
-    case "shuffle": return "随机播放";
-    default: return "列表循环";
-  }
-});
+const modes = {
+  "repeat-all": { label: "列表循环", icon: Repeat2 },
+  "repeat-one": { label: "单曲循环", icon: Repeat1 },
+  shuffle: { label: "随机播放", icon: Shuffle },
+} satisfies Record<PlayMode, { label: string; icon: typeof Repeat2 }>;
+const mode = computed(() => modes[player.playMode]);
 
 async function enterMiniMode(): Promise<void> {
   await windowControls.setMiniMode(true, () => Boolean(player.currentTrack));
   if (windowControls.miniMode) player.closeOverlays();
 }
-
-function updateVolume(event: Event) { player.volume = Number((event.target as HTMLInputElement).value); }
-function toggleMute() {
-  if (player.volume > 0) {
-    volumeBeforeMute = player.volume;
-    player.volume = 0;
-  } else {
-    player.volume = Math.max(1, volumeBeforeMute);
-  }
-}
 </script>
 
 <template>
   <footer v-if="player.currentTrack" class="player-bar" aria-label="音乐播放器">
-    <button
-      class="now-playing"
-      type="button"
-      :title="player.lyricsOpen ? '返回首页' : '打开歌词页'"
-      :aria-label="`${player.lyricsOpen ? '返回首页' : '打开歌词页'}：${player.currentTrack.title}`"
-      @click="player.toggleLyrics"
-    >
-      <ArtworkImage :src="player.currentTrack.coverUrl" :alt="`${player.currentTrack.title}封面`" kind="track" loading="eager" />
-      <span class="now-playing-copy" aria-live="polite">
-        <strong>{{ player.currentTrack.title }}</strong>
-        <span>{{ player.currentTrack.artist }}</span>
-        <small v-if="player.error" class="player-error" role="alert">{{ player.error }}</small>
-      </span>
-    </button>
+    <GlassSurface
+      class="player-glass"
+      :refraction="38"
+      :diffusion="12"
+      :style="{ '--glass-start': colors?.start, '--glass-end': colors?.highlight }"
+    />
 
-    <div class="transport">
+    <div class="player-track">
+      <slot name="artwork" />
+      <button
+        class="now-playing"
+        type="button"
+        :title="player.error || `${player.currentTrack.title} · ${player.currentTrack.artist}`"
+        :aria-label="`${player.lyricsOpen ? '收起播放页' : '打开歌词页'}：${player.currentTrack.title}`"
+        aria-live="polite"
+        @click="player.toggleLyrics"
+      >
+        <strong>{{ player.currentTrack.title }}</strong>
+        <span v-if="!player.error">{{ player.currentTrack.artist }}</span>
+        <small v-else class="player-error" role="alert">{{ player.error }}</small>
+      </button>
+      <button
+        type="button"
+        class="bar-button favorite-button"
+        :class="{ liked: player.currentTrack.liked }"
+        :title="player.currentTrack.liked ? '取消收藏当前歌曲' : '收藏当前歌曲'"
+        :aria-label="player.currentTrack.liked ? '取消收藏当前歌曲' : '收藏当前歌曲'"
+        :aria-pressed="player.currentTrack.liked"
+        @click="$emit('favorite', player.currentTrack)"
+      >
+        <Heart :size="19" :fill="player.currentTrack.liked ? 'currentColor' : 'none'" />
+      </button>
+    </div>
+
+    <div class="player-transport">
       <div class="transport-buttons">
-        <button type="button" class="bare-button" title="上一首" aria-label="上一首" :disabled="player.loading" @click="player.previous"><SkipBack :size="19" fill="currentColor" /></button>
-        <button type="button" class="play-button" :title="player.isPlaying ? '暂停' : '播放'" :aria-label="player.isPlaying ? '暂停' : '播放'" :disabled="player.loading" @click="player.toggle">
-          <LoaderCircle v-if="player.loading" class="spin" :size="19" />
-          <Pause v-else-if="player.isPlaying" :size="20" fill="currentColor" />
-          <Play v-else :size="20" fill="currentColor" />
+        <button type="button" class="bar-button" title="上一首" aria-label="上一首" :disabled="player.loading" @click="player.previous">
+          <SkipBack :size="21" fill="currentColor" />
         </button>
-        <button type="button" class="bare-button" title="下一首" aria-label="下一首" :disabled="player.loading" @click="player.next"><SkipForward :size="19" fill="currentColor" /></button>
-        <button type="button" class="bare-button" :class="{ enabled: player.playMode !== 'repeat-all' }" :title="playModeLabel" :aria-label="playModeLabel" :aria-pressed="player.playMode !== 'repeat-all'" @click="player.cyclePlayMode"><component :is="playModeIcon" :size="17" /></button>
+        <button
+          type="button"
+          class="bar-button play-button"
+          :title="player.isPlaying ? '暂停' : '播放'"
+          :aria-label="player.isPlaying ? '暂停' : '播放'"
+          :disabled="player.loading"
+          @click="player.toggle"
+        >
+          <LoaderCircle v-if="player.loading" class="spin" :size="24" />
+          <Pause v-else-if="player.isPlaying" :size="25" fill="currentColor" />
+          <Play v-else :size="25" fill="currentColor" />
+        </button>
+        <button type="button" class="bar-button" title="下一首" aria-label="下一首" :disabled="player.loading" @click="player.next">
+          <SkipForward :size="21" fill="currentColor" />
+        </button>
       </div>
       <PlaybackProgress show-times :fallback-duration="player.currentTrack.duration" />
     </div>
 
     <div class="player-extras">
-      <button type="button" class="bare-button" :class="{ liked: player.currentTrack.liked }" :title="player.currentTrack.liked ? '取消收藏当前歌曲' : '收藏当前歌曲'" :aria-label="player.currentTrack.liked ? '取消收藏当前歌曲' : '收藏当前歌曲'" :aria-pressed="player.currentTrack.liked" @click="$emit('favorite', player.currentTrack)"><Heart :size="18" :fill="player.currentTrack.liked ? 'currentColor' : 'none'" /></button>
-      <button type="button" class="lyrics-button desktop-lyrics-button" :title="desktopLyrics.visible ? '关闭桌面歌词' : '打开桌面歌词'" :aria-label="desktopLyrics.visible ? '关闭桌面歌词' : '打开桌面歌词'" :class="{ enabled: desktopLyrics.visible }" :aria-pressed="desktopLyrics.visible" @click="desktopLyrics.toggleVisible"><Monitor :size="17" /></button>
-      <button type="button" class="bare-button" title="播放队列" aria-label="播放队列" :class="{ enabled: player.queueOpen }" :aria-pressed="player.queueOpen" @click="player.toggleQueue"><ListMusic :size="19" /></button>
-      <button type="button" class="bare-button volume-button" :title="player.volume > 0 ? '静音' : '取消静音'" :aria-label="player.volume > 0 ? '静音' : '取消静音'" @click="toggleMute">
-        <Volume2 v-if="player.volume > 45" :size="18" />
-        <Volume1 v-else-if="player.volume > 0" :size="18" />
-        <VolumeX v-else :size="18" />
+      <PlayerMenu class="mode-menu" :label="`播放模式，当前${mode.label}`" :active="player.playMode !== 'repeat-all'">
+        <template #icon><component :is="mode.icon" :size="19" /></template>
+        <button
+          v-for="key in PLAY_MODE_ORDER"
+          :key="key"
+          type="button"
+          role="menuitemradio"
+          tabindex="-1"
+          :aria-checked="player.playMode === key"
+          @click="player.setPlayMode(key)"
+        >
+          <component :is="modes[key].icon" :size="17" />
+          {{ modes[key].label }}
+          <Check v-if="player.playMode === key" :size="16" aria-hidden="true" />
+        </button>
+      </PlayerMenu>
+      <button type="button" class="bar-button" title="播放队列" aria-label="播放队列" :class="{ enabled: player.queueOpen }" :aria-pressed="player.queueOpen" @click="player.toggleQueue">
+        <ListMusic :size="21" />
       </button>
-      <input :value="player.volume" class="volume-slider" type="range" min="0" max="100" aria-label="音量" :aria-valuetext="`${Math.round(player.volume)}%`" :style="{ '--range-progress': `${player.volume}%` }" @input="updateVolume" @change="player.flushPlayerPreferences" />
-      <button v-if="!windowControls.fullscreen" type="button" class="bare-button mini-mode-button" title="迷你播放器" aria-label="迷你播放器" @click="enterMiniMode"><PanelTopOpen :size="17" /></button>
+      <PlayerVolume />
+      <PlayerMenu class="extras-menu" label="更多播放选项">
+        <template #icon><Ellipsis :size="22" /></template>
+        <button type="button" role="menuitemcheckbox" tabindex="-1" :aria-checked="desktopLyrics.visible" @click="desktopLyrics.toggleVisible">
+          <Monitor :size="17" />桌面歌词
+          <Check v-if="desktopLyrics.visible" :size="16" aria-hidden="true" />
+        </button>
+        <button v-if="!windowControls.fullscreen" type="button" role="menuitem" tabindex="-1" aria-label="迷你播放器" @click="enterMiniMode">
+          <PanelTopOpen :size="17" />迷你播放器
+        </button>
+      </PlayerMenu>
     </div>
   </footer>
 </template>

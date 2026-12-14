@@ -55,7 +55,7 @@ defineEmits<{
 <template>
   <div class="collection-header">
     <button class="icon-button" type="button" title="返回" aria-label="返回" @click="$emit('back')"><ArrowLeft :size="18" /></button>
-    <ArtworkImage v-if="artwork" :src="artwork" :alt="`${heading}封面`" :kind="artworkKind" loading="eager" />
+    <ArtworkImage :src="artwork" :alt="`${heading}封面`" :kind="artworkKind" loading="eager" />
     <div class="collection-copy"><p class="eyebrow">{{ album ? "专辑" : artist ? "歌手" : playlist ? "歌单" : "音乐集合" }}</p><h1>{{ heading }}</h1><p class="collection-meta">{{ metadata }}</p><p v-if="description" class="collection-description">{{ description }}</p></div>
     <div v-if="tracks.length || playlist" class="collection-actions">
       <button v-if="tracks.length" class="primary-button" type="button" :aria-busy="playAllLoading" :disabled="playAllLoading" @click="$emit('playAll')"><LoaderCircle v-if="playAllLoading" class="spin" :size="16" aria-hidden="true" />{{ playAllLoading ? "正在准备…" : "播放全部" }}</button>

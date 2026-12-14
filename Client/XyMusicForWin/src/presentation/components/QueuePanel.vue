@@ -6,6 +6,7 @@ import { usePlayerStore } from "../stores/playerStore";
 import { useVirtualRows } from "../composables/useVirtualRows";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import GlassSurface from "./ui/GlassSurface.vue";
 
 const QUEUE_ROW_HEIGHT = 62;
 const player = usePlayerStore();
@@ -72,6 +73,7 @@ onBeforeUnmount(() => previouslyFocused?.focus());
 <template>
   <Transition name="queue">
     <aside v-if="player.queueOpen" ref="panel" class="queue-panel" aria-label="播放队列" tabindex="-1" @keydown="onKeydown">
+      <GlassSurface :radius="24" :diffusion="18" />
       <header>
         <div><p>播放队列</p><span>共 {{ player.queue.length }} 首歌曲</span></div>
         <div>

@@ -85,6 +85,17 @@ function ensureWebStorage(name: "localStorage" | "sessionStorage"): void {
 ensureWebStorage("localStorage");
 ensureWebStorage("sessionStorage");
 
+// jsdom has no layout. Tests that exercise lens geometry deliver their own measurements.
+Object.defineProperty(globalThis, "ResizeObserver", {
+  configurable: true,
+  writable: true,
+  value: class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+});
+
 Object.defineProperty(window, "matchMedia", {
   configurable: true,
   value: vi.fn().mockImplementation((query: string) => ({

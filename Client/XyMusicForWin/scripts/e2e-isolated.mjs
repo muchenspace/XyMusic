@@ -215,7 +215,7 @@ try {
     const lyrics = page.locator(".lyrics-view");
     await lyrics.waitFor();
     await lyrics.locator(".lyric-line").first().waitFor({ timeout: 10_000 });
-    await lyrics.locator(".lyrics-now-playing").click();
+    await lyrics.locator(".lyrics-collapse").click();
     await lyrics.waitFor({ state: "hidden" });
   });
 
@@ -263,7 +263,7 @@ try {
       const url = new URL(candidate.url());
       return isServerUrl(url) && url.pathname === "/api/v1/tracks" && url.searchParams.has("albumId");
     }, { timeout: 20_000 });
-    await albumCard.locator(".album-card-main").click();
+    await albumCard.locator(".cover-open").click();
     assertStatus(await albumTracks, 200, "album tracks");
     await page.locator(".collection-header").waitFor();
     await page.locator(".collection-header .icon-button").click();

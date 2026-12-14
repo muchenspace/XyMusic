@@ -8,10 +8,11 @@ const contentStyles = readFileSync(path.resolve(import.meta.dirname, "../src/sty
 const desktopLyricsStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/desktop-lyrics.css"), "utf8");
 const overlayStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/overlays.css"), "utf8");
 const shellStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/shell.css"), "utf8");
+const glassStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/glass.css"), "utf8");
 
 describe("rendering style guards", () => {
   it("keeps intrinsic-size containment off variable-height grid cards", () => {
-    for (const selector of [".album-card", ".artist-card", ".playlist-library-card"]) {
+    for (const selector of [".collection-card", ".artist-card", ".playlist-library-card"]) {
       const declarations = declarationsFor(contentStyles, selector);
       expect(declarations).not.toMatch(/\bcontent-visibility\s*:/u);
       expect(declarations).not.toMatch(/\bcontain-intrinsic-size\s*:/u);
@@ -19,11 +20,9 @@ describe("rendering style guards", () => {
   });
 
   it("retains content visibility for fixed-height discovery rows", () => {
-    for (const selector of [".mood-card", ".random-track-card"]) {
-      const declarations = declarationsFor(contentStyles, selector);
-      expect(declarations).toMatch(/\bcontent-visibility\s*:\s*auto/u);
-      expect(declarations).toMatch(/\bcontain-intrinsic-size\s*:/u);
-    }
+    const declarations = declarationsFor(contentStyles, ".random-track-card");
+    expect(declarations).toMatch(/\bcontent-visibility\s*:\s*auto/u);
+    expect(declarations).toMatch(/\bcontain-intrinsic-size\s*:/u);
   });
 
   it("keeps intrinsic-size containment off variable-height lyric lines", () => {
@@ -93,34 +92,45 @@ describe("rendering style guards", () => {
       .not.toMatch(/\btransform\s+\d+ms/u);
   });
 
-  it("anchors album cover play buttons inside the cover container instead of guessing text copy height", () => {
-    const coverPlay = declarationsFor(contentStyles, ".album-cover-wrap .cover-play");
-    expect(coverPlay).toMatch(/\bright\s*:\s*10px/u);
-    expect(coverPlay).toMatch(/\bbottom\s*:\s*10px/u);
-    expect(declarationsFor(contentStyles, ".album-card .cover-play")).toBe("");
+  it("keeps play buttons inside each cover and above the floating player", () => {
+    expect(declarationsFor(contentStyles, ".cover-frame")).toContain("place-items: end");
+    expect(declarationsFor(contentStyles, ".cover-frame .cover-play")).toContain("margin: 10px");
+    const coverPlay = declarationsFor(contentStyles, ".has-player .cover-frame .cover-play");
+    expect(coverPlay).toContain("position: sticky");
+    expect(coverPlay).toContain("bottom: var(--bar-clearance)");
+    expect(declarationsFor(contentStyles, ".collection-card .cover-play")).toBe("");
   });
 
-  it("shares the playback gradient across the window and reveals it through all four surfaces only when active", () => {
-    const lyricsControls = declarationsFor(overlayStyles, ".lyrics-player-controls");
-    expect(lyricsControls).toMatch(/\bbackground\s*:\s*transparent/u);
+  it("keeps space for the floating player at the end of scrollable content", () => {
+    expect(declarationsFor(shellStyles, ".player-dock")).toContain("bottom: var(--bar-bottom)");
+    expect(declarationsFor(shellStyles, ".player-dock")).toContain("margin-inline: auto");
+    expect(declarationsFor(shellStyles, ".app-shell")).toMatch(/--bar-clearance:.*--bar-height.*--bar-bottom/u);
+    expect(declarationsFor(shellStyles, ".has-player .main-view")).toMatch(/scroll-padding-bottom:.*--bar-clearance/u);
+    expect(declarationsFor(contentStyles, ".has-player .page-content")).toMatch(/padding-bottom:.*--bar-clearance/u);
+  });
+
+  it("reveals the optional playback gradient through the shell while keeping the player translucent", () => {
+    expect(declarationsFor(overlayStyles, ".lyrics-view")).toContain("padding-bottom: var(--bar-clearance)");
     expect(backdropStyles).not.toContain("--lyrics-backdrop-controls");
     const windowGradient = declarationsFor(backdropStyles, ".window-shell.has-album-backdrop");
     expect(windowGradient).toContain("linear-gradient(");
     expect(windowGradient.match(/radial-gradient\(/gu)).toHaveLength(2);
     expect(declarationsFor(backdropStyles, ".lyrics-view")).toContain(windowGradient);
     expect(declarationsFor(backdropStyles, ".window-shell")).not.toContain("gradient(");
-    const transparentSurfaces = /\.window-shell\.has-album-backdrop\s+:is\(([^)]+)\)\s*\{\s*background:\s*transparent/u
-      .exec(shellStyles)?.[1]?.split(",").map((selector) => selector.trim());
-    for (const surface of [".topbar", ".sidebar", ".main-view", ".player-bar"]) {
-      expect(declarationsFor(shellStyles, surface)).toMatch(/\bbackground\s*:\s*var\(--(?:sidebar-)?bg\)/u);
-      expect(transparentSurfaces).toContain(surface);
+    expect(declarationsFor(glassStyles, ".window-shell")).toContain("background: var(--bg)");
+    expect(declarationsFor(glassStyles, ".window-shell")).not.toContain("radial-gradient(");
+    expect(declarationsFor(shellStyles, ".player-glass")).toContain("var(--player-glass)");
+    expect(declarationsFor(glassStyles, ".glass-surface")).toContain("pointer-events: none");
+    for (const surface of [".topbar", ".sidebar", ".main-view"]) {
+      expect(declarationsFor(shellStyles, surface)).toContain("background: transparent");
     }
   });
 });
 
 function declarationsFor(styles: string, selector: string): string {
   const declarations: string[] = [];
-  for (const match of styles.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+  const rules = styles.replace(/\/\*[\s\S]*?\*\//gu, "");
+  for (const match of rules.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
     if (match[1]!.split(",").map((candidate) => candidate.trim()).includes(selector)) {
       declarations.push(match[2]!);
     }

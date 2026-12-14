@@ -4,7 +4,6 @@ import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import type { Track } from "../src/domain/music";
-import LyricsPlayerControls from "../src/presentation/components/LyricsPlayerControls.vue";
 import MiniPlayer from "../src/presentation/components/MiniPlayer.vue";
 import PlayerBar from "../src/presentation/components/PlayerBar.vue";
 import { applicationServicesKey } from "../src/presentation/services";
@@ -28,7 +27,72 @@ describe("playback progress rendering", () => {
 
     await wrapper.get(".progress-row input").setValue("75");
     expect(playbackSession.state().currentTime).toBe(135);
+    expect(wrapper.get(".now-playing").find(".progress-row").exists()).toBe(false);
+    expect(usePlayerStore().lyricsOpen).toBe(false);
+    await wrapper.get(".now-playing").trigger("click");
+    expect(usePlayerStore().lyricsOpen).toBe(true);
+    await wrapper.get(".now-playing").trigger("click");
+    expect(usePlayerStore().lyricsOpen).toBe(false);
     wrapper.unmount();
+  });
+
+  it("selects a mode directly and returns keyboard focus to its trigger", async () => {
+    const playbackSession = session();
+    const wrapper = mount(PlayerBar, {
+      attachTo: document.body,
+      global: mountOptions(playbackSession, PlayerBar, vi.fn()),
+    });
+    try {
+      const trigger = wrapper.get(".mode-menu > button");
+      expect(wrapper.find('[role="menu"]').exists()).toBe(false);
+      await trigger.trigger("click");
+      await nextTick();
+      const options = wrapper.findAll('[role="menuitemradio"]');
+      expect(options.map(item => item.text())).toEqual(["列表循环", "单曲循环", "随机播放"]);
+      expect(document.activeElement).toBe(options[0]!.element);
+      await options[0]!.trigger("keydown", { key: "End" });
+      expect(document.activeElement).toBe(options[2]!.element);
+      await options[2]!.trigger("click");
+      expect(usePlayerStore().playMode).toBe("shuffle");
+      expect(trigger.attributes("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(trigger.element);
+      await trigger.trigger("click");
+      await nextTick();
+      expect(wrapper.get('[role="menuitemradio"][aria-checked="true"]').text()).toBe("随机播放");
+      await wrapper.get('[role="menu"]').trigger("keydown", { key: "Escape" });
+      expect(trigger.attributes("aria-expanded")).toBe("false");
+      expect(usePlayerStore().playMode).toBe("shuffle");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("opens volume on hover or keyboard focus and restores the last audible level", async () => {
+    const playbackSession = session();
+    const wrapper = mount(PlayerBar, {
+      attachTo: document.body,
+      global: mountOptions(playbackSession, PlayerBar, vi.fn()),
+    });
+    try {
+      const volume = wrapper.get(".player-volume");
+      const button = volume.get<HTMLButtonElement>("button");
+      expect(volume.find("input").exists()).toBe(false);
+      await volume.trigger("pointerenter");
+      await volume.get("input").setValue("34");
+      await button.trigger("click");
+      expect(playbackSession.state().volume).toBe(0);
+      await button.trigger("click");
+      expect(playbackSession.state().volume).toBe(34);
+      await volume.trigger("pointerleave");
+      expect(volume.find("input").exists()).toBe(false);
+      button.element.focus();
+      await nextTick();
+      await volume.get("input").trigger("keydown", { key: "Escape" });
+      expect(volume.find("input").exists()).toBe(false);
+      expect(document.activeElement).toBe(button.element);
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("projects mini mode from the window controller and closes overlays only after entry succeeds", async () => {
@@ -39,6 +103,7 @@ describe("playback progress rendering", () => {
     const player = usePlayerStore();
     const windowControls = useDesktopWindowStore();
     player.queueOpen = true;
+    await wrapper.get(".extras-menu > button").trigger("click");
     const miniButton = wrapper.get('button[aria-label="迷你播放器"]');
 
     await miniButton.trigger("click");
@@ -67,18 +132,26 @@ describe("playback progress rendering", () => {
     wrapper.unmount();
   });
 
-  it("keeps lyric-page transport controls outside progress ticks", async () => {
+  it("keeps the same transport controls on the lyrics page and isolates progress ticks", async () => {
     const playbackSession = session();
     const lyricControlUpdates = vi.fn();
-    const wrapper = mount(LyricsPlayerControls, {
-      global: mountOptions(playbackSession, LyricsPlayerControls, lyricControlUpdates),
+    const wrapper = mount(PlayerBar, {
+      global: mountOptions(playbackSession, PlayerBar, lyricControlUpdates),
     });
 
+    const playButton = wrapper.get(".play-button").element;
+    const seek = wrapper.get(".progress-row input").element;
+    await wrapper.get(".now-playing").trigger("click");
+    expect(usePlayerStore().lyricsOpen).toBe(true);
+    lyricControlUpdates.mockClear();
     playbackSession.update({ currentTime: 54, progress: 30 });
     await nextTick();
 
-    expect(wrapper.get(".lyrics-progress-row input").element.value).toBe("30");
+    expect(wrapper.get(".progress-row input").element.value).toBe("30");
     expect(lyricControlUpdates).not.toHaveBeenCalled();
+    expect(wrapper.get(".play-button").element).toBe(playButton);
+    expect(wrapper.get(".progress-row input").element).toBe(seek);
+    expect(wrapper.get(".transport-buttons").findAll("button")).toHaveLength(3);
     wrapper.unmount();
   });
 });
@@ -105,6 +178,7 @@ function mountOptions(
       [applicationServicesKey as symbol]: services(playbackSession, miniModeTransition),
     },
     stubs: {
+      GlassSurface: true,
       ArtworkImage: { template: "<div class=\"artwork-image\" />" },
     },
     mixins: [{

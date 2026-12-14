@@ -30,13 +30,13 @@ defineEmits<{
 </script>
 
 <template>
-  <PageHeader class="search-intro" :title="`“${query}”`" description="在歌曲、专辑和歌手中查找匹配内容。" eyebrow="搜索结果" />
+  <PageHeader class="search-intro" :title="`“${query}”`" eyebrow="搜索结果" />
   <div v-if="!results" class="empty-state" role="status" aria-live="polite">{{ searching ? "正在搜索…" : "没有可显示的搜索结果" }}</div>
   <template v-else>
     <p v-if="resultsQuery !== query.trim()" class="search-results-status" role="status" aria-live="polite">
       {{ searching ? `正在搜索“${query.trim()}”，当前仍显示“${resultsQuery}”的结果。` : `当前显示“${resultsQuery}”的结果。` }}
     </p>
-    <TrackTable v-if="results.tracks.length" :tracks="results.tracks" title="歌曲" description="匹配的歌曲" empty-title="没有找到歌曲" empty-description="尝试更换关键词。" :current-id="currentId" @play="$emit('playTrack', $event)" @toggle="$emit('toggle')" @favorite="$emit('favorite', $event)" @add="$emit('add', $event)" />
+    <TrackTable v-if="results.tracks.length" :tracks="results.tracks" title="歌曲" :current-id="currentId" @play="$emit('playTrack', $event)" @toggle="$emit('toggle')" @favorite="$emit('favorite', $event)" @add="$emit('add', $event)" />
     <div v-if="results.nextCursors?.tracks" class="pagination-footer"><button type="button" class="secondary-button" :disabled="searching || resultsQuery !== query.trim() || loadingMore !== null" @click="$emit('loadMore', 'tracks')">{{ loadingMore === 'tracks' ? '正在加载…' : '加载更多歌曲' }}</button></div>
     <ArtistGrid v-if="results.artists.length" :artists="results.artists" @open="$emit('openArtist', $event)" />
     <div v-if="results.nextCursors?.artists" class="pagination-footer"><button type="button" class="secondary-button" :disabled="searching || resultsQuery !== query.trim() || loadingMore !== null" @click="$emit('loadMore', 'artists')">{{ loadingMore === 'artists' ? '正在加载…' : '加载更多歌手' }}</button></div>
@@ -44,7 +44,6 @@ defineEmits<{
       v-if="results.albums.length"
       :albums="results.albums"
       title="专辑"
-      description="匹配的专辑"
       :play-loading-id="albumPlayLoadingId"
       :current-album-id="currentAlbumId"
       :is-playing="isPlaying"

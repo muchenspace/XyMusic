@@ -40,6 +40,7 @@ const CRIMSON_PALETTE: ArtworkPalette = {
 };
 
 describe("album backdrop integration", () => {
+
   it("computes backdrop once on track selection, adapts themes without re-extracting, and holds previous gradient during decode", async () => {
     let resolveSecond!: (palette: ArtworkPalette | null) => void;
     const extract = vi.fn((url: string) => {
@@ -88,10 +89,6 @@ describe("album backdrop integration", () => {
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services },
-        stubs: {
-          ArtworkImage: { template: "<div />" },
-          LyricsPlayerControls: { template: "<footer class='lyrics-player-controls' />" },
-        },
       },
     });
 
@@ -291,6 +288,9 @@ describe("album backdrop integration", () => {
       };
       expectPlainWindow();
       expect(app.get(".player-bar").attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
+      expect(app.get(".player-glass").attributes("style")).toContain(
+        `--glass-start: ${resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start}`,
+      );
       expect(app.find(".lyrics-view").exists()).toBe(false);
       expect(miniWrapper.get(".mini-player").classes()).toContain("has-album-tint");
       expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
@@ -318,11 +318,21 @@ describe("album backdrop integration", () => {
       expect(windowStyle).toContain(resolvePlaybackBackdropTheme(tealPalette, "light").start);
       await toggle.setValue(false);
       expectPlainWindow();
-      await app.get(".now-playing").trigger("click");
+      const bar = app.get(".player-bar").element;
+      const cover = app.get<HTMLButtonElement>(".player-bar .player-track .player-art").element;
+      expect(app.findAll(".player-art")).toHaveLength(1);
+      expect(app.get(".player-art-origin").element.nextElementSibling).toBe(app.get(".now-playing").element);
+      await app.get(".player-art").trigger("click");
       await flushPromises();
 
       expect(extract).toHaveBeenCalledTimes(2);
       const page = app.get(".lyrics-view");
+      expect(app.findAll(".player-art")).toHaveLength(1);
+      expect(app.get('[role="dialog"]').element.contains(bar)).toBe(true);
+      expect(app.get(".player-art").element).toBe(cover);
+      expect(app.findAll(".player-bar")).toHaveLength(1);
+      expect(app.get(".player-bar").element).toBe(bar);
+      expect(app.get(".player-bar").attributes("inert")).toBeUndefined();
       expect(page.classes()).toContain("has-album-backdrop");
       const pageStyle = page.attributes("style") ?? "";
       expect(pageStyle).toBe(windowStyle);
@@ -332,8 +342,22 @@ describe("album backdrop integration", () => {
       expect(pageStyle).toContain("--lyrics-orb-1-x:");
       expect(pageStyle).toContain("--lyrics-orb-2-x:");
 
-      await app.get(".lyrics-now-playing").trigger("click");
+      const surface = app.get(".lyrics-surface");
+      await surface.trigger("transitionstart");
+      await surface.trigger("transitionend");
+      await app.get(".lyrics-collapse").trigger("click");
+      // A rapid reversal must preserve the original page and cover.
+      expect(surface.attributes("inert")).toBeDefined();
+      await app.get(".now-playing").trigger("click");
+      expect(app.get(".lyrics-view").element).toBe(page.element);
+      expect(app.get(".player-art").element).toBe(cover);
+      expect(surface.attributes("inert")).toBeUndefined();
+      await app.get(".lyrics-collapse").trigger("click");
+      await surface.trigger("transitionend");
       expect(app.find(".lyrics-view").exists()).toBe(false);
+      expect(app.get(".player-bar .player-art").element).toBe(cover);
+      expect(cover.style.transform).toBe("");
+      expect(app.get(".player-bar").element).toBe(bar);
       expectPlainWindow();
       await toggle.setValue(true);
       useNavigationStore(pinia).back();

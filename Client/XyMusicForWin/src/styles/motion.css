@@ -1,0 +1,57 @@
+/* Incoming content never delays interaction or keeps the previous list mounted. */
+@keyframes reveal-page {
+  from { opacity: 0.32; }
+  to { opacity: 1; }
+}
+@keyframes reveal-control {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes reveal-cover {
+  from { opacity: 0; transform: translateY(5px) scale(0.975); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Only the heading moves. Translating the scrollable rows forces a new
+     raster pass over every visible cover when the view is first opened. */
+  .page-content, .settings-panel, .login-form-panel, .mini-player-content {
+    animation: reveal-page var(--motion-slow) var(--ease-glide);
+  }
+  .player-dock, .lyrics-context-menu, .page-header__copy, .settings-category-heading {
+    animation: reveal-control var(--motion-slow) var(--ease-glide);
+  }
+  .page-header__copy, .settings-category-heading { transform-origin: left center; }
+  .album-grid > .collection-card:nth-child(-n + 5) {
+    animation: reveal-cover var(--motion-slow) var(--ease-glide) backwards;
+  }
+  .collection-card:nth-child(2) { animation-delay: 22ms; }
+  .collection-card:nth-child(3) { animation-delay: 44ms; }
+  .collection-card:nth-child(4) { animation-delay: 66ms; }
+  .collection-card:nth-child(5) { animation-delay: 88ms; }
+  .loading-shell { animation: reveal-page 190ms var(--ease-glide) 100ms backwards; }
+  :is(.nav-item, .settings-nav-item, .playlist-link, .footer-icon-btn, .mini-transport button, .queue-item-main, .auth-mode-switch button, .player-popup button, .playlist-card-actions button, .lyrics-menu-action, .random-track-actions button) {
+    transition: background-color var(--motion-fast), color var(--motion-fast), scale var(--motion-base) var(--ease-glide);
+  }
+  :is(.nav-item, .settings-nav-item, .playlist-link, .auth-mode-switch button, .queue-item-main, .player-popup button, .lyrics-menu-action):active:not(:disabled) { scale: .975; }
+  :is(.footer-icon-btn, .mini-transport button, .playlist-card-actions button, .random-track-actions button):active:not(:disabled) { scale: .89; }
+}
+
+.popup-enter-active, .popup-leave-active {
+  transition: opacity var(--motion-fast) var(--ease-standard), transform var(--motion-base) var(--ease-glide);
+}
+.popup-leave-active { pointer-events: none; transition-duration: 120ms; }
+.popup-enter-from, .popup-leave-to { opacity: 0; transform: translateY(7px) scale(.94); }
+
+.queue-enter-active, .queue-leave-active { transition: transform 360ms var(--ease-glide); }
+.queue-leave-active { pointer-events: none; transition-duration: var(--motion-slow); }
+.queue-enter-from, .queue-leave-to { transform: translateX(calc(100% + 36px)); }
+
+::view-transition-group(root) {
+  animation-duration: 240ms;
+  animation-timing-function: var(--ease-standard);
+}
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: inherit;
+  animation-timing-function: inherit;
+}

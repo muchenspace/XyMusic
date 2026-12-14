@@ -39,7 +39,7 @@ function createTrack(id: string, albumId: string): Track {
 }
 
 describe("album card cover positioning and playback state", () => {
-  it("renders the play button inside .album-cover-wrap and switches between play, playing, paused, and loading states", async () => {
+  it("renders the play button inside the cover and switches between play, playing, paused, and loading states", async () => {
     const first = createAlbum("album-1", "试音孙露");
     const second = createAlbum("album-2", "午夜电台");
 
@@ -59,7 +59,7 @@ describe("album card cover positioning and playback state", () => {
       const cards = wrapper.findAll(".album-card");
       expect(cards).toHaveLength(2);
       const firstCard = cards[0]!;
-      const firstCoverWrap = firstCard.get(".album-cover-wrap");
+      const firstCoverWrap = firstCard.get(".cover-frame");
       const firstPlayButton = firstCoverWrap.get("button.cover-play");
 
       expect(firstPlayButton.attributes("aria-label")).toBe("播放专辑《试音孙露》");
@@ -67,8 +67,8 @@ describe("album card cover positioning and playback state", () => {
       expect(firstCard.classes()).not.toContain("playing");
 
       // Opening album works from both cover and title copy buttons.
-      await firstCoverWrap.get("button.album-cover-open").trigger("click");
-      await firstCard.get("button.album-card-copy").trigger("click");
+      await firstCoverWrap.get("button.cover-open").trigger("click");
+      await firstCard.get("button.cover-copy").trigger("click");
       expect(wrapper.emitted("open")).toEqual([[first], [first]]);
 
       // Clicking play on an inactive album emits `play`.
@@ -102,7 +102,7 @@ describe("album card cover positioning and playback state", () => {
       expect(wrapper.emitted("toggle")).toEqual([[], []]);
 
       // Clicking the second album emits `play` for the second album.
-      await cards[1]!.get(".album-cover-wrap button.cover-play").trigger("click");
+      await cards[1]!.get(".cover-frame button.cover-play").trigger("click");
       expect(wrapper.emitted("play")?.[1]).toEqual([second]);
     } finally {
       wrapper.unmount();
@@ -145,16 +145,19 @@ describe("album card cover positioning and playback state", () => {
       await queueLoading.playAlbum("album-1");
       expect(session.state().source).toEqual({ kind: "album", id: "album-1" });
       expect(player.activeAlbumId).toBe("album-1");
+      expect(player.activePlaylistId).toBeUndefined();
 
       // Switching to a playlist that contains a track from album-1 must not falsely mark album-1 active.
       await queueLoading.playPlaylist("playlist-9");
       expect(session.state().source).toEqual({ kind: "playlist", id: "playlist-9" });
       expect(player.activeAlbumId).toBeUndefined();
+      expect(player.activePlaylistId).toBe("playlist-9");
 
       // Playing a standalone track clears source; clearing queue also clears activeAlbumId.
       await player.play(albumTrack, [albumTrack]);
       expect(session.state().source).toBeNull();
       expect(player.activeAlbumId).toBeUndefined();
+      expect(player.activePlaylistId).toBeUndefined();
     } finally {
       app.unmount();
     }

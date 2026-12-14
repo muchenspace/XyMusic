@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, watch } from "vue";
+import { nextTick, onScopeDispose, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import type { ThemePreference } from "../../application/ports/UserInterfacePreferences";
 import { useApplicationServices } from "../services";
@@ -37,7 +37,17 @@ export const useThemeStore = defineStore("theme", () => {
   }
 
   function setPreference(value: ThemePreference): void {
-    preference.value = value;
+    const target = resolveTheme(value, mediaQuery?.matches ?? false);
+    if (!initialized || theme.value === target || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      preference.value = value;
+      return;
+    }
+    // Crossfade two rendered frames instead of repainting each glass layer,
+    // gradient, icon and list row at every intermediate color.
+    document.startViewTransition(() => {
+      preference.value = value;
+      return nextTick();
+    });
   }
 
   function setWindowBackdropEnabled(enabled: boolean): void {

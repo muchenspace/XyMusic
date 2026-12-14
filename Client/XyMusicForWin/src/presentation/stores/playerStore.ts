@@ -37,6 +37,9 @@ export const usePlayerStore = defineStore("player", () => {
   const activeAlbumId = computed(() => (
     currentTrack.value && source.value?.kind === "album" ? source.value.id : undefined
   ));
+  const activePlaylistId = computed(() => (
+    currentTrack.value && source.value?.kind === "playlist" ? source.value.id : undefined
+  ));
   const playMode = computed<PlayMode>(() => derivePlayMode(repeatMode.value, shuffled.value));
   const volume = computed({
     get: () => playbackState.volume,
@@ -132,6 +135,7 @@ export const usePlayerStore = defineStore("player", () => {
     queueVersion,
     source,
     activeAlbumId,
+    activePlaylistId,
     playbackIntentVersion,
     positionDiscontinuityVersion,
     currentIndex,

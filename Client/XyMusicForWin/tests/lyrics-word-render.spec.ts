@@ -63,10 +63,6 @@ describe("word-timed lyric rendering", () => {
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services(playbackSession) },
-        stubs: {
-          ArtworkImage: { template: "<div />" },
-          LyricsPlayerControls: { template: "<div />" },
-        },
       },
     });
     const player = usePlayerStore(pinia);
@@ -123,10 +119,6 @@ describe("word-timed lyric rendering", () => {
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services(playbackSession) },
-        stubs: {
-          ArtworkImage: { template: "<div />" },
-          LyricsPlayerControls: { template: "<div />" },
-        },
       },
     });
 

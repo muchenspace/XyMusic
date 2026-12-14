@@ -68,18 +68,23 @@ img { max-width: 100%; }
   justify-content: center;
   gap: 8px;
   padding: 0 16px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   cursor: pointer;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0;
   transition: transform var(--motion-fast) var(--ease-emphasized), border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
-.primary-button { border: 1px solid var(--accent); color: var(--accent-contrast); background: var(--accent); box-shadow: none; }
+.primary-button {
+  border: 1px solid color-mix(in srgb, var(--accent), transparent 65%);
+  color: var(--accent-contrast);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 88%, white), var(--accent) 58%, var(--accent-hover));
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 43%), 0 5px 14px -4px color-mix(in srgb, var(--accent) 36%, transparent);
+}
 .primary-button:hover:not(:disabled) { border-color: var(--accent-hover); background: var(--accent-hover); transform: translateY(-1px); }
 .primary-button:active:not(:disabled) { background: var(--accent-pressed); transform: translateY(0); }
-.secondary-button { border: 1px solid var(--control-border); color: var(--text); background: transparent; box-shadow: none; }
-.secondary-button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
+.secondary-button { border: 1px solid var(--glass-edge); color: var(--glass-contrast); background: var(--control-sheen); box-shadow: var(--control-shadow); }
+.secondary-button:hover:not(:disabled) { background: var(--glass-selection); transform: translateY(-1px); }
 .secondary-button:active:not(:disabled), .danger-button:active:not(:disabled) { transform: scale(0.985); }
 .danger-button { border: 1px solid color-mix(in srgb, var(--danger) 38%, var(--line)); color: var(--danger); background: var(--danger-soft); }
 .danger-button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--danger) 60%, var(--line)); background: color-mix(in srgb, var(--danger) 18%, transparent); }
@@ -109,15 +114,17 @@ img { max-width: 100%; }
 .field-group > span:first-child { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
 input:not([type="range"], [type="checkbox"], [type="radio"]), select, textarea {
   width: 100%;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
   outline: 0;
   color: var(--text);
   background: var(--control-bg);
-  box-shadow: none;
+  box-shadow: inset 0 1px 2px var(--glass-shade), 0 1px 0 var(--glass-edge);
   transition: border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 input:not([type="range"], [type="checkbox"], [type="radio"]), select { min-height: 42px; padding: 0 12px; }
+select { cursor: pointer; }
+select option { color: var(--text); background-color: var(--surface-solid); }
 textarea { min-height: 92px; padding: 10px 12px; resize: vertical; line-height: 1.55; }
 input:not([type="range"], [type="checkbox"], [type="radio"]):hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) { border-color: var(--line-strong); }
 input:not([type="range"], [type="checkbox"], [type="radio"]):focus, select:focus, textarea:focus { border-color: var(--accent); background: var(--control-bg-hover); box-shadow: 0 0 0 3px var(--accent-soft); }

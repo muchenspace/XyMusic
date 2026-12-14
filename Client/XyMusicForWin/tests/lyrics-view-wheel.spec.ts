@@ -961,10 +961,6 @@ async function mountLyricsView(options: {
     global: {
       plugins: [pinia],
       provide: { [applicationServicesKey as symbol]: services },
-      stubs: {
-        ArtworkImage: { template: "<div />" },
-        LyricsPlayerControls: { template: "<div />" },
-      },
     },
   });
   const player = usePlayerStore(pinia);

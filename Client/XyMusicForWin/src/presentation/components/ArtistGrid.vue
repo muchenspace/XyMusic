@@ -8,7 +8,7 @@ defineEmits<{ open: [artist: Artist] }>();
 
 <template>
   <section class="content-section" aria-labelledby="artists-heading">
-    <div class="section-heading"><div><h2 id="artists-heading">歌手</h2><p>匹配的歌手</p></div></div>
+    <div class="section-heading"><h2 id="artists-heading">歌手</h2></div>
     <div class="artist-grid">
       <button v-for="artist in artists" :key="artist.id" type="button" class="artist-card" :aria-label="`查看歌手${artist.name}`" @click="$emit('open', artist)">
         <ArtworkImage :src="artist.artwork?.url" :alt="`${artist.name}的照片`" kind="artist" />

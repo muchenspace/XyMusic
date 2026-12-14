@@ -5,6 +5,8 @@ import type { ServerConfig, ServerProtocol, UserProfile } from "../../applicatio
 import type { DesktopLyricsFullscreenBehavior } from "../../application/ports/UserInterfacePreferences";
 import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import type { ThemePreference } from "../stores/themeStore";
+import PageHeader from "./ui/PageHeader.vue";
+import GlassSelection from "./ui/GlassSelection.vue";
 
 const props = defineProps<{
   user: UserProfile;
@@ -108,12 +110,13 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 </script>
 
 <template>
-  <section class="settings-view" aria-labelledby="settings-heading">
-    <div class="section-heading"><div><h2 id="settings-heading">设置</h2><p>管理账号、播放与客户端选项</p></div></div>
+  <section class="settings-view" aria-label="设置">
+    <PageHeader title="设置" />
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
 
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="设置分类">
+        <GlassSelection :index="settingsCategories.indexOf(activeCategoryCopy)" />
         <button
           v-for="item in settingsCategories"
           :id="`settings-category-${item.id}`"
@@ -132,6 +135,7 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 
       <section
         id="settings-category-panel"
+        :key="activeCategory"
         class="settings-panel"
         role="region"
         :aria-labelledby="`settings-category-${activeCategory}`"

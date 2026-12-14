@@ -10,7 +10,7 @@ defineEmits<{ play: [track: Track]; toggle: []; favorite: [track: Track]; add: [
 </script>
 
 <template>
-  <PageHeader :title="title" :description="description" eyebrow="音乐库">
+  <PageHeader :title="title" :description="description">
     <template v-if="sort" #actions>
       <label class="page-sort-control">
         <span>排序</span>

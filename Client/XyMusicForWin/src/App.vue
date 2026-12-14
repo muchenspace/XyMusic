@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, ref } from "vue";
 import AppSidebar from "./presentation/components/AppSidebar.vue";
 import TopBar from "./presentation/components/TopBar.vue";
-import PlayerBar from "./presentation/components/PlayerBar.vue";
+import PlaybackLayer from "./presentation/components/PlaybackLayer.vue";
 import MiniPlayer from "./presentation/components/MiniPlayer.vue";
 import LoginView from "./presentation/components/LoginView.vue";
 import ToastHost from "./presentation/components/ui/ToastHost.vue";
@@ -36,7 +36,6 @@ const PlaylistsView = defineAsyncComponent(() => import("./presentation/views/Pl
 const PlaylistDialog = defineAsyncComponent(() => import("./presentation/components/PlaylistDialog.vue"));
 const AddToPlaylistDialog = defineAsyncComponent(() => import("./presentation/components/AddToPlaylistDialog.vue"));
 const QueuePanel = defineAsyncComponent(() => import("./presentation/components/QueuePanel.vue"));
-const LyricsView = defineAsyncComponent(() => import("./presentation/components/LyricsView.vue"));
 
 const home = useHomeStore();
 const desktopLyrics = useDesktopLyricsStore();
@@ -149,9 +148,12 @@ const pageRetryAvailable = computed(() => {
 const effectiveAlbumPlayLoadingId = computed(() => (
   albumPlayLoadingId.value || (player.loading ? (player.activeAlbumId ?? "") : "")
 ));
+const effectivePlaylistPlayLoadingId = computed(() => (
+  playlistPlayLoadingId.value || (player.loading ? (player.activePlaylistId ?? "") : "")
+));
 const detailPlayAllLoading = computed(() => {
   if (currentEntry.value.kind === "album") return effectiveAlbumPlayLoadingId.value === currentEntry.value.album.id;
-  if (currentEntry.value.kind === "playlist") return playlistPlayLoadingId.value === currentEntry.value.playlist.id;
+  if (currentEntry.value.kind === "playlist") return effectivePlaylistPlayLoadingId.value === currentEntry.value.playlist.id;
   return false;
 });
 const currentPlaylistEntryId = computed(() => {
@@ -217,13 +219,10 @@ function playCurrentCollectionTrack(index: number): void {
   <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdropStyle }" :style="windowBackdropStyle">
     <TopBar
       :inert="player.lyricsOpen || undefined"
-      :model-value="session.session ? home.search : ''"
-      :searching="Boolean(session.session) && home.searching"
-      :search-enabled="Boolean(session.session)"
+      :show-history="Boolean(session.session)"
       :can-go-back="navigation.canGoBack"
       :can-go-forward="navigation.canGoForward"
       :fullscreen="windowFullscreen"
-      @update:model-value="updateSearch"
       @back="goBack"
       @forward="goForward"
     />
@@ -232,7 +231,20 @@ function playCurrentCollectionTrack(index: number): void {
       <LoginView v-else-if="!session.session" />
       <DesktopShell v-else ref="shell" :has-player="Boolean(player.currentTrack)" :content-inert="player.lyricsOpen">
         <template #sidebar>
-          <AppSidebar :fullscreen="windowFullscreen" :inert="player.lyricsOpen || undefined" :user="session.session.user" :active="navigation.activeView" :playlists="library.playlists" @navigate="navigate" @playlist="openPlaylist" @create-playlist="newPlaylist" @logout="logout" />
+          <AppSidebar
+            :fullscreen="windowFullscreen"
+            :inert="player.lyricsOpen || undefined"
+            :user="session.session.user"
+            :active="currentEntry.kind === 'search' ? 'search' : navigation.activeView"
+            :playlists="library.playlists"
+            :search="home.search"
+            :searching="home.searching"
+            @update:search="updateSearch"
+            @navigate="navigate"
+            @playlist="openPlaylist"
+            @create-playlist="newPlaylist"
+            @logout="logout"
+          />
         </template>
 
         <div v-if="pageLoading" key="loading" class="loading-shell" aria-label="正在加载内容"><span></span><span></span><span></span></div>
@@ -303,7 +315,8 @@ function playCurrentCollectionTrack(index: number): void {
             :random-albums-error="home.randomAlbumsError"
             :random-tracks-error="home.randomTracksError"
             :album-play-loading-id="effectiveAlbumPlayLoadingId"
-            :playlist-play-loading-id="playlistPlayLoadingId"
+            :playlist-play-loading-id="effectivePlaylistPlayLoadingId"
+            :current-playlist-id="player.activePlaylistId"
             :current-album-id="player.activeAlbumId"
             :current-id="player.currentTrack?.id"
             :is-playing="player.isPlaying"
@@ -370,13 +383,16 @@ function playCurrentCollectionTrack(index: number): void {
             v-else-if="currentLibraryView === 'playlists'"
             :playlists="library.playlists"
             :sort="library.playlistSort"
-            :play-loading-id="playlistPlayLoadingId"
+            :play-loading-id="effectivePlaylistPlayLoadingId"
+            :current-playlist-id="player.activePlaylistId"
+            :is-playing="player.isPlaying"
             :error="library.error"
             :has-more="Boolean(library.nextCursor)"
             :loading-more="library.loadingMore"
             :page-key="library.nextCursor"
             @open="openPlaylist"
             @play="playPlaylist"
+            @toggle="player.toggle"
             @edit="editPlaylist"
             @delete="deletePlaylist"
             @create="newPlaylist"
@@ -402,10 +418,16 @@ function playCurrentCollectionTrack(index: number): void {
             @load-more="library.loadMore"
           />
         </div>
-        <template #player><PlayerBar :inert="player.lyricsOpen || undefined" @favorite="toggleFavorite" /></template>
+        <template #player>
+          <PlaybackLayer
+            :fullscreen="windowFullscreen"
+            :theme="theme.theme"
+            :colors="playbackBackdrop.colors.value"
+            @favorite="toggleFavorite"
+          />
+        </template>
         <template #overlays>
           <QueuePanel />
-          <LyricsView :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />
           <PlaylistDialog :open="playlistDialogOpen" :playlist="editingPlaylist" :busy="dialogBusy" :error="dialogError" @close="playlistDialogOpen = false" @save="savePlaylist" />
           <AddToPlaylistDialog :track="addTrack" :playlists="addPlaylists" :busy="dialogBusy" :loading="addPlaylistsLoading" :retry-available="addPlaylistsRetryAvailable" :has-more="addPlaylistsHasMore" :error="addDialogError" @close="closeAddToPlaylist" @load-more="loadMoreAddPlaylists" @retry="retryAddPlaylists" @select="addToPlaylist" />
           <ToastHost :toasts="toast.messages" @dismiss="id => toast.dismiss(String(id))" />

@@ -45,15 +45,6 @@ def make_track(index: int) -> dict[str, object]:
 
 
 TRACKS = [make_track(index) for index in range(1, 101)]
-FEATURED_ALBUM = {
-    "id": ALBUM_ID,
-    "title": "Performance Album",
-    "artists": [{"id": "artist-1", "name": "Performance Artist"}],
-    "cover": None,
-    "releaseDate": "2026-08-02",
-    "trackCount": len(TRACKS),
-    "description": "Local performance smoke data.",
-}
 
 
 def positive_int_from_environment(name: str, default: int, *, maximum: int) -> int:
@@ -193,10 +184,6 @@ class LocalApi:
                 self._json(route, {"items": TRACKS, "nextCursor": None})
             else:
                 self._json(route, {"items": [], "nextCursor": None})
-            return
-
-        if method == "GET" and path == "/api/v1/albums":
-            self._json(route, {"items": [FEATURED_ALBUM], "nextCursor": None})
             return
 
         if method == "GET" and path == "/api/v1/playlists":

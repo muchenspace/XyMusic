@@ -67,7 +67,7 @@ describe("Tauri window integration", () => {
     const miniSource = readFileSync(path.join(projectRoot, "src/presentation/components/MiniPlayer.vue"), "utf8");
 
     expect(appSource).toContain(":fullscreen=\"windowFullscreen\"");
-    expect(sidebarSource).toContain("v-if=\"props.fullscreen\"");
+    expect(sidebarSource).toContain(':data-tauri-drag-region="fullscreen ? undefined : \'\'"');
     expect(topBarSource).toContain("v-if=\"props.fullscreen\"");
     expect(lyricsSource).toContain("v-if=\"props.fullscreen\"");
     expect(miniSource).toContain("v-if=\"fullscreen\"");

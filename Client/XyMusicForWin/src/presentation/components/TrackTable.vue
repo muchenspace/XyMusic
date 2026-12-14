@@ -13,14 +13,11 @@ const props = withDefaults(defineProps<{
   entries?: PlaylistEntry[];
   currentEntryId?: string;
   title?: string;
-  description?: string;
   emptyTitle?: string;
   emptyDescription?: string;
   busy?: boolean;
   reorderDisabled?: boolean;
 }>(), {
-  title: "曲目",
-  description: "点击曲目即可播放",
   emptyTitle: "暂无歌曲",
   emptyDescription: "这里还没有可显示的歌曲。",
   busy: false,
@@ -374,15 +371,15 @@ function formatDate(value: string): string {
 </script>
 
 <template>
-  <section class="content-section tracks-section" :aria-label="title">
-    <div class="section-heading"><div><h2>{{ title }}</h2><p>{{ description }}</p></div></div>
+  <section class="content-section tracks-section" :aria-label="title || '曲目'">
+    <div v-if="title" class="section-heading"><h2>{{ title }}</h2></div>
     <div v-if="playlistMode && entries?.length" class="playlist-selection-toolbar">
       <label><input type="checkbox" :checked="allSelected" :disabled="busy" @change="toggleAll(($event.target as HTMLInputElement).checked)" />全选</label>
       <span>已选择 {{ selectedEntryIds.length }} 首</span>
       <button class="danger-button" type="button" :disabled="busy || !selectedEntryIds.length" @click="removeSelected"><Trash2 :size="15" />移除所选</button>
       <small>拖动行末手柄可调整顺序</small>
     </div>
-    <div class="track-table" role="table" :aria-label="title" :aria-rowcount="tracks.length + 1" :aria-busy="busy">
+    <div class="track-table" role="table" :aria-label="title || '曲目'" :aria-rowcount="tracks.length + 1" :aria-busy="busy">
       <div class="track-row track-header" role="row">
         <span role="columnheader">#</span>
         <span role="columnheader">歌曲</span>

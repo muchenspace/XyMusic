@@ -37,6 +37,79 @@ function makeTrack(id: string): Track {
 
 const emptyFeed: HomeFeed = { playlists: [], tracks: [] };
 
+describe("discovery recommendations", () => {
+  const baseProps = {
+    randomAlbums: [],
+    randomTracks: [],
+    randomAlbumsLoading: false,
+    randomTracksLoading: false,
+    randomAlbumsError: "",
+    randomTracksError: "",
+    isPlaying: false,
+  };
+
+  it("starts with today's albums and keeps track and playlist controls in order", async () => {
+    const album = makeAlbum("album-1");
+    const playlist = {
+      id: "favorites", title: "夜间歌单", description: "夜间精选", coverUrl: "", trackCount: 4,
+      version: 1, visibility: "PRIVATE" as const, accent: "#123456",
+    };
+    const empty = { ...playlist, id: "empty", title: "空歌单", trackCount: 0 };
+    const wrapper = mount(DiscoverView, {
+      props: {
+        ...baseProps,
+        feed: { playlists: [empty, playlist], tracks: [] },
+        randomAlbums: [album],
+        randomTracks: [makeTrack("track-1")],
+      },
+    });
+    expect(wrapper.findAll("h1, h2").map(heading => heading.text())).toEqual(["今日精选", "猜你喜欢", "我的歌单"]);
+    expect(wrapper.findAll("section")).toHaveLength(3);
+    const albumCard = wrapper.get(".album-card");
+    const playlistCards = wrapper.findAll('section[aria-labelledby="playlists-row-heading"] .collection-card');
+    expect(playlistCards.map(card => card.get("strong").text())).toEqual([empty.title, playlist.title]);
+    const playlistCard = playlistCards[1]!;
+    expect(playlistCard.find(".artwork-image__fallback").exists()).toBe(true);
+    for (const card of [albumCard, playlistCard]) {
+      await card.get(".cover-open").trigger("click");
+      await card.get(".cover-play").trigger("click");
+    }
+    expect(wrapper.emitted("openAlbum")).toEqual([[album]]);
+    expect(wrapper.emitted("playAlbum")).toEqual([[album]]);
+    expect(wrapper.emitted("openPlaylist")).toEqual([[playlist]]);
+    expect(wrapper.emitted("playPlaylist")).toEqual([[playlist]]);
+    expect(wrapper.get('button[aria-label="播放歌单《空歌单》"]').attributes("disabled")).toBeDefined();
+    await wrapper.setProps({ playlistPlayLoadingId: playlist.id, currentAlbumId: album.id, isPlaying: true });
+    expect(playlistCard.get(".cover-play").attributes("aria-busy")).toBe("true");
+    await albumCard.get(".cover-play").trigger("click");
+    expect(wrapper.emitted("toggle")).toEqual([[]]);
+    await wrapper.setProps({ playlistPlayLoadingId: "", currentAlbumId: undefined, currentPlaylistId: playlist.id });
+    await playlistCard.get('button[aria-label="暂停歌单《夜间歌单》"]').trigger("click");
+    await wrapper.setProps({ isPlaying: false });
+    await playlistCard.get('button[aria-label="继续播放歌单《夜间歌单》"]').trigger("click");
+    expect(wrapper.emitted("toggle")).toHaveLength(3);
+    expect(wrapper.emitted("playPlaylist")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("keeps today's albums first while loading, empty, or waiting for a retry", async () => {
+    const wrapper = mount(DiscoverView, {
+      props: { ...baseProps, feed: emptyFeed, randomAlbumsLoading: true },
+    });
+    const headings = () => wrapper.findAll("h1, h2").map(heading => heading.text());
+    expect(headings()).toEqual(["今日精选", "猜你喜欢"]);
+    expect(wrapper.get("section").find(".loading-skeleton").exists()).toBe(true);
+    await wrapper.setProps({ randomAlbumsLoading: false });
+    expect(headings()).toEqual(["今日精选", "猜你喜欢"]);
+    expect(wrapper.get("section").text()).toContain("暂无精选专辑");
+    await wrapper.setProps({ randomAlbumsError: "加载失败" });
+    expect(headings()).toEqual(["今日精选", "猜你喜欢"]);
+    await wrapper.get("section button").trigger("click");
+    expect(wrapper.emitted("retryRandomAlbums")).toEqual([[]]);
+    wrapper.unmount();
+  });
+});
+
 describe("discover random refresh", () => {
   it("renders refresh buttons for random sections and emits refresh events", async () => {
     const wrapper = mount(DiscoverView, {
