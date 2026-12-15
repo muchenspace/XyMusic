@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, shallowRef, watch } from "vue";
 import type { LyricWord } from "../../domain/music";
 import {
   localWordHighlightFragment,
+  prepareWordHighlights,
   validateTimedWordText,
   wordHighlightRects,
   type WordHighlightFragment,
+  type WordHighlightRun,
 } from "./wordByWordLyric";
 
 const props = defineProps<{
@@ -16,21 +18,16 @@ const props = defineProps<{
   highlightColor: string;
 }>();
 
-const root = ref<HTMLElement | null>(null);
-const fragments = ref<readonly WordHighlightFragment[]>([]);
-const bounds = ref({ width: 0, height: 0 });
+const root = shallowRef<HTMLElement | null>(null);
+const geometry = shallowRef<{ width: number; height: number; runs: WordHighlightRun[] } | null>(null);
 const layout = computed(() => validateTimedWordText(props.text, props.words));
 const clipId = `word-reveal-${Math.random().toString(36).slice(2)}`;
-let observer: ResizeObserver | null = null;
-let resizeListener: (() => void) | null = null;
 let measureQueued = false;
 
-const overlayRects = computed(() => {
-  return wordHighlightRects(fragments.value, props.progresses);
-});
+const overlayRects = computed(() => geometry.value ? wordHighlightRects(geometry.value.runs, props.progresses) : []);
 
 function queueMeasure(): void {
-  clearMeasuredLayout();
+  geometry.value = null;
   if (measureQueued) return;
   measureQueued = true;
   void nextTick(() => {
@@ -42,18 +39,12 @@ function queueMeasure(): void {
 function measureTextFragments(): void {
   const element = root.value;
   const validated = layout.value;
-  if (!element || !validated || typeof document === "undefined") {
-    clearMeasuredLayout();
-    return;
-  }
+  if (!element || !validated) return;
 
   const rootRect = element.getBoundingClientRect();
   const layoutWidth = element.offsetWidth;
   const layoutHeight = element.offsetHeight;
-  if (rootRect.width <= 0 || rootRect.height <= 0 || layoutWidth <= 0 || layoutHeight <= 0) {
-    clearMeasuredLayout();
-    return;
-  }
+  if (rootRect.width <= 0 || rootRect.height <= 0 || layoutWidth <= 0 || layoutHeight <= 0) return;
   const nodes: { node: Text; start: number; end: number; rtl: boolean }[] = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   let offset = 0;
@@ -73,26 +64,19 @@ function measureTextFragments(): void {
     });
     offset = end;
   }
-  if (offset !== validated.text.length) {
-    clearMeasuredLayout();
-    return;
-  }
+  if (offset !== validated.text.length) return;
 
   const nextFragments: WordHighlightFragment[] = [];
+  const range = document.createRange();
+  if (typeof range.getClientRects !== "function") return;
+  let nodeIndex = 0;
   for (const word of validated.words) {
     for (const grapheme of word.graphemes) {
-      const target = nodes.find((candidate) => grapheme.startOffset >= candidate.start && grapheme.endOffset <= candidate.end);
-      if (!target) {
-        clearMeasuredLayout();
-        return;
-      }
-      const range = document.createRange();
+      while (nodeIndex < nodes.length && nodes[nodeIndex]!.end <= grapheme.startOffset) nodeIndex++;
+      const target = nodes[nodeIndex];
+      if (!target || grapheme.startOffset < target.start || grapheme.endOffset > target.end) return;
       range.setStart(target.node, grapheme.startOffset - target.start);
       range.setEnd(target.node, grapheme.endOffset - target.start);
-      if (typeof range.getClientRects !== "function") {
-        clearMeasuredLayout();
-        return;
-      }
       for (const rect of Array.from(range.getClientRects())) {
         if (rect.width > 0 && rect.height > 0) {
           nextFragments.push(localWordHighlightFragment(
@@ -107,31 +91,28 @@ function measureTextFragments(): void {
       }
     }
   }
-  fragments.value = nextFragments;
-  bounds.value = { width: layoutWidth, height: layoutHeight };
+  geometry.value = { width: layoutWidth, height: layoutHeight, runs: prepareWordHighlights(nextFragments) };
 }
 
-function clearMeasuredLayout(): void {
-  if (fragments.value.length) fragments.value = [];
-  if (bounds.value.width !== 0 || bounds.value.height !== 0) bounds.value = { width: 0, height: 0 };
-}
-
-watch(() => [props.text, props.words], queueMeasure, { deep: true });
-onMounted(() => {
-  queueMeasure();
-  if (typeof ResizeObserver !== "undefined" && root.value) {
-    observer = new ResizeObserver(queueMeasure);
-    observer.observe(root.value);
-  } else if (typeof window !== "undefined") {
-    resizeListener = queueMeasure;
-    window.addEventListener("resize", resizeListener);
-  }
-  void document.fonts?.ready.then(queueMeasure);
-});
-onBeforeUnmount(() => {
-  observer?.disconnect();
-  if (resizeListener) window.removeEventListener("resize", resizeListener);
-});
+// The caller mounts this component only while a line can show a highlight.
+watch([root, layout], ([element, validated], _, cleanup) => {
+  geometry.value = null;
+  if (!element || !validated) return;
+  // This watcher runs after the source text has been patched.
+  measureTextFragments();
+  const observer = new ResizeObserver(([entry]) => {
+    const bounds = geometry.value;
+    if (entry && bounds && Math.round(entry.contentRect.width) === bounds.width
+      && Math.round(entry.contentRect.height) === bounds.height) return;
+    queueMeasure();
+  });
+  observer.observe(element);
+  document.fonts?.addEventListener("loadingdone", queueMeasure);
+  cleanup(() => {
+    observer.disconnect();
+    document.fonts?.removeEventListener("loadingdone", queueMeasure);
+  });
+}, { flush: "post" });
 </script>
 
 <template>
@@ -141,15 +122,19 @@ onBeforeUnmount(() => {
     :style="{ '--word-reveal-highlight': highlightColor }"
   >
     <template v-if="layout">
-      <slot />
+      <slot>
+        <span v-memo="[words]" class="word-by-word-source">
+          <span v-for="(word, index) in words" :key="index" class="lyric-word" dir="auto">{{ word.text }}</span>
+        </span>
+      </slot>
     </template>
     <span v-else class="word-by-word-lyric-fallback">{{ text }}</span>
     <svg
-      v-if="layout && overlayRects.length"
+      v-if="layout && geometry && overlayRects.length"
       class="word-by-word-lyric-overlay"
       aria-hidden="true"
       focusable="false"
-      :viewBox="`0 0 ${bounds.width} ${bounds.height}`"
+      :viewBox="`0 0 ${geometry.width} ${geometry.height}`"
       preserveAspectRatio="none"
     >
       <defs>
@@ -158,7 +143,7 @@ onBeforeUnmount(() => {
         </clipPath>
       </defs>
       <foreignObject width="100%" height="100%" :clip-path="`url(#${clipId})`">
-        <div xmlns="http://www.w3.org/1999/xhtml" class="word-by-word-lyric-overlay-copy">
+        <div v-memo="[words]" xmlns="http://www.w3.org/1999/xhtml" class="word-by-word-lyric-overlay-copy">
           <span
             v-for="(word, wordIndex) in words"
             :key="`${word.time}-${wordIndex}`"

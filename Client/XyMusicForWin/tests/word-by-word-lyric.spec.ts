@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   localWordHighlightFragment,
+  prepareWordHighlights,
   validateTimedWordText,
   wordHighlightRects,
 } from "../src/shared/lyrics/wordByWordLyric";
@@ -28,11 +29,14 @@ describe("word-by-word lyric layout", () => {
       { wordIndex: 0, x: 10, y: 0, width: 30, height: 20, rtl: false },
       { wordIndex: 1, x: 50, y: 0, width: 20, height: 20, rtl: true },
     ] as const;
-    expect(wordHighlightRects(fragments, [0.5, 0.25])).toEqual([
+    const runs = prepareWordHighlights(fragments);
+    expect(runs.map(run => run.advance)).toEqual([40, 20]);
+    expect(wordHighlightRects(runs, [0.5, 0.25])).toEqual([
       { x: 0, y: 0, width: 10, height: 20 },
       { x: 10, y: 0, width: 10, height: 20 },
       { x: 65, y: 0, width: 5, height: 20 },
     ]);
+    expect(wordHighlightRects(runs, [0.25, 0])).toEqual([{ x: 0, y: 0, width: 10, height: 20 }]);
   });
 
   it("converts transformed client rectangles back to local SVG coordinates", () => {

@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, reactive, ref } from "vue";
+import { computed, onScopeDispose, reactive, ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
 import type { LyricsColorScheme } from "../../application/ports/UserInterfacePreferences";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
@@ -19,7 +19,7 @@ export const useLyricsStore = defineStore("lyrics", () => {
   const uiPreferences = services.uiPreferences;
   const preferencePersistence = services.lyricsPreferencePersistence;
   const storedPreferences = uiPreferences.readLyrics();
-  const lyrics = ref<Lyrics | null>(null);
+  const lyrics = shallowRef<Lyrics | null>(null);
   const loading = ref(false);
   const error = ref("");
   const offset = ref(0);
@@ -38,6 +38,12 @@ export const useLyricsStore = defineStore("lyrics", () => {
     light: { ...storedPreferences.colors.light },
   });
   let currentTrackId = "";
+
+  // Opening either surface reuses the current track, including a confirmed empty result.
+  // A track change resets this selection. Explicit loads still refresh from the catalog.
+  async function ensureLoaded(trackId: string): Promise<void> {
+    if (trackId !== currentTrackId || error.value) await load(trackId);
+  }
 
   async function load(trackId: string) {
     if (lyricsCache.isDuplicate(trackId)) return;
@@ -126,7 +132,7 @@ export const useLyricsStore = defineStore("lyrics", () => {
   });
 
   return {
-    lyrics, loading, error, offset, secondaryLyricsMode, hasTranslation, hasRomanization, hasSecondaryLyrics,
+    lyrics, loading, error, offset, secondaryLyricsMode, hasTranslation, hasRomanization, hasSecondaryLyrics, ensureLoaded,
     activeSecondaryTrack, fontScale, colors, load, adjustOffset, adjustFont, setFontScale,
     setSecondaryLyricsMode, cycleSecondaryLyricsMode, setTextColor, setHighlightColor, flushPreferences,
     resetOffset, reset, clearServerCache,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, TransitionGroup, watch } from "vue";
 import { ArrowDown, ArrowUp, Clock3, GripVertical, Heart, ListPlus, Trash2 } from "@lucide/vue";
 import type { PlaylistEntry, Track } from "../../domain/music";
 import { useVirtualRows } from "../composables/useVirtualRows";
@@ -43,11 +43,6 @@ interface RenderedTrack {
   selected: boolean;
 }
 
-interface TrackEntryPair {
-  track: Track;
-  entry?: PlaylistEntry;
-}
-
 const rowGroup = ref<HTMLElement | null>(null);
 const selectedEntryIds = ref<string[]>([]);
 const draggedEntryId = ref<string | null>(null);
@@ -66,34 +61,30 @@ const trackCount = computed(() => props.tracks.length);
 const playlistMode = computed(() => Boolean(props.entries));
 const allSelected = computed(() => Boolean(props.entries?.length) && selectedEntryIds.value.length === props.entries?.length);
 const selectedEntrySet = computed(() => new Set(selectedEntryIds.value));
-const orderedTrackEntries = computed<TrackEntryPair[]>(() => {
-  const pairs = props.tracks.map((track, index) => ({ track, entry: props.entries?.[index] }));
+const playlistIndices = computed(() => new Map(props.entries?.map((entry, index) => [entry.id, index])));
+const previewIndices = computed(() => {
   const previewOrder = dragPreviewOrder.value;
-  if (!props.entries || !previewOrder) return pairs;
-  const pairsByEntryId = new Map(
-    pairs.flatMap((pair) => pair.entry ? [[pair.entry.id, pair] as const] : []),
-  );
-  const ordered = previewOrder.flatMap((entryId) => {
-    const pair = pairsByEntryId.get(entryId);
-    return pair ? [pair] : [];
-  });
-  return ordered.length === pairs.length ? ordered : pairs;
+  if (!previewOrder || !props.entries || previewOrder.length !== props.tracks.length) return null;
+  const indices = playlistIndices.value;
+  const order = previewOrder.map(id => indices.get(id));
+  return order.every(index => index !== undefined) ? order : null;
 });
-const virtualRows = useVirtualRows(trackCount, rowGroup, { rowHeight: 64 });
+// Bound the first 50-track page as well as subsequent pages.
+const virtualRows = useVirtualRows(trackCount, rowGroup, { rowHeight: 64, threshold: 36, overscan: 5 });
 const renderedTracks = computed<RenderedTrack[]>(() => {
-  const start = virtualRows.start.value;
-  return orderedTrackEntries.value
-    .slice(start, virtualRows.end.value)
-    .map(({ track, entry }, offset) => {
-      const index = start + offset;
-      return {
-        track,
-        index,
-        entry,
-        current: entry ? Boolean(props.currentEntryId) && props.currentEntryId === entry.id : props.currentId === track.id,
-        selected: entry ? selectedEntrySet.value.has(entry.id) : false,
-      };
+  const rows: RenderedTrack[] = [];
+  const end = Math.min(virtualRows.end.value, props.tracks.length);
+  for (let index = virtualRows.start.value; index < end; index++) {
+    const source = previewIndices.value?.[index] ?? index;
+    const track = props.tracks[source]!;
+    const entry = props.entries?.[source];
+    rows.push({
+      track, index, entry,
+      current: entry ? props.currentEntryId === entry.id : props.currentId === track.id,
+      selected: entry ? selectedEntrySet.value.has(entry.id) : false,
     });
+  }
+  return rows;
 });
 
 watch(() => props.entries?.map((entry) => entry.id), (ids = []) => {
@@ -114,7 +105,7 @@ onBeforeUnmount(() => {
 });
 
 function entryAt(index: number): PlaylistEntry | undefined {
-  return orderedTrackEntries.value[index]?.entry;
+  return props.entries?.[previewIndices.value?.[index] ?? index];
 }
 
 function isCurrent(track: Track, index: number): boolean {
@@ -364,9 +355,10 @@ function formatTime(seconds: number): string {
   return `${Math.floor(safeSeconds / 60)}:${String(Math.floor(safeSeconds % 60)).padStart(2, "0")}`;
 }
 
+const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
 function formatDate(value: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "未知" : date.toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
+  return Number.isNaN(date.getTime()) ? "未知" : dateFormat.format(date);
 }
 </script>
 
@@ -391,7 +383,7 @@ function formatDate(value: string): string {
 
       <div ref="rowGroup" class="track-row-group" role="rowgroup" :data-virtualized="virtualRows.enabled.value || undefined">
         <div v-if="virtualRows.topSpacer.value" class="track-virtual-spacer" :style="{ height: `${virtualRows.topSpacer.value}px` }" aria-hidden="true"></div>
-        <TransitionGroup name="track-reorder">
+        <component :is="playlistMode ? TransitionGroup : 'div'" :name="playlistMode ? 'track-reorder' : undefined">
         <div
           v-for="row in renderedTracks"
           :key="rowKey(row)"
@@ -431,7 +423,7 @@ function formatDate(value: string): string {
             </template>
           </span>
         </div>
-        </TransitionGroup>
+        </component>
         <div v-if="virtualRows.bottomSpacer.value" class="track-virtual-spacer" :style="{ height: `${virtualRows.bottomSpacer.value}px` }" aria-hidden="true"></div>
       </div>
 

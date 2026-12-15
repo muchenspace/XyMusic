@@ -16,22 +16,52 @@ describe("lyrics store", () => {
     vi.useRealTimers();
   });
 
+  function mountStore(getLyrics: (trackId: string, signal?: AbortSignal) => Promise<Lyrics | null>) {
+    const app = createApp({ render: () => h("div") });
+    const pinia = createPinia();
+    app.use(pinia);
+    app.provide(applicationServicesKey, createServices(getLyrics));
+    app.mount(document.createElement("div"));
+    mountedApps.push(app);
+    return useLyricsStore(pinia);
+  }
+
+  it("shares pending and completed requests across surfaces, but reloads after a track change", async () => {
+    const getLyrics = vi.fn(async () => lyrics("WORD"));
+    const store = mountStore(getLyrics);
+    await Promise.all([store.ensureLoaded("track-1"), store.ensureLoaded("track-1")]);
+    const original = store.lyrics;
+    await store.ensureLoaded("track-1");
+    expect(getLyrics).toHaveBeenCalledOnce();
+    store.reset();
+    await store.ensureLoaded("track-1");
+    expect(getLyrics).toHaveBeenCalledTimes(2);
+    expect(store.lyrics).toBe(original);
+
+    const updated = lyrics("WORD");
+    updated.lines[0]!.words![0]!.endTime = 1.5;
+    getLyrics.mockResolvedValueOnce(updated);
+    await store.load("track-1");
+    expect(store.lyrics).toBe(updated);
+  });
+
+  it("retries a failed request but reuses a confirmed missing lyric", async () => {
+    const getLyrics = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(null);
+    const store = mountStore(getLyrics);
+    await store.ensureLoaded("track-1");
+    expect(store.error).not.toBe("");
+    await store.ensureLoaded("track-1");
+    await store.ensureLoaded("track-1");
+    expect(getLyrics).toHaveBeenCalledTimes(2);
+    expect(store.error).toBe("");
+    expect(store.lyrics).toBeNull();
+  });
+
   it("requests the latest lyrics when the same track is explicitly loaded again", async () => {
     const catalogLyrics = vi.fn()
       .mockResolvedValueOnce(lyrics("LINE"))
       .mockResolvedValueOnce(lyrics("WORD"));
-    const services = createServices(catalogLyrics);
-    let store!: ReturnType<typeof useLyricsStore>;
-    const app = createApp(defineComponent({
-      setup() {
-        store = useLyricsStore();
-        return () => h("div");
-      },
-    }));
-    app.use(createPinia());
-    app.provide(applicationServicesKey, services);
-    app.mount(document.createElement("div"));
-    mountedApps.push(app);
+    const store = mountStore(catalogLyrics);
 
     await store.load("track-1");
     expect(store.lyrics?.timing).toBe("LINE");
@@ -46,18 +76,7 @@ describe("lyrics store", () => {
     const catalogLyrics = vi.fn()
       .mockResolvedValueOnce(lyrics("LINE"))
       .mockRejectedValueOnce(new Error("refresh failed"));
-    const services = createServices(catalogLyrics);
-    let store!: ReturnType<typeof useLyricsStore>;
-    const app = createApp(defineComponent({
-      setup() {
-        store = useLyricsStore();
-        return () => h("div");
-      },
-    }));
-    app.use(createPinia());
-    app.provide(applicationServicesKey, services);
-    app.mount(document.createElement("div"));
-    mountedApps.push(app);
+    const store = mountStore(catalogLyrics);
 
     await store.load("track-1");
     expect(store.lyrics?.timing).toBe("LINE");

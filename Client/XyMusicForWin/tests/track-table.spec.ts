@@ -1,10 +1,25 @@
 import { mount } from "@vue/test-utils";
-import { toRaw } from "vue";
+import { nextTick, toRaw } from "vue";
 import { describe, expect, it } from "vitest";
 import type { PlaylistEntry, Track } from "../src/domain/music";
 import TrackTable from "../src/presentation/components/TrackTable.vue";
 
 describe("track table", () => {
+  it("bounds regular history rows from the first page and skips the playlist move transition", async () => {
+    const tracks = Array.from({ length: 100 }, (_, index) => track(`track-${index}`, false));
+    const wrapper = mount(TrackTable, { props: { tracks: tracks.slice(0, 50) } });
+    try {
+      expect(wrapper.find("transition-group-stub").exists()).toBe(false);
+      expect(wrapper.findAll(".track-row-group .track-row").length).toBeLessThan(50);
+      await wrapper.setProps({ tracks });
+      await nextTick();
+      expect(wrapper.get(".track-table").attributes("aria-rowcount")).toBe("101");
+      expect(wrapper.findAll(".track-row-group .track-row").length).toBeLessThan(50);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("keeps memoized rows responsive to current-track and favorite changes", async () => {
     const tracks = [track("track-1", false), track("track-2", false)];
     const wrapper = mount(TrackTable, { props: { tracks } });

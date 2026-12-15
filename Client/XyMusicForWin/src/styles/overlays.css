@@ -156,7 +156,6 @@
   transform: scale(calc(1 + (var(--lyric-line-emphasis, 0) * 0.012)));
   transform-origin: left center;
   transition: none;
-  will-change: opacity, transform;
 }
 .lyric-line:disabled { cursor: default; }
 .lyric-line:hover { filter: brightness(1.12); }
@@ -169,7 +168,7 @@
     var(--playback-lyric-text)
   );
 }
-.lyric-line-words { max-width: 100%; overflow-wrap: anywhere; color: var(--playback-lyric-text); white-space: normal; }
+.lyric-line-words { display: block; max-width: 100%; overflow-wrap: anywhere; color: var(--playback-lyric-text); white-space: normal; }
 .word-by-word-lyric-text {
   position: relative;
   display: block;

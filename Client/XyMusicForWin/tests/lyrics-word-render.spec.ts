@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import type { Track } from "../src/domain/music";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
+import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
@@ -49,7 +50,7 @@ describe("word-timed lyric rendering", () => {
     else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
 
-  it("renders only the active word list during a smooth playback frame", async () => {
+  it("reuses the source text and keeps inactive lines free of highlight components", async () => {
     const pinia = createPinia();
     const playbackSession = new FakePlaybackSession({
       state: {
@@ -96,8 +97,10 @@ describe("word-timed lyric rendering", () => {
       animationFrames.shift()?.(performance.now() + 100);
       await nextTick();
 
-      expect(wrapper.findAll(".lyric-word")[0]?.attributes("style")).not.toContain("--lyric-word-progress: 0%;");
-      expect(renderList).toHaveBeenCalledTimes(1);
+      expect(wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
+      expect(wrapper.getComponent(WordByWordLyricText).props("progresses")[0]).toBeGreaterThan(0);
+      expect(wrapper.findAll(".lyric-line")[1]!.text()).toBe("third fourth");
+      expect(renderList).not.toHaveBeenCalled();
     } finally {
       wrapper.unmount();
     }
@@ -152,8 +155,7 @@ describe("word-timed lyric rendering", () => {
       expect(lines[1]?.classes()).toContain("active");
       const thirdWord = wrapper.findAll(".lyric-word").find((element) => element.text().includes("third"));
       expect(thirdWord).toBeDefined();
-      expect(thirdWord?.classes()).toContain("is-current");
-      expect(thirdWord?.attributes("style")).toContain("--lyric-word-progress: 50%;");
+      expect(wrapper.getComponent(WordByWordLyricText).props("progresses")).toEqual([0.5, 0]);
     } finally {
       wrapper.unmount();
     }

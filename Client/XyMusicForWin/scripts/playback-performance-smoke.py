@@ -4,6 +4,7 @@ The app remains served by Vite. Every API and audio request is intercepted in
 the browser so this smoke test never contacts a configured music server.
 
 Start Vite with ``npm run dev``, then run ``npm run test:performance-smoke``.
+Set XYMUSIC_SMOKE_CHANNEL to msedge to test the installed Windows browser.
 """
 
 from __future__ import annotations
@@ -27,8 +28,11 @@ SCREENSHOT_PATH = ARTIFACTS / "playback-performance-smoke.png"
 LYRICS_SCREENSHOT_PATH = ARTIFACTS / "playback-performance-lyrics.png"
 ACCESS_TOKEN = "performance-smoke-access"
 TRACK_ID = "track-1"
+STREAM_PATH = f"/api/v1/playback/streams/{TRACK_ID}"
 ALBUM_ID = "album-1"
 HISTORY_CURSOR = "history-page-2"
+REOPEN_COUNT = 4
+PAGE_SWITCH_COUNT = 3
 
 
 def make_track(index: int) -> dict[str, object]:
@@ -37,7 +41,7 @@ def make_track(index: int) -> dict[str, object]:
         "title": f"Performance Track {index:03d}",
         "artists": [{"id": "artist-1", "name": "Performance Artist"}],
         "album": {"id": ALBUM_ID, "title": "Performance Album"},
-        "artwork": None,
+        "artwork": {"url": f"{APP_URL}/api/v1/smoke-cover", "cacheKey": "smoke-cover"},
         "durationMs": 24_000,
         "isFavorite": False,
         "publishedAt": "2026-08-02T00:00:00.000Z",
@@ -151,7 +155,14 @@ class LocalApi:
         query = parse_qs(parsed.query)
         self.requests.append({"method": method, "path": path, "query": query})
 
-        if path != "/api/v1/auth/login" and path != "/api/v1/playback/streams/00000000-0000-4000-8000-000000000900":
+        if path == "/api/v1/smoke-cover" and method == "GET":
+            route.fulfill(
+                content_type="image/svg+xml",
+                body='<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">'
+                     '<rect width="400" height="400" fill="#384fa5"/><circle cx="165" cy="210" r="140" fill="#e78468"/></svg>',
+            )
+            return
+        if path not in {"/api/v1/auth/login", STREAM_PATH}:
             authorization = request.headers.get("authorization")
             if authorization != f"Bearer {ACCESS_TOKEN}":
                 self.contract_failures.append(f"Missing bearer token for {method} {path}")
@@ -222,7 +233,7 @@ class LocalApi:
                 route,
                 {
                     "trackId": TRACK_ID,
-                    "streamUrl": f"/api/v1/playback/streams/{TRACK_ID}?ticket=performance",
+                    "streamUrl": f"{STREAM_PATH}?ticket=performance",
                     "expiresAt": "2099-01-01T00:00:00.000Z",
                     "mimeType": "audio/wav",
                     "codec": "pcm_s16le",
@@ -264,7 +275,7 @@ class LocalApi:
             self._json(route, detail)
             return
 
-        if method == "GET" and path == "/api/v1/playback/streams/00000000-0000-4000-8000-000000000900":
+        if method == "GET" and path == STREAM_PATH:
             self._audio(route)
             return
 
@@ -347,6 +358,7 @@ def stop_frame_sampler(page: Page, name: str) -> dict[str, float | int]:
           const percentile = ratio => samples.length ? samples[Math.min(samples.length - 1, Math.floor((samples.length - 1) * ratio))] : 0;
           return {
             count: samples.length,
+            median: Number(percentile(0.5).toFixed(2)),
             p95: Number(percentile(0.95).toFixed(2)),
             max: Number((samples.at(-1) ?? 0).toFixed(2)),
             over50: samples.filter(value => value > 50).length,
@@ -356,13 +368,12 @@ def stop_frame_sampler(page: Page, name: str) -> dict[str, float | int]:
     )
 
 
-def sample_current_word_progress(page: Page, count: int = 8) -> list[float]:
+def sample_highlight_widths(page: Page, count: int = 8) -> list[float]:
     return page.evaluate(
         """async sampleCount => {
           const readProgress = () => {
-            const word = document.querySelector('.lyrics-view .lyric-word.is-current');
-            const progress = Number.parseFloat(word?.style.getPropertyValue('--lyric-word-progress') ?? '');
-            return Number.isFinite(progress) ? progress : -1;
+            const rects = document.querySelectorAll('.lyric-line.active .word-by-word-lyric-overlay rect');
+            return Array.from(rects).reduce((width, rect) => width + Number(rect.getAttribute('width')), 0);
           };
           const samples = [];
           for (let index = 0; index < sampleCount; index += 1) {
@@ -375,32 +386,83 @@ def sample_current_word_progress(page: Page, count: int = 8) -> list[float]:
     )
 
 
-def track_lyric_auto_follow_scrolls(page: Page) -> None:
-    page.evaluate(
-        """() => {
-          const calls = [];
-          const original = HTMLElement.prototype.scrollIntoView;
-          window.__xymusicLyricAutoFollowScrolls = calls;
-          HTMLElement.prototype.scrollIntoView = function(options) {
-            if (this.classList.contains('lyric-line')) {
-              const behavior = options && typeof options === 'object' ? options.behavior ?? 'auto' : 'auto';
-              calls.push(behavior);
-            }
-            return original.call(this, options);
+def measure_transitions(page: Page, actions: list[str], frame_ms: float) -> list[dict]:
+    """Include the first frame after the click and retain each run so intermittent stalls are visible."""
+    return page.evaluate(
+        """async ({actions, frameMs}) => {
+          const frame = () => new Promise(requestAnimationFrame);
+          const durations = {open: 400, close: 400, recent: 340, discover: 340};
+          const selectors = {
+            open: '.player-art', close: '.lyrics-collapse',
+            recent: '.sidebar-nav [aria-label="最近播放"]', discover: '.sidebar-nav [aria-label="发现音乐"]',
           };
-        }"""
+          const expected = {
+            open: '.lyrics-view .lyric-line', close: '.lyrics-surface:not(.visible)',
+            recent: '.track-table', discover: '.random-track-card',
+          };
+          const report = [];
+          const measure = Range.prototype.getClientRects;
+          let ranges = 0;
+          Range.prototype.getClientRects = function() { ranges++; return measure.call(this); };
+          try {
+            for (const action of actions) {
+              const button = document.querySelector(selectors[action]);
+              if (!button) throw Error(`Missing ${action} control`);
+              ranges = 0;
+              const gaps = [];
+              let previous = await frame();
+              const end = previous + durations[action] + 50;
+              button.click();
+              while (previous < end) {
+                const now = await frame();
+                gaps.push(now - previous);
+                previous = now;
+              }
+              await new Promise(resolve => setTimeout(resolve, 100));
+              if (!document.querySelector(expected[action]) || (action === 'close' && document.querySelector('.lyrics-view')))
+                throw Error(`Did not finish ${action}`);
+              gaps.sort((a, b) => a - b);
+              report.push({action, frames: gaps.length, ranges,
+                estimatedMissedFrames: gaps.reduce((n, gap) => n + Math.max(0, Math.round(gap/frameMs) - 1), 0),
+                median: +gaps[Math.floor(gaps.length / 2)].toFixed(2),
+                p95: +gaps[Math.ceil(gaps.length * .95) - 1].toFixed(2),
+                max: +gaps.at(-1).toFixed(2)});
+            }
+          } finally {
+            Range.prototype.getClientRects = measure;
+          }
+          return report;
+        }""",
+        {"actions": actions, "frameMs": frame_ms},
     )
 
 
-def lyric_auto_follow_scrolls(page: Page) -> dict[str, int]:
-    return page.evaluate(
+def assert_transitions(runs: list[dict], frame_ms: float) -> None:
+    for action in ("open", "close", "recent", "discover"):
+        group = [run for run in runs if run["action"] == action]
+        require(bool(group), f"Missing {action} measurements")
+        # Compare against steady playback in this browser, including on high refresh displays.
+        stalled = [run for run in group if run["median"] > frame_ms * 1.6 or run["max"] > max(50, frame_ms * 4)]
+        require(len(stalled) < (len(group) + 1) // 2, f"Repeated {action} stalls: {stalled}")
+    for run in runs:
+        if run["action"] == "open":
+            lines = math.ceil(0.55 / LYRIC_LINE_SPACING_SECONDS) + 2
+            require(run["ranges"] <= lines * len("Frame stable while playing"), f"Excess lyric measurements: {run}")
+
+
+def verify_playback_geometry(page: Page) -> None:
+    page.wait_for_function(
         """() => {
-          const calls = window.__xymusicLyricAutoFollowScrolls ?? [];
-          return calls.reduce((counts, behavior) => {
-            counts[behavior] = (counts[behavior] ?? 0) + 1;
-            return counts;
-          }, {});
-        }"""
+          const cover = document.querySelector('.player-art')?.getBoundingClientRect();
+          const target = document.querySelector('.lyrics-cover-space')?.getBoundingClientRect();
+          const active = document.querySelector('.lyric-line.active .word-by-word-lyric-text');
+          const overlay = active?.querySelector('svg');
+          return cover && target && target.width > 0 && overlay &&
+            ['left', 'top', 'width', 'height'].every(key => Math.abs(cover[key] - target[key]) < 1) &&
+            overlay.viewBox.baseVal.width === active.offsetWidth &&
+            overlay.viewBox.baseVal.height === active.offsetHeight;
+        }""",
+        timeout=3_000,
     )
 
 
@@ -451,7 +513,7 @@ def verify_required_requests(api: LocalApi) -> None:
     required = {
         ("POST", "/api/v1/auth/login"),
         ("POST", f"/api/v1/tracks/{TRACK_ID}/playback"),
-        ("GET", "/api/v1/playback/streams/00000000-0000-4000-8000-000000000900"),
+        ("GET", STREAM_PATH),
         ("PUT", f"/api/v1/library/history/{TRACK_ID}"),
         ("GET", f"/api/v1/tracks/{TRACK_ID}"),
         ("GET", "/api/v1/library/history"),
@@ -463,9 +525,11 @@ def verify_required_requests(api: LocalApi) -> None:
     expected_history_queries = [
         {"limit": ["50"]},
         {"limit": ["50"], "cursor": [HISTORY_CURSOR]},
-    ]
+    ] + [{"limit": ["50"]}] * PAGE_SWITCH_COUNT
     if history_queries != expected_history_queries:
         api.contract_failures.append(f"History pagination requests were unexpected: {history_queries}")
+    if sum(item["path"] == f"/api/v1/tracks/{TRACK_ID}" for item in api.requests) != 1:
+        api.contract_failures.append("Reopening the same track fetched lyrics again")
 
 
 def main() -> None:
@@ -488,7 +552,7 @@ def main() -> None:
     api = LocalApi()
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+        browser = playwright.chromium.launch(headless=True, channel=os.environ.get("XYMUSIC_SMOKE_CHANNEL"))
         try:
             context = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
             page = context.new_page()
@@ -544,7 +608,6 @@ def main() -> None:
             assert_frame_data("playback", playback_frames)
             report["metrics"] = {"playbackFrames": playback_frames}
 
-            track_lyric_auto_follow_scrolls(page)
             page.locator(".now-playing").click()
             page.locator(".lyrics-view").wait_for(timeout=10_000)
             page.locator(".lyrics-view .lyric-word").first.wait_for(timeout=10_000)
@@ -553,44 +616,35 @@ def main() -> None:
                 rendered_lyric_lines == LYRIC_LINE_COUNT,
                 f"Lyrics view rendered an unexpected number of lines: {rendered_lyric_lines}",
             )
-            page.wait_for_function("() => Boolean(document.querySelector('.lyrics-view .lyric-word.is-current'))", timeout=8_000)
-            word_progress_samples = sample_current_word_progress(page)
-            visible_word_progress_samples = [
-                progress for progress in word_progress_samples if 0 <= progress <= 100
-            ]
+            page.wait_for_selector(".lyric-line.active .word-by-word-lyric-overlay rect", state="attached", timeout=8_000)
+            widths = sample_highlight_widths(page)
             require(
-                len(visible_word_progress_samples) >= 2
-                and max(visible_word_progress_samples) - min(visible_word_progress_samples) >= 1,
-                f"Word lyric progress did not advance during playback: {word_progress_samples}",
+                any(end > start for start, end in zip(widths, widths[1:])),
+                f"Word highlight did not advance during playback: {widths}",
             )
+            scroll = page.locator(".lyrics-scroll")
+            start_scroll = scroll.evaluate("el => el.scrollTop")
             start_frame_sampler(page, "lyrics")
             page.wait_for_timeout(2_000)
             lyrics_frames = stop_frame_sampler(page, "lyrics")
             assert_frame_data("lyrics", lyrics_frames)
-            auto_follow_scrolls = lyric_auto_follow_scrolls(page)
-            if LYRIC_LINE_SPACING_SECONDS < RAPID_LYRIC_LINE_INTERVAL_SECONDS:
-                require(
-                    auto_follow_scrolls.get("auto", 0) > 0,
-                    f"Dense lyrics did not use instant auto-follow positioning: {auto_follow_scrolls}",
-                )
-                require(
-                    auto_follow_scrolls.get("smooth", 0) <= 3,
-                    f"Dense lyrics repeatedly restarted smooth auto-follow scrolling: {auto_follow_scrolls}",
-                )
+            scroll_delta = scroll.evaluate("el => el.scrollTop") - start_scroll
+            if LYRIC_LINE_SPACING_SECONDS < RAPID_LYRIC_LINE_INTERVAL_SECONDS and LYRIC_LINE_COUNT * LYRIC_LINE_SPACING_SECONDS >= 6:
+                require(scroll_delta > 0, "Dense lyrics did not advance the scroll position")
             page.screenshot(path=str(LYRICS_SCREENSHOT_PATH), full_page=False)
             report["metrics"] = {"playbackFrames": playback_frames, "lyricsFrames": lyrics_frames}
             report["lyrics"] = {
                 "configuredLines": LYRIC_LINE_COUNT,
                 "renderedLines": rendered_lyric_lines,
                 "lineSpacingSeconds": LYRIC_LINE_SPACING_SECONDS,
-                "wordProgressSamples": word_progress_samples,
-                "visibleWordProgressSamples": visible_word_progress_samples,
-                "autoFollowScrolls": auto_follow_scrolls,
+                "highlightWidths": widths,
+                "autoFollowScrollDelta": scroll_delta,
             }
 
-            page.keyboard.press("Escape")
-            page.locator(".lyrics-view").wait_for(state="hidden", timeout=5_000)
-            page.get_by_role("navigation", name="核心导航").get_by_role("button", name="最近播放", exact=True).click()
+            frame_ms = float(playback_frames["median"])
+            require(frame_ms > 0, "Unable to measure the display cadence")
+            transitions = measure_transitions(page, ["close"] + ["open", "close"] * REOPEN_COUNT + ["recent"], frame_ms)
+            report["transitions"] = transitions
             page.locator('.track-table[aria-rowcount="51"]').wait_for(timeout=10_000)
             page.evaluate(
                 """() => {
@@ -629,8 +683,21 @@ def main() -> None:
                 "renderedRowIndicesAfterScroll": rendered_indices,
                 "scroll": scroll_info,
             }
+            transitions.extend(measure_transitions(page, ["discover", "recent"] * PAGE_SWITCH_COUNT, frame_ms))
+            assert_transitions(transitions, frame_ms)
             page.screenshot(path=str(SCREENSHOT_PATH), full_page=True)
-            page.wait_for_timeout(300)
+            page.locator(".now-playing").click()
+            page.wait_for_selector(".lyrics-surface.opaque")
+            verify_playback_geometry(page)
+            page.set_viewport_size({"width": 1024, "height": 680})
+            verify_playback_geometry(page)
+            page.keyboard.press("Escape")
+            page.wait_for_selector(".lyrics-surface:not(.visible)", state="attached")
+            page.evaluate("document.querySelector('.now-playing').click()")
+            page.wait_for_selector(".lyrics-surface.opaque")
+            verify_playback_geometry(page)
+            page.keyboard.press("Escape")
+            page.locator(".lyrics-view").wait_for(state="detached", timeout=5_000)
 
             verify_required_requests(api)
             report["contractFailures"] = api.contract_failures

@@ -9,6 +9,7 @@ import type { Lyrics, Track } from "../src/domain/music";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferencePersistence";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
+import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
@@ -272,6 +273,36 @@ describe("playback lyrics wheel controls", () => {
     }
   });
 
+  it("keeps the exit frame stable when lyrics arrive and uses the result on reversal", async () => {
+    const mounted = await mountLyricsView({ timing: "LINE" });
+    try {
+      const surface = mounted.wrapper.get(".lyrics-surface");
+      await surface.trigger("transitionstart");
+      await surface.trigger("transitionend");
+      expect(surface.classes()).toContain("opaque");
+      const original = mounted.wrapper.get(".lyrics-view").element;
+      mounted.player.lyricsOpen = false;
+      await nextTick();
+      expect(surface.classes()).not.toContain("opaque");
+      mounted.lyrics.lyrics = {
+        ...mounted.lyrics.lyrics!,
+        lines: [{ text: "fresh lyrics", time: 0 }],
+      };
+      await nextTick();
+      expect(surface.text()).toContain("first line");
+      expect(surface.text()).not.toContain("fresh lyrics");
+      mounted.player.lyricsOpen = true;
+      await nextTick();
+      expect(mounted.wrapper.get(".lyrics-view").element).toBe(original);
+      expect(surface.text()).toContain("fresh lyrics");
+      mounted.player.lyricsOpen = false;
+      await surface.trigger("transitionend");
+      expect(mounted.wrapper.find(".lyrics-view").exists()).toBe(false);
+    } finally {
+      mounted.wrapper.unmount();
+    }
+  });
+
   it("reanchors a changed timeline even when the same line index is active", async () => {
     const mounted = await mountLyricsView({ timing: "LINE", currentTime: 1.5 });
     try {
@@ -427,12 +458,13 @@ describe("playback lyrics wheel controls", () => {
     try {
       expect(mounted.wrapper.findAll(".lyric-line-fill")).toHaveLength(0);
       expect(mounted.wrapper.findAll(".lyric-word")).toHaveLength(2);
-      expect(mounted.wrapper.findAll(".lyric-word.is-sung")).toHaveLength(0);
+      const line = mounted.wrapper.getComponent(WordByWordLyricText);
+      expect(line.props("progresses")).toEqual([0, 0]);
 
       mounted.playbackSession.update({ currentTime: 1.2 });
       await nextTick();
-      expect(mounted.wrapper.findAll(".lyric-word.is-sung")).toHaveLength(2);
-      expect(mounted.wrapper.findAll(".lyric-word")[1]?.attributes("style")).toContain("--lyric-word-progress: 20%;");
+      expect(line.props("progresses")[0]).toBe(1);
+      expect(line.props("progresses")[1]).toBeCloseTo(0.2);
     } finally {
       mounted.wrapper.unmount();
     }
@@ -463,30 +495,30 @@ describe("playback lyrics wheel controls", () => {
     });
     try {
       expect(mounted.player.isPlaying).toBe(false);
-      const lines = mounted.wrapper.findAll(".lyric-line");
-      expect(lines[0]?.findAll(".lyric-word.is-sung")).toHaveLength(2);
-      expect(lines[1]?.findAll(".lyric-word.is-sung")).toHaveLength(0);
-      expect(lines[1]?.findAll(".lyric-word").every((word) => word.attributes("style").includes("--lyric-word-progress: 0%;"))).toBe(true);
+      const first = mounted.wrapper.getComponent(WordByWordLyricText);
+      expect(first.props("progresses")[1]).toBeCloseTo(0.2);
+      expect(mounted.wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
 
       mounted.playbackSession.update({ currentTime: 3.2 });
       await nextTick();
       await nextTick();
 
-      const updatedLines = mounted.wrapper.findAll(".lyric-line");
-      expect(updatedLines[0]?.findAll(".lyric-word.is-sung")).toHaveLength(2);
-      expect(updatedLines[1]?.findAll(".lyric-word.is-sung")).toHaveLength(0);
+      expect(first.props("progresses")).toEqual([1, 1]);
+      expect(mounted.wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
 
       animationFrames.shift()?.(16);
       await nextTick();
-      expect(updatedLines[1]?.findAll(".lyric-word.is-sung")).toHaveLength(1);
+      const transitioning = mounted.wrapper.findAllComponents(WordByWordLyricText);
+      expect(transitioning).toHaveLength(2);
+      expect(transitioning[1]!.props("progresses")[0]).toBeCloseTo(0.2);
 
       for (let frame = 0; frame < 80 && animationFrames.length; frame += 1) {
         animationFrames.shift()?.(32 + frame * 16);
         await nextTick();
       }
       await nextTick();
-      expect(updatedLines[0]?.findAll(".lyric-word.is-sung")).toHaveLength(0);
-      expect(updatedLines[0]?.findAll(".lyric-word").every((word) => word.attributes("style").includes("--lyric-word-progress: 0%;"))).toBe(true);
+      expect(mounted.wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
+      expect(mounted.wrapper.getComponent(WordByWordLyricText).props("progresses")[0]).toBeCloseTo(0.2);
     } finally {
       mounted.wrapper.unmount();
     }

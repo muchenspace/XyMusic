@@ -52,45 +52,55 @@ export function validateTimedWordText(
   // boundary in the complete line. This rejects an otherwise matching split
   // such as `e` + combining acute, which would make the overlay drift from the
   // glyph layout.
-  const validBoundaries = new Set<number>([0, text.length]);
-  lyricGraphemeRanges(text).forEach((range) => validBoundaries.add(range.endOffset));
-
+  const graphemes = lyricGraphemeRanges(text);
+  let cursor = 0;
   let offset = 0;
   const ranges: TimedWordTextRange[] = [];
   for (const [wordIndex, word] of words.entries()) {
     const startOffset = offset;
     offset += word.text.length;
-    if (!validBoundaries.has(startOffset) || !validBoundaries.has(offset)) return null;
+    const first = cursor;
+    while (cursor < graphemes.length && graphemes[cursor]!.endOffset <= offset) cursor++;
+    if (offset !== 0 && graphemes[cursor - 1]?.endOffset !== offset) return null;
     ranges.push({
       wordIndex,
       startOffset,
       endOffset: offset,
-      graphemes: lyricGraphemeRanges(text.slice(startOffset, offset)).map((range) => ({
-        startOffset: startOffset + range.startOffset,
-        endOffset: startOffset + range.endOffset,
-      })),
+      graphemes: graphemes.slice(first, cursor),
     });
   }
   return { text, words: ranges };
 }
 
-/** Converts timed-word progress into layout-space clip rectangles by advance. */
+export interface WordHighlightRun {
+  readonly wordIndex: number;
+  readonly fragments: WordHighlightFragment[];
+  advance: number;
+}
+
+/** The DOM measurement visits fragments in word order. Group them once per layout. */
+export function prepareWordHighlights(fragments: readonly WordHighlightFragment[]): WordHighlightRun[] {
+  const runs: WordHighlightRun[] = [];
+  let run: WordHighlightRun | undefined;
+  for (const fragment of fragments) {
+    if (run?.wordIndex !== fragment.wordIndex) {
+      run = { wordIndex: fragment.wordIndex, fragments: [], advance: 0 };
+      runs.push(run);
+    }
+    run.fragments.push(fragment);
+    run.advance += fragment.width;
+  }
+  return runs;
+}
+
 export function wordHighlightRects(
-  fragments: readonly WordHighlightFragment[],
+  runs: readonly WordHighlightRun[],
   progresses: readonly number[],
 ): readonly WordHighlightRect[] {
   const rects: WordHighlightRect[] = [];
-  const fragmentsByWord = new Map<number, WordHighlightFragment[]>();
-  fragments.forEach((fragment) => {
-    const wordFragments = fragmentsByWord.get(fragment.wordIndex) ?? [];
-    wordFragments.push(fragment);
-    fragmentsByWord.set(fragment.wordIndex, wordFragments);
-  });
-
-  fragmentsByWord.forEach((wordFragments, wordIndex) => {
-    const totalAdvance = wordFragments.reduce((total, fragment) => total + fragment.width, 0);
-    let remainingAdvance = totalAdvance * clampedProgress(progresses[wordIndex]);
-    for (const fragment of wordFragments) {
+  for (const { advance, wordIndex, fragments } of runs) {
+    let remainingAdvance = advance * clampedProgress(progresses[wordIndex]);
+    for (const fragment of fragments) {
       if (remainingAdvance <= 0 || fragment.width <= 0 || fragment.height <= 0) break;
       const width = Math.min(fragment.width, remainingAdvance);
       rects.push({
@@ -101,7 +111,7 @@ export function wordHighlightRects(
       });
       remainingAdvance -= fragment.width;
     }
-  });
+  }
   return rects;
 }
 

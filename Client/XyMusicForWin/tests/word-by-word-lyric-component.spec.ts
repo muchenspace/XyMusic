@@ -36,7 +36,7 @@ describe("word-by-word lyric component layout", () => {
       layoutSize().width,
       layoutSize().height,
     ));
-    vi.spyOn(document, "createRange").mockImplementation(() => {
+    const createRange = vi.spyOn(document, "createRange").mockImplementation(() => {
       let startOffset = 0;
       return {
         setStart(_node: Node, offset: number) { startOffset = offset; },
@@ -67,6 +67,11 @@ describe("word-by-word lyric component layout", () => {
     await nextTick();
     await nextTick();
     expect(wrapper.get(".word-by-word-lyric-overlay").attributes("viewBox")).toBe("0 0 100 20");
+    observerCallback([{ contentRect: domRect(0, 0, 100, 20) } as ResizeObserverEntry], observerInstance);
+    await wrapper.setProps({ progresses: [1, 0.5] });
+    expect(wrapper.findAll("rect")[1]?.attributes("width")).toBe("5");
+    expect(createRange).toHaveBeenCalledOnce();
+    await wrapper.setProps({ progresses: [1, 1] });
 
     wrapped = true;
     observerCallback([], observerInstance);
@@ -77,6 +82,7 @@ describe("word-by-word lyric component layout", () => {
     const rebuiltOverlay = wrapper.get(".word-by-word-lyric-overlay");
     expect(rebuiltOverlay.attributes("viewBox")).toBe("0 0 10 40");
     expect(rebuiltOverlay.findAll("rect")[1]?.attributes("y")).toBe("20");
+    expect(createRange).toHaveBeenCalledTimes(2);
 
     wrapper.unmount();
   });

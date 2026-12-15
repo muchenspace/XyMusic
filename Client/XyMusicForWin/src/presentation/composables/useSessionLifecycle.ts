@@ -22,20 +22,13 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
   const session = useSessionStore();
   const toast = useToastStore();
 
-  watch(() => player.currentTrack?.id, (trackId) => {
-    lyrics.reset();
-    if (trackId && (player.lyricsOpen || desktopLyrics.visible)) void lyrics.load(trackId);
-  });
-
-  watch(() => player.lyricsOpen, (open) => {
-    const trackId = player.currentTrack?.id;
-    if (open && trackId) void lyrics.load(trackId);
-  });
-
-  watch(() => desktopLyrics.visible, (visible) => {
-    const trackId = player.currentTrack?.id;
-    if (visible && trackId) void lyrics.load(trackId);
-  });
+  watch(
+    [() => player.currentTrack?.id, () => player.lyricsOpen || desktopLyrics.visible],
+    ([trackId, visible], [previousId]) => {
+      if (trackId !== previousId) lyrics.reset();
+      if (trackId && visible) void lyrics.ensureLoaded(trackId);
+    },
+  );
 
   watch(() => session.session?.user.id, async (userId) => {
     services.playbackSession.clearGrants();

@@ -264,21 +264,39 @@
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 17%), 0 1px 3px rgb(0 0 0 / 10%);
+  background: transparent;
   transform-origin: top left;
   pointer-events: auto;
   cursor: pointer;
-  transition: transform var(--playback-duration) var(--playback-ease),
-    border-radius var(--playback-duration) var(--playback-ease),
-    box-shadow var(--playback-duration) var(--playback-ease);
+  transition: transform var(--playback-duration) var(--playback-ease);
 }
-.player-art .artwork-image { border-radius: inherit; }
-.player-art:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
-.expanded .player-art {
+/* Crossfade the two shadow shapes, keeping the moving image independent of blur. */
+.player-art::before, .player-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transition: opacity var(--playback-duration) var(--playback-ease);
+}
+.player-art::before {
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 17%), 0 1px 3px rgb(0 0 0 / 10%);
+}
+.player-art::after {
+  opacity: 0;
   border-radius: 2px;
   box-shadow: 0 2px 5px rgb(0 0 0 / 18%);
 }
+.player-art .artwork-image {
+  clip-path: inset(0 round 10px);
+  transition: clip-path var(--playback-duration) var(--playback-ease);
+}
+.player-art:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
+.expanded .player-art::before { opacity: 0; }
+.expanded .player-art::after { opacity: 1; }
+.expanded .player-art { border-radius: 2px; }
+.expanded .player-art .artwork-image { clip-path: inset(0 round 2px); }
 
 .player-bar {
   --button-size: 38px;
@@ -303,10 +321,20 @@
 .expanded .now-playing { transform: translateX(calc(-1 * (var(--art-size) + var(--art-gap)))); }
 
 .player-glass {
+  background: var(--player-glass);
+  box-shadow: none;
+}
+/* The tint can change without changing the SVG refraction layer. */
+.player-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  --glass-start: inherit;
+  --glass-end: inherit;
   background:
     radial-gradient(ellipse 48% 135% at 14% 110%, color-mix(in srgb, var(--glass-start) 55%, transparent), transparent),
-    radial-gradient(ellipse 46% 150% at 88% -15%, color-mix(in srgb, var(--glass-end) 48%, transparent), transparent),
-    var(--player-glass);
+    radial-gradient(ellipse 46% 150% at 88% -15%, color-mix(in srgb, var(--glass-end) 48%, transparent), transparent);
   box-shadow: inset 0 1.5px 1px var(--player-border), inset 0 -1px 1px var(--player-border), inset 0 -5px 10px rgb(0 0 0 / 6%);
   transition: --glass-start 420ms var(--ease-standard), --glass-end 420ms var(--ease-standard);
 }

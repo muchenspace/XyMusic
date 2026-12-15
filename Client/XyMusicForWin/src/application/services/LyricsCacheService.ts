@@ -48,8 +48,10 @@ export class LyricsCacheService {
     const controller = new CancellationSource();
     this.controller = controller;
     try {
-      const value = await this.catalog.getLyrics(trackId, controller.signal);
+      const latest = await this.catalog.getLyrics(trackId, controller.signal);
       if (request !== this.request || controller.aborted) return { kind: "stale" };
+      const cached = this.cache.get(trackId);
+      const value = cached && latest && sameLyrics(cached, latest) ? cached : latest;
       this.remember(trackId, value);
       return { kind: "success", value };
     } catch (cause) {
@@ -82,3 +84,23 @@ export class LyricsCacheService {
 }
 
 export const MAX_LYRICS_CACHE_ENTRIES = 30;
+
+// Preserve line and word identity when a background refresh returns identical content.
+function sameLyrics(previous: Lyrics, next: Lyrics): boolean {
+  return previous === next || (
+    previous.trackId === next.trackId && previous.source === next.source && previous.translationSource === next.translationSource
+    && previous.synchronized === next.synchronized && previous.timing === next.timing
+    && previous.lines.length === next.lines.length
+    && previous.lines.every((line, index) => {
+      const other = next.lines[index]!;
+      if (line.time !== other.time || line.text !== other.text
+        || line.translation !== other.translation || line.romanization !== other.romanization) return false;
+      if (line.words === other.words) return true;
+      if (!line.words || line.words.length !== other.words?.length) return false;
+      return line.words.every((word, i) => {
+        const candidate = other.words![i]!;
+        return word.time === candidate.time && word.endTime === candidate.endTime && word.text === candidate.text;
+      });
+    })
+  );
+}
