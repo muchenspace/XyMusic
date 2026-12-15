@@ -44,7 +44,6 @@ import com.xymusic.app.feature.playlist.domain.model.CreatePlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetail
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSort
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.feature.playlist.domain.model.RemovePlaylistTrackCommand
 import com.xymusic.app.feature.playlist.domain.model.ReorderPlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.UpdatePlaylistCommand
@@ -319,7 +318,6 @@ class LibraryScreenComposeTest {
         ownerUserId = "user-1",
         name = "Night Drive",
         description = "Late-night favorites",
-        visibility = PlaylistVisibility.PRIVATE,
         cover = null,
         trackCount = 12,
         version = 1,
@@ -390,7 +388,6 @@ private class FakePlaylistRepository(playlists: List<PlaylistSummary>) : Playlis
                 ownerUserId = "user-1",
                 name = command.name,
                 description = command.description,
-                visibility = command.visibility,
                 cover = null,
                 trackCount = 0,
                 version = 1,

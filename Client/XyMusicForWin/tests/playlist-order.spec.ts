@@ -66,7 +66,6 @@ function playlistSummary(): Playlist {
     trackCount: 3,
     accent: "#000000",
     version: 3,
-    visibility: "PRIVATE",
   };
 }
 

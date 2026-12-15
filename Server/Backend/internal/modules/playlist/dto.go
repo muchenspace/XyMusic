@@ -22,7 +22,6 @@ type SummaryDTO struct {
 	Owner       UserSummaryDTO `json:"owner"`
 	Name        string         `json:"name"`
 	Description *string        `json:"description"`
-	Visibility  Visibility     `json:"visibility"`
 	Cover       *ArtworkDTO    `json:"cover"`
 	TrackCount  int            `json:"trackCount"`
 	Version     int            `json:"version"`
@@ -105,19 +104,6 @@ func (value *OptionalNullableString) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-type OptionalVisibility struct {
-	Set   bool
-	Value Visibility
-}
-
-func (value *OptionalVisibility) UnmarshalJSON(raw []byte) error {
-	value.Set = true
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return errors.New("value must be a visibility string")
-	}
-	return json.Unmarshal(raw, &value.Value)
-}
-
 type OptionalUUID struct {
 	Set   bool
 	Value *string
@@ -140,11 +126,10 @@ func (value *OptionalUUID) UnmarshalJSON(raw []byte) error {
 type CreateInput struct {
 	Name        string                 `json:"name"`
 	Description OptionalNullableString `json:"description"`
-	Visibility  Visibility             `json:"visibility"`
 }
 
 func (input CreateInput) Payload() map[string]any {
-	payload := map[string]any{"name": input.Name, "visibility": input.Visibility}
+	payload := map[string]any{"name": input.Name}
 	if input.Description.Set {
 		payload["description"] = input.Description.Value
 	}
@@ -155,7 +140,6 @@ type UpdateInput struct {
 	ExpectedVersion int                    `json:"expectedVersion"`
 	Name            OptionalString         `json:"name"`
 	Description     OptionalNullableString `json:"description"`
-	Visibility      OptionalVisibility     `json:"visibility"`
 }
 
 func (input UpdateInput) Payload() map[string]any {
@@ -165,9 +149,6 @@ func (input UpdateInput) Payload() map[string]any {
 	}
 	if input.Description.Set {
 		payload["description"] = input.Description.Value
-	}
-	if input.Visibility.Set {
-		payload["visibility"] = input.Visibility.Value
 	}
 	return payload
 }

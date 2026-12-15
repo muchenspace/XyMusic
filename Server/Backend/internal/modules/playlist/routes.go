@@ -22,7 +22,7 @@ import (
 type API interface {
 	ListOwned(ctx context.Context, ownerID string, input ListOwnedInput) (PageDTO, error)
 	Create(ctx context.Context, ownerID string, input CreateInput) (SummaryDTO, error)
-	Get(ctx context.Context, requesterID, playlistID string, input GetInput) (DetailDTO, error)
+	Get(ctx context.Context, ownerID, playlistID string, input GetInput) (DetailDTO, error)
 	Update(ctx context.Context, ownerID, playlistID string, input UpdateInput) (SummaryDTO, error)
 	Delete(ctx context.Context, ownerID, playlistID string, expectedVersion int) error
 	AddTrack(ctx context.Context, ownerID, playlistID string, input AddTrackInput) (AddTrackDTO, error)
@@ -104,11 +104,11 @@ func (routes *Routes) get(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	requesterID, err := routes.authenticate(c)
+	ownerID, err := routes.authenticate(c)
 	if err != nil {
 		return err
 	}
-	result, err := routes.service.Get(c.Request.Context(), requesterID, playlistID, input)
+	result, err := routes.service.Get(c.Request.Context(), ownerID, playlistID, input)
 	if err != nil {
 		return err
 	}
@@ -396,9 +396,6 @@ func validateCreateRoute(input CreateInput) error {
 	if input.Description.Set && input.Description.Value != nil && httpx.JavascriptStringLength(*input.Description.Value) > 1000 {
 		return routePlaylistValidationError()
 	}
-	if !validVisibility(input.Visibility) {
-		return routePlaylistValidationError()
-	}
 	return nil
 }
 
@@ -406,7 +403,7 @@ func validateUpdateRoute(input UpdateInput) error {
 	if input.ExpectedVersion < 1 {
 		return routePlaylistValidationError()
 	}
-	if !input.Name.Set && !input.Description.Set && !input.Visibility.Set {
+	if !input.Name.Set && !input.Description.Set {
 		return routePlaylistValidationError()
 	}
 	if input.Name.Set {
@@ -416,9 +413,6 @@ func validateUpdateRoute(input UpdateInput) error {
 		}
 	}
 	if input.Description.Set && input.Description.Value != nil && httpx.JavascriptStringLength(*input.Description.Value) > 1000 {
-		return routePlaylistValidationError()
-	}
-	if input.Visibility.Set && !validVisibility(input.Visibility.Value) {
 		return routePlaylistValidationError()
 	}
 	return nil

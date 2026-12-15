@@ -51,9 +51,7 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
-import com.xymusic.app.core.ui.media.toPlaylistVisibility
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,7 +60,7 @@ fun TrackActionsSheet(
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: (PlaylistSummary) -> Unit,
-    onCreatePlaylistAndAdd: (String, String?, PlaylistVisibility) -> Unit,
+    onCreatePlaylistAndAdd: (String, String?) -> Unit,
     onDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
 ) {
@@ -120,9 +118,9 @@ fun TrackActionsSheet(
             title = stringResource(R.string.playlist_create_and_add),
             submitLabel = stringResource(R.string.playlist_create_and_add),
             onDismiss = { showCreateDialog = false },
-            onSubmit = { name, description, visibility ->
+            onSubmit = { name, description ->
                 showCreateDialog = false
-                onCreatePlaylistAndAdd(name, description, visibility.toPlaylistVisibility())
+                onCreatePlaylistAndAdd(name, description)
             },
         )
     }

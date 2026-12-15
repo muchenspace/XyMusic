@@ -9,7 +9,6 @@ import com.xymusic.app.feature.library.presentation.LibraryUiState
 import com.xymusic.app.feature.playlist.domain.PlaylistResult
 import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.CreatePlaylistCommand
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -55,7 +54,7 @@ constructor(private val playlistUseCases: PlaylistUseCases) : ViewModel() {
         refreshPlaylists()
     }
 
-    fun createPlaylist(name: String, description: String?, visibility: PlaylistVisibility) {
+    fun createPlaylist(name: String, description: String?) {
         viewModelScope.launch {
             val result =
                 runCatchingPreservingCancellation {
@@ -63,7 +62,6 @@ constructor(private val playlistUseCases: PlaylistUseCases) : ViewModel() {
                         CreatePlaylistCommand(
                             name = name.trim(),
                             description = description?.trim()?.takeIf(String::isNotBlank),
-                            visibility = visibility,
                         ),
                     )
                 }.getOrNull()

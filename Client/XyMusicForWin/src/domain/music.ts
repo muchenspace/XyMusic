@@ -32,7 +32,8 @@ export interface Album {
   accent: string;
 }
 
-export type PlaylistVisibility = "PRIVATE" | "UNLISTED" | "PUBLIC";
+export interface PlaylistMetadata { name: string; description: string }
+
 export interface Playlist {
   id: string;
   title: string;
@@ -41,7 +42,6 @@ export interface Playlist {
   trackCount: number;
   accent: string;
   version: number;
-  visibility: PlaylistVisibility;
 }
 
 export interface PlaylistEntry { id: string; position: number; track: Track }

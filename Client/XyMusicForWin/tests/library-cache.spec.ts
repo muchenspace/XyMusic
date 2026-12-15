@@ -99,12 +99,12 @@ describe("library list cache", () => {
     store.setPlaylists([playlist("playlist-existing", "Existing Playlist")]);
     await store.navigate("favorites");
     await store.navigate("discover");
-    await store.createPlaylist("New Playlist", "", "PRIVATE");
+    await store.createPlaylist("New Playlist", "");
     await store.navigate("favorites");
     await store.navigate("discover");
 
     expect(favorites).toHaveBeenCalledTimes(1);
-    expect(create).toHaveBeenCalledWith("New Playlist", "", "PRIVATE");
+    expect(create).toHaveBeenCalledWith("New Playlist", "");
     expect(store.playlists.map((item) => item.id)).toEqual(["playlist-new", "playlist-existing"]);
     app.unmount();
   });
@@ -134,6 +134,5 @@ function playlist(id: string, title: string): Playlist {
     trackCount: 0,
     accent: "",
     version: 1,
-    visibility: "PRIVATE",
   };
 }

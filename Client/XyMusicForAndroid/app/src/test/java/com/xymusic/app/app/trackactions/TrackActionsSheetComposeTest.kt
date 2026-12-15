@@ -11,7 +11,6 @@ import androidx.compose.ui.test.performScrollToIndex
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
 import org.junit.Rule
@@ -105,7 +104,7 @@ class TrackActionsSheetComposeTest {
                     onDismiss = {},
                     onToggleFavorite = onToggleFavorite,
                     onAddToPlaylist = onAddToPlaylist,
-                    onCreatePlaylistAndAdd = { _, _, _ -> },
+                    onCreatePlaylistAndAdd = { _, _ -> },
                     onDownload = onDownload,
                     onRemoveDownload = {},
                 )
@@ -118,7 +117,6 @@ class TrackActionsSheetComposeTest {
         ownerUserId = "owner-1",
         name = "Playlist $index",
         description = null,
-        visibility = PlaylistVisibility.PRIVATE,
         cover = null,
         trackCount = index + 1,
         version = 1,

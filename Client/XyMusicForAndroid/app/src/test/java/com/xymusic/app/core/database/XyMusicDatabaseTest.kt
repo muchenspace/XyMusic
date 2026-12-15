@@ -21,7 +21,6 @@ import com.xymusic.app.core.database.model.ArtistCreditRole
 import com.xymusic.app.core.database.model.CatalogItemType
 import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
-import com.xymusic.app.core.model.playlist.PlaylistVisibility
 import com.xymusic.app.core.model.search.SearchScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -391,7 +390,6 @@ class XyMusicDatabaseTest {
         id = id,
         name = id,
         description = null,
-        visibility = PlaylistVisibility.PRIVATE,
         cover = null,
         trackCount = 1,
         version = 1,

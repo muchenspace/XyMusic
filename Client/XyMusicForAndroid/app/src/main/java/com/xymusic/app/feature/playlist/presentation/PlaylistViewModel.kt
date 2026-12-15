@@ -17,7 +17,6 @@ import com.xymusic.app.feature.playlist.domain.PlaylistResult
 import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetail
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetailPage
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.feature.playlist.domain.model.RemovePlaylistTrackCommand
 import com.xymusic.app.feature.playlist.domain.model.ReorderPlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.UpdatePlaylistCommand
@@ -48,7 +47,6 @@ data class PlaylistDetailUi(
     val id: String,
     val name: String,
     val description: String?,
-    val visibility: PlaylistVisibility,
     val cover: CatalogArtworkUi? = null,
     val trackCount: Int,
     val version: Long,
@@ -245,7 +243,7 @@ constructor(
         }
     }
 
-    fun update(name: String, description: String?, visibility: PlaylistVisibility) {
+    fun update(name: String, description: String?) {
         val detail = uiState.value.detail ?: return
         mutate {
             playlistUseCases.update(
@@ -254,7 +252,6 @@ constructor(
                     expectedVersion = detail.version,
                     name = ValueChange.Set(name.trim()),
                     description = ValueChange.Set(description?.trim()?.takeIf(String::isNotBlank)),
-                    visibility = ValueChange.Set(visibility),
                 ),
             )
         }
@@ -348,7 +345,6 @@ private fun PlaylistDetail.toUi(): PlaylistDetailUi = PlaylistDetailUi(
     id = playlist.id,
     name = playlist.name,
     description = playlist.description,
-    visibility = playlist.visibility,
     cover = playlist.cover?.toUi(),
     trackCount = playlist.trackCount,
     version = playlist.version,

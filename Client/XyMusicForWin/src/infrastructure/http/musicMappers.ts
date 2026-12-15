@@ -54,7 +54,6 @@ export function mapPlaylist(value: PlaylistDto, _index?: number): Playlist {
     trackCount: Math.max(0, Number(value.trackCount) || 0),
     accent: stableAccent(value.id, 2),
     version: value.version,
-    visibility: value.visibility,
   };
 }
 

@@ -11,17 +11,17 @@ class PlaylistCommandsTest {
 
     @Test
     fun createPlaylistValidatesNameAndDescription() {
-        val command = CreatePlaylistCommand("我的歌单", null, PlaylistVisibility.PRIVATE)
+        val command = CreatePlaylistCommand("我的歌单", null)
 
         assertThat(command.name).isEqualTo("我的歌单")
         assertThrows(IllegalArgumentException::class.java) {
-            CreatePlaylistCommand("  ", null, PlaylistVisibility.PRIVATE)
+            CreatePlaylistCommand("  ", null)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            CreatePlaylistCommand("a".repeat(101), null, PlaylistVisibility.PRIVATE)
+            CreatePlaylistCommand("a".repeat(101), null)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            CreatePlaylistCommand("ok", "b".repeat(1_001), PlaylistVisibility.PRIVATE)
+            CreatePlaylistCommand("ok", "b".repeat(1_001))
         }
     }
 

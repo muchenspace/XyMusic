@@ -683,7 +683,7 @@ private class PerformanceFixtureDispatcher(private val server: MockWebServer) : 
         "\"items\":[${(0 until 24).joinToString(",") { playlistSummaryJson(it) }}],\"nextCursor\":null}"
 
     private fun playlistDetailResponse(): String = """
-        {"id":"${playlistId()}","owner":${userSummaryJson()},"name":"Perf Playlist 1","description":"Performance fixture playlist","visibility":"PRIVATE","cover":null,"trackCount":24,"version":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","entries":[${(0 until 24).joinToString(
+        {"id":"${playlistId()}","owner":${userSummaryJson()},"name":"Perf Playlist 1","description":"Performance fixture playlist","cover":null,"trackCount":24,"version":1,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","entries":[${(0 until 24).joinToString(
         ",",
     ) {
         playlistEntryJson(it)
@@ -777,7 +777,7 @@ private class PerformanceFixtureDispatcher(private val server: MockWebServer) : 
         val currentTitle = playlistTitle(index)
         return """
             {"id":"$currentPlaylistId","owner":${userSummaryJson()},"name":"$currentTitle",
-            "description":"Performance fixture playlist","visibility":"PRIVATE","cover":null,
+            "description":"Performance fixture playlist","cover":null,
             "trackCount":24,"version":1,"createdAt":"2026-01-01T00:00:00Z",
             "updatedAt":"2026-01-01T00:00:00Z"}
         """.trimIndent()

@@ -52,7 +52,7 @@ describe("discovery recommendations", () => {
     const album = makeAlbum("album-1");
     const playlist = {
       id: "favorites", title: "夜间歌单", description: "夜间精选", coverUrl: "", trackCount: 4,
-      version: 1, visibility: "PRIVATE" as const, accent: "#123456",
+      version: 1, accent: "#123456",
     };
     const empty = { ...playlist, id: "empty", title: "空歌单", trackCount: 0 };
     const wrapper = mount(DiscoverView, {

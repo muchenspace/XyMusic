@@ -1,5 +1,5 @@
 import { computed, ref } from "vue";
-import type { Playlist, PlaylistVisibility, Track } from "../../domain/music";
+import type { Playlist, PlaylistMetadata, Track } from "../../domain/music";
 import { useApplicationServices } from "../services";
 import { useHomeStore } from "../stores/homeStore";
 import { useLibraryStore } from "../stores/libraryStore";
@@ -38,15 +38,15 @@ export function usePlaylistActions(reportActionError: (cause: unknown) => void) 
     playlistDialogOpen.value = true;
   }
 
-  async function savePlaylist(value: { name: string; description: string; visibility: PlaylistVisibility }): Promise<void> {
+  async function savePlaylist(value: PlaylistMetadata): Promise<void> {
     dialogBusy.value = true;
     dialogError.value = "";
     try {
       if (editingPlaylist.value) {
-        await library.updatePlaylist(editingPlaylist.value, value.name, value.description, value.visibility);
+        await library.updatePlaylist(editingPlaylist.value, value.name, value.description);
         toast.show("歌单已更新", "success");
       } else {
-        await library.createPlaylist(value.name, value.description, value.visibility);
+        await library.createPlaylist(value.name, value.description);
         toast.show("歌单已创建", "success");
       }
       home.setPlaylists(library.playlists);

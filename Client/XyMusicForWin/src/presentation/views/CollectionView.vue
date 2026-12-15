@@ -30,11 +30,9 @@ const artworkKind = computed(() => props.artist ? "artist" as const : "album" as
 const description = computed(() => props.album?.description || props.artist?.description || props.playlist?.description || "");
 const metadata = computed(() => {
   if (props.album) return [props.album.artist, props.album.year, `${props.album.trackCount} 首歌曲`].filter(Boolean).join(" · ");
-  if (props.playlist) return `${visibilityLabels[props.playlist.visibility]} · ${props.playlist.trackCount} 首歌曲`;
+  if (props.playlist) return `${props.playlist.trackCount} 首歌曲`;
   return `已加载 ${props.tracks.length} 首歌曲`;
 });
-
-const visibilityLabels = { PRIVATE: "私密歌单", UNLISTED: "不公开列出", PUBLIC: "公开歌单" } as const;
 
 defineEmits<{
   back: [];

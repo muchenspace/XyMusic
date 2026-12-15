@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "ac4fcc8119200af0b6afcfa7cec86724",
+    "identityHash": "71cbec9506cba26a368e7046828f48c9",
     "entities": [
       {
         "tableName": "artists",
@@ -752,7 +752,7 @@
       },
       {
         "tableName": "playlists",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`owner_user_id` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `visibility` TEXT NOT NULL, `track_count` INTEGER NOT NULL, `version` INTEGER NOT NULL, `created_at_epoch_ms` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, `cover_asset_id` TEXT, `cover_url` TEXT, `cover_cache_key` TEXT, `cover_mime_type` TEXT, `cover_width` INTEGER, `cover_height` INTEGER, PRIMARY KEY(`owner_user_id`, `id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`owner_user_id` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `track_count` INTEGER NOT NULL, `version` INTEGER NOT NULL, `created_at_epoch_ms` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, `cover_asset_id` TEXT, `cover_url` TEXT, `cover_cache_key` TEXT, `cover_mime_type` TEXT, `cover_width` INTEGER, `cover_height` INTEGER, PRIMARY KEY(`owner_user_id`, `id`))",
         "fields": [
           {
             "fieldPath": "ownerUserId",
@@ -776,12 +776,6 @@
             "fieldPath": "description",
             "columnName": "description",
             "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "visibility",
-            "columnName": "visibility",
-            "affinity": "TEXT",
-            "notNull": true
           },
           {
             "fieldPath": "trackCount",
@@ -1491,7 +1485,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ac4fcc8119200af0b6afcfa7cec86724')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '71cbec9506cba26a368e7046828f48c9')"
     ]
   }
 }

@@ -7,7 +7,6 @@ import com.xymusic.app.core.model.media.ArtistReference
 import com.xymusic.app.core.model.media.Artwork
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.player.PlayerQueueItem
-import com.xymusic.app.core.model.playlist.PlaylistVisibility
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -54,18 +53,6 @@ fun CatalogTrackUi.toPlayerQueueItem(queueItemId: String): PlayerQueueItem = Pla
     durationMs = durationMs,
     albumId = album?.id?.takeIf(String::isNotBlank),
 )
-
-fun PlaylistVisibility.toPlaylistEditorOption(): PlaylistVisibilityOption = when (this) {
-    PlaylistVisibility.PRIVATE -> PlaylistVisibilityOption.PRIVATE
-    PlaylistVisibility.UNLISTED -> PlaylistVisibilityOption.UNLISTED
-    PlaylistVisibility.PUBLIC -> PlaylistVisibilityOption.PUBLIC
-}
-
-fun PlaylistVisibilityOption.toPlaylistVisibility(): PlaylistVisibility = when (this) {
-    PlaylistVisibilityOption.PRIVATE -> PlaylistVisibility.PRIVATE
-    PlaylistVisibilityOption.UNLISTED -> PlaylistVisibility.UNLISTED
-    PlaylistVisibilityOption.PUBLIC -> PlaylistVisibility.PUBLIC
-}
 
 fun Album.toUi(): CatalogAlbumUi = CatalogAlbumUi(
     id = id,

@@ -220,12 +220,7 @@ internal fun PlaylistRow(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text =
-                    stringResource(
-                        R.string.playlist_summary_line,
-                        playlist.trackCount,
-                        stringResource(playlist.visibility.libraryLabelRes()),
-                    ),
+                    text = stringResource(R.string.playlist_track_count, playlist.trackCount),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

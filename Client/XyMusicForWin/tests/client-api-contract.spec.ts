@@ -282,8 +282,8 @@ describe("desktop playlist API contract", () => {
     const playlist = playlistDomain();
     const detail = playlistDetailDomain();
 
-    await repository.create("Created", "", "PRIVATE");
-    await repository.update(playlist, { name: "Updated", visibility: "PUBLIC" });
+    await repository.create("Created", "");
+    await repository.update(playlist, { name: "Updated" });
     await repository.delete(playlist);
     await expect(repository.addTrack(playlist, "track/1")).resolves.toBe(5);
     await expect(repository.removeTrack(detail, "entry/1")).resolves.toBe(6);
@@ -299,8 +299,8 @@ describe("desktop playlist API contract", () => {
     ]);
     expect(api.calls.map((call) => call.init.method)).toEqual(["POST", "PATCH", "DELETE", "POST", "DELETE", "PATCH"]);
     for (const call of api.calls) expect(new Headers(call.init.headers).get("Idempotency-Key")).toBeTruthy();
-    expect(parseBody(api.calls[0])).toEqual({ name: "Created", description: null, visibility: "PRIVATE" });
-    expect(parseBody(api.calls[1])).toEqual({ expectedVersion: 3, name: "Updated", visibility: "PUBLIC" });
+    expect(parseBody(api.calls[0])).toEqual({ name: "Created", description: null });
+    expect(parseBody(api.calls[1])).toEqual({ expectedVersion: 3, name: "Updated" });
     expect(parseBody(api.calls[3])).toEqual({ expectedVersion: 3, trackId: "track/1", insertAfterEntryId: null });
     expect(parseBody(api.calls[5])).toEqual({ expectedVersion: 3, orderedEntryIds: ["entry-2", "entry-1"] });
   });
@@ -419,7 +419,6 @@ function playlistDto(overrides: Partial<PlaylistDto> = {}): PlaylistDto {
     id: "playlist-1",
     name: "Playlist",
     description: "Description",
-    visibility: "PRIVATE",
     cover: null,
     trackCount: 2,
     version: 3,
@@ -448,7 +447,6 @@ function playlistDomain(): Playlist {
     trackCount: 2,
     accent: "#000000",
     version: 3,
-    visibility: "PRIVATE",
   };
 }
 

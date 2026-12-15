@@ -7,8 +7,6 @@ import EmptyState from "./ui/EmptyState.vue";
 
 defineProps<{ playlists: Playlist[]; playLoadingId?: string; currentPlaylistId?: string; isPlaying: boolean }>();
 defineEmits<{ open: [playlist: Playlist]; play: [playlist: Playlist]; toggle: []; edit: [playlist: Playlist]; delete: [playlist: Playlist] }>();
-
-const visibilityLabels = { PRIVATE: "私密", UNLISTED: "不公开列出", PUBLIC: "公开" } as const;
 </script>
 
 <template>
@@ -20,7 +18,7 @@ const visibilityLabels = { PRIVATE: "私密", UNLISTED: "不公开列出", PUBLI
         </button>
         <div class="playlist-library-copy">
           <button type="button" class="playlist-title" @click="$emit('open', playlist)">{{ playlist.title }}</button>
-          <p>{{ playlist.trackCount }} 首 · {{ visibilityLabels[playlist.visibility] }}</p>
+          <p>{{ playlist.trackCount }} 首歌曲</p>
         </div>
         <div class="playlist-card-actions">
           <CollectionPlayButton

@@ -113,11 +113,7 @@ internal class PlaylistRefreshOperations(
         val result =
             remote.create(
                 UUID.randomUUID().toString(),
-                CreatePlaylistRequestDto(
-                    command.name,
-                    command.description,
-                    command.visibility.name,
-                ),
+                CreatePlaylistRequestDto(command.name, command.description),
             )
         val entity = result.toEntity(owner)
         executionContext.withActiveOwner(owner, serverGeneration) {

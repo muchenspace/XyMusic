@@ -19,7 +19,6 @@ import com.xymusic.app.feature.playlist.domain.model.PlaylistDetail
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetailPage
 import com.xymusic.app.feature.playlist.domain.model.PlaylistEntry
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import java.time.Instant
 
 internal fun PlaylistSummaryDto.toEntity(ownerUserId: String): PlaylistEntity {
@@ -29,7 +28,6 @@ internal fun PlaylistSummaryDto.toEntity(ownerUserId: String): PlaylistEntity {
         id = id,
         name = name,
         description = description,
-        visibility = PlaylistVisibility.fromWireValue(visibility),
         cover = cover.toArtworkColumns(),
         trackCount = trackCount,
         version = version,
@@ -46,7 +44,6 @@ internal fun PlaylistDetailDto.toEntity(ownerUserId: String): PlaylistEntity = P
     owner,
     name,
     description,
-    visibility,
     cover,
     trackCount,
     version,
@@ -96,7 +93,6 @@ internal fun PlaylistEntity.toDomain(): PlaylistSummary = PlaylistSummary(
     ownerUserId = ownerUserId,
     name = name,
     description = description,
-    visibility = visibility,
     cover = cover.toDomainArtworkColumns(),
     trackCount = trackCount,
     version = version,

@@ -12,7 +12,6 @@ import com.xymusic.app.core.database.entity.PlaylistEntity
 import com.xymusic.app.core.database.entity.PlaylistEntryEntity
 import com.xymusic.app.core.database.entity.TrackEntity
 import com.xymusic.app.core.database.model.SyncTargetType
-import com.xymusic.app.core.model.playlist.PlaylistVisibility as StoredPlaylistVisibility
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.AppSessionState
@@ -394,7 +393,6 @@ class DefaultPlaylistRepositoryConcurrencyTest {
                 owner = ownerSummary(),
                 name = "Fresh",
                 description = null,
-                visibility = "PRIVATE",
                 cover = null,
                 trackCount = 2,
                 version = 2,
@@ -690,7 +688,6 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         id = PLAYLIST_ID,
         name = name,
         description = null,
-        visibility = StoredPlaylistVisibility.PRIVATE,
         cover = null,
         trackCount = trackCount,
         version = version,
@@ -725,7 +722,6 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         owner = ownerSummary(),
         name = name,
         description = null,
-        visibility = "PRIVATE",
         cover = null,
         trackCount = trackCount,
         version = version,
@@ -738,7 +734,6 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         owner = ownerSummary(),
         name = "Remote",
         description = null,
-        visibility = "PRIVATE",
         cover = null,
         trackCount = 2,
         version = 2,
@@ -865,7 +860,6 @@ class DefaultPlaylistRepositoryConcurrencyTest {
             owner = UserSummaryDto(OWNER_ID, "owner", "Owner", null),
             name = name,
             description = null,
-            visibility = "PRIVATE",
             cover = null,
             trackCount = 0,
             version = version,

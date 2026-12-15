@@ -15,7 +15,6 @@ import com.xymusic.app.R
 import com.xymusic.app.feature.library.presentation.LibraryTab
 import com.xymusic.app.feature.library.presentation.LibraryUiState
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.feature.settings.domain.model.UserRole
 import com.xymusic.app.feature.settings.domain.model.UserStatus
@@ -174,7 +173,6 @@ class MineScreenComposeTest {
         ownerUserId = "user-1",
         name = "Night Drive",
         description = "Late-night favorites",
-        visibility = PlaylistVisibility.PRIVATE,
         cover = null,
         trackCount = 12,
         version = 1L,

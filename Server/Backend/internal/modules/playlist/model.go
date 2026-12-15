@@ -10,14 +10,6 @@ const (
 	positionShift      = 1_000_000
 )
 
-type Visibility string
-
-const (
-	VisibilityPrivate  Visibility = "PRIVATE"
-	VisibilityUnlisted Visibility = "UNLISTED"
-	VisibilityPublic   Visibility = "PUBLIC"
-)
-
 type Sort string
 
 const (
@@ -31,7 +23,6 @@ type PlaylistRecord struct {
 	OwnerID      string
 	Name         string
 	Description  *string
-	Visibility   Visibility
 	CoverAssetID *string
 	TrackCount   int
 	Version      int
@@ -67,6 +58,7 @@ type ListOwnedQuery struct {
 }
 
 type ListEntriesQuery struct {
+	OwnerID    string
 	PlaylistID string
 	After      *EntryCursor
 	Limit      int
@@ -76,7 +68,6 @@ type CreatePlaylistParams struct {
 	OwnerID     string
 	Name        string
 	Description *string
-	Visibility  Visibility
 }
 
 type UpdatePlaylistParams struct {
@@ -86,7 +77,6 @@ type UpdatePlaylistParams struct {
 	Name            *string
 	SetDescription  bool
 	Description     *string
-	Visibility      *Visibility
 }
 
 type AddTrackParams struct {

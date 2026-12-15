@@ -20,8 +20,6 @@ CREATE TYPE lyrics_timing AS ENUM ('LINE', 'WORD');
 --> statement-breakpoint
 CREATE TYPE lyrics_origin AS ENUM ('SCAN', 'MANUAL', 'EXTERNAL', 'SCRAPED');
 --> statement-breakpoint
-CREATE TYPE playlist_visibility AS ENUM ('PRIVATE', 'UNLISTED', 'PUBLIC');
---> statement-breakpoint
 CREATE TYPE media_upload_purpose AS ENUM ('USER_AVATAR', 'TRACK_SOURCE', 'ARTIST_ARTWORK', 'ALBUM_ARTWORK');
 --> statement-breakpoint
 CREATE TYPE media_upload_status AS ENUM ('CREATED', 'COMPLETING', 'COMPLETED', 'EXPIRED', 'FAILED');
@@ -332,7 +330,6 @@ CREATE TABLE playlists (
   owner_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name varchar(100) NOT NULL,
   description varchar(1000),
-  visibility playlist_visibility NOT NULL DEFAULT 'PRIVATE',
   cover_asset_id uuid REFERENCES media_assets(id) ON DELETE SET NULL,
   version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
   created_at timestamptz NOT NULL DEFAULT now(),

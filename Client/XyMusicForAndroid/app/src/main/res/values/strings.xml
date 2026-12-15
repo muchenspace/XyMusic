@@ -171,10 +171,6 @@
     <string name="playlist_name">歌单名称</string>
     <string name="playlist_description">简介</string>
     <string name="playlist_track_count">%1$d 首曲目</string>
-    <string name="playlist_summary_line">%1$d 首 · %2$s</string>
-    <string name="playlist_visibility_private">私密</string>
-    <string name="playlist_visibility_unlisted">不公开</string>
-    <string name="playlist_visibility_public">公开</string>
     <string name="playlist_title">歌单</string>
     <string name="playlist_edit">编辑歌单</string>
     <string name="playlist_delete">删除</string>

@@ -1,5 +1,5 @@
 import type { PlaylistRepository } from "../../application/ports/PlaylistRepository";
-import type { Playlist, PlaylistDetail, PlaylistVisibility } from "../../domain/music";
+import type { Playlist, PlaylistDetail, PlaylistMetadata } from "../../domain/music";
 import type { CursorPage, PlaylistSort } from "../../domain/pagination";
 import { ApiClient } from "../http/ApiClient";
 import { collectContinuation, mapCursorPage, normalizePageLimit, paginationError, withCursor } from "../http/cursorPagination";
@@ -49,14 +49,14 @@ export class HttpPlaylistRepository implements PlaylistRepository {
     };
   }
 
-  async create(name: string, description: string, visibility: PlaylistVisibility): Promise<Playlist> {
+  async create(name: string, description: string): Promise<Playlist> {
     const result = await this.api.request<PlaylistDto>("api/v1/playlists", {
-      method: "POST", headers: idempotencyHeaders(), body: JSON.stringify({ name, description: description || null, visibility }),
+      method: "POST", headers: idempotencyHeaders(), body: JSON.stringify({ name, description: description || null }),
     });
     return mapPlaylist(result, 0);
   }
 
-  async update(playlist: Playlist, changes: { name?: string; description?: string; visibility?: PlaylistVisibility }): Promise<Playlist> {
+  async update(playlist: Playlist, changes: Partial<PlaylistMetadata>): Promise<Playlist> {
     const result = await this.api.request<PlaylistDto>(`api/v1/playlists/${encodeURIComponent(playlist.id)}`, {
       method: "PATCH", headers: idempotencyHeaders(), body: JSON.stringify({ expectedVersion: playlist.version, ...changes }),
     });

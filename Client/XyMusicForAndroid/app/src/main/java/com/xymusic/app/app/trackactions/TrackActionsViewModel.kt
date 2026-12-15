@@ -16,7 +16,6 @@ import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.AddPlaylistTrackCommand
 import com.xymusic.app.feature.playlist.domain.model.CreatePlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -173,10 +172,10 @@ constructor(
         addToPlaylist(trackId, playlist, dismissOnSuccess = true)
     }
 
-    fun createPlaylistAndAdd(name: String, description: String?, visibility: PlaylistVisibility) {
+    fun createPlaylistAndAdd(name: String, description: String?) {
         val trackId = selectedTrackId.value ?: return
         mutate {
-            when (val created = playlistUseCases.create(CreatePlaylistCommand(name, description, visibility))) {
+            when (val created = playlistUseCases.create(CreatePlaylistCommand(name, description))) {
                 is PlaylistResult.Success -> addTrack(trackId, created.value)
                 is PlaylistResult.Conflict -> show(R.string.playlist_version_conflict)
                 is PlaylistResult.Failure -> show(R.string.playlist_operation_failed)

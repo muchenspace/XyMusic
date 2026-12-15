@@ -137,9 +137,6 @@ constructor(
                 if (payload.descriptionPresent) {
                     put("description", payload.description?.let(::JsonPrimitive) ?: JsonNull)
                 }
-                if (payload.visibilityPresent) {
-                    put("visibility", JsonPrimitive(requireNotNull(payload.visibility)))
-                }
             }
         return body(api.update(playlistId, idempotencyKey, request), playlistId, payload.expectedVersion)
     }

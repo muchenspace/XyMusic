@@ -13,7 +13,6 @@ data class PlaylistSummaryDto(
     val owner: UserSummaryDto,
     val name: String,
     val description: String?,
-    val visibility: String,
     val cover: ArtworkDto?,
     val trackCount: Int,
     val version: Long,
@@ -36,7 +35,6 @@ data class PlaylistDetailDto(
     val owner: UserSummaryDto,
     val name: String,
     val description: String?,
-    val visibility: String,
     val cover: ArtworkDto?,
     val trackCount: Int,
     val version: Long,
@@ -50,7 +48,7 @@ data class PlaylistDetailDto(
 data class PlaylistPageDto(val items: List<PlaylistSummaryDto>, val nextCursor: String?)
 
 @Serializable
-data class CreatePlaylistRequestDto(val name: String, val description: String?, val visibility: String)
+data class CreatePlaylistRequestDto(val name: String, val description: String?)
 
 @Serializable
 data class PlaylistUpdatePayload(
@@ -59,8 +57,6 @@ data class PlaylistUpdatePayload(
     val name: String?,
     val descriptionPresent: Boolean,
     val description: String?,
-    val visibilityPresent: Boolean,
-    val visibility: String?,
 )
 
 @Serializable

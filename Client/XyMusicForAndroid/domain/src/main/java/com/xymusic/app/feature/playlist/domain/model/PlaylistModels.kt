@@ -4,8 +4,6 @@ import com.xymusic.app.core.model.media.Artwork
 import com.xymusic.app.core.model.media.Track
 import java.util.UUID
 
-typealias PlaylistVisibility = com.xymusic.app.core.model.playlist.PlaylistVisibility
-
 enum class PlaylistSort {
     UPDATED_DESC,
     NAME_ASC,
@@ -17,7 +15,6 @@ data class PlaylistSummary(
     val ownerUserId: String,
     val name: String,
     val description: String?,
-    val visibility: PlaylistVisibility,
     val cover: Artwork?,
     val trackCount: Int,
     val version: Long,
@@ -43,7 +40,7 @@ sealed interface ValueChange<out T> {
     data class Set<T>(val value: T) : ValueChange<T>
 }
 
-data class CreatePlaylistCommand(val name: String, val description: String?, val visibility: PlaylistVisibility) {
+data class CreatePlaylistCommand(val name: String, val description: String?) {
     init {
         validateName(name)
         validateDescription(description)
@@ -55,16 +52,13 @@ data class UpdatePlaylistCommand(
     val expectedVersion: Long,
     val name: ValueChange<String> = ValueChange.Unchanged,
     val description: ValueChange<String?> = ValueChange.Unchanged,
-    val visibility: ValueChange<PlaylistVisibility> = ValueChange.Unchanged,
 ) {
     init {
         requireUuid(playlistId, "playlistId")
         require(expectedVersion >= 1) { "expectedVersion must be positive" }
-        require(
-            name !is ValueChange.Unchanged ||
-                description !is ValueChange.Unchanged ||
-                visibility !is ValueChange.Unchanged,
-        ) { "At least one playlist field must change" }
+        require(name !is ValueChange.Unchanged || description !is ValueChange.Unchanged) {
+            "At least one playlist field must change"
+        }
         if (name is ValueChange.Set) validateName(name.value)
         if (description is ValueChange.Set) validateDescription(description.value)
     }

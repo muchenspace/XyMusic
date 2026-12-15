@@ -44,9 +44,6 @@ import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
-import com.xymusic.app.core.ui.media.toPlaylistEditorOption
-import com.xymusic.app.core.ui.media.toPlaylistVisibility
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
@@ -96,7 +93,7 @@ fun PlaylistScreen(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onPlay: (String?) -> Unit,
-    onUpdate: (String, String?, PlaylistVisibility) -> Unit,
+    onUpdate: (String, String?) -> Unit,
     onDelete: () -> Unit,
     onRemove: (String) -> Unit,
     onReorder: (List<String>) -> Unit,
@@ -124,10 +121,9 @@ fun PlaylistScreen(
             submitLabel = stringResource(R.string.common_confirm),
             initialName = detail.name,
             initialDescription = detail.description.orEmpty(),
-            initialVisibility = detail.visibility.toPlaylistEditorOption(),
             onDismiss = { showEditDialog = false },
-            onSubmit = { name, description, visibility ->
-                onUpdate(name, description, visibility.toPlaylistVisibility())
+            onSubmit = { name, description ->
+                onUpdate(name, description)
                 showEditDialog = false
             },
         )

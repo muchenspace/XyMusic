@@ -201,12 +201,6 @@ internal class PlaylistMutationOperations(
             ValueChange.Unchanged -> null
             is ValueChange.Set -> change.value
         },
-        visibilityPresent = visibility is ValueChange.Set,
-        visibility =
-        when (val change = visibility) {
-            ValueChange.Unchanged -> null
-            is ValueChange.Set -> change.value.name
-        },
     )
 
     private companion object {

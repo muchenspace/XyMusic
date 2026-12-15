@@ -27,7 +27,6 @@ import com.xymusic.app.feature.playlist.domain.PlaylistResult
 import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.CreatePlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.feature.playlist.domain.model.UpdatePlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.ValueChange
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -207,7 +206,7 @@ constructor(
         isRefreshing.value = false
     }
 
-    fun createPlaylist(name: String, description: String?, visibility: PlaylistVisibility) {
+    fun createPlaylist(name: String, description: String?) {
         viewModelScope.launch {
             val result =
                 runCatchingPreservingCancellation {
@@ -215,7 +214,6 @@ constructor(
                         CreatePlaylistCommand(
                             name = name.trim(),
                             description = description?.trim()?.takeIf(String::isNotBlank),
-                            visibility = visibility,
                         ),
                     )
                 }.getOrNull()
@@ -231,7 +229,7 @@ constructor(
         }
     }
 
-    fun updatePlaylist(playlist: PlaylistSummary, name: String, description: String?, visibility: PlaylistVisibility) {
+    fun updatePlaylist(playlist: PlaylistSummary, name: String, description: String?) {
         mutatePlaylist {
             playlistUseCases.update(
                 UpdatePlaylistCommand(
@@ -239,7 +237,6 @@ constructor(
                     expectedVersion = playlist.version,
                     name = ValueChange.Set(name.trim()),
                     description = ValueChange.Set(description?.trim()?.takeIf(String::isNotBlank)),
-                    visibility = ValueChange.Set(visibility),
                 ),
             )
         }

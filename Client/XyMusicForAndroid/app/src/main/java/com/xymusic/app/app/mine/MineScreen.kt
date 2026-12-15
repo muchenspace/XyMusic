@@ -78,7 +78,6 @@ import com.xymusic.app.core.ui.component.TopStatusBarScrim
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
-import com.xymusic.app.core.ui.media.toPlaylistVisibility
 import com.xymusic.app.feature.library.presentation.LibraryTab
 import com.xymusic.app.feature.library.presentation.LibraryUiState
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
@@ -141,8 +140,8 @@ fun MineScreen(
     if (showCreatePlaylist) {
         PlaylistEditorDialog(
             onDismiss = { showCreatePlaylist = false },
-            onSubmit = { name, description, visibility ->
-                mineViewModel.createPlaylist(name, description, visibility.toPlaylistVisibility())
+            onSubmit = { name, description ->
+                mineViewModel.createPlaylist(name, description)
                 showCreatePlaylist = false
             },
         )

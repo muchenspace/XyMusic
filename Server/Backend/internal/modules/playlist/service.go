@@ -100,12 +100,16 @@ func (service *Service) ListOwned(ctx context.Context, ownerID string, input Lis
 }
 
 func (service *Service) Create(ctx context.Context, ownerID string, input CreateInput) (SummaryDTO, error) {
-	name, description, visibility, err := validateCreate(input)
+	name, err := validateName(input.Name)
+	if err != nil {
+		return SummaryDTO{}, err
+	}
+	description, err := validateDescription(input.Description.Value)
 	if err != nil {
 		return SummaryDTO{}, err
 	}
 	record, err := service.repository.CreatePlaylist(ctx, CreatePlaylistParams{
-		OwnerID: ownerID, Name: name, Description: description, Visibility: visibility,
+		OwnerID: ownerID, Name: name, Description: description,
 	})
 	if err != nil {
 		return SummaryDTO{}, err
@@ -113,13 +117,13 @@ func (service *Service) Create(ctx context.Context, ownerID string, input Create
 	return service.presentSummary(ctx, record)
 }
 
-func (service *Service) Get(ctx context.Context, requesterID, playlistID string, input GetInput) (DetailDTO, error) {
-	playlist, err := service.repository.FindPlaylist(ctx, playlistID)
-	if errors.Is(err, ErrNotFound) || (err == nil && playlist.OwnerID != requesterID && playlist.Visibility == VisibilityPrivate) {
-		return DetailDTO{}, apperror.NotFound("Playlist was not found")
-	}
+func (service *Service) Get(ctx context.Context, ownerID, playlistID string, input GetInput) (DetailDTO, error) {
+	playlist, err := service.repository.FindOwnedPlaylist(ctx, ownerID, playlistID)
 	if err != nil {
-		return DetailDTO{}, err
+		return DetailDTO{}, mapStoreError(err)
+	}
+	if playlist.OwnerID != ownerID {
+		return DetailDTO{}, mapStoreError(ErrNotFound)
 	}
 	limit, err := pageLimit(input.Limit)
 	if err != nil {
@@ -131,6 +135,7 @@ func (service *Service) Get(ctx context.Context, requesterID, playlistID string,
 		return DetailDTO{}, err
 	}
 	rows, err := service.repository.ListEntries(ctx, ListEntriesQuery{
+		OwnerID:    ownerID,
 		PlaylistID: playlistID,
 		After:      cursor,
 		Limit:      limit + 1,
@@ -145,7 +150,7 @@ func (service *Service) Get(ctx context.Context, requesterID, playlistID string,
 		trackIDs[index] = entry.TrackID
 		userIDs[index] = entry.AddedBy
 	}
-	tracks, err := service.catalog.TrackSummaries(ctx, requesterID, trackIDs)
+	tracks, err := service.catalog.TrackSummaries(ctx, ownerID, trackIDs)
 	if err != nil {
 		return DetailDTO{}, err
 	}
@@ -193,7 +198,7 @@ func (service *Service) Update(ctx context.Context, ownerID, playlistID string, 
 	if input.ExpectedVersion < 1 {
 		return SummaryDTO{}, apperror.Validation("expectedVersion must be a positive integer")
 	}
-	if !input.Name.Set && !input.Description.Set && !input.Visibility.Set {
+	if !input.Name.Set && !input.Description.Set {
 		return SummaryDTO{}, apperror.Validation("At least one playlist field must be supplied")
 	}
 	params := UpdatePlaylistParams{
@@ -215,13 +220,6 @@ func (service *Service) Update(ctx context.Context, ownerID, playlistID string, 
 			return SummaryDTO{}, err
 		}
 		params.Description = description
-	}
-	if input.Visibility.Set {
-		if !validVisibility(input.Visibility.Value) {
-			return SummaryDTO{}, apperror.Validation("visibility is invalid")
-		}
-		visibility := input.Visibility.Value
-		params.Visibility = &visibility
 	}
 	record, err := service.repository.UpdatePlaylist(ctx, params)
 	if err != nil {
@@ -391,7 +389,6 @@ func (service *Service) presentSummaries(ctx context.Context, records []Playlist
 			Owner:       owner,
 			Name:        record.Name,
 			Description: record.Description,
-			Visibility:  record.Visibility,
 			Cover:       cover,
 			TrackCount:  record.TrackCount,
 			Version:     record.Version,
@@ -436,21 +433,6 @@ func mapStoreError(err error) error {
 	}
 }
 
-func validateCreate(input CreateInput) (string, *string, Visibility, error) {
-	name, err := validateName(input.Name)
-	if err != nil {
-		return "", nil, "", err
-	}
-	description, err := validateDescription(input.Description.Value)
-	if err != nil {
-		return "", nil, "", err
-	}
-	if !validVisibility(input.Visibility) {
-		return "", nil, "", apperror.Validation("visibility is invalid")
-	}
-	return name, description, input.Visibility, nil
-}
-
 func validateName(value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	length := httpx.JavascriptStringLength(trimmed)
@@ -469,15 +451,6 @@ func validateDescription(value *string) (*string, error) {
 		return nil, apperror.Validation("description cannot exceed 1000 characters")
 	}
 	return &trimmed, nil
-}
-
-func validVisibility(value Visibility) bool {
-	switch value {
-	case VisibilityPrivate, VisibilityUnlisted, VisibilityPublic:
-		return true
-	default:
-		return false
-	}
 }
 
 func validSort(value Sort) bool {

@@ -13,7 +13,6 @@ import com.xymusic.app.core.database.entity.TrackEntity
 import com.xymusic.app.core.database.model.SyncOperationStatus
 import com.xymusic.app.core.database.model.SyncOperationType
 import com.xymusic.app.core.database.model.SyncTargetType
-import com.xymusic.app.core.model.playlist.PlaylistVisibility
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.AppSessionState
@@ -151,7 +150,6 @@ class PlaylistRefreshOperationsTest {
         id = PLAYLIST_ID,
         name = "Playlist",
         description = null,
-        visibility = PlaylistVisibility.PRIVATE,
         cover = null,
         trackCount = trackCount,
         version = version,
@@ -204,7 +202,6 @@ class PlaylistRefreshOperationsTest {
         owner = OWNER,
         name = "Remote",
         description = null,
-        visibility = "PRIVATE",
         cover = null,
         trackCount = trackCount,
         version = version,
@@ -217,7 +214,6 @@ class PlaylistRefreshOperationsTest {
         owner = OWNER,
         name = "Remote",
         description = null,
-        visibility = "PRIVATE",
         cover = null,
         trackCount = 0,
         version = version,

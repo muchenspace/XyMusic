@@ -24,7 +24,6 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
-import com.xymusic.app.feature.playlist.domain.model.PlaylistVisibility
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.MainBackdropTheme
 import com.xymusic.app.ui.theme.XyMusicTheme
@@ -60,6 +59,7 @@ class PlaylistScreenComposeTest {
         assertThat(playedEntryId).isNull()
 
         composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        composeRule.onNodeWithText(context.getString(R.string.playlist_track_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText("First Track").assertIsDisplayed().performClick()
         assertThat(playedEntryId).isEqualTo("entry-1")
     }
@@ -100,13 +100,11 @@ class PlaylistScreenComposeTest {
     fun editMenuPrefillsFieldsAndDispatchesUpdatedValues() {
         var updatedName: String? = null
         var updatedDescription: String? = null
-        var updatedVisibility: PlaylistVisibility? = null
         composeRule.setPlaylistContent(
             uiState = PlaylistUiState(detail = detail()),
-            onUpdate = { name, description, visibility ->
+            onUpdate = { name, description ->
                 updatedName = name
                 updatedDescription = description
-                updatedVisibility = visibility
             },
         )
 
@@ -118,12 +116,10 @@ class PlaylistScreenComposeTest {
         composeRule
             .onNode(hasSetTextAction() and hasText("Night Drive"))
             .performTextReplacement("Morning Focus")
-        composeRule.onNodeWithText(context.getString(R.string.playlist_visibility_public)).performClick()
         composeRule.onNodeWithText(context.getString(R.string.common_confirm)).performClick()
 
         assertThat(updatedName).isEqualTo("Morning Focus")
         assertThat(updatedDescription).isEqualTo("Late-night favorites")
-        assertThat(updatedVisibility).isEqualTo(PlaylistVisibility.PUBLIC)
     }
 
     @Test
@@ -193,24 +189,24 @@ class PlaylistScreenComposeTest {
     @Test
     @Config(qualifiers = "w740dp-h320dp-land")
     fun compactLandscapeEditorKeepsScrollableFormAndActionsReachable() {
-        var updatedVisibility: PlaylistVisibility? = null
+        var updatedDescription: String? = null
         composeRule.setPlaylistContent(
             uiState = PlaylistUiState(detail = detail()),
-            onUpdate = { _, _, visibility -> updatedVisibility = visibility },
+            onUpdate = { _, description -> updatedDescription = description },
         )
 
         composeRule.onNodeWithText(context.getString(R.string.playlist_edit)).performClick()
         composeRule
-            .onNodeWithText(context.getString(R.string.playlist_visibility_public))
+            .onNode(hasSetTextAction() and hasText("Late-night favorites"))
             .performScrollTo()
-            .performClick()
+            .performTextReplacement("  Early morning  ")
         composeRule
             .onNodeWithText(context.getString(R.string.common_confirm))
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
-        assertThat(updatedVisibility).isEqualTo(PlaylistVisibility.PUBLIC)
+        assertThat(updatedDescription).isEqualTo("Early morning")
     }
 
     @Test
@@ -223,6 +219,7 @@ class PlaylistScreenComposeTest {
             onPlay = { played = it },
         )
         composeRule.onNodeWithTag(PlaylistDetailTestTags.LandscapeHeader).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.playlist_track_count, 1)).assertIsDisplayed()
         composeRule.onNodeWithText("First Track").assertIsDisplayed().performClick()
         assertThat(played).isEqualTo("entry-1")
     }
@@ -233,7 +230,7 @@ class PlaylistScreenComposeTest {
         onBack: () -> Unit = {},
         onRefresh: () -> Unit = {},
         onPlay: (String?) -> Unit = {},
-        onUpdate: (String, String?, PlaylistVisibility) -> Unit = { _, _, _ -> },
+        onUpdate: (String, String?) -> Unit = { _, _ -> },
         onDelete: () -> Unit = {},
         onReorder: (List<String>) -> Unit = {},
     ) {
@@ -283,7 +280,6 @@ class PlaylistScreenComposeTest {
         id = "playlist-1",
         name = "Night Drive",
         description = "Late-night favorites",
-        visibility = PlaylistVisibility.PRIVATE,
         trackCount = 1,
         version = 3,
         entries =

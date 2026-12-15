@@ -130,7 +130,6 @@ try {
     await editor.waitFor();
     await editor.locator("input").fill(playlistName);
     await editor.locator("textarea").fill("Windows isolated E2E playlist");
-    await editor.locator("select").selectOption("UNLISTED");
     const response = waitForApi("POST", "/api/v1/playlists");
     await page.locator('button[type="submit"][form="playlist-editor-form"]').click();
     assertStatus(await response, 201, "playlist create");

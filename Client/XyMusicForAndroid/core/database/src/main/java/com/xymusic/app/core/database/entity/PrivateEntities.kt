@@ -5,7 +5,6 @@ import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
-import com.xymusic.app.core.model.playlist.PlaylistVisibility
 import com.xymusic.app.core.model.search.SearchScope
 
 @Entity(
@@ -100,7 +99,6 @@ data class PlaylistEntity(
     @ColumnInfo(name = "id") val id: String,
     @ColumnInfo(name = "name") val name: String,
     @ColumnInfo(name = "description") val description: String?,
-    @ColumnInfo(name = "visibility") val visibility: PlaylistVisibility,
     @Embedded(prefix = "cover_") val cover: ArtworkColumns?,
     @ColumnInfo(name = "track_count") val trackCount: Int,
     @ColumnInfo(name = "version") val version: Long,

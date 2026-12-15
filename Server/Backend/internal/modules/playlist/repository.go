@@ -42,18 +42,18 @@ func (repository *Repository) ListOwned(ctx context.Context, input ListOwnedQuer
 func (repository *Repository) CreatePlaylist(ctx context.Context, input CreatePlaylistParams) (PlaylistRecord, error) {
 	var playlistID string
 	err := repository.pool.QueryRow(ctx, `
-		INSERT INTO playlists (owner_id, name, description, visibility)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO playlists (owner_id, name, description)
+		VALUES ($1, $2, $3)
 		RETURNING id
-	`, input.OwnerID, input.Name, input.Description, input.Visibility).Scan(&playlistID)
+	`, input.OwnerID, input.Name, input.Description).Scan(&playlistID)
 	if err != nil {
 		return PlaylistRecord{}, fmt.Errorf("create playlist: %w", err)
 	}
-	return repository.FindPlaylist(ctx, playlistID)
+	return repository.FindOwnedPlaylist(ctx, input.OwnerID, playlistID)
 }
 
-func (repository *Repository) FindPlaylist(ctx context.Context, playlistID string) (PlaylistRecord, error) {
-	rows, err := repository.queryPlaylists(ctx, playlistSelectSQL+" WHERE p.id = $1 LIMIT 1", playlistID)
+func (repository *Repository) FindOwnedPlaylist(ctx context.Context, ownerID, playlistID string) (PlaylistRecord, error) {
+	rows, err := repository.queryPlaylists(ctx, playlistSelectSQL+" WHERE p.id = $1 AND p.owner_id = $2", playlistID, ownerID)
 	if err != nil {
 		return PlaylistRecord{}, err
 	}
@@ -64,8 +64,8 @@ func (repository *Repository) FindPlaylist(ctx context.Context, playlistID strin
 }
 
 func (repository *Repository) ListEntries(ctx context.Context, input ListEntriesQuery) ([]EntryRecord, error) {
-	conditions := []string{"playlist_id = $1"}
-	arguments := []any{input.PlaylistID}
+	conditions := []string{"playlist_id = (SELECT id FROM playlists WHERE id = $1 AND owner_id = $2)"}
+	arguments := []any{input.PlaylistID, input.OwnerID}
 	if input.After != nil {
 		positionArgument := appendArgument(&arguments, input.After.Position)
 		idArgument := appendArgument(&arguments, input.After.ID)
@@ -101,15 +101,12 @@ func (repository *Repository) ListEntries(ctx context.Context, input ListEntries
 
 func (repository *Repository) UpdatePlaylist(ctx context.Context, input UpdatePlaylistParams) (PlaylistRecord, error) {
 	arguments := []any{input.PlaylistID, input.OwnerID, input.ExpectedVersion}
-	sets := make([]string, 0, 5)
+	sets := make([]string, 0, 4)
 	if input.Name != nil {
 		sets = append(sets, fmt.Sprintf("name = $%d", appendArgument(&arguments, *input.Name)))
 	}
 	if input.SetDescription {
 		sets = append(sets, fmt.Sprintf("description = $%d", appendArgument(&arguments, input.Description)))
-	}
-	if input.Visibility != nil {
-		sets = append(sets, fmt.Sprintf("visibility = $%d", appendArgument(&arguments, *input.Visibility)))
 	}
 	sets = append(sets, "version = version + 1", "updated_at = now()")
 	var playlistID string
@@ -125,7 +122,7 @@ func (repository *Repository) UpdatePlaylist(ctx context.Context, input UpdatePl
 	if err != nil {
 		return PlaylistRecord{}, fmt.Errorf("update playlist: %w", err)
 	}
-	return repository.FindPlaylist(ctx, playlistID)
+	return repository.FindOwnedPlaylist(ctx, input.OwnerID, playlistID)
 }
 
 func (repository *Repository) DeletePlaylist(ctx context.Context, ownerID, playlistID string, expectedVersion int) error {
@@ -355,7 +352,6 @@ func (repository *Repository) queryPlaylists(ctx context.Context, statement stri
 			&playlist.OwnerID,
 			&playlist.Name,
 			&playlist.Description,
-			&playlist.Visibility,
 			&playlist.Version,
 			&playlist.CreatedAt,
 			&playlist.UpdatedAt,
@@ -506,7 +502,7 @@ func versionConflict(playlistID string, expectedVersion, currentVersion int) err
 
 const playlistSelectSQL = `
 	SELECT
-		p.id, p.owner_id, p.name, p.description, p.visibility::text,
+		p.id, p.owner_id, p.name, p.description,
 		p.version, p.created_at, p.updated_at,
 		(
 			SELECT count(*)::int

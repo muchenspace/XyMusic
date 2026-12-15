@@ -14,7 +14,6 @@ import com.xymusic.app.core.database.entity.SearchHistoryEntity
 import com.xymusic.app.core.database.model.SyncOperationStatus
 import com.xymusic.app.core.database.model.SyncOperationType
 import com.xymusic.app.core.database.model.SyncTargetType
-import com.xymusic.app.core.model.playlist.PlaylistVisibility
 import com.xymusic.app.core.model.search.SearchScope
 import dagger.Lazy
 import kotlinx.coroutines.flow.first
@@ -85,7 +84,6 @@ class AccountDataCleanerTest {
                 id = "playlist-$owner",
                 name = "Playlist",
                 description = null,
-                visibility = PlaylistVisibility.PRIVATE,
                 cover = null,
                 trackCount = 1,
                 version = 1,

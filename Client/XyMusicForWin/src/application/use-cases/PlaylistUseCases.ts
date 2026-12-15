@@ -1,4 +1,4 @@
-import type { Playlist, PlaylistDetail, PlaylistVisibility } from "../../domain/music";
+import type { Playlist, PlaylistDetail, PlaylistMetadata } from "../../domain/music";
 import type { PlaylistSort } from "../../domain/pagination";
 import { CancellationSource } from "../ports/Cancellation";
 import type { PlaylistRepository } from "../ports/PlaylistRepository";
@@ -17,10 +17,10 @@ export class PlaylistUseCases {
   list(sort: PlaylistSort, cursor?: string, limit = 50, signal?: AbortSignal) { return this.repository.list(sort, cursor, limit, signal); }
   get(playlistId: string, signal?: AbortSignal) { return this.repository.get(playlistId, signal); }
   getPage(playlistId: string, cursor?: string, limit = 100, signal?: AbortSignal) { return this.repository.getPage(playlistId, cursor, limit, signal); }
-  create(name: string, description: string, visibility: PlaylistVisibility) {
-    return this.repository.create(name, description, visibility);
+  create(name: string, description: string) {
+    return this.repository.create(name, description);
   }
-  update(playlist: Playlist, changes: { name?: string; description?: string; visibility?: PlaylistVisibility }) {
+  update(playlist: Playlist, changes: Partial<PlaylistMetadata>) {
     return this.repository.update(playlist, changes);
   }
   delete(playlist: Playlist) { return this.repository.delete(playlist); }

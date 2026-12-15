@@ -53,8 +53,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
-import com.xymusic.app.core.ui.media.toPlaylistEditorOption
-import com.xymusic.app.core.ui.media.toPlaylistVisibility
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
 import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
@@ -113,8 +111,8 @@ fun LibraryScreen(
     if (showCreateDialog) {
         PlaylistEditorDialog(
             onDismiss = { showCreateDialog = false },
-            onSubmit = { name, description, visibility ->
-                viewModel.createPlaylist(name, description, visibility.toPlaylistVisibility())
+            onSubmit = { name, description ->
+                viewModel.createPlaylist(name, description)
                 showCreateDialog = false
             },
         )
@@ -125,10 +123,9 @@ fun LibraryScreen(
             submitLabel = stringResource(R.string.common_confirm),
             initialName = playlist.name,
             initialDescription = playlist.description.orEmpty(),
-            initialVisibility = playlist.visibility.toPlaylistEditorOption(),
             onDismiss = { editingPlaylist = null },
-            onSubmit = { name, description, visibility ->
-                viewModel.updatePlaylist(playlist, name, description, visibility.toPlaylistVisibility())
+            onSubmit = { name, description ->
+                viewModel.updatePlaylist(playlist, name, description)
                 editingPlaylist = null
             },
         )

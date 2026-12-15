@@ -14,13 +14,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -48,16 +44,14 @@ import com.xymusic.app.ui.theme.spacing
 @Composable
 internal fun PlaylistEditorDialog(
     onDismiss: () -> Unit,
-    onSubmit: (String, String?, PlaylistVisibilityOption) -> Unit,
+    onSubmit: (String, String?) -> Unit,
     title: String = stringResource(R.string.playlist_create),
     submitLabel: String = stringResource(R.string.playlist_create),
     initialName: String = "",
     initialDescription: String = "",
-    initialVisibility: PlaylistVisibilityOption = PlaylistVisibilityOption.PRIVATE,
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var description by remember(initialDescription) { mutableStateOf(initialDescription) }
-    var visibility by remember(initialVisibility) { mutableStateOf(initialVisibility) }
     val containerSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     val compactLandscape =
@@ -65,11 +59,7 @@ internal fun PlaylistEditorDialog(
             isCompactLandscape(containerSize.width.toDp(), containerSize.height.toDp())
         }
     val submit = {
-        onSubmit(
-            name.trim(),
-            description.trim().takeIf(String::isNotBlank),
-            visibility,
-        )
+        onSubmit(name.trim(), description.trim().takeIf(String::isNotBlank))
     }
 
     if (compactLandscape) {
@@ -80,8 +70,6 @@ internal fun PlaylistEditorDialog(
             onNameChange = { if (it.length <= 100) name = it },
             description = description,
             onDescriptionChange = { if (it.length <= 1_000) description = it },
-            visibility = visibility,
-            onVisibilityChange = { visibility = it },
             onDismiss = onDismiss,
             onSubmit = submit,
         )
@@ -96,8 +84,6 @@ internal fun PlaylistEditorDialog(
                     onNameChange = { if (it.length <= 100) name = it },
                     description = description,
                     onDescriptionChange = { if (it.length <= 1_000) description = it },
-                    visibility = visibility,
-                    onVisibilityChange = { visibility = it },
                 )
             },
             confirmButton = {
@@ -122,8 +108,6 @@ private fun CompactPlaylistEditorDialog(
     onNameChange: (String) -> Unit,
     description: String,
     onDescriptionChange: (String) -> Unit,
-    visibility: PlaylistVisibilityOption,
-    onVisibilityChange: (PlaylistVisibilityOption) -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
@@ -167,8 +151,6 @@ private fun CompactPlaylistEditorDialog(
                         onNameChange = onNameChange,
                         description = description,
                         onDescriptionChange = onDescriptionChange,
-                        visibility = visibility,
-                        onVisibilityChange = onVisibilityChange,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -194,8 +176,6 @@ private fun PlaylistEditorForm(
     onNameChange: (String) -> Unit,
     description: String,
     onDescriptionChange: (String) -> Unit,
-    visibility: PlaylistVisibilityOption,
-    onVisibilityChange: (PlaylistVisibilityOption) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)) {
         OutlinedTextField(
@@ -213,29 +193,5 @@ private fun PlaylistEditorForm(
             minLines = 2,
             maxLines = 4,
         )
-        Column(modifier = Modifier.selectableGroup()) {
-            PlaylistVisibilityOption.entries.forEach { option ->
-                Row(
-                    modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .selectable(
-                            selected = visibility == option,
-                            onClick = { onVisibilityChange(option) },
-                            role = Role.RadioButton,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = visibility == option, onClick = null)
-                    Text(stringResource(option.labelRes()))
-                }
-            }
-        }
     }
-}
-
-private fun PlaylistVisibilityOption.labelRes(): Int = when (this) {
-    PlaylistVisibilityOption.PRIVATE -> R.string.playlist_visibility_private
-    PlaylistVisibilityOption.UNLISTED -> R.string.playlist_visibility_unlisted
-    PlaylistVisibilityOption.PUBLIC -> R.string.playlist_visibility_public
 }

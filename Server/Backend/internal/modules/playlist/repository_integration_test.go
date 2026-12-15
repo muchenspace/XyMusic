@@ -66,7 +66,7 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 
 	repository := NewRepository(pool.Pool)
 	created, err := repository.CreatePlaylist(ctx, CreatePlaylistParams{
-		OwnerID: ownerID, Name: "__codex_playlist_integration_" + uuid.NewString(), Visibility: VisibilityPrivate,
+		OwnerID: ownerID, Name: "__codex_playlist_integration_" + uuid.NewString(),
 	})
 	if err != nil {
 		t.Fatalf("CreatePlaylist: %v", err)
@@ -77,8 +77,12 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 		_, _ = pool.Exec(cleanupContext, "DELETE FROM playlists WHERE id = $1 AND owner_id = $2", created.ID, ownerID)
 	}()
 
-	if _, err := repository.FindPlaylist(ctx, created.ID); err != nil {
-		t.Fatalf("FindPlaylist: %v", err)
+	if _, err := repository.FindOwnedPlaylist(ctx, ownerID, created.ID); err != nil {
+		t.Fatalf("FindOwnedPlaylist: %v", err)
+	}
+	otherOwnerID := uuid.NewString()
+	if _, err := repository.FindOwnedPlaylist(ctx, otherOwnerID, created.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-owner playlist lookup = %v", err)
 	}
 	for _, sort := range []Sort{SortUpdatedDesc, SortNameAsc, SortNameDesc} {
 		if _, err := repository.ListOwned(ctx, ListOwnedQuery{OwnerID: ownerID, Sort: sort, Limit: 2}); err != nil {
@@ -87,6 +91,12 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	}
 
 	description := "integration"
+	if _, err := repository.UpdatePlaylist(ctx, UpdatePlaylistParams{
+		OwnerID: otherOwnerID, PlaylistID: created.ID, ExpectedVersion: created.Version,
+		SetDescription: true, Description: &description,
+	}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-owner update = %v", err)
+	}
 	updated, err := repository.UpdatePlaylist(ctx, UpdatePlaylistParams{
 		OwnerID: ownerID, PlaylistID: created.ID, ExpectedVersion: created.Version,
 		SetDescription: true, Description: &description,
@@ -123,14 +133,26 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 		version = mutation.Version
 		entryIDs = append(entryIDs, mutation.Entry.ID)
 	}
-	entries, err := repository.ListEntries(ctx, ListEntriesQuery{PlaylistID: created.ID, Limit: MaxPlaylistEntries})
-	if err != nil {
-		t.Fatalf("ListEntries: %v", err)
+	otherEntries, err := repository.ListEntries(ctx, ListEntriesQuery{OwnerID: otherOwnerID, PlaylistID: created.ID, Limit: MaxPlaylistEntries})
+	if err != nil || len(otherEntries) != 0 {
+		t.Fatalf("cross-owner entries = %#v, %v", otherEntries, err)
+	}
+	query := ListEntriesQuery{OwnerID: ownerID, PlaylistID: created.ID, Limit: MaxPlaylistEntries}
+	entries, err := repository.ListEntries(ctx, query)
+	if err != nil || len(entries) != len(entryIDs) {
+		t.Fatalf("ListEntries = %#v, %v", entries, err)
 	}
 	for index, entry := range entries {
 		if entry.Position != len(entries)-1-index {
 			t.Fatalf("entry positions after insert = %#v", entries)
 		}
+	}
+	page := query
+	page.After = &EntryCursor{Position: entries[0].Position, ID: entries[0].ID}
+	page.Limit = 1
+	next, err := repository.ListEntries(ctx, page)
+	if err != nil || len(next) != 1 || next[0].ID != entries[1].ID {
+		t.Fatalf("next entry page = %#v, %v", next, err)
 	}
 	if len(entryIDs) > 0 {
 		if _, err := repository.AddTrack(ctx, AddTrackParams{
@@ -153,8 +175,8 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 			t.Fatalf("Reorder: %v", err)
 		}
 		version = mutation.Version
-		entries, err = repository.ListEntries(ctx, ListEntriesQuery{PlaylistID: created.ID, Limit: MaxPlaylistEntries})
-		if err != nil || entries[0].ID != ordered[len(ordered)-1] {
+		entries, err = repository.ListEntries(ctx, query)
+		if err != nil || len(entries) != len(ordered) || entries[0].ID != ordered[len(ordered)-1] {
 			t.Fatalf("entries after reorder = %#v, %v", entries, err)
 		}
 	}

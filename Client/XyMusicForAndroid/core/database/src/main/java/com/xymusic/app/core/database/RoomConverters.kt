@@ -8,7 +8,6 @@ import com.xymusic.app.core.database.model.SyncOperationType
 import com.xymusic.app.core.database.model.SyncTargetType
 import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
-import com.xymusic.app.core.model.playlist.PlaylistVisibility
 import com.xymusic.app.core.model.search.SearchScope
 
 class RoomConverters {
@@ -29,12 +28,6 @@ class RoomConverters {
 
     @TypeConverter
     fun stringToLyricsTiming(value: String): LyricsTiming = LyricsTiming.fromWireValue(value)
-
-    @TypeConverter
-    fun playlistVisibilityToString(value: PlaylistVisibility): String = value.name
-
-    @TypeConverter
-    fun stringToPlaylistVisibility(value: String): PlaylistVisibility = PlaylistVisibility.fromWireValue(value)
 
     @TypeConverter
     fun searchScopeToString(value: SearchScope): String = value.name

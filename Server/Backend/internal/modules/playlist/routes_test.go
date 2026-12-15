@@ -37,7 +37,7 @@ func TestRoutesExposeEightEndpointsWithIdempotencyAndIgnoreUnknownFields(t *test
 		status int
 	}{
 		{http.MethodGet, "/api/v1/playlists?sort=INVALID&sort=UPDATED_DESC&limit=bad&limit=5&cursor=&cursor=list-cursor&unknown=true", "", http.StatusOK},
-		{http.MethodPost, "/api/v1/playlists", `{"name":"Mix","visibility":"PRIVATE","unknown":true}`, http.StatusCreated},
+		{http.MethodPost, "/api/v1/playlists", `{"name":"Mix","unknown":true}`, http.StatusCreated},
 		{http.MethodGet, "/api/v1/playlists/" + playlistID + "?limit=bad&limit=5&cursor=&cursor=detail-cursor&unknown=true", "", http.StatusOK},
 		{http.MethodPatch, "/api/v1/playlists/" + playlistID, `{"expectedVersion":1,"name":"New","unknown":true}`, http.StatusOK},
 		{http.MethodDelete, "/api/v1/playlists/" + playlistID + "?expectedVersion=bad&expectedVersion=2&unknown=true", "", http.StatusNoContent},
@@ -82,6 +82,10 @@ func TestRoutesExposeEightEndpointsWithIdempotencyAndIgnoreUnknownFields(t *test
 	if !reflect.DeepEqual(idempotency.scopes, expectedScopes) {
 		t.Fatalf("idempotency scopes = %#v", idempotency.scopes)
 	}
+	if !reflect.DeepEqual(idempotency.payloads[0], map[string]any{"name": "Mix"}) ||
+		!reflect.DeepEqual(idempotency.payloads[1], map[string]any{"expectedVersion": 1, "name": "New"}) {
+		t.Fatalf("metadata payloads = %#v", idempotency.payloads[:2])
+	}
 	for _, payload := range idempotency.payloads {
 		if object, ok := payload.(map[string]any); ok {
 			if _, exists := object["unknown"]; exists {
@@ -101,6 +105,7 @@ func TestReadOnlyContractProbesReturnLegacyValidationDetailBeforeAuthentication(
 		{"list", http.MethodGet, "/api/v1/playlists", ""},
 		{"create", http.MethodPost, "/api/v1/playlists", `{}`},
 		{"update", http.MethodPatch, "/api/v1/playlists/" + playlistID, `{}`},
+		{"no metadata changes", http.MethodPatch, "/api/v1/playlists/" + playlistID, `{"expectedVersion":1}`},
 		{"delete", http.MethodDelete, "/api/v1/playlists/" + playlistID, ""},
 		{"add track", http.MethodPost, "/api/v1/playlists/" + playlistID + "/tracks", `{}`},
 		{"remove track", http.MethodDelete, "/api/v1/playlists/" + playlistID + "/tracks/" + entryID, ""},
@@ -152,7 +157,7 @@ func TestPlaylistJSONContractPreservesSchemaParseAndPayloadErrors(t *testing.T) 
 	tests := []struct {
 		name, body, detail string
 	}{
-		{"wrong JSON type is schema validation", `{"name":1,"visibility":"PRIVATE"}`, "请求参数不符合接口要求"},
+		{"wrong JSON type is schema validation", `{"name":1}`, "请求参数不符合接口要求"},
 		{"malformed JSON is parse validation", `{`, "请求内容无法解析"},
 	}
 	for _, item := range tests {
@@ -206,7 +211,7 @@ func TestMutationRequiresIdempotencyKeyAfterAuthentication(t *testing.T) {
 	routes, _ := NewRoutes(api, auth, idempotency)
 	engine := gin.New()
 	routes.Register(engine)
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/playlists", bytes.NewBufferString(`{"name":"Mix","visibility":"PRIVATE"}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/playlists", bytes.NewBufferString(`{"name":"Mix"}`))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, request)

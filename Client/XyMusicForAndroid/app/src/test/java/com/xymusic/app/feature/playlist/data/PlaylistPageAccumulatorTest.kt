@@ -84,7 +84,6 @@ class PlaylistPageAccumulatorTest {
         owner = USER,
         name = "Long playlist",
         description = null,
-        visibility = "PRIVATE",
         cover = null,
         trackCount = trackCount,
         version = 1,

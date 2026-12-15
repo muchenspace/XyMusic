@@ -129,17 +129,6 @@ internal fun PlaylistHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text =
-                stringResource(
-                    R.string.playlist_summary_line,
-                    detail.trackCount,
-                    stringResource(detail.visibility.labelRes()),
-                ),
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
             PlaylistHeaderActionRow(
                 onEdit = onEdit,
                 onPlayAll = onPlayAll,
@@ -187,19 +176,6 @@ internal fun PlaylistLandscapeHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text =
-                stringResource(
-                    R.string.playlist_summary_line,
-                    detail.trackCount,
-                    stringResource(detail.visibility.labelRes()),
-                ),
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
             PlaylistHeaderActionRow(
                 onEdit = onEdit,
                 onPlayAll = onPlayAll,

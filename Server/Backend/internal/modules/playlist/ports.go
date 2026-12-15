@@ -12,7 +12,7 @@ import (
 type Store interface {
 	ListOwned(ctx context.Context, query ListOwnedQuery) ([]PlaylistRecord, error)
 	CreatePlaylist(ctx context.Context, params CreatePlaylistParams) (PlaylistRecord, error)
-	FindPlaylist(ctx context.Context, playlistID string) (PlaylistRecord, error)
+	FindOwnedPlaylist(ctx context.Context, ownerID, playlistID string) (PlaylistRecord, error)
 	ListEntries(ctx context.Context, query ListEntriesQuery) ([]EntryRecord, error)
 	UpdatePlaylist(ctx context.Context, params UpdatePlaylistParams) (PlaylistRecord, error)
 	DeletePlaylist(ctx context.Context, ownerID, playlistID string, expectedVersion int) error

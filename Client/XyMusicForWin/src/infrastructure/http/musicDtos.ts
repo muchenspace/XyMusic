@@ -1,4 +1,4 @@
-import type { LyricTiming, PlaylistVisibility } from "../../domain/music";
+import type { LyricTiming } from "../../domain/music";
 
 export interface ArtworkDto { url: string; cacheKey: string }
 export interface ArtistRefDto { id: string; name: string }
@@ -52,7 +52,6 @@ export interface PlaylistDto {
   id: string;
   name: string;
   description: string | null;
-  visibility: PlaylistVisibility;
   cover: ArtworkDto | null;
   trackCount: number;
   version: number;

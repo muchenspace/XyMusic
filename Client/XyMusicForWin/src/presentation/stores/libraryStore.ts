@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref } from "vue";
 import { defineStore } from "pinia";
-import type { Album, Artist, Playlist, PlaylistDetail, PlaylistEntry, PlaylistVisibility, Track } from "../../domain/music";
+import type { Album, Artist, Playlist, PlaylistDetail, PlaylistEntry, Track } from "../../domain/music";
 import type { LibraryView } from "../../application/navigation";
 import type { FavoriteSort, PlaylistSort } from "../../domain/pagination";
 import type { LibraryListSnapshot, PlaylistMutationHost } from "../../application/services/LibraryBrowserService";
@@ -173,15 +173,15 @@ export const useLibraryStore = defineStore("library-view", () => {
     });
   }
 
-  async function createPlaylist(name: string, description: string, visibility: PlaylistVisibility) {
-    const created = await playlistUseCases.create(name, description, visibility);
+  async function createPlaylist(name: string, description: string) {
+    const created = await playlistUseCases.create(name, description);
     playlists.value.unshift(created);
     libraryBrowser.invalidateList("playlists");
     return created;
   }
 
-  async function updatePlaylist(playlist: Playlist, name: string, description: string, visibility: PlaylistVisibility) {
-    const updated = await playlistUseCases.update(playlist, { name, description, visibility });
+  async function updatePlaylist(playlist: Playlist, name: string, description: string) {
+    const updated = await playlistUseCases.update(playlist, { name, description });
     replacePlaylist(updated);
     if (selectedPlaylist.value?.id === updated.id) selectedPlaylist.value = { ...selectedPlaylist.value, ...updated };
     heading.value = updated.title;

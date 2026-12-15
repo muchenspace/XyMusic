@@ -343,7 +343,7 @@ class RetrofitApiContractTest {
             request {
                 api.create(
                     idempotencyKey = "playlist-create-key",
-                    request = CreatePlaylistRequestDto("Road trip", "Driving", "PRIVATE"),
+                    request = CreatePlaylistRequestDto("Road trip", "Driving"),
                 )
             }
         assertProtectedRequest(
@@ -357,7 +357,6 @@ class RetrofitApiContractTest {
             buildJsonObject {
                 put("name", "Road trip")
                 put("description", "Driving")
-                put("visibility", "PRIVATE")
             },
         )
 

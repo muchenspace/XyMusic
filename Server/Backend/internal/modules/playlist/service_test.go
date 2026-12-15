@@ -15,7 +15,7 @@ import (
 func TestListOwnedPresentsSummaryAndUsesOwnerScopedCursor(t *testing.T) {
 	now := time.Date(2026, 7, 16, 9, 10, 11, 123_456_000, time.UTC)
 	tiedPlaylist := PlaylistRecord{
-		ID: "playlist-0", OwnerID: "owner-1", Name: "Two", Visibility: VisibilityPublic,
+		ID: "playlist-0", OwnerID: "owner-1", Name: "Two",
 		Version: 1, CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now,
 	}
 	coverID := "asset-1"
@@ -36,7 +36,7 @@ func TestListOwnedPresentsSummaryAndUsesOwnerScopedCursor(t *testing.T) {
 				return []PlaylistRecord{tiedPlaylist}, nil
 			}
 			return []PlaylistRecord{
-				{ID: "playlist-1", OwnerID: "owner-1", Name: "One", Visibility: VisibilityPrivate, CoverAssetID: &coverID, TrackCount: 3, Version: 2, CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
+				{ID: "playlist-1", OwnerID: "owner-1", Name: "One", CoverAssetID: &coverID, TrackCount: 3, Version: 2, CreatedAt: now.Add(-time.Hour), UpdatedAt: now},
 				tiedPlaylist,
 			}, nil
 		},
@@ -81,27 +81,44 @@ func TestPlaylistUpdatedCursorAcceptsLegacyMilliseconds(t *testing.T) {
 	}
 }
 
-func TestGetEnforcesPrivateVisibilityAndMapsOnlyPresentableEntries(t *testing.T) {
-	now := time.Date(2026, 7, 16, 10, 0, 0, 0, time.UTC)
-	privateStore := &storeStub{
-		findPlaylist: func(context.Context, string) (PlaylistRecord, error) {
-			return PlaylistRecord{ID: "playlist-1", OwnerID: "owner-1", Visibility: VisibilityPrivate}, nil
+func TestGetHidesOtherOwnersPlaylistsAndMissingPlaylists(t *testing.T) {
+	store := &storeStub{
+		findOwnedPlaylist: func(_ context.Context, ownerID, playlistID string) (PlaylistRecord, error) {
+			if ownerID != "viewer-1" {
+				t.Fatalf("lookup owner = %q", ownerID)
+			}
+			if playlistID == "missing" {
+				return PlaylistRecord{}, ErrNotFound
+			}
+			return PlaylistRecord{ID: playlistID, OwnerID: "owner-1"}, nil
+		},
+		listEntries: func(context.Context, ListEntriesQuery) ([]EntryRecord, error) {
+			t.Fatal("should not load entries for an inaccessible playlist")
+			return nil, nil
 		},
 	}
-	privateService := newPlaylistService(t, privateStore)
-	if _, err := privateService.Get(context.Background(), "viewer-1", "playlist-1", GetInput{}); !apperror.IsCode(err, apperror.CodeResourceNotFound) {
-		t.Fatalf("private playlist error = %v", err)
+	service := newPlaylistService(t, store)
+	for _, id := range []string{"playlist-1", "missing"} {
+		if _, err := service.Get(context.Background(), "viewer-1", id, GetInput{}); !apperror.IsCode(err, apperror.CodeResourceNotFound) {
+			t.Fatalf("Get(%q) error = %v", id, err)
+		}
 	}
+}
 
+func TestGetLoadsOnlyOwnerEntriesAndMapsPresentableTracks(t *testing.T) {
+	now := time.Date(2026, 7, 16, 10, 0, 0, 0, time.UTC)
 	store := &storeStub{
-		findPlaylist: func(context.Context, string) (PlaylistRecord, error) {
+		findOwnedPlaylist: func(_ context.Context, ownerID, playlistID string) (PlaylistRecord, error) {
+			if ownerID != "owner-1" || playlistID != "playlist-1" {
+				t.Fatalf("playlist lookup = %q, %q", ownerID, playlistID)
+			}
 			return PlaylistRecord{
-				ID: "playlist-1", OwnerID: "owner-1", Name: "Public", Visibility: VisibilityPublic,
+				ID: playlistID, OwnerID: ownerID, Name: "Mix",
 				Version: 4, CreatedAt: now, UpdatedAt: now,
 			}, nil
 		},
 		listEntries: func(_ context.Context, query ListEntriesQuery) ([]EntryRecord, error) {
-			if query.Limit != 2 {
+			if query.OwnerID != "owner-1" || query.PlaylistID != "playlist-1" || query.Limit != 2 {
 				t.Fatalf("entry query = %#v", query)
 			}
 			return []EntryRecord{
@@ -112,7 +129,7 @@ func TestGetEnforcesPrivateVisibilityAndMapsOnlyPresentableEntries(t *testing.T)
 	}
 	service := newPlaylistService(t, store)
 	limit := 1
-	result, err := service.Get(context.Background(), "viewer-1", "playlist-1", GetInput{Limit: &limit})
+	result, err := service.Get(context.Background(), "owner-1", "playlist-1", GetInput{Limit: &limit})
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}
@@ -125,22 +142,22 @@ func TestCreateAndUpdateNormalizeMetadataAndPreserveExplicitNull(t *testing.T) {
 	now := time.Date(2026, 7, 16, 11, 0, 0, 0, time.UTC)
 	store := &storeStub{
 		createPlaylist: func(_ context.Context, params CreatePlaylistParams) (PlaylistRecord, error) {
-			if params.Name != "Road Trip" || params.Description == nil || *params.Description != "songs" || params.Visibility != VisibilityUnlisted {
+			if params.OwnerID != "owner-1" || params.Name != "Road Trip" || params.Description == nil || *params.Description != "songs" {
 				t.Fatalf("create params = %#v", params)
 			}
-			return PlaylistRecord{ID: "playlist-1", OwnerID: params.OwnerID, Name: params.Name, Description: params.Description, Visibility: params.Visibility, Version: 1, CreatedAt: now, UpdatedAt: now}, nil
+			return PlaylistRecord{ID: "playlist-1", OwnerID: params.OwnerID, Name: params.Name, Description: params.Description, Version: 1, CreatedAt: now, UpdatedAt: now}, nil
 		},
 		updatePlaylist: func(_ context.Context, params UpdatePlaylistParams) (PlaylistRecord, error) {
-			if params.Name == nil || *params.Name != "Renamed" || !params.SetDescription || params.Description != nil || params.Visibility == nil || *params.Visibility != VisibilityPublic {
+			if params.OwnerID != "owner-1" || params.Name == nil || *params.Name != "Renamed" || !params.SetDescription || params.Description != nil {
 				t.Fatalf("update params = %#v", params)
 			}
-			return PlaylistRecord{ID: params.PlaylistID, OwnerID: params.OwnerID, Name: *params.Name, Visibility: *params.Visibility, Version: 3, CreatedAt: now, UpdatedAt: now}, nil
+			return PlaylistRecord{ID: params.PlaylistID, OwnerID: params.OwnerID, Name: *params.Name, Version: 3, CreatedAt: now, UpdatedAt: now}, nil
 		},
 	}
 	service := newPlaylistService(t, store)
 	description := " songs "
 	created, err := service.Create(context.Background(), "owner-1", CreateInput{
-		Name: " Road Trip ", Description: OptionalNullableString{Set: true, Value: &description}, Visibility: VisibilityUnlisted,
+		Name: " Road Trip ", Description: OptionalNullableString{Set: true, Value: &description},
 	})
 	if err != nil || created.Name != "Road Trip" {
 		t.Fatalf("Create() = %#v, %v", created, err)
@@ -149,7 +166,6 @@ func TestCreateAndUpdateNormalizeMetadataAndPreserveExplicitNull(t *testing.T) {
 		ExpectedVersion: 2,
 		Name:            OptionalString{Set: true, Value: " Renamed "},
 		Description:     OptionalNullableString{Set: true, Value: nil},
-		Visibility:      OptionalVisibility{Set: true, Value: VisibilityPublic},
 	})
 	if err != nil || updated.Version != 3 || updated.Description != nil {
 		t.Fatalf("Update() = %#v, %v", updated, err)
@@ -276,16 +292,16 @@ func (userPresenterStub) Artworks(_ context.Context, assetIDs []string) (map[str
 }
 
 type storeStub struct {
-	listOwned        func(context.Context, ListOwnedQuery) ([]PlaylistRecord, error)
-	createPlaylist   func(context.Context, CreatePlaylistParams) (PlaylistRecord, error)
-	findPlaylist     func(context.Context, string) (PlaylistRecord, error)
-	listEntries      func(context.Context, ListEntriesQuery) ([]EntryRecord, error)
-	updatePlaylist   func(context.Context, UpdatePlaylistParams) (PlaylistRecord, error)
-	deletePlaylist   func(context.Context, string, string, int) error
-	readyTrackExists func(context.Context, string) (bool, error)
-	addTrack         func(context.Context, AddTrackParams) (AddTrackMutation, error)
-	removeTrack      func(context.Context, RemoveTrackParams) (VersionMutation, error)
-	reorder          func(context.Context, ReorderParams) (VersionMutation, error)
+	listOwned         func(context.Context, ListOwnedQuery) ([]PlaylistRecord, error)
+	createPlaylist    func(context.Context, CreatePlaylistParams) (PlaylistRecord, error)
+	findOwnedPlaylist func(context.Context, string, string) (PlaylistRecord, error)
+	listEntries       func(context.Context, ListEntriesQuery) ([]EntryRecord, error)
+	updatePlaylist    func(context.Context, UpdatePlaylistParams) (PlaylistRecord, error)
+	deletePlaylist    func(context.Context, string, string, int) error
+	readyTrackExists  func(context.Context, string) (bool, error)
+	addTrack          func(context.Context, AddTrackParams) (AddTrackMutation, error)
+	removeTrack       func(context.Context, RemoveTrackParams) (VersionMutation, error)
+	reorder           func(context.Context, ReorderParams) (VersionMutation, error)
 }
 
 func (store *storeStub) ListOwned(ctx context.Context, query ListOwnedQuery) ([]PlaylistRecord, error) {
@@ -302,11 +318,11 @@ func (store *storeStub) CreatePlaylist(ctx context.Context, params CreatePlaylis
 	return store.createPlaylist(ctx, params)
 }
 
-func (store *storeStub) FindPlaylist(ctx context.Context, id string) (PlaylistRecord, error) {
-	if store.findPlaylist == nil {
-		return PlaylistRecord{}, errors.New("unexpected FindPlaylist call")
+func (store *storeStub) FindOwnedPlaylist(ctx context.Context, ownerID, id string) (PlaylistRecord, error) {
+	if store.findOwnedPlaylist == nil {
+		return PlaylistRecord{}, errors.New("unexpected FindOwnedPlaylist call")
 	}
-	return store.findPlaylist(ctx, id)
+	return store.findOwnedPlaylist(ctx, ownerID, id)
 }
 
 func (store *storeStub) ListEntries(ctx context.Context, query ListEntriesQuery) ([]EntryRecord, error) {
