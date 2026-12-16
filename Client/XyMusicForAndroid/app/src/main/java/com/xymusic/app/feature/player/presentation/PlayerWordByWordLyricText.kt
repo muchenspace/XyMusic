@@ -10,9 +10,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -165,9 +166,11 @@ internal fun normalizedTimedWordLayouts(text: String, words: List<PlayerLyricWor
 private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>) {
     private val completedPath = Path()
 
-    // Reused per frame for the active word's finished fragments. Kept separate from
-    // completedPath so neither has to be copied into the other while drawing.
-    private val completedFragmentsPath = Path()
+    // Reused per frame to merge completed words, finished fragments, and the
+    // active partial fragment into one clip mask and a single highlight drawText pass.
+    private val highlightPath = Path()
+    private val partialRectPath = Path()
+    private val partialClipPath = Path()
     private val timingIndex = WordTimingIndex(words)
     private val progress = MutableWordTimedHighlightProgress()
     private var layoutResult: TextLayoutResult? = null
@@ -216,65 +219,45 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         alpha: Float,
     ) {
         ensureCompletedPath(completedCount)
-        val currentWord = word
-        // Completed words and the current word's finished fragments are disjoint
-        // regions, so they can be clipped and drawn separately. That avoids copying
-        // the whole accumulated path on every frame of the active line.
         val highlightAlpha = alpha.coerceIn(0f, 1f)
-        fun drawCompletedWords() {
+        val currentWord = word
+        val clampedFraction = fraction.coerceIn(0f, 1f)
+        if (currentWord == null || clampedFraction <= 0f || currentWord.totalAdvance <= 0f) {
             if (completedCount > 0) {
                 clipPath(completedPath) {
                     drawText(layout, color = highlightColor, alpha = highlightAlpha)
                 }
             }
-        }
-        if (currentWord == null) {
-            drawCompletedWords()
             return
         }
-        val clampedFraction = fraction.coerceIn(0f, 1f)
-        val totalAdvance = currentWord.totalAdvance
-        if (clampedFraction <= 0f || totalAdvance <= 0f) {
-            drawCompletedWords()
-            return
+        highlightPath.reset()
+        var hasHighlight = false
+        if (completedCount > 0) {
+            highlightPath.addPath(completedPath)
+            hasHighlight = true
         }
-        var remainingAdvance = totalAdvance * clampedFraction
-        var partialFragment: WordHighlightFragment? = null
-        var partialAdvance = 0f
-        completedFragmentsPath.reset()
-        var hasCompletedFragments = false
+        var remainingAdvance = currentWord.totalAdvance * clampedFraction
         for (fragment in currentWord.fragments) {
             if (remainingAdvance >= fragment.advanceWidth) {
-                completedFragmentsPath.addPath(fragment.path)
-                hasCompletedFragments = true
+                highlightPath.addPath(fragment.path)
+                hasHighlight = true
                 remainingAdvance -= fragment.advanceWidth
             } else {
-                if (remainingAdvance > 0f) {
-                    partialFragment = fragment
-                    partialAdvance = remainingAdvance
+                if (appendPartialFragmentPath(fragment, remainingAdvance)) {
+                    hasHighlight = true
                 }
                 break
             }
         }
-        drawCompletedWords()
-        if (hasCompletedFragments) {
-            clipPath(completedFragmentsPath) {
+        if (hasHighlight) {
+            clipPath(highlightPath) {
                 drawText(layout, color = highlightColor, alpha = highlightAlpha)
             }
         }
-        partialFragment?.let { fragment ->
-            drawFragmentHighlight(layout, fragment, partialAdvance, highlightColor, alpha)
-        }
     }
 
-    private fun ContentDrawScope.drawFragmentHighlight(
-        layout: TextLayoutResult,
-        fragment: WordHighlightFragment,
-        remainingAdvance: Float,
-        highlightColor: Color,
-        alpha: Float,
-    ) {
-        if (remainingAdvance <= 0f || fragment.bounds.width <= 0f || fragment.advanceWidth <= 0f) return
+    private fun appendPartialFragmentPath(fragment: WordHighlightFragment, remainingAdvance: Float): Boolean {
+        if (remainingAdvance <= 0f || fragment.bounds.width <= 0f || fragment.advanceWidth <= 0f) return false
         val revealFraction = (remainingAdvance / fragment.advanceWidth).coerceIn(0f, 1f)
         val revealWidth = min(fragment.bounds.width * revealFraction, fragment.bounds.width)
         val revealLeft =
@@ -289,16 +272,18 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
             } else {
                 fragment.bounds.left + revealWidth
             }
-        clipRect(
-            left = revealLeft,
-            top = fragment.bounds.top,
-            right = revealRight,
-            bottom = fragment.bounds.bottom,
-        ) {
-            clipPath(fragment.path) {
-                drawText(layout, color = highlightColor, alpha = alpha)
-            }
-        }
+        partialRectPath.reset()
+        partialRectPath.asAndroidPath().addRect(
+            revealLeft,
+            fragment.bounds.top,
+            revealRight,
+            fragment.bounds.bottom,
+            android.graphics.Path.Direction.CW,
+        )
+        partialClipPath.reset()
+        partialClipPath.op(fragment.path, partialRectPath, PathOperation.Intersect)
+        highlightPath.addPath(partialClipPath)
+        return true
     }
 
     private fun ensureCompletedPath(completedCount: Int) {

@@ -5,6 +5,7 @@ import { useHomeStore } from "../stores/homeStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { useLyricsStore } from "../stores/lyricsStore";
 import { useDesktopLyricsStore } from "../stores/desktopLyricsStore";
+import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import { useNavigationStore } from "../stores/navigationStore";
 import { usePlayerStore } from "../stores/playerStore";
 import { useSessionStore } from "../stores/sessionStore";
@@ -18,6 +19,7 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
   const library = useLibraryStore();
   const lyrics = useLyricsStore();
   const desktopLyrics = useDesktopLyricsStore();
+  const desktopWindow = useDesktopWindowStore();
   const navigation = useNavigationStore();
   const player = usePlayerStore();
   const session = useSessionStore();
@@ -41,10 +43,14 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     }
   }
 
-  // Focus and visibility events can arrive in either order during WebView startup.
-  // Reconcile them again once the account and local playback queue are ready.
+  // Rely on native window focus combined with document visibility rather than
+  // WebView2's document.hasFocus(), which can report false on cold startup.
+  function isForeground(): boolean {
+    return !document.hidden && desktopWindow.focused;
+  }
+
   function syncForeground(): void {
-    if (document.hidden || !document.hasFocus()) {
+    if (!isForeground()) {
       leaveForeground();
       return;
     }
@@ -70,12 +76,16 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     entering.delete(element);
     if (!snapshot || !element.isConnected || snapshot !== handoffCandidate.value
       || !foreground || attachedOwner !== sessionOwner.value) return;
-    if (document.hidden || !document.hasFocus()) {
+    if (!isForeground()) {
       leaveForeground();
       return;
     }
     handoff.markPresented(snapshot);
   }
+
+  watch(() => desktopWindow.focused, () => {
+    syncForeground();
+  });
 
   watch(
     [() => player.currentTrack?.id, () => player.lyricsOpen || desktopLyrics.visible],
@@ -102,14 +112,10 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
   });
 
   onMounted(() => {
-    window.addEventListener("focus", syncForeground);
-    window.addEventListener("blur", leaveForeground);
     document.addEventListener("visibilitychange", syncForeground);
     void session.restore();
   });
   onUnmounted(() => {
-    window.removeEventListener("focus", syncForeground);
-    window.removeEventListener("blur", leaveForeground);
     document.removeEventListener("visibilitychange", syncForeground);
     handoff.detach();
   });

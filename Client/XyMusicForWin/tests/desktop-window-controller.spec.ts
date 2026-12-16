@@ -59,13 +59,13 @@ describe("desktop window controller", () => {
     await settle();
 
     await controller.toggleFullscreen();
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false, focused: false });
 
     staleMaximized.resolve(false);
     staleFullscreen.resolve(false);
     await settle();
 
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false, focused: false });
   });
 
   it("serializes mini-mode reversal and publishes only the latest request", async () => {
@@ -180,7 +180,7 @@ describe("desktop window controller", () => {
     await controller.initialize();
     await expect(controller.toggleFullscreen()).rejects.toThrow("native failure");
 
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: false, miniMode: false });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: false, miniMode: false, focused: false });
     expect(warn).toHaveBeenCalledWith("window", "Could not toggle window fullscreen mode: native failure");
   });
 
@@ -193,13 +193,57 @@ describe("desktop window controller", () => {
 
     await controller.initialize();
 
-    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false });
+    expect(controller.state()).toEqual({ maximized: false, fullscreen: true, miniMode: false, focused: false });
+  });
+
+  it("tracks native focus changes without letting a stale initial query overwrite a newer focus event", async () => {
+    let focusChanged!: (focused: boolean) => void;
+    const initialFocus = deferred<boolean>();
+    const removeFocus = vi.fn();
+    const desktop = createDesktop({
+      isFocused: vi.fn(() => initialFocus.promise),
+      onFocusChanged: vi.fn(async (listener) => {
+        focusChanged = listener;
+        return removeFocus;
+      }),
+    });
+    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler());
+
+    const initializing = controller.initialize();
+    await settle();
+    focusChanged(true);
+    expect(controller.state().focused).toBe(true);
+
+    initialFocus.resolve(false);
+    await initializing;
+    expect(controller.state().focused).toBe(true);
+
+    focusChanged(false);
+    expect(controller.state().focused).toBe(false);
+
+    controller.dispose();
+    expect(removeFocus).toHaveBeenCalledOnce();
+  });
+
+  it("removes a focus listener that resolves after disposal", async () => {
+    const registration = deferred<() => void>();
+    const remove = vi.fn();
+    const desktop = createDesktop({ onFocusChanged: () => registration.promise });
+    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler());
+
+    const initialization = controller.initialize();
+    controller.dispose();
+    registration.resolve(remove);
+    await initialization;
+
+    expect(remove).toHaveBeenCalledOnce();
   });
 });
 
 function createDesktop(overrides: Partial<DesktopWindow> = {}): DesktopWindow & {
   isMaximized: ReturnType<typeof vi.fn>;
   isFullscreen: ReturnType<typeof vi.fn>;
+  isFocused: ReturnType<typeof vi.fn>;
 } {
   return {
     minimize: vi.fn(async () => undefined),
@@ -207,14 +251,17 @@ function createDesktop(overrides: Partial<DesktopWindow> = {}): DesktopWindow & 
     toggleFullscreen: vi.fn(async () => undefined),
     isMaximized: vi.fn(async () => false),
     isFullscreen: vi.fn(async () => false),
+    isFocused: vi.fn(async () => false),
     close: vi.fn(async () => undefined),
     onResized: vi.fn(async () => () => undefined),
+    onFocusChanged: vi.fn(async () => () => undefined),
     setTheme: vi.fn(async () => undefined),
     setMiniMode: vi.fn(async () => undefined),
     ...overrides,
   } as DesktopWindow & {
     isMaximized: ReturnType<typeof vi.fn>;
     isFullscreen: ReturnType<typeof vi.fn>;
+    isFocused: ReturnType<typeof vi.fn>;
   };
 }
 

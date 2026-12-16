@@ -66,10 +66,14 @@ describe("word-by-word lyric component layout", () => {
 
     await nextTick();
     await nextTick();
-    expect(wrapper.get(".word-by-word-lyric-overlay").attributes("viewBox")).toBe("0 0 100 20");
+    const initialOverlay = wrapper.get(".word-by-word-lyric-overlay");
+    expect(initialOverlay.element.tagName).toBe("SPAN");
+    expect(wrapper.find("svg").exists()).toBe(false);
+    expect(wrapper.find("foreignObject").exists()).toBe(false);
+    expect(initialOverlay.attributes("style")).toContain('clip-path: path("M0 0H20V20H0Z")');
     observerCallback([{ contentRect: domRect(0, 0, 100, 20) } as ResizeObserverEntry], observerInstance);
     await wrapper.setProps({ progresses: [1, 0.5] });
-    expect(wrapper.findAll("rect")[1]?.attributes("width")).toBe("5");
+    expect(wrapper.get(".word-by-word-lyric-overlay").attributes("style")).toContain('clip-path: path("M0 0H15V20H0Z")');
     expect(createRange).toHaveBeenCalledOnce();
     await wrapper.setProps({ progresses: [1, 1] });
 
@@ -80,8 +84,7 @@ describe("word-by-word lyric component layout", () => {
 
     await nextTick();
     const rebuiltOverlay = wrapper.get(".word-by-word-lyric-overlay");
-    expect(rebuiltOverlay.attributes("viewBox")).toBe("0 0 10 40");
-    expect(rebuiltOverlay.findAll("rect")[1]?.attributes("y")).toBe("20");
+    expect(rebuiltOverlay.attributes("style")).toContain('clip-path: path("M0 0H10V20H0Z M0 20H10V40H0Z")');
     expect(createRange).toHaveBeenCalledTimes(2);
 
     wrapper.unmount();

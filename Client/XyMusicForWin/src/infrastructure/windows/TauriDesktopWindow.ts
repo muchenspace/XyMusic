@@ -32,12 +32,39 @@ export class TauriDesktopWindow implements DesktopWindow {
     return isTauriRuntime() ? getCurrentWindow().isFullscreen() : false;
   }
 
+  async isFocused(): Promise<boolean> {
+    if (!isTauriRuntime()) return browserWindowFocused();
+    const appWindow = getCurrentWindow();
+    const [focused, visible, minimized] = await Promise.all([
+      appWindow.isFocused(),
+      appWindow.isVisible(),
+      appWindow.isMinimized(),
+    ]);
+    return focused && visible && !minimized;
+  }
+
   async close(): Promise<void> {
     if (isTauriRuntime()) await invoke("hide_main_window");
   }
 
   async onResized(listener: () => void): Promise<() => void> {
     return isTauriRuntime() ? getCurrentWindow().onResized(listener) : () => undefined;
+  }
+
+  async onFocusChanged(listener: (focused: boolean) => void): Promise<() => void> {
+    if (isTauriRuntime()) {
+      return getCurrentWindow().onFocusChanged(({ payload }) => listener(payload));
+    }
+    const sync = () => listener(browserWindowFocused());
+    const blur = () => listener(false);
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", blur);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", blur);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }
 
   async setTheme(theme: DesktopTheme): Promise<void> {
@@ -56,4 +83,8 @@ export class TauriDesktopWindow implements DesktopWindow {
 
 function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
+}
+
+function browserWindowFocused(): boolean {
+  return typeof document === "undefined" ? true : !document.hidden && document.hasFocus();
 }

@@ -151,11 +151,20 @@ describe("album backdrop integration", () => {
       const secondStyle = wrapper.get(".lyrics-view").attributes("style") ?? "";
       expect(secondStyle).toContain(`--lyrics-backdrop-start: ${expectedCrimsonDark.start}`);
       expect(extractAngle(secondStyle)).not.toBe(firstAngle);
+      const layersDuringCrossfade = wrapper.findAll(".lyrics-view > .album-backdrop-layers .album-backdrop-layer");
+      expect(layersDuringCrossfade).toHaveLength(2);
+      expect(layersDuringCrossfade[1]!.classes()).toContain("is-entering");
+      await layersDuringCrossfade[1]!.trigger("transitionend");
+      expect(wrapper.findAll(".lyrics-view > .album-backdrop-layers .album-backdrop-layer")).toHaveLength(1);
 
       playbackSession.update({ currentIndex: 2 });
       await nextTick();
 
       expect(wrapper.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
+      const exitingLayer = wrapper.get(".lyrics-view > .album-backdrop-layers .album-backdrop-layer");
+      expect(exitingLayer.classes()).toContain("is-exiting");
+      await exitingLayer.trigger("transitionend");
+      expect(wrapper.find(".lyrics-view > .album-backdrop-layers").exists()).toBe(false);
     } finally {
       wrapper.unmount();
     }
@@ -351,9 +360,12 @@ describe("album backdrop integration", () => {
 
       const surface = app.get(".lyrics-surface");
       await surface.trigger("transitionstart");
+      expect(shell.classes()).not.toContain("lyrics-opaque");
       await surface.trigger("transitionend");
+      expect(shell.classes()).toContain("lyrics-opaque");
       await app.get(".lyrics-collapse").trigger("click");
       // A rapid reversal must preserve the original page and cover.
+      expect(shell.classes()).not.toContain("lyrics-opaque");
       expect(surface.attributes("inert")).toBeDefined();
       await app.get(".now-playing").trigger("click");
       expect(app.get(".lyrics-view").element).toBe(page.element);
@@ -361,6 +373,7 @@ describe("album backdrop integration", () => {
       expect(surface.attributes("inert")).toBeUndefined();
       await app.get(".lyrics-collapse").trigger("click");
       await surface.trigger("transitionend");
+      expect(shell.classes()).not.toContain("lyrics-opaque");
       expect(app.find(".lyrics-view").exists()).toBe(false);
       expect(app.get(".player-bar .player-art").element).toBe(cover);
       expect(cover.style.transform).toBe("");

@@ -3,6 +3,7 @@ import {
   localWordHighlightFragment,
   prepareWordHighlights,
   validateTimedWordText,
+  wordHighlightClipPath,
   wordHighlightRects,
 } from "../src/shared/lyrics/wordByWordLyric";
 
@@ -55,5 +56,19 @@ describe("word-by-word lyric layout", () => {
       height: 20,
       rtl: true,
     });
+  });
+
+  it("merges contiguous same-line rectangles into minimal CSS clip-path subpaths", () => {
+    expect(wordHighlightClipPath([])).toBe("");
+    expect(wordHighlightClipPath([
+      { x: 0, y: 0, width: 10, height: 20 },
+      { x: 10, y: 0, width: 15, height: 20 },
+      { x: 25, y: 0, width: 5.25, height: 20 },
+    ])).toBe('path("M0 0H30.25V20H0Z")');
+    expect(wordHighlightClipPath([
+      { x: 40, y: 0, width: 10, height: 20 },
+      { x: 30, y: 0, width: 10, height: 20 },
+      { x: 0, y: 24, width: 12, height: 20 },
+    ])).toBe('path("M30 0H50V20H30Z M0 24H12V44H0Z")');
   });
 });

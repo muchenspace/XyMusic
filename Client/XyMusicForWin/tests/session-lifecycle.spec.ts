@@ -20,17 +20,17 @@ import { FakePlaybackSession } from "./support/FakePlaybackSession";
 describe("session workspace restoration", () => {
   beforeEach(() => {
     localStorage.clear();
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("checks once when a restored account gains focus and only acknowledges its completed entrance", async () => {
-    const services = createServices(() => null);
+  it("checks once when a restored account gains native window focus even if document.hasFocus() is false, and only acknowledges its completed entrance", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const windowState = createWindowController(false);
+    const services = createServices(() => null, windowState.controller);
     vi.mocked(services.session.restore).mockResolvedValueOnce({
       kind: "success", current: true,
       value: { user: { id: "user-1", username: "user", displayName: "User", role: "USER", bio: null, version: 1 } },
     });
-    const focused = vi.mocked(document.hasFocus).mockReturnValue(false);
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     let lifecycle!: ReturnType<typeof useSessionLifecycle>;
     const app = createApp(defineComponent({
@@ -50,8 +50,8 @@ describe("session workspace restoration", () => {
       const [, present] = vi.mocked(handoff.attach).mock.calls[0]!;
       document.dispatchEvent(new Event("visibilitychange"));
       expect(handoff.check).not.toHaveBeenCalled();
-      focused.mockReturnValue(true);
-      window.dispatchEvent(new Event("focus"));
+      windowState.setFocused(true);
+      await nextTick();
       document.dispatchEvent(new Event("visibilitychange"));
       expect(handoff.check).toHaveBeenCalledOnce();
 
@@ -64,10 +64,12 @@ describe("session workspace restoration", () => {
       lifecycle.beforeHandoffEnter(interrupted);
       hidden.mockReturnValue(true);
       document.dispatchEvent(new Event("visibilitychange"));
-      window.dispatchEvent(new Event("blur"));
+      windowState.setFocused(false);
+      await nextTick();
       expect(handoff.dismiss).toHaveBeenCalledOnce();
       present(null);
-      window.dispatchEvent(new Event("focus"));
+      windowState.setFocused(true);
+      await nextTick();
       expect(handoff.check).toHaveBeenCalledOnce();
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event("visibilitychange"));
@@ -101,7 +103,8 @@ describe("session workspace restoration", () => {
       crossfadeSeconds: 0,
       savedAt: "2026-07-17T00:00:00.000Z",
     }));
-    const services = createServices(restorePlayback);
+    const windowState = createWindowController(true);
+    const services = createServices(restorePlayback, windowState.controller);
     let session!: ReturnType<typeof useSessionStore>;
     let player!: ReturnType<typeof usePlayerStore>;
     let home!: ReturnType<typeof useHomeStore>;
@@ -122,7 +125,8 @@ describe("session workspace restoration", () => {
     app.mount(element);
     await flushPromises();
 
-    window.dispatchEvent(new Event("focus"));
+    windowState.setFocused(true);
+    await nextTick();
     expect(services.playbackHandoff.check).not.toHaveBeenCalled();
     session.session = {
       user: {
@@ -144,13 +148,16 @@ describe("session workspace restoration", () => {
     expect(home.feedError).toBe("加载失败");
     expect(services.playbackHandoff.attach).toHaveBeenCalledWith("http://music.test:3000|user-1", expect.any(Function));
     expect(services.playbackHandoff.check).toHaveBeenCalledOnce();
-    window.dispatchEvent(new Event("focus"));
+    windowState.setFocused(true);
+    await nextTick();
     expect(services.playbackHandoff.check).toHaveBeenCalledOnce();
     useNavigationStore().push({ kind: "library", view: "recent" });
     const refresh = vi.spyOn(useLibraryStore(), "refreshRecent").mockResolvedValue();
-    window.dispatchEvent(new Event("blur"));
+    windowState.setFocused(false);
+    await nextTick();
     expect(services.playbackHandoff.dismiss).toHaveBeenCalledOnce();
-    window.dispatchEvent(new Event("focus"));
+    windowState.setFocused(true);
+    await nextTick();
     document.dispatchEvent(new Event("visibilitychange"));
     expect(services.playbackHandoff.check).toHaveBeenCalledTimes(2);
     expect(refresh).toHaveBeenCalledOnce();
@@ -158,8 +165,10 @@ describe("session workspace restoration", () => {
     session.session = null;
     await nextTick();
     expect(services.playbackHandoff.detach).toHaveBeenCalledTimes(2);
-    window.dispatchEvent(new Event("blur"));
-    window.dispatchEvent(new Event("focus"));
+    windowState.setFocused(false);
+    await nextTick();
+    windowState.setFocused(true);
+    await nextTick();
     expect(services.playbackHandoff.check).toHaveBeenCalledTimes(2);
     expect(services.desktopWindowController.resetMiniMode).toHaveBeenCalledOnce();
     expect(player.queue).toEqual([]);
@@ -170,7 +179,31 @@ describe("session workspace restoration", () => {
   });
 });
 
-function createServices(restorePlayback: (ownerKey: string) => unknown): ApplicationServices {
+function createWindowController(initialFocused: boolean) {
+  let state = { maximized: false, fullscreen: false, miniMode: false, focused: initialFocused };
+  const listeners = new Set<(next: typeof state) => void>();
+  return {
+    setFocused(focused: boolean) {
+      if (state.focused === focused) return;
+      state = { ...state, focused };
+      for (const listener of listeners) listener(state);
+    },
+    controller: {
+      state: () => state,
+      subscribe: (listener: (next: typeof state) => void) => {
+        listeners.add(listener);
+        listener(state);
+        return () => listeners.delete(listener);
+      },
+      resetMiniMode: vi.fn(async () => undefined),
+    },
+  };
+}
+
+function createServices(
+  restorePlayback: (ownerKey: string) => unknown,
+  desktopWindowController = createWindowController(true).controller,
+): ApplicationServices {
   const catalog = {
     home: vi.fn(async () => { throw new Error("offline"); }),
     randomAlbums: vi.fn(async () => []),
@@ -248,9 +281,7 @@ function createServices(restorePlayback: (ownerKey: string) => unknown): Applica
       async updateMediaPlayback() { return undefined; },
       async clearMediaSession() { return undefined; },
     },
-    desktopWindowController: {
-      resetMiniMode: vi.fn(async () => undefined),
-    },
+    desktopWindowController,
     diagnostics: {
       info() {},
       warn() {},

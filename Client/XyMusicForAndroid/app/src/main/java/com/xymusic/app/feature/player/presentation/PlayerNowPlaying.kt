@@ -28,12 +28,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.DefaultShadowColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -53,7 +54,7 @@ import com.xymusic.app.ui.theme.xyColors
 internal fun NowPlayingContent(
     item: PlayerQueueItem,
     isPlaying: Boolean,
-    artworkShadowTint: Color,
+    artworkShadowTint: State<Color>,
     shuffleEnabled: Boolean,
     repeatMode: RepeatMode,
     onCyclePlaybackMode: () -> Unit,
@@ -210,17 +211,18 @@ internal fun PlayerArtwork(
     item: PlayerQueueItem,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
-    shadowTint: Color = Color.Unspecified,
+    shadowTint: State<Color> = UnspecifiedColorState,
 ) {
     val handoff = LocalHandoffTransition.current
     val handoffTarget = handoff?.takeIf { it.offer.trackId == item.trackId }?.playerCover ?: Modifier
+    val artworkShape = remember { RoundedCornerShape(22.dp) }
     val artworkScale =
         animateFloatAsState(
             targetValue = if (isPlaying) 1f else PAUSED_ARTWORK_SCALE,
             animationSpec = XyMotion.InteractiveSpring,
             label = "playerArtworkScale",
         )
-    val artworkElevation by animateDpAsState(
+    val artworkElevation = animateDpAsState(
         targetValue = if (isPlaying) 26.dp else 10.dp,
         animationSpec = tween(durationMillis = XyMotion.Emphasized, easing = XyMotion.EaseOutQuart),
         label = "playerArtworkElevation",
@@ -241,15 +243,22 @@ internal fun PlayerArtwork(
                     val scale = artworkScale.value
                     scaleX = scale
                     scaleY = scale
+                    shadowElevation = artworkElevation.value.toPx()
+                    shape = artworkShape
+                    val tint = shadowTint.value
+                    val resolvedTint = if (tint != Color.Unspecified) tint else DefaultShadowColor
+                    ambientShadowColor = resolvedTint
+                    spotShadowColor = resolvedTint
                 },
-            shape = RoundedCornerShape(22.dp),
+            shape = artworkShape,
             imageModifier = Modifier.testTag(PlayerTestTags.ArtworkImage),
             fallbackModifier = Modifier.testTag(PlayerTestTags.ArtworkPlaceholder),
-            elevation = artworkElevation,
-            ambientShadowColor = shadowTint,
-            spotShadowColor = shadowTint,
         )
     }
+}
+
+internal val UnspecifiedColorState: State<Color> = object : State<Color> {
+    override val value: Color = Color.Unspecified
 }
 
 private const val PAUSED_ARTWORK_SCALE = 0.94f

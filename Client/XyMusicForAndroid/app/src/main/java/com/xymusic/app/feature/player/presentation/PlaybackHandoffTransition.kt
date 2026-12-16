@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -155,35 +156,65 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
 
     // Move the original image above the pager, which would otherwise clip it
     // as it crosses the status bar and the player's top bar.
-    val movingCover = Modifier.graphicsLayer {
-        val target = destination
-        clip = true
-        shape = thumbnailShape
-        if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
-            val t = Expansion.transform(content.value)
-            val parentScale = thumbnail.width / size.width
-            // Pass through the central axis at thumbnail size, then grow
-            // toward the album's measured center, including in landscape.
-            val lift = (1f - t / 0.48f).coerceAtLeast(0f)
-            val grow = ((t - 0.48f) / 0.52f).coerceAtLeast(0f)
-            val x = layerCenterX + (thumbnail.center.x - layerCenterX) * lift * lift +
-                (target.center.x - layerCenterX) * grow * grow
-            val y = thumbnail.center.y + (target.center.y - thumbnail.center.y) * t * t
-            val delta = (Offset(x, y) - thumbnail.center) / parentScale
-            translationX = delta.x
-            translationY = delta.y
-            val scale = 1f + (target.width / thumbnail.width - 1f) * t * t * t
-            scaleX = scale
-            scaleY = scale
-            val radiusPx = 14.dp.toPx() + (22.dp.toPx() - 14.dp.toPx()) * t
-            shape = RoundedCornerShape((radiusPx / scale).toDp())
-            // Fade the small cover only once the full-resolution layer is opaque.
-            alpha = if (finished) 0f else 1f - fadeIn(0.82f, 1f)
-        } else {
-            shadowElevation = 1.dp.toPx()
-            alpha = capsuleAlpha
-        }
-    }
+    val movingCover =
+        Modifier
+            .graphicsLayer {
+                val target = destination
+                if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
+                    clip = false
+                    shadowElevation = 0f
+                    val t = Expansion.transform(content.value)
+                    val parentScale = thumbnail.width / size.width
+                    // Pass through the central axis at thumbnail size, then grow
+                    // toward the album's measured center, including in landscape.
+                    val lift = (1f - t / 0.48f).coerceAtLeast(0f)
+                    val grow = ((t - 0.48f) / 0.52f).coerceAtLeast(0f)
+                    val x = layerCenterX + (thumbnail.center.x - layerCenterX) * lift * lift +
+                        (target.center.x - layerCenterX) * grow * grow
+                    val y = thumbnail.center.y + (target.center.y - thumbnail.center.y) * t * t
+                    val delta = (Offset(x, y) - thumbnail.center) / parentScale
+                    translationX = delta.x
+                    translationY = delta.y
+                    val scale = 1f + (target.width / thumbnail.width - 1f) * t * t * t
+                    scaleX = scale
+                    scaleY = scale
+                    // Fade the small cover only once the full-resolution layer is opaque.
+                    alpha = if (finished) 0f else 1f - fadeIn(0.82f, 1f)
+                } else {
+                    clip = true
+                    shape = thumbnailShape
+                    shadowElevation = 1.dp.toPx()
+                    alpha = capsuleAlpha
+                }
+            }
+            .drawWithCache {
+                val clipPath = Path()
+                val startRadiusPx = 14.dp.toPx()
+                val endRadiusPx = 22.dp.toPx()
+                onDrawWithContent {
+                    val target = destination
+                    if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
+                        val t = Expansion.transform(content.value)
+                        val scale = 1f + (target.width / thumbnail.width - 1f) * t * t * t
+                        val cornerRadius = (startRadiusPx + (endRadiusPx - startRadiusPx) * t) / scale
+                        clipPath.reset()
+                        clipPath.asAndroidPath().addRoundRect(
+                            0f,
+                            0f,
+                            size.width,
+                            size.height,
+                            cornerRadius,
+                            cornerRadius,
+                            android.graphics.Path.Direction.CW,
+                        )
+                        clipPath(clipPath) {
+                            this@onDrawWithContent.drawContent()
+                        }
+                    } else {
+                        drawContent()
+                    }
+                }
+            }
 
     private companion object {
         const val CONTENT_START = 0.12f

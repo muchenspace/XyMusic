@@ -78,6 +78,7 @@ const position = computed(() => {
   border-radius: var(--radius-full);
   color: var(--text);
   transform-origin: center;
+  contain: layout style;
 }
 /* Expand the glass independently so the lettering and cover keep their proportions. */
 .handoff-surface {
@@ -87,9 +88,8 @@ const position = computed(() => {
   pointer-events: none;
   border-radius: inherit;
   border: 1px solid var(--glass-edge);
-  background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--glass-panel);
+  background: linear-gradient(145deg, var(--glass-control), transparent 62%), color-mix(in srgb, var(--surface-solid) 94%, transparent);
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--player-shadow);
-  backdrop-filter: blur(28px) saturate(145%);
 }
 button {
   position: relative;
@@ -165,10 +165,6 @@ button {
 .transferring .handoff-art { will-change: transform, opacity; }
 .expanding .handoff-art { border-radius: 4%; }
 .transferring .handoff-art :deep(img) { transition: none; }
-:is(.handoff-enter-active, .handoff-leave-active, .transferring) .handoff-surface {
-  background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--surface-solid);
-  backdrop-filter: none;
-}
 .expanding :is(.handoff-surface, .handoff-copy, .handoff-play, .handoff-close) {
   opacity: 0;
   transition: opacity 115ms var(--ease-standard);
@@ -214,7 +210,7 @@ button {
   .handoff-leave-to .handoff-close { transform: translateX(-18px); }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .handoff-surface { background: var(--surface-solid); backdrop-filter: none; }
+  .handoff-surface { background: var(--surface-solid); }
 }
 @media (forced-colors: active) {
   .handoff-surface, .handoff-play { background: Canvas; border: 1px solid ButtonText; }

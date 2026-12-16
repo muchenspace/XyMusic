@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { inject, nextTick, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import type { PlaybackBackdropColors, PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
-import { handoffLayoutTrack, type HandoffTarget } from "../composables/useHandoffTransition";
+import type { HandoffTarget } from "../composables/useHandoffTransition";
 import { usePlayerStore } from "../stores/playerStore";
 import LyricsView from "./LyricsView.vue";
 import PlayerBar from "./PlayerBar.vue";
@@ -14,39 +14,65 @@ const props = defineProps<{
   colors: PlaybackBackdropColors | null;
   handoffOpening: boolean;
 }>();
-defineEmits<{ favorite: [track: Track] }>();
+const emit = defineEmits<{ favorite: [track: Track]; "update:opaque": [opaque: boolean] }>();
 
 const player = usePlayerStore();
-const layoutTrack = inject(handoffLayoutTrack, null);
 const layer = ref<HTMLElement | null>(null);
 const backdrop = ref<HTMLElement | null>(null);
 const origin = ref<HTMLElement | null>(null);
 const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
+const glassDeferred = ref(false);
 let handoffCover: DOMRectReadOnly | undefined;
 let returnFocus: HTMLElement | null = null;
+let glassDeferFrameA: number | null = null;
+let glassDeferFrameB: number | null = null;
 
-// The hidden album column uses the real CSS grid and the offered metadata.
-// ResizeObserver runs after layout, before a click needs the destination.
-watch([destination, () => layoutTrack?.value], ([to, track], _, cleanup) => {
-  handoffCover = undefined;
-  if (!to || !track) return;
-  const measure = () => { handoffCover = to.getBoundingClientRect(); };
-  const observer = new ResizeObserver(measure);
-  observer.observe(to);
-  if (layer.value) observer.observe(layer.value);
-  cleanup(() => observer.disconnect());
-}, { flush: "post" });
+function cancelGlassDefer(): void {
+  if (glassDeferFrameA !== null) window.cancelAnimationFrame(glassDeferFrameA);
+  if (glassDeferFrameB !== null) window.cancelAnimationFrame(glassDeferFrameB);
+  glassDeferFrameA = null;
+  glassDeferFrameB = null;
+}
+
+// Stagger player-bar SVG lens activation past the handoff completion and lyric
+// mounting frames so first-time displacement map generation never collides with them.
+watch(() => props.handoffOpening, (opening, wasOpening) => {
+  cancelGlassDefer();
+  if (opening) {
+    glassDeferred.value = true;
+    return;
+  }
+  if (wasOpening && player.lyricsOpen && typeof window.requestAnimationFrame === "function") {
+    glassDeferFrameA = window.requestAnimationFrame(() => {
+      glassDeferFrameA = null;
+      glassDeferFrameB = window.requestAnimationFrame(() => {
+        glassDeferFrameB = null;
+        glassDeferred.value = false;
+      });
+    });
+    return;
+  }
+  glassDeferred.value = false;
+}, { immediate: true });
+
+onBeforeUnmount(() => {
+  cancelGlassDefer();
+  emit("update:opaque", false);
+});
 
 function handoffTarget(): HandoffTarget | undefined {
-  if (backdrop.value && handoffCover) return { backdrop: backdrop.value, cover: handoffCover };
+  if (!backdrop.value) return undefined;
+  const cover = handoffCover ?? destination.value?.getBoundingClientRect();
+  return cover ? { backdrop: backdrop.value, cover } : undefined;
 }
 defineExpose({ handoffTarget });
 
 // Measure the two layout boxes, never the moving image. Reversing mid-flight
 // lets the compositor continue from the currently displayed transform.
-watch([layer, origin, destination, () => player.lyricsOpen, () => props.handoffOpening], ([container, from, to, open, opening], _, cleanup) => {
+watch([layer, origin, destination, () => player.lyricsOpen, () => props.handoffOpening], ([container, from, to, open, opening], [, , , , wasOpening], cleanup) => {
   if (!open || !container || !from || !to) {
+    handoffCover = undefined;
     coverTransform.value = "";
     return;
   }
@@ -58,9 +84,10 @@ watch([layer, origin, destination, () => player.lyricsOpen, () => props.handoffO
       ? `translate(${end.left - start.left}px, ${end.top - start.top}px) scale(${end.width / start.width})`
       : "";
   };
-  placeCover();
+  if (!(wasOpening && !opening && coverTransform.value)) placeCover();
   // Both covers use the same measurement until the handoff ends or the window resizes.
   if (opening) return;
+  handoffCover = undefined;
   const observer = new ResizeObserver(placeCover);
   observer.observe(container);
   observer.observe(from);
@@ -97,10 +124,10 @@ function trapFocus(event: KeyboardEvent) {
 
 <template>
   <div
-    v-if="player.currentTrack || layoutTrack"
+    v-if="player.currentTrack"
     ref="layer"
     class="playback-layer"
-    :class="{ expanded: player.lyricsOpen, 'handoff-opening': handoffOpening }"
+    :class="{ expanded: player.lyricsOpen, 'handoff-opening': handoffOpening, 'handoff-glass-deferred': glassDeferred }"
     :role="player.lyricsOpen ? 'dialog' : undefined"
     :aria-modal="player.lyricsOpen || undefined"
     :aria-label="player.lyricsOpen ? '歌词全屏视图' : undefined"
@@ -108,10 +135,10 @@ function trapFocus(event: KeyboardEvent) {
     @keydown.tab="trapFocus"
   >
     <span v-if="handoffOpening" ref="backdrop" class="handoff-backdrop" aria-hidden="true"></span>
-    <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening" :layout-track="layoutTrack ?? undefined">
+    <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening" @update:opaque="emit('update:opaque', $event)">
       <div ref="destination" class="lyrics-cover-space" aria-hidden="true"></div>
     </LyricsView>
-    <div v-if="player.currentTrack" class="player-dock">
+    <div class="player-dock">
       <PlayerBar :colors="colors" @favorite="$emit('favorite', $event)">
         <template #artwork>
           <div ref="origin" class="player-art-origin">
@@ -140,6 +167,8 @@ function trapFocus(event: KeyboardEvent) {
   transform-origin: center;
   border-radius: 8% / 12%;
   background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--surface-solid);
+  will-change: transform, opacity;
+  contain: strict;
   animation: handoff-fade 80ms ease-out backwards;
 }
 .handoff-opening :deep(.lyrics-surface) { animation: handoff-fade 210ms var(--ease-glide) 230ms backwards; }
@@ -150,12 +179,13 @@ function trapFocus(event: KeyboardEvent) {
   transition: none;
 }
 .handoff-opening :deep(.player-bar) {
-  background: var(--player-glass);
   animation: handoff-fade 160ms var(--ease-glide) 270ms backwards;
 }
-/* Keep the lens out of layout so its first size observation and displacement
-   map generation also wait until the sheet has finished expanding. */
-.handoff-opening :deep(.player-glass) { display: none; }
+.handoff-glass-deferred :deep(.player-bar) {
+  background: var(--player-glass);
+}
+/* Keep the lens out of layout until after both the expansion and lyric mount frames finish. */
+.handoff-glass-deferred :deep(.player-glass) { display: none; }
 .handoff-opening .player-art { animation: handoff-fade 65ms linear 335ms backwards; }
 @keyframes handoff-fade {
   from { opacity: 0; }

@@ -115,6 +115,52 @@ export function wordHighlightRects(
   return rects;
 }
 
+const MERGE_TOLERANCE_PX = 0.5;
+
+/**
+ * Merges adjacent rectangles on the same visual line into minimal subpaths so
+ * pure HTML word-by-word overlays clip via a single CSS `clip-path: path(...)`
+ * without SVG `<foreignObject>` or per-grapheme DOM mutations.
+ */
+export function wordHighlightClipPath(rects: readonly WordHighlightRect[]): string {
+  const merged: WordHighlightRect[] = [];
+  for (const rect of rects) {
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const previous = merged[merged.length - 1];
+    if (
+      previous
+      && Math.abs(previous.y - rect.y) <= MERGE_TOLERANCE_PX
+      && Math.abs(previous.height - rect.height) <= MERGE_TOLERANCE_PX
+      && rect.x <= previous.x + previous.width + MERGE_TOLERANCE_PX
+      && rect.x + rect.width + MERGE_TOLERANCE_PX >= previous.x
+    ) {
+      const left = Math.min(previous.x, rect.x);
+      const right = Math.max(previous.x + previous.width, rect.x + rect.width);
+      const top = Math.min(previous.y, rect.y);
+      const bottom = Math.max(previous.y + previous.height, rect.y + rect.height);
+      previous.x = left;
+      previous.y = top;
+      previous.width = right - left;
+      previous.height = bottom - top;
+      continue;
+    }
+    merged.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+  }
+  if (!merged.length) return "";
+  const segments = merged.map((rect) => {
+    const x = formatClipCoord(rect.x);
+    const y = formatClipCoord(rect.y);
+    const right = formatClipCoord(rect.x + rect.width);
+    const bottom = formatClipCoord(rect.y + rect.height);
+    return `M${x} ${y}H${right}V${bottom}H${x}Z`;
+  });
+  return `path("${segments.join(" ")}")`;
+}
+
+function formatClipCoord(value: number): string {
+  return String(Number(value.toFixed(2)));
+}
+
 /** Restores DOM Range screen coordinates to the lyric element's pre-transform layout space. */
 export function localWordHighlightFragment(
   wordIndex: number,

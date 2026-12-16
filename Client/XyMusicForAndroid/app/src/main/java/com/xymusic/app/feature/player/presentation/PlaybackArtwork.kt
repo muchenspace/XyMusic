@@ -1,12 +1,7 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,8 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
@@ -98,6 +92,26 @@ private fun rememberBackdropAngle(angleDeg: Float): State<Float> {
 }
 
 @Composable
+private fun rememberAmbientDriftProgress(active: Boolean): State<Float> {
+    val driftProgress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        var lastStepNanos = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { frameNanos ->
+                val deltaNanos = frameNanos - lastStepNanos
+                if (deltaNanos >= AMBIENT_DRIFT_FRAME_INTERVAL_NANOS) {
+                    lastStepNanos = frameNanos
+                    val advance = (deltaNanos / NANOS_PER_MILLISECOND) / AMBIENT_DRIFT_CYCLE_MS
+                    driftProgress.floatValue = (driftProgress.floatValue + advance) % 1f
+                }
+            }
+        }
+    }
+    return driftProgress
+}
+
+@Composable
 internal fun rememberPlayerBackdrop(
     ambientPalette: ArtworkAmbientPalette,
     backdropPath: AmbientBackdropPath,
@@ -136,80 +150,56 @@ internal fun rememberPlayerBackdrop(
             animationSpec = tween(durationMillis = XyMotion.Slow, easing = XyMotion.EaseOutQuart),
             label = "playerAmbientDriftAmplitude",
         )
-    // Remove the infinite clock once the pause animation settles. Only the draw pass reads its frames.
+    // Stop the throttled drift coroutine once the pause decay settles to zero.
     val drifting by remember { derivedStateOf { driftAmplitude.value > 0f } }
-    val driftProgress =
-        if (isPlaying || drifting) {
-            rememberInfiniteTransition(label = "playerAmbientDrift").animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec =
-                infiniteRepeatable(
-                    animation = tween(durationMillis = AMBIENT_DRIFT_CYCLE_MS, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "playerAmbientDriftProgress",
-            )
-        } else {
-            null
-        }
-    // Each surface draws the same animation at its own size.
-    return {
-        drawRect(themeColors.nowPlayingBg)
-        val backdropColors = colors.value
-        val angle = ((driftProgress?.value ?: 0f) * 2.0 * PI).toFloat()
-        val amplitude = driftAmplitude.value
-        val endpoints =
-            resolveAmbientLinearGradientEndpoints(
+    val driftProgress = rememberAmbientDriftProgress(active = isPlaying || drifting)
+    val renderer = remember { createAmbientBackdropRenderer() }
+    val drawState = remember { AmbientBackdropDrawState() }
+    val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
+
+    // Each surface draws the same animation at its own size without per-frame Brush allocations.
+    return remember(
+        colors,
+        animatedAngleDeg,
+        animatedOrb1X,
+        animatedOrb1Y,
+        animatedOrb2X,
+        animatedOrb2Y,
+        driftAmplitude,
+        driftProgress,
+        renderer,
+        drawState,
+        orbAlpha,
+    ) {
+        {
+            val backdropColors = colors.value
+            val angle = (driftProgress.value * 2.0 * PI).toFloat()
+            val amplitude = driftAmplitude.value
+            val orbBaseRadius = min(size.width, size.height) * 1.02f
+            drawState.updateLinearEndpoints(
                 width = size.width,
                 height = size.height,
                 angleDeg = animatedAngleDeg.value,
             )
-        val baseWash =
-            Brush.linearGradient(
-                0f to backdropColors.start,
-                0.46f to backdropColors.center,
-                1f to backdropColors.end,
-                start = endpoints.start,
-                end = endpoints.end,
-            )
-        drawRect(baseWash)
-
-        val orbBaseRadius = min(size.width, size.height) * 1.02f
-        val orbOneCenter =
-            Offset(
-                x = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle)),
-                y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle)),
-            )
-        val orbTwoCenter =
-            Offset(
-                x = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(angle * 0.85f)),
-                y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(angle * 0.85f)),
-            )
-        val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
-
-        drawRect(
-            Brush.radialGradient(
-                0f to backdropColors.start.copy(alpha = orbAlpha),
-                0.48f to backdropColors.start.copy(alpha = orbAlpha * 0.36f),
-                1f to Color.Transparent,
-                center = orbOneCenter,
-                radius = orbBaseRadius,
-            ),
-        )
-        drawRect(
-            Brush.radialGradient(
-                0f to backdropColors.highlight.copy(alpha = orbAlpha * 0.90f),
-                0.48f to backdropColors.highlight.copy(alpha = orbAlpha * 0.32f),
-                1f to Color.Transparent,
-                center = orbTwoCenter,
-                radius = orbBaseRadius * 0.94f,
-            ),
-        )
+            drawState.startColor = backdropColors.start
+            drawState.centerColor = backdropColors.center
+            drawState.endColor = backdropColors.end
+            drawState.highlightColor = backdropColors.highlight
+            drawState.orb1X = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle))
+            drawState.orb1Y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle))
+            drawState.orb1Radius = orbBaseRadius
+            drawState.orb2X = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(angle * 0.85f))
+            drawState.orb2Y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(angle * 0.85f))
+            drawState.orb2Radius = orbBaseRadius * 0.94f
+            drawState.orbAlpha = orbAlpha
+            renderer.draw(this, drawState)
+        }
     }
 }
 
-private const val AMBIENT_DRIFT_CYCLE_MS = 22_000
+private const val AMBIENT_DRIFT_CYCLE_MS = 22_000f
+private const val AMBIENT_DRIFT_FRAME_INTERVAL_NANOS = 33_333_333L
+private const val NANOS_PER_MILLISECOND = 1_000_000f
 private const val AMBIENT_PATH_TRANSITION_MS = 680
 
 internal val PlayerAmbientColorAnimationSpec = tween<Color>(

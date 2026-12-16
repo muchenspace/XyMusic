@@ -104,4 +104,38 @@ describe("artwork palette service", () => {
     service.clear();
     expect(service.peek("https://music.test/cover.jpg", "k1")).toBeNull();
   });
+
+  it("prefetches palettes into cache without cancelling an active load and aborts prefetch on clear", async () => {
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<(palette: ArtworkPalette | null) => void> = [];
+    const extractor: ArtworkPaletteExtractor = {
+      extract: vi.fn((_url, signal) => {
+        if (signal) signals.push(signal);
+        return new Promise<ArtworkPalette | null>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }),
+    };
+    const service = new ArtworkPaletteService(extractor);
+
+    const active = service.load("https://music.test/active.jpg", "active");
+    const warmed = service.prefetch("https://music.test/handoff.jpg", "handoff");
+
+    expect(signals[0]?.aborted).toBe(false);
+    expect(signals[1]?.aborted).toBe(false);
+
+    resolvers[1]!(BLUE_PALETTE);
+    await warmed;
+    expect(service.peek("https://music.test/handoff.jpg", "handoff")).toEqual(BLUE_PALETTE);
+
+    resolvers[0]!(RED_PALETTE);
+    expect(await active).toEqual({ kind: "resolved", palette: RED_PALETTE });
+
+    const cancelled = service.prefetch("https://music.test/next.jpg", "next");
+    service.clear();
+    expect(signals[2]?.aborted).toBe(true);
+    resolvers[2]!(GREEN_PALETTE);
+    await cancelled;
+    expect(service.peek("https://music.test/next.jpg", "next")).toBeNull();
+  });
 });

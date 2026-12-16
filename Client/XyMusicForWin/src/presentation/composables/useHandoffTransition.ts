@@ -1,6 +1,5 @@
-import { computed, nextTick, onScopeDispose, provide, ref, shallowRef, watch, type ComputedRef, type InjectionKey, type Ref } from "vue";
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
 import type { PlaybackSnapshot } from "../../application/ports/PlaybackSnapshotRepository";
-import type { ReadonlyTrack } from "../../domain/music";
 import { useApplicationServices } from "../services";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import { usePlayerStore } from "../stores/playerStore";
@@ -14,8 +13,6 @@ export interface HandoffTarget {
   backdrop: HTMLElement;
   cover: DOMRectReadOnly;
 }
-
-export const handoffLayoutTrack: InjectionKey<ComputedRef<ReadonlyTrack | undefined>> = Symbol("handoffLayoutTrack");
 
 const duration = 480;
 const easing = "cubic-bezier(.25,.32,.18,1)";
@@ -35,6 +32,7 @@ function beginExpansion(source: HandoffSource, signal: AbortSignal) {
   }, { once: true });
 
   return ({ backdrop, cover: end }: HandoffTarget) => {
+    // Batch all layout reads before writing styles to avoid forced synchronous reflows.
     const page = backdrop.getBoundingClientRect();
     const pill = source.surface.getBoundingClientRect();
     const start = image.getBoundingClientRect();
@@ -46,28 +44,32 @@ function beginExpansion(source: HandoffSource, signal: AbortSignal) {
     const scaleX = pill.width / page.width;
     const scaleY = pill.height / page.height;
     const timing = { duration, easing, fill: "both" } as const;
-    const expansion = backdrop.animate([
-      { transform: `translate3d(0,${offsetY}px,0) scale(${scaleX},${scaleY})` },
-      { transform: "translate3d(0,0,0) scale(1,1)" },
-    ], timing);
-    animations.push(expansion);
     const fade = [{ opacity: 1 }, { opacity: 0 }];
     if (!end.width || !start.width) {
       // Narrow windows only show lyrics, so there is no album to land on.
-      animations.push(image.animate(fade, { duration: 115, fill: "forwards" }));
+      const expansion = backdrop.animate([
+        { transform: `translate3d(0,${offsetY}px,0) scale(${scaleX},${scaleY})` },
+        { transform: "translate3d(0,0,0) scale(1,1)" },
+      ], timing);
+      animations.push(expansion, image.animate(fade, { duration: 115, fill: "forwards" }));
       return expansion.finished;
     }
 
     // Only the outline expands from the center. The cover goes directly
     // to its own column, without crossing the center and reversing direction.
-    image.style.width = image.style.height = `${end.width}px`;
     const dx = end.left + end.width / 2 - (start.left + start.width / 2);
     const dy = end.top + end.height / 2 - (start.top + start.height / 2);
+    const initialScale = start.width / end.width;
+    image.style.width = image.style.height = `${end.width}px`;
+    const expansion = backdrop.animate([
+      { transform: `translate3d(0,${offsetY}px,0) scale(${scaleX},${scaleY})` },
+      { transform: "translate3d(0,0,0) scale(1,1)" },
+    ], timing);
     const cover = image.animate([
-      { transform: `translate3d(0,0,0) scale(${start.width / end.width})` },
+      { transform: `translate3d(0,0,0) scale(${initialScale})` },
       { transform: `translate3d(${dx}px,${dy}px,0) scale(1)` },
     ], timing);
-    animations.push(cover, image.animate(fade, {
+    animations.push(expansion, cover, image.animate(fade, {
       delay: duration - 90, duration: 90, fill: "forwards",
     }));
     return expansion.finished;
@@ -80,15 +82,20 @@ export function useHandoffTransition(
   getTarget: () => HandoffTarget | undefined,
 ) {
   const player = usePlayerStore();
-  const handoff = useApplicationServices().playbackHandoff;
+  const services = useApplicationServices();
+  const handoff = services.playbackHandoff;
   const desktop = useDesktopWindowStore();
   const held = shallowRef<PlaybackSnapshot | null>(null);
   const opening = ref(false);
   const snapshot = computed(() => held.value ?? candidate.value);
-  provide(handoffLayoutTrack, computed(() => {
+  // Warm the offered track's palette while the capsule is visible so expanding
+  // never triggers a mid-animation backdrop extraction and root style recalc.
+  watch(() => {
     const offer = snapshot.value;
     return offer?.tracks[offer.currentIndex];
-  }));
+  }, (track) => {
+    if (track?.coverUrl) void services.artworkPalette?.prefetch(track.coverUrl, track.coverCacheKey ?? null);
+  }, { immediate: true });
   let flight: AbortController | undefined;
 
   function finish() {

@@ -17,15 +17,22 @@ export type { DesktopWindowControllerState as DesktopWindowState } from "../port
 export class DesktopWindowController implements DesktopWindowControllerPort {
   private readonly commandQueue = new SerialTaskQueue();
   private readonly listeners = new Set<(state: DesktopWindowState) => void>();
-  private stateValue: DesktopWindowState = Object.freeze({ maximized: false, fullscreen: false, miniMode: false });
+  private stateValue: DesktopWindowState = Object.freeze({
+    maximized: false,
+    fullscreen: false,
+    miniMode: false,
+    focused: false,
+  });
   private miniModeRequest = 0;
   private miniModeRequested = false;
   private nativeMiniMode = false;
   private initializePromise: Promise<void> | undefined;
   private initialized = false;
   private removeResizeListener: (() => void) | undefined;
+  private removeFocusListener: (() => void) | undefined;
   private cancelRefresh: (() => void) | undefined;
   private stateRevision = 0;
+  private focusRevision = 0;
   private disposed = false;
 
   constructor(
@@ -53,6 +60,7 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
     initialization = Promise.all([
       this.refreshState(),
       this.registerResizeListener(),
+      this.initializeFocusObservation(),
     ]).then(() => undefined).finally(() => {
       if (this.initializePromise === initialization) this.initializePromise = undefined;
       if (!this.disposed) this.initialized = true;
@@ -103,10 +111,13 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
     if (this.disposed) return;
     this.disposed = true;
     this.stateRevision += 1;
+    this.focusRevision += 1;
     this.cancelRefresh?.();
     this.cancelRefresh = undefined;
     this.removeResizeListener?.();
     this.removeResizeListener = undefined;
+    this.removeFocusListener?.();
+    this.removeFocusListener = undefined;
     this.listeners.clear();
   }
 
@@ -155,6 +166,40 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
       this.removeResizeListener = remove;
     } catch (cause) {
       if (!this.disposed) this.report("observe native window changes", cause);
+    }
+  }
+
+  private async initializeFocusObservation(): Promise<void> {
+    await this.registerFocusListener();
+    await this.refreshFocus();
+  }
+
+  private async registerFocusListener(): Promise<void> {
+    try {
+      const remove = await this.desktopWindow.onFocusChanged((focused) => {
+        if (this.disposed) return;
+        this.focusRevision += 1;
+        this.updateState({ focused });
+      });
+      if (this.disposed) {
+        remove();
+        return;
+      }
+      this.removeFocusListener = remove;
+    } catch (cause) {
+      if (!this.disposed) this.report("observe native window focus", cause);
+    }
+  }
+
+  private async refreshFocus(): Promise<void> {
+    if (this.disposed) return;
+    const revision = ++this.focusRevision;
+    try {
+      const focused = await this.desktopWindow.isFocused();
+      if (this.disposed || revision !== this.focusRevision) return;
+      this.updateState({ focused });
+    } catch (cause) {
+      if (!this.disposed && revision === this.focusRevision) this.report("read native window focus", cause);
     }
   }
 
@@ -211,7 +256,8 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
     if (next.fullscreen) next.maximized = false;
     if (this.stateValue.maximized === next.maximized
       && this.stateValue.fullscreen === next.fullscreen
-      && this.stateValue.miniMode === next.miniMode) return;
+      && this.stateValue.miniMode === next.miniMode
+      && this.stateValue.focused === next.focused) return;
     this.stateValue = Object.freeze(next);
     for (const listener of this.listeners) listener(this.stateValue);
   }

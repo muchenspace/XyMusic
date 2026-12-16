@@ -135,7 +135,7 @@ internal fun PlayerScreen(
                 },
             )
         }
-        val artworkShadowTint by animateColorAsState(
+        val artworkShadowTint = animateColorAsState(
             targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, artwork.palette),
             animationSpec = PlayerAmbientColorAnimationSpec,
             label = "playerArtworkShadowTint",

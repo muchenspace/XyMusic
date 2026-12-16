@@ -15,9 +15,13 @@ export const MAX_ARTWORK_PALETTE_CACHE_ENTRIES = 256;
 export class ArtworkPaletteService {
   private readonly cache = new Map<string, ArtworkPalette>();
   private request = 0;
+  private clearGeneration = 0;
   private activeKey = "";
   private controller: CancellationSource | null = null;
   private inflight: Promise<ArtworkPaletteLoadOutcome> | null = null;
+  private prefetchKey = "";
+  private prefetchController: CancellationSource | null = null;
+  private prefetchInflight: Promise<void> | null = null;
 
   constructor(
     private readonly extractor: ArtworkPaletteExtractor,
@@ -55,8 +59,10 @@ export class ArtworkPaletteService {
       return this.inflight;
     }
 
+    if (this.prefetchKey === key) this.cancelPrefetch();
     this.cancel();
     const request = ++this.request;
+    const clearGeneration = this.clearGeneration;
     const controller = new CancellationSource();
     this.activeKey = key;
     this.controller = controller;
@@ -64,11 +70,15 @@ export class ArtworkPaletteService {
     const task = (async (): Promise<ArtworkPaletteLoadOutcome> => {
       try {
         const palette = await this.extractor.extract(normalizedUrl, controller.signal);
-        if (request !== this.request || controller.aborted) return { kind: "stale" };
+        if (request !== this.request || clearGeneration !== this.clearGeneration || controller.aborted) {
+          return { kind: "stale" };
+        }
         if (palette) this.remember(key, palette);
         return { kind: "resolved", palette };
       } catch {
-        if (request !== this.request || controller.aborted) return { kind: "stale" };
+        if (request !== this.request || clearGeneration !== this.clearGeneration || controller.aborted) {
+          return { kind: "stale" };
+        }
         return { kind: "resolved", palette: null };
       } finally {
         if (request === this.request) {
@@ -83,6 +93,45 @@ export class ArtworkPaletteService {
     return task;
   }
 
+  prefetch(
+    url: string | null | undefined,
+    cacheKey?: string | null,
+  ): Promise<void> {
+    const normalizedUrl = normalizeNonEmpty(url);
+    const key = resolveArtworkPaletteKey(normalizedUrl, cacheKey);
+    if (!normalizedUrl || !key || this.cache.has(key) || this.activeKey === key) {
+      return Promise.resolve();
+    }
+    if (this.prefetchKey === key && this.prefetchInflight) {
+      return this.prefetchInflight;
+    }
+
+    this.cancelPrefetch();
+    const clearGeneration = this.clearGeneration;
+    const controller = new CancellationSource();
+    this.prefetchKey = key;
+    this.prefetchController = controller;
+
+    const task = (async (): Promise<void> => {
+      try {
+        const palette = await this.extractor.extract(normalizedUrl, controller.signal);
+        if (clearGeneration !== this.clearGeneration || controller.aborted || !palette) return;
+        this.remember(key, palette);
+      } catch {
+        // Prefetching is opportunistic; transient failures stay uncached.
+      } finally {
+        if (this.prefetchController === controller) {
+          this.prefetchController = null;
+          this.prefetchKey = "";
+          this.prefetchInflight = null;
+        }
+      }
+    })();
+
+    this.prefetchInflight = task;
+    return task;
+  }
+
   cancel(): void {
     this.request += 1;
     this.controller?.abort();
@@ -92,8 +141,17 @@ export class ArtworkPaletteService {
   }
 
   clear(): void {
+    this.clearGeneration += 1;
     this.cancel();
+    this.cancelPrefetch();
     this.cache.clear();
+  }
+
+  private cancelPrefetch(): void {
+    this.prefetchController?.abort();
+    this.prefetchController = null;
+    this.prefetchKey = "";
+    this.prefetchInflight = null;
   }
 
   private remember(key: string, palette: ArtworkPalette): void {

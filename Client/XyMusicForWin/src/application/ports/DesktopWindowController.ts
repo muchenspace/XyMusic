@@ -4,6 +4,7 @@ export interface DesktopWindowControllerState {
   readonly maximized: boolean;
   readonly fullscreen: boolean;
   readonly miniMode: boolean;
+  readonly focused: boolean;
 }
 
 /** Application-facing control boundary for main-window state and commands.

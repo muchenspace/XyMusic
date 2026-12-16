@@ -6,8 +6,10 @@ export interface DesktopWindow {
   toggleFullscreen(): Promise<void>;
   isMaximized(): Promise<boolean>;
   isFullscreen(): Promise<boolean>;
+  isFocused(): Promise<boolean>;
   close(): Promise<void>;
   onResized(listener: () => void): Promise<() => void>;
+  onFocusChanged(listener: (focused: boolean) => void): Promise<() => void>;
   setTheme(theme: DesktopTheme): Promise<void>;
   setMiniMode(enabled: boolean): Promise<void>;
 }

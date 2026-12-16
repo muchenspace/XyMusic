@@ -5,6 +5,7 @@ import {
   localWordHighlightFragment,
   prepareWordHighlights,
   validateTimedWordText,
+  wordHighlightClipPath,
   wordHighlightRects,
   type WordHighlightFragment,
   type WordHighlightRun,
@@ -21,10 +22,11 @@ const props = defineProps<{
 const root = shallowRef<HTMLElement | null>(null);
 const geometry = shallowRef<{ width: number; height: number; runs: WordHighlightRun[] } | null>(null);
 const layout = computed(() => validateTimedWordText(props.text, props.words));
-const clipId = `word-reveal-${Math.random().toString(36).slice(2)}`;
 let measureQueued = false;
 
-const overlayRects = computed(() => geometry.value ? wordHighlightRects(geometry.value.runs, props.progresses) : []);
+const overlayClipPath = computed(() => (
+  geometry.value ? wordHighlightClipPath(wordHighlightRects(geometry.value.runs, props.progresses)) : ""
+));
 
 function queueMeasure(): void {
   geometry.value = null;
@@ -51,7 +53,7 @@ function measureTextFragments(): void {
   let node: Node | null;
   while ((node = walker.nextNode())) {
     const textNode = node as Text;
-    // The SVG overlay contains a duplicate copy of the line. Exclude it from
+    // The clipped overlay contains a duplicate copy of the line. Exclude it from
     // source-range accounting or the next measurement would count the copy a
     // second time and invalidate every highlight fragment.
     if (textNode.parentElement?.closest(".word-by-word-lyric-overlay")) continue;
@@ -129,29 +131,20 @@ watch([root, layout], ([element, validated], _, cleanup) => {
       </slot>
     </template>
     <span v-else class="word-by-word-lyric-fallback">{{ text }}</span>
-    <svg
-      v-if="layout && geometry && overlayRects.length"
+    <span
+      v-if="layout && geometry && overlayClipPath"
       class="word-by-word-lyric-overlay"
       aria-hidden="true"
-      focusable="false"
-      :viewBox="`0 0 ${geometry.width} ${geometry.height}`"
-      preserveAspectRatio="none"
+      :style="{ clipPath: overlayClipPath }"
     >
-      <defs>
-        <clipPath :id="clipId" clipPathUnits="userSpaceOnUse">
-          <rect v-for="(rect, index) in overlayRects" :key="index" v-bind="rect" />
-        </clipPath>
-      </defs>
-      <foreignObject width="100%" height="100%" :clip-path="`url(#${clipId})`">
-        <div v-memo="[words]" xmlns="http://www.w3.org/1999/xhtml" class="word-by-word-lyric-overlay-copy">
-          <span
-            v-for="(word, wordIndex) in words"
-            :key="`${word.time}-${wordIndex}`"
-            class="word-by-word-lyric-overlay-word"
-            dir="auto"
-          >{{ word.text }}</span>
-        </div>
-      </foreignObject>
-    </svg>
+      <span v-memo="[words]" class="word-by-word-lyric-overlay-copy">
+        <span
+          v-for="(word, wordIndex) in words"
+          :key="`${word.time}-${wordIndex}`"
+          class="word-by-word-lyric-overlay-word"
+          dir="auto"
+        >{{ word.text }}</span>
+      </span>
+    </span>
   </span>
 </template>

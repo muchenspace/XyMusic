@@ -6,7 +6,6 @@ import type { UserSession } from "../../application/ports/SessionRepository";
 import type { Playlist } from "../../domain/music";
 import type { LibraryView } from "../../application/navigation";
 import ArtworkImage from "./ui/ArtworkImage.vue";
-import GlassSurface from "./ui/GlassSurface.vue";
 import GlassSelection from "./ui/GlassSelection.vue";
 
 const props = defineProps<{
@@ -50,7 +49,6 @@ onUnmounted(() => window.removeEventListener("keydown", focusSearch));
 
 <template>
   <aside class="sidebar" aria-label="应用侧栏">
-    <GlassSurface :radius="26" :refraction="18" />
     <div class="sidebar-brand" :data-tauri-drag-region="fullscreen ? undefined : ''">
       <img :src="brandMark" alt="" draggable="false" />
       <span>XY Music</span>

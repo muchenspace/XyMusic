@@ -48,15 +48,11 @@ onBeforeUnmount(() => {
         <filter :id="filterId" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
           <!-- The enclosing SVG has zero layout size, so the map needs explicit pixel dimensions. -->
           <feImage :href="lens || undefined" :width="size.width" :height="size.height" preserveAspectRatio="none" result="lens" />
-          <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" edgeMode="duplicate" result="soft" />
-          <feDisplacementMap in="soft" in2="lens" :scale="refraction" xChannelSelector="R" yChannelSelector="G" result="bent" />
+          <feDisplacementMap in="SourceGraphic" in2="lens" :scale="refraction" xChannelSelector="R" yChannelSelector="G" result="bent" />
           <feGaussianBlur in="SourceGraphic" :stdDeviation="diffusion" edgeMode="duplicate" result="blur" />
           <feColorMatrix in="lens" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="center" />
           <feComposite in="blur" in2="center" operator="in" result="diffuse" />
-          <feMerge>
-            <feMergeNode in="bent" />
-            <feMergeNode in="diffuse" />
-          </feMerge>
+          <feComposite in="diffuse" in2="bent" operator="over" />
         </filter>
       </defs>
     </svg>

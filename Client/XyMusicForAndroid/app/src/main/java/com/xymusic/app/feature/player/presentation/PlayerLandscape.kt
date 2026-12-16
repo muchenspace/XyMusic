@@ -32,7 +32,7 @@ internal fun LandscapeNowPlayingContent(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
-    artworkShadowTint: Color = Color.Unspecified,
+    artworkShadowTint: State<Color> = UnspecifiedColorState,
     leftPaneModifier: Modifier = Modifier,
     onToggleLyricsTranslation: () -> Unit = {},
 ) {

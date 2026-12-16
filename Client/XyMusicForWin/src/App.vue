@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import AppSidebar from "./presentation/components/AppSidebar.vue";
 import TopBar from "./presentation/components/TopBar.vue";
 import PlaybackLayer from "./presentation/components/PlaybackLayer.vue";
 import PlaybackHandoffCapsule from "./presentation/components/PlaybackHandoffCapsule.vue";
 import MiniPlayer from "./presentation/components/MiniPlayer.vue";
 import LoginView from "./presentation/components/LoginView.vue";
+import AlbumBackdropLayers from "./presentation/components/ui/AlbumBackdropLayers.vue";
 import ToastHost from "./presentation/components/ui/ToastHost.vue";
 import DesktopShell from "./presentation/layouts/DesktopShell.vue";
 import { useMusicActions } from "./presentation/composables/useMusicActions";
@@ -124,6 +125,10 @@ const {
   handoffMode, setHandoffMode, handoffCandidate, beforeHandoffEnter, afterHandoffEnter, acceptHandoff, dismissHandoff,
 } = useSessionLifecycle(resetDialogs, clearActionError);
 const playbackLayer = ref<InstanceType<typeof PlaybackLayer>>();
+const lyricsSurfaceOpaque = ref(false);
+watch(() => player.currentTrack, (track) => {
+  if (!track) lyricsSurfaceOpaque.value = false;
+});
 const {
   snapshot: capsuleSnapshot, busy: handoffBusy, opening: handoffOpening, resume: resumeHandoff,
 } = useHandoffTransition(handoffCandidate, acceptHandoff, () => playbackLayer.value?.handoffTarget());
@@ -225,7 +230,8 @@ function playCurrentCollectionTrack(index: number): void {
 
 <template>
   <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />
-  <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdropStyle }" :style="windowBackdropStyle">
+  <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdropStyle, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="windowBackdropStyle">
+    <AlbumBackdropLayers :backdrop-style="windowBackdropStyle" :instant="handoffOpening" />
     <TopBar
       :inert="player.lyricsOpen || undefined"
       :show-history="Boolean(session.session)"
@@ -437,6 +443,7 @@ function playCurrentCollectionTrack(index: number): void {
             :theme="theme.theme"
             :colors="playbackBackdrop.colors.value"
             @favorite="toggleFavorite"
+            @update:opaque="lyricsSurfaceOpaque = $event"
           />
         </template>
         <template #overlays>

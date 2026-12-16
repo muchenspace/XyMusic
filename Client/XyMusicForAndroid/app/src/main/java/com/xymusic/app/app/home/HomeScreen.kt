@@ -124,6 +124,10 @@ fun HomeScreen(
         remember(randomUiState.recommendedTracks) {
             randomUiState.recommendedTracks.take(RECOMMENDED_TRACK_LIMIT)
         }
+    val onRecommendedTrackPlay =
+        remember(onTrackPlay, recommendationQueue) {
+            { track: CatalogTrackUi -> onTrackPlay(recommendationQueue, track) }
+        }
     LaunchedEffect(viewModel, snackbarHostState, resources) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -146,9 +150,7 @@ fun HomeScreen(
         onAlbumPlay = onAlbumPlay,
         loadingAlbumId = loadingAlbumId,
         playingAlbumId = playingAlbumId,
-        onRecommendedTrackPlay = { track ->
-            onTrackPlay(recommendationQueue, track)
-        },
+        onRecommendedTrackPlay = onRecommendedTrackPlay,
         onTrackMore = onTrackMore,
         onRetryFeatured = viewModel::retryRandomAlbums,
         onRetryRecommended = viewModel::retryRandomTracks,
@@ -251,19 +253,33 @@ private fun DiscoverContent(
             recommendedTracks.chunked(RECOMMENDED_TRACKS_PER_PAGE)
         }
     val actions =
-        HomeActions(
-            onToggleTheme = onToggleTheme,
-            onSearchClick = onSearchClick,
-            onProfileClick = onProfileClick,
-            onAlbumClick = onAlbumClick,
-            onAlbumPlay = onAlbumPlay,
-            onTrackPlay = onTrackPlay,
-            onTrackMore = onTrackMore,
-            onRetryFeatured = onRetryFeatured,
-            onRetryRecommended = onRetryRecommended,
-            onRefreshFeatured = onRefreshFeatured,
-            onRefreshRecommended = onRefreshRecommended,
-        )
+        remember(
+            onToggleTheme,
+            onSearchClick,
+            onProfileClick,
+            onAlbumClick,
+            onAlbumPlay,
+            onTrackPlay,
+            onTrackMore,
+            onRetryFeatured,
+            onRetryRecommended,
+            onRefreshFeatured,
+            onRefreshRecommended,
+        ) {
+            HomeActions(
+                onToggleTheme = onToggleTheme,
+                onSearchClick = onSearchClick,
+                onProfileClick = onProfileClick,
+                onAlbumClick = onAlbumClick,
+                onAlbumPlay = onAlbumPlay,
+                onTrackPlay = onTrackPlay,
+                onTrackMore = onTrackMore,
+                onRetryFeatured = onRetryFeatured,
+                onRetryRecommended = onRetryRecommended,
+                onRefreshFeatured = onRefreshFeatured,
+                onRefreshRecommended = onRefreshRecommended,
+            )
+        }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val wideLandscape = isWideLandscape(maxWidth, maxHeight)
@@ -322,6 +338,10 @@ private fun PortraitDiscoverContent(
 ) {
     val horizontalPadding = if (isTablet) 24.dp else 20.dp
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val trackPairs =
+        remember(recommendedTracks, isTablet) {
+            if (isTablet) recommendedTracks.chunked(2) else emptyList()
+        }
     LazyColumn(
         modifier = modifier.testTag(HomeTestTags.DiscoverList),
         contentPadding = PaddingValues(top = statusTop, bottom = 14.dp),
@@ -413,7 +433,6 @@ private fun PortraitDiscoverContent(
         when {
             recommendedTracks.isNotEmpty() -> {
                 if (isTablet) {
-                    val trackPairs = recommendedTracks.chunked(2)
                     items(
                         items = trackPairs,
                         key = { pair -> "track-pair-" + pair.first().id },
@@ -548,6 +567,10 @@ private fun LandscapeDiscoverContent(
     playingAlbumId: String? = null,
 ) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val albumPairs =
+        remember(featuredAlbums, compact) {
+            if (compact) emptyList() else featuredAlbums.chunked(2)
+        }
     Row(
         modifier = modifier.testTag(HomeTestTags.DiscoverList).padding(horizontal = if (compact) 12.dp else 24.dp),
         horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 24.dp),
@@ -609,7 +632,6 @@ private fun LandscapeDiscoverContent(
                             }
                         }
                     } else {
-                        val albumPairs = featuredAlbums.chunked(2)
                         items(
                             items = albumPairs,
                             key = { pair -> "featured-pair-" + pair.first().id },

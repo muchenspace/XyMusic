@@ -9,6 +9,7 @@ const desktopLyricsStyles = readFileSync(path.resolve(import.meta.dirname, "../s
 const overlayStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/overlays.css"), "utf8");
 const shellStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/shell.css"), "utf8");
 const glassStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/glass.css"), "utf8");
+const tokenStyles = readFileSync(path.resolve(import.meta.dirname, "../src/styles/tokens.css"), "utf8");
 
 describe("rendering style guards", () => {
   it("keeps intrinsic-size containment off variable-height grid cards", () => {
@@ -111,27 +112,36 @@ describe("rendering style guards", () => {
 
   it("fits the playback gradient to the lyrics menu without a neutral glass fill covering it", () => {
     const menu = declarationsFor(overlayStyles, ".lyrics-context-menu");
-    expect(menu).toContain("background-color: inherit");
-    expect(menu).toContain("background-image: inherit");
+    expect(menu).toContain("background-color: var(--lyrics-backdrop-base)");
+    expect(menu).toContain("linear-gradient(");
+    expect(menu.match(/radial-gradient\(/gu)).toHaveLength(2);
     expect(menu).toContain("background-size: 100% 100%");
     expect(menu).toContain("background-repeat: no-repeat");
     expect(menu).toContain("--glass-fill: transparent");
     expect(declarationsFor(glassStyles, ".glass-surface")).toContain("var(--glass-fill, var(--glass-panel))");
   });
 
-  it("reveals the optional playback gradient through the shell while keeping the player translucent", () => {
+  it("reveals the optional playback gradient through static crossfade layers while keeping the player translucent", () => {
     expect(declarationsFor(overlayStyles, ".lyrics-view")).toContain("padding-bottom: var(--bar-clearance)");
     expect(backdropStyles).not.toContain("--lyrics-backdrop-controls");
-    const windowGradient = declarationsFor(backdropStyles, ".window-shell.has-album-backdrop");
-    expect(windowGradient).toContain("linear-gradient(");
-    expect(windowGradient.match(/radial-gradient\(/gu)).toHaveLength(2);
-    expect(declarationsFor(backdropStyles, ".lyrics-view")).toContain(windowGradient);
+    expect(backdropStyles).not.toContain(":has(");
+    expect(tokenStyles).not.toMatch(/@property\s+--lyrics-(?:backdrop|orb)/u);
+    const layerGradient = declarationsFor(backdropStyles, ".album-backdrop-layer");
+    expect(layerGradient).toContain("linear-gradient(");
+    expect(layerGradient.match(/radial-gradient\(/gu)).toHaveLength(2);
     expect(declarationsFor(backdropStyles, ".window-shell")).not.toContain("gradient(");
+    expect(declarationsFor(backdropStyles, ".window-shell.has-album-backdrop")).toBe("");
+    expect(declarationsFor(backdropStyles, ".window-shell.lyrics-opaque > .album-backdrop-layers")).toContain("display: none");
     expect(declarationsFor(glassStyles, ".window-shell")).toContain("background: var(--bg)");
     expect(declarationsFor(glassStyles, ".window-shell")).not.toContain("radial-gradient(");
     expect(declarationsFor(shellStyles, ".player-glass")).toContain("var(--player-glass)");
     expect(declarationsFor(glassStyles, ".glass-surface")).toContain("pointer-events: none");
-    for (const surface of [".topbar", ".sidebar", ".main-view"]) {
+    expect(declarationsFor(shellStyles, ".sidebar")).toContain("var(--glass-pane)");
+    expect(declarationsFor(shellStyles, ".has-player .main-view")).not.toContain("mask-image");
+    expect(declarationsFor(shellStyles, ".player-art .artwork-image")).not.toContain("clip-path");
+    expect(declarationsFor(overlayStyles, ".lyrics-scroll")).not.toContain("mask-image");
+    expect(declarationsFor(overlayStyles, ".lyrics-scroll-frame")).toContain("mask-image");
+    for (const surface of [".topbar", ".main-view"]) {
       expect(declarationsFor(shellStyles, surface)).toContain("background: transparent");
     }
   });

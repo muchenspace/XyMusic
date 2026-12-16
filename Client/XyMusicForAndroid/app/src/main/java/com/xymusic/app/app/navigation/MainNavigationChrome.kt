@@ -24,23 +24,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -137,13 +139,7 @@ internal fun GlassNavigationBar(
                 BottomNavItem(
                     selected = selected,
                     onClick = { onDestinationSelected(destination) },
-                    icon = {
-                        Icon(
-                            imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    },
+                    icon = if (selected) destination.selectedIcon else destination.unselectedIcon,
                     label = label,
                     modifier =
                     Modifier
@@ -159,13 +155,13 @@ internal fun GlassNavigationBar(
 private fun BottomNavItem(
     selected: Boolean,
     onClick: () -> Unit,
-    icon: @Composable () -> Unit,
+    icon: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
-    val contentColor by animateColorAsState(
+    val contentColor = animateColorAsState(
         targetValue = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
         animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
         label = "bottomNavContentColor",
@@ -175,6 +171,11 @@ private fun BottomNavItem(
             targetValue = if (selected) 1.07f else 1f,
             animationSpec = XyMotion.PressSpring,
             label = "bottomNavIconScale",
+        )
+    val iconPainter = rememberVectorPainter(icon)
+    val labelStyle =
+        MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
 
     Column(
@@ -192,26 +193,27 @@ private fun BottomNavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides contentColor) {
-            Box(
-                modifier =
-                Modifier.graphicsLayer {
+        Box(
+            modifier =
+            Modifier
+                .size(24.dp)
+                .graphicsLayer {
                     val scale = iconScale.value
                     scaleX = scale
                     scaleY = scale
+                }
+                .drawBehind {
+                    with(iconPainter) {
+                        draw(size = size, colorFilter = ColorFilter.tint(contentColor.value))
+                    }
                 },
-            ) {
-                icon()
-            }
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = label,
-                style =
-                MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-            )
-        }
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        BasicText(
+            text = label,
+            style = labelStyle,
+            color = { contentColor.value },
+        )
     }
 }
 
