@@ -3,6 +3,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { DesktopTheme, DesktopWindow } from "../../application/ports/DesktopWindow";
 import { SerialTaskQueue } from "../../shared/scheduling/SerialTaskQueue";
 
+const MAIN_WINDOW_FOCUS_EVENT = "desktop://main-window-focus";
+
 export class TauriDesktopWindow implements DesktopWindow {
   private readonly windowModeTransitions = new SerialTaskQueue();
 
@@ -34,13 +36,7 @@ export class TauriDesktopWindow implements DesktopWindow {
 
   async isFocused(): Promise<boolean> {
     if (!isTauriRuntime()) return browserWindowFocused();
-    const appWindow = getCurrentWindow();
-    const [focused, visible, minimized] = await Promise.all([
-      appWindow.isFocused(),
-      appWindow.isVisible(),
-      appWindow.isMinimized(),
-    ]);
-    return focused && visible && !minimized;
+    return invoke<boolean>("is_main_window_focused");
   }
 
   async close(): Promise<void> {
@@ -53,7 +49,7 @@ export class TauriDesktopWindow implements DesktopWindow {
 
   async onFocusChanged(listener: (focused: boolean) => void): Promise<() => void> {
     if (isTauriRuntime()) {
-      return getCurrentWindow().onFocusChanged(({ payload }) => listener(payload));
+      return getCurrentWindow().listen<boolean>(MAIN_WINDOW_FOCUS_EVENT, ({ payload }) => listener(payload));
     }
     const sync = () => listener(browserWindowFocused());
     const blur = () => listener(false);

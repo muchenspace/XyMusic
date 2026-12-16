@@ -21,6 +21,9 @@ pub fn run() {
         .setup(|app| {
             app.manage(media::MediaSessionState::initialize(app.handle())?);
             tray::install(app)?;
+            if let Some(window) = app.get_webview_window("main") {
+                window::install_foreground_observer(&window)?;
+            }
             if let Some(window) = app.get_webview_window("desktop-lyrics") {
                 window
                     .set_ignore_cursor_events(false)
@@ -61,6 +64,7 @@ pub fn run() {
             media::update_media_playback,
             media::clear_media_session,
             window::hide_main_window,
+            window::is_main_window_focused,
             window::toggle_main_window_maximize,
             window::toggle_main_window_fullscreen,
             window::set_mini_mode,

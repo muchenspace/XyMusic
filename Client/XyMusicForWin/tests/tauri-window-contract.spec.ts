@@ -48,6 +48,25 @@ describe("Tauri window integration", () => {
     expect(capabilitySource).not.toContain("allow-toggle-maximize");
   });
 
+  it("tracks main-window foreground via Win32 activation instead of WebView2-corrupted tao focus", () => {
+    const source = readFileSync(
+      path.join(projectRoot, "src/infrastructure/windows/TauriDesktopWindow.ts"),
+      "utf8",
+    );
+    const nativeSource = readFileSync(path.join(projectRoot, "src-tauri/src/window.rs"), "utf8");
+    const desktopLyricsSource = readFileSync(path.join(projectRoot, "src-tauri/src/desktop_lyrics.rs"), "utf8");
+    const capabilitySource = readFileSync(path.join(projectRoot, "src-tauri/capabilities/default.json"), "utf8");
+
+    expect(source).toContain('invoke<boolean>("is_main_window_focused")');
+    expect(source).toContain('desktop://main-window-focus');
+    expect(source).not.toContain("appWindow.isFocused()");
+    expect(source).not.toContain("getCurrentWindow().onFocusChanged(");
+    expect(nativeSource).toContain("GetForegroundWindow()");
+    expect(nativeSource).toContain("WM_ACTIVATE");
+    expect(desktopLyricsSource).toContain("is_window_foreground");
+    expect(capabilitySource).toContain("allow-is-main-window-focused");
+  });
+
 
   it("does not expose a second fullscreen exit control in the player", () => {
     const source = readFileSync(

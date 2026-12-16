@@ -41,7 +41,7 @@ describe("desktop lyrics Tauri configuration", () => {
       "core:window:allow-set-size",
     ]));
     for (const permission of capability.permissions) {
-      expect(permission).not.toMatch(/^allow-(?:credential|hide-main-window|toggle-main-window|set-mini-mode|update-media|clear-media|.*desktop-lyrics)/u);
+      expect(permission).not.toMatch(/^allow-(?:credential|hide-main-window|is-main-window-focused|toggle-main-window|set-mini-mode|update-media|clear-media|.*desktop-lyrics)/u);
     }
   });
 
@@ -65,7 +65,7 @@ describe("desktop lyrics Tauri configuration", () => {
     const handlerBlock = libSource.match(/generate_handler!\[([\s\S]*?)\]/u)?.[1] ?? "";
     const registeredCommands = [...handlerBlock.matchAll(/::([a-z0-9_]+)/gu)].map((match) => match[1]!);
 
-    expect(registeredCommands).toHaveLength(15);
+    expect(registeredCommands).toHaveLength(16);
     expect(mainCapability.windows).toEqual(["main"]);
     for (const command of registeredCommands) {
       expect(buildSource).toContain(`"${command}"`);

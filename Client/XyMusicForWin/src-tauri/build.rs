@@ -11,6 +11,7 @@ const APP_COMMANDS: &[&str] = &[
     "update_media_playback",
     "clear_media_session",
     "hide_main_window",
+    "is_main_window_focused",
     "toggle_main_window_maximize",
     "toggle_main_window_fullscreen",
     "set_mini_mode",

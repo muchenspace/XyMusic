@@ -144,8 +144,7 @@ fn apply(app: &AppHandle, plan: NativeApplyPlan) -> Result<(), String> {
             if visible {
                 let restore_main_focus = app
                     .get_webview_window(MAIN_WINDOW)
-                    .and_then(|main| main.is_focused().ok())
-                    .unwrap_or(false);
+                    .is_some_and(|main| crate::window::is_window_foreground(&main));
                 window.show().map_err(|error| error.to_string())?;
                 if restore_main_focus {
                     if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
