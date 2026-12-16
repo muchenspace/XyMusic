@@ -1,4 +1,5 @@
-import { onMounted, watch } from "vue";
+import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import type { PlaybackHandoffMode, PlaybackSnapshot } from "../../application/ports/PlaybackSnapshotRepository";
 import type { ServerConfig } from "../../application/ports/SessionRepository";
 import { useHomeStore } from "../stores/homeStore";
 import { useLibraryStore } from "../stores/libraryStore";
@@ -21,6 +22,38 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
   const player = usePlayerStore();
   const session = useSessionStore();
   const toast = useToastStore();
+  const handoff = services.playbackHandoff;
+  const handoffMode = ref<PlaybackHandoffMode>(handoff.preference);
+  const handoffCandidate = shallowRef<PlaybackSnapshot | null>(null);
+  let foreground = !document.hidden;
+
+  function setHandoffMode(mode: PlaybackHandoffMode): void {
+    try {
+      handoff.setMode(mode);
+      handoffMode.value = mode;
+    } catch {
+      toast.show("无法保存跨设备续播设置", "error", 4800);
+    }
+  }
+
+  function enterForeground(): void {
+    if (foreground || document.hidden) return;
+    foreground = true;
+    if (!session.session) return;
+    void handoff.check();
+    if (navigation.current.kind === "library" && navigation.current.view === "recent") void library.refreshRecent();
+  }
+
+  function leaveForeground(): void {
+    if (!foreground) return;
+    foreground = false;
+    handoff.dismiss();
+  }
+
+  function visibilityChanged(): void {
+    if (document.hidden) leaveForeground();
+    else enterForeground();
+  }
 
   watch(
     [() => player.currentTrack?.id, () => player.lyricsOpen || desktopLyrics.visible],
@@ -30,20 +63,36 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     },
   );
 
-  watch(() => session.session?.user.id, async (userId) => {
+  watch(() => session.session
+    ? services.session.sessionOwnerKey(session.serverConfig, session.session.user.id)
+    : null, async (ownerKey) => {
+    handoff.detach();
     services.playbackSession.clearGrants();
-    if (!userId) { resetApplicationState(false); return; }
+    if (!ownerKey) { resetApplicationState(false); return; }
     navigation.reset();
-    const ownerKey = services.session.sessionOwnerKey(session.serverConfig, userId);
     player.restoreState(ownerKey);
+    handoff.attach(ownerKey, (snapshot) => { handoffCandidate.value = snapshot; });
+    if (foreground) void handoff.check();
     await home.load();
-    if (session.session?.user.id !== userId) return;
+    if (!session.session || services.session.sessionOwnerKey(session.serverConfig, session.session.user.id) !== ownerKey) return;
     if (home.feed) library.setPlaylists(home.feed.playlists);
   });
 
-  onMounted(() => { void session.restore(); });
+  onMounted(() => {
+    window.addEventListener("focus", enterForeground);
+    window.addEventListener("blur", leaveForeground);
+    document.addEventListener("visibilitychange", visibilityChanged);
+    void session.restore();
+  });
+  onUnmounted(() => {
+    window.removeEventListener("focus", enterForeground);
+    window.removeEventListener("blur", leaveForeground);
+    document.removeEventListener("visibilitychange", visibilityChanged);
+    handoff.detach();
+  });
 
   async function logout(): Promise<void> {
+    handoff.dismiss();
     player.clearPersistedState();
     try {
       const result = await session.logout();
@@ -54,6 +103,7 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
 
   function logoutAll(): void {
     if (!window.confirm("确定退出所有设备？其他设备也需要重新登录。")) return;
+    handoff.dismiss();
     player.clearPersistedState();
     void session.logoutAll()
       .then((result) => { if (result?.warning) toast.show(result.warning, "warning", 6200); })
@@ -75,6 +125,7 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
   async function switchServer(server: ServerConfig): Promise<void> {
     if (!window.confirm("切换服务器将退出当前账号，并清除旧服务器的播放队列、音乐库、搜索和歌词缓存。是否继续？")) return;
     try {
+      handoff.dismiss();
       player.clearPersistedState();
       const result = await session.switchServer(server);
       resetApplicationState(true);
@@ -97,5 +148,10 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     clearActionError();
   }
 
-  return { logout, logoutAll, updateProfile, uploadAvatar, switchServer };
+  return {
+    logout, logoutAll, updateProfile, uploadAvatar, switchServer,
+    handoffMode, setHandoffMode, handoffCandidate,
+    acceptHandoff: () => handoff.accept(),
+    dismissHandoff: () => handoff.dismiss(),
+  };
 }

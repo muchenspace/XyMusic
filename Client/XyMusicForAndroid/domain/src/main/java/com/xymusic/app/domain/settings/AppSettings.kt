@@ -8,11 +8,14 @@ data class AppSettings(
     val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
     val showPlayerLyricsTranslationButton: Boolean = true,
     val dnsSettings: DnsSettings = DnsSettings(),
+    val playbackHandoffMode: PlaybackHandoffMode = PlaybackHandoffMode.CAPSULE,
 ) {
     init {
         require(cacheLimitMiB in 128..4_096) { "cacheLimitMiB must be between 128 and 4096" }
     }
 }
+
+enum class PlaybackHandoffMode { CAPSULE, SILENT }
 
 enum class SecondaryLyricsMode {
     TRANSLATION,

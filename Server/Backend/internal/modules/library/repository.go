@@ -234,6 +234,94 @@ func (repository *Repository) findHistory(ctx context.Context, userID, trackID s
 		WHERE user_id = $1 AND track_id = $2`, userID, trackID))
 }
 
+func (repository *Repository) GetPlaybackSnapshot(ctx context.Context, userID string) (*PlaybackSnapshotRecord, error) {
+	var record PlaybackSnapshotRecord
+	record.Device.UserID = userID
+	err := repository.pool.QueryRow(ctx, `
+		SELECT installation_id, source_platform, queue_id, track_ids::text[],
+		       current_index, position_ms, occurred_at, completed, revision
+		FROM playback_snapshots
+		WHERE user_id = $1`, userID).Scan(
+		&record.Device.InstallationID, &record.Device.Platform, &record.QueueID, &record.TrackIDs,
+		&record.CurrentIndex, &record.PositionMS, &record.OccurredAt, &record.Completed, &record.Revision,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read playback snapshot: %w", err)
+	}
+	return &record, nil
+}
+
+func (repository *Repository) UpsertPlaybackSnapshot(ctx context.Context, input PlaybackSnapshotWrite) error {
+	if input.TrackIDs == nil {
+		return repository.updateSnapshotProgress(ctx, input)
+	}
+	_, err := repository.pool.Exec(ctx, `
+		INSERT INTO playback_snapshots (
+			user_id, installation_id, source_platform, queue_id, track_ids,
+			current_index, position_ms, occurred_at, completed
+		) VALUES ($1, $2, $3, $4, $5::text[]::uuid[], $6, $7, $8, $9)
+		ON CONFLICT (user_id) DO UPDATE SET
+			installation_id = excluded.installation_id,
+			source_platform = excluded.source_platform,
+			queue_id = excluded.queue_id,
+			track_ids = excluded.track_ids,
+			current_index = excluded.current_index,
+			position_ms = excluded.position_ms,
+			occurred_at = excluded.occurred_at,
+			completed = excluded.completed,
+			revision = playback_snapshots.revision + 1
+		WHERE playback_snapshots.occurred_at < excluded.occurred_at`,
+		input.Device.UserID, input.Device.InstallationID, input.Device.Platform, input.QueueID, input.TrackIDs,
+		input.CurrentIndex, input.PositionMS, input.OccurredAt, input.Completed,
+	)
+	if err != nil {
+		return fmt.Errorf("save playback snapshot: %w", err)
+	}
+	return nil
+}
+
+func (repository *Repository) updateSnapshotProgress(ctx context.Context, input PlaybackSnapshotWrite) error {
+	// The common case writes a small checkpoint without reloading or rewriting
+	// the track array. A concurrent full replacement invalidates its queue ID.
+	result, err := repository.pool.Exec(ctx, `
+		UPDATE playback_snapshots SET
+			current_index = $4, position_ms = $5, occurred_at = $6, completed = $7,
+			revision = revision + 1
+		WHERE user_id = $1 AND installation_id = $2 AND queue_id = $3
+		  AND $4 >= 0 AND $4 < cardinality(track_ids) AND occurred_at < $6`,
+		input.Device.UserID, input.Device.InstallationID, input.QueueID,
+		input.CurrentIndex, input.PositionMS, input.OccurredAt, input.Completed,
+	)
+	if err != nil {
+		return fmt.Errorf("update playback snapshot progress: %w", err)
+	}
+	if result.RowsAffected() > 0 {
+		return nil
+	}
+	var stale, invalidIndex bool
+	err = repository.pool.QueryRow(ctx, `
+		SELECT occurred_at >= $2,
+		       installation_id = $3 AND queue_id = $4 AND ($5 < 0 OR $5 >= cardinality(track_ids))
+		FROM playback_snapshots WHERE user_id = $1`,
+		input.Device.UserID, input.OccurredAt, input.Device.InstallationID, input.QueueID, input.CurrentIndex,
+	).Scan(&stale, &invalidIndex)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return errSnapshotQueueMismatch
+	case err != nil:
+		return fmt.Errorf("check playback snapshot version: %w", err)
+	case stale:
+		return nil
+	case invalidIndex:
+		return errSnapshotIndex
+	default:
+		return errSnapshotQueueMismatch
+	}
+}
+
 type historyScanner interface {
 	Scan(...any) error
 }

@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, ref } from "vue";
 import AppSidebar from "./presentation/components/AppSidebar.vue";
 import TopBar from "./presentation/components/TopBar.vue";
 import PlaybackLayer from "./presentation/components/PlaybackLayer.vue";
+import PlaybackHandoffCapsule from "./presentation/components/PlaybackHandoffCapsule.vue";
 import MiniPlayer from "./presentation/components/MiniPlayer.vue";
 import LoginView from "./presentation/components/LoginView.vue";
 import ToastHost from "./presentation/components/ui/ToastHost.vue";
@@ -117,7 +118,10 @@ const {
   resetDialogs,
 } = usePlaylistActions(reportActionError);
 
-const { logout, logoutAll, updateProfile, uploadAvatar, switchServer } = useSessionLifecycle(resetDialogs, clearActionError);
+const {
+  logout, logoutAll, updateProfile, uploadAvatar, switchServer,
+  handoffMode, setHandoffMode, handoffCandidate, acceptHandoff, dismissHandoff,
+} = useSessionLifecycle(resetDialogs, clearActionError);
 const lyricsTextColor = computed(() => lyrics.colors[theme.theme].textColor);
 const lyricsHighlightColor = computed(() => lyrics.colors[theme.theme].highlightColor);
 const homeFeedRequired = computed(() => currentEntry.value.kind === "library" && libraryViewRequiresHomeFeed(currentLibraryView.value));
@@ -340,6 +344,7 @@ function playCurrentCollectionTrack(index: number): void {
             :server-config="session.serverConfig"
             :crossfade-seconds="player.crossfadeSeconds"
             :notifications-enabled="player.notificationsEnabled"
+            :handoff-mode="handoffMode"
             :theme="theme.theme"
             :theme-preference="theme.preference"
             :window-backdrop-enabled="theme.windowBackdropEnabled"
@@ -359,6 +364,7 @@ function playCurrentCollectionTrack(index: number): void {
             :error="session.error"
             @update:crossfade-seconds="player.crossfadeSeconds = $event"
             @update:notifications-enabled="player.notificationsEnabled = $event"
+            @update:handoff-mode="setHandoffMode"
             @update:theme-preference="theme.setPreference"
             @update:window-backdrop-enabled="theme.setWindowBackdropEnabled"
             @update:lyrics-font-scale="lyrics.setFontScale"
@@ -435,4 +441,10 @@ function playCurrentCollectionTrack(index: number): void {
       </DesktopShell>
     </div>
   </div>
+  <PlaybackHandoffCapsule
+    v-if="handoffCandidate && session.session"
+    :snapshot="handoffCandidate"
+    @accept="acceptHandoff"
+    @dismiss="dismissHandoff"
+  />
 </template>

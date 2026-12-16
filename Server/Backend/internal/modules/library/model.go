@@ -1,6 +1,9 @@
 package library
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 type FavoriteSort string
 
@@ -67,3 +70,31 @@ type PlaybackWrite struct {
 	Event             PlaybackEvent
 	UpdatedAt         time.Time
 }
+
+// PlaybackDevice is resolved from the authenticated session, never from the
+// snapshot payload. Different logins on one installation are the same device.
+type PlaybackDevice struct {
+	UserID         string
+	InstallationID string
+	Platform       string
+}
+
+type PlaybackSnapshotWrite struct {
+	Device       PlaybackDevice
+	QueueID      string
+	TrackIDs     []string // nil updates only the position in the identified queue.
+	CurrentIndex int
+	PositionMS   int64
+	OccurredAt   time.Time
+	Completed    bool
+}
+
+type PlaybackSnapshotRecord struct {
+	PlaybackSnapshotWrite
+	Revision int64
+}
+
+var (
+	errSnapshotQueueMismatch = errors.New("playback snapshot queue does not match")
+	errSnapshotIndex         = errors.New("playback snapshot index is out of range")
+)

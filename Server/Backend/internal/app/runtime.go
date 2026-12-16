@@ -656,12 +656,16 @@ func (state *assembly) wireProfile() error {
 }
 
 func (state *assembly) wireLibrary() error {
-	authenticateUserID := func(ctx context.Context, authorization string) (string, error) {
+	authenticateDevice := func(ctx context.Context, authorization string) (library.PlaybackDevice, error) {
 		actor, err := state.identityService.Authenticate(ctx, authorization)
 		if err != nil {
-			return "", err
+			return library.PlaybackDevice{}, err
 		}
-		return actor.UserID, nil
+		return library.PlaybackDevice{
+			UserID:         actor.UserID,
+			InstallationID: actor.InstallationID,
+			Platform:       string(actor.Platform),
+		}, nil
 	}
 	libraryService, err := library.NewService(library.ServiceDependencies{
 		Repository:  library.NewRepository(state.db.Pool),
@@ -673,7 +677,7 @@ func (state *assembly) wireLibrary() error {
 		return fmt.Errorf("create library service: %w", err)
 	}
 	state.libraryService = libraryService
-	libraryRoutes, err := library.NewRoutes(libraryService, library.AuthenticateFunc(authenticateUserID))
+	libraryRoutes, err := library.NewRoutes(libraryService, library.AuthenticateFunc(authenticateDevice))
 	if err != nil {
 		return fmt.Errorf("create library routes: %w", err)
 	}

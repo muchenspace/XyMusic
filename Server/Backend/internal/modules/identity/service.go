@@ -295,10 +295,12 @@ func (s *Service) Authenticate(ctx context.Context, authorization string) (Authe
 		return AuthenticatedActor{}, sessionRevoked("Session authorization is no longer current")
 	}
 	return AuthenticatedActor{
-		UserID:      user.ID,
-		SessionID:   session.ID,
-		Role:        user.Role,
-		AuthVersion: user.AuthVersion,
+		UserID:         user.ID,
+		SessionID:      session.ID,
+		Role:           user.Role,
+		AuthVersion:    user.AuthVersion,
+		InstallationID: session.InstallationID,
+		Platform:       session.Platform,
 	}, nil
 }
 

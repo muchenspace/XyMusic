@@ -46,10 +46,12 @@ type LoginInput struct {
 // AuthenticatedActor is the authorization context handed to downstream
 // application services after both the JWT and its backing session are checked.
 type AuthenticatedActor struct {
-	UserID      string
-	SessionID   string
-	Role        UserRole
-	AuthVersion int
+	UserID         string
+	SessionID      string
+	Role           UserRole
+	AuthVersion    int
+	InstallationID string
+	Platform       DevicePlatform
 }
 
 type User struct {

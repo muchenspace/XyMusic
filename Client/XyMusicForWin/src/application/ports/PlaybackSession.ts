@@ -1,6 +1,7 @@
 import type { ReadonlyTrack } from "../../domain/music";
 import type { PlaybackSource, RepeatMode } from "../../domain/playbackState";
 import type { PlayMode } from "../playbackMode";
+import type { PlaybackCheckpoint } from "./PlaybackSnapshotRepository";
 
 export type PlaybackTerminalEvent = "PAUSED" | "COMPLETED";
 /** Each occurrence owns a distinct immutable track, shared by snapshots that retain it. */
@@ -40,6 +41,8 @@ export interface QueueStart {
 export interface PlaybackSession {
   state(): PlaybackSessionState;
   subscribe(listener: (state: PlaybackSessionState) => void): () => void;
+  onCheckpoint(listener: (checkpoint: PlaybackCheckpoint) => void): () => void;
+  applyHandoff(checkpoint: PlaybackCheckpoint, play: boolean): Promise<boolean>;
   seed(tracks: readonly ReadonlyTrack[]): void;
   restoreState(ownerKey: string): boolean;
   clearPersistedState(): void;

@@ -14,6 +14,7 @@ const props = {
   serverConfig: { protocol: "https" as const, host: "music.example.com", port: "443" },
   crossfadeSeconds: 0,
   notificationsEnabled: false,
+  handoffMode: "capsule" as const,
   theme: "dark" as const,
   themePreference: "system" as const,
   windowBackdropEnabled: false,
@@ -34,6 +35,19 @@ const props = {
 };
 
 describe("settings view", () => {
+  it("switches between manual and silent cross-device playback", async () => {
+    const wrapper = mount(SettingsView, { props });
+    await wrapper.get("#settings-category-playback").trigger("click");
+    const select = wrapper.get<HTMLSelectElement>("#playback-handoff-mode");
+    expect(select.element.value).toBe("capsule");
+    await select.setValue("silent");
+    await wrapper.setProps({ handoffMode: "silent" });
+    expect(wrapper.text()).toContain("保持暂停");
+    await select.setValue("capsule");
+    expect(wrapper.emitted("update:handoffMode")).toEqual([["silent"], ["capsule"]]);
+    wrapper.unmount();
+  });
+
   it("allows the main window backdrop to be toggled independently of the theme", async () => {
     const wrapper = mount(SettingsView, { props });
     await wrapper.get("#settings-category-system").trigger("click");

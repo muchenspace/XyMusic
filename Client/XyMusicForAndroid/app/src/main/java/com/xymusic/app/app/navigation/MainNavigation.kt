@@ -1,5 +1,6 @@
 package com.xymusic.app.app.navigation
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,10 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -27,6 +30,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.xymusic.app.app.playback.CatalogPlaybackUiEffect
 import com.xymusic.app.app.playback.CatalogPlaybackViewModel
+import com.xymusic.app.app.playback.PlaybackHandoffViewModel
 import com.xymusic.app.app.trackactions.TrackActionsSheet
 import com.xymusic.app.app.trackactions.TrackActionsUiEffect
 import com.xymusic.app.app.trackactions.TrackActionsUiState
@@ -34,6 +38,7 @@ import com.xymusic.app.app.trackactions.TrackActionsViewModel
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.feature.player.presentation.PlaybackArtwork
+import com.xymusic.app.feature.player.presentation.PlaybackHandoffCapsule
 import com.xymusic.app.feature.player.presentation.PlayerScreen
 import com.xymusic.app.feature.player.presentation.PlayerUiEffect
 import com.xymusic.app.feature.player.presentation.PlayerUiState
@@ -65,6 +70,9 @@ fun MainNavigation(
     }
     val resources = LocalResources.current
     val playerViewModel: PlayerViewModel = hiltViewModel()
+    val handoff: PlaybackHandoffViewModel = hiltViewModel()
+    val offer by handoff.offer.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
     val catalogPlaybackViewModel: CatalogPlaybackViewModel = hiltViewModel()
     val trackActionsViewModel: TrackActionsViewModel = hiltViewModel()
     val playerUiState by playerViewModel.structuralUiState.collectAsStateWithLifecycle()
@@ -81,9 +89,19 @@ fun MainNavigation(
 
     // Building PlaybackService, ExoPlayer and the media session runs on the main thread,
     // so start it only after the first frame has been drawn.
+    var firstFrameDrawn by remember { mutableStateOf(false) }
     LaunchedEffect(playerViewModel) {
         withFrameNanos { }
         playerViewModel.startPlaybackSession()
+        firstFrameDrawn = true
+    }
+    if (firstFrameDrawn) {
+        LifecycleStartEffect(handoff) {
+            handoff.enterForeground()
+            onStopOrDispose {
+                if (activity?.isChangingConfigurations != true) handoff.leaveForeground()
+            }
+        }
     }
 
     PlayerEffectSnackbar(playerViewModel.effects, snackbarHostState)
@@ -208,6 +226,14 @@ fun MainNavigation(
                 onToggleFavorite = trackActionsViewModel::togglePlayerFavorite,
                 onAddToPlaylist = trackActionsViewModel::open,
                 modifier = dismissGestureModifier,
+            )
+        }
+        offer?.let { candidate ->
+            PlaybackHandoffCapsule(
+                offer = candidate,
+                onContinue = handoff::accept,
+                onDismiss = handoff::dismiss,
+                modifier = Modifier.align(Alignment.TopCenter),
             )
         }
     }

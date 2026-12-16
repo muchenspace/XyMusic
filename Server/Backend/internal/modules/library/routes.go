@@ -25,15 +25,17 @@ type API interface {
 	RemoveFavorite(context.Context, string, string) error
 	ListHistory(context.Context, string, ListHistoryInput) (HistoryPageDTO, error)
 	RecordPlayback(context.Context, string, string, string, RecordPlaybackInput) (MutationResult[HistoryItemDTO], error)
+	GetPlaybackSnapshot(context.Context, PlaybackDevice) (PlaybackSnapshotResponse, error)
+	SavePlaybackSnapshot(context.Context, PlaybackDevice, SavePlaybackSnapshotInput) error
 }
 
 type Authenticator interface {
-	Authenticate(context.Context, string) (string, error)
+	Authenticate(context.Context, string) (PlaybackDevice, error)
 }
 
-type AuthenticateFunc func(context.Context, string) (string, error)
+type AuthenticateFunc func(context.Context, string) (PlaybackDevice, error)
 
-func (function AuthenticateFunc) Authenticate(ctx context.Context, authorization string) (string, error) {
+func (function AuthenticateFunc) Authenticate(ctx context.Context, authorization string) (PlaybackDevice, error) {
 	return function(ctx, authorization)
 }
 
@@ -59,6 +61,8 @@ func (routes *Routes) Register(router gin.IRouter) {
 	library.DELETE("/favorites/:trackId", httpserver.Handle(routes.removeFavorite))
 	library.GET("/history", httpserver.Handle(routes.listHistory))
 	library.PUT("/history/:trackId", httpserver.Handle(routes.recordPlayback))
+	library.GET("/playback-snapshot", httpserver.Handle(routes.getPlaybackSnapshot))
+	library.PUT("/playback-snapshot", httpserver.Handle(routes.savePlaybackSnapshot))
 }
 
 func (routes *Routes) listFavorites(c *gin.Context) error {
@@ -66,11 +70,11 @@ func (routes *Routes) listFavorites(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	userID, err := routes.authenticate(c)
+	device, err := routes.authenticate(c)
 	if err != nil {
 		return err
 	}
-	result, err := routes.service.ListFavorites(c.Request.Context(), userID, input)
+	result, err := routes.service.ListFavorites(c.Request.Context(), device.UserID, input)
 	if err != nil {
 		return err
 	}
@@ -83,11 +87,11 @@ func (routes *Routes) addFavorite(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	userID, err := routes.authenticate(c)
+	device, err := routes.authenticate(c)
 	if err != nil {
 		return err
 	}
-	result, err := routes.service.AddFavorite(c.Request.Context(), userID, trackID)
+	result, err := routes.service.AddFavorite(c.Request.Context(), device.UserID, trackID)
 	if err != nil {
 		return err
 	}
@@ -100,11 +104,11 @@ func (routes *Routes) removeFavorite(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	userID, err := routes.authenticate(c)
+	device, err := routes.authenticate(c)
 	if err != nil {
 		return err
 	}
-	if err := routes.service.RemoveFavorite(c.Request.Context(), userID, trackID); err != nil {
+	if err := routes.service.RemoveFavorite(c.Request.Context(), device.UserID, trackID); err != nil {
 		return err
 	}
 	c.Status(http.StatusNoContent)
@@ -116,11 +120,11 @@ func (routes *Routes) listHistory(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	userID, err := routes.authenticate(c)
+	device, err := routes.authenticate(c)
 	if err != nil {
 		return err
 	}
-	result, err := routes.service.ListHistory(c.Request.Context(), userID, input)
+	result, err := routes.service.ListHistory(c.Request.Context(), device.UserID, input)
 	if err != nil {
 		return err
 	}
@@ -137,13 +141,13 @@ func (routes *Routes) recordPlayback(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	userID, err := routes.authenticate(c)
+	device, err := routes.authenticate(c)
 	if err != nil {
 		return err
 	}
 	result, err := routes.service.RecordPlayback(
 		c.Request.Context(),
-		userID,
+		device.UserID,
 		trackID,
 		c.GetHeader("Idempotency-Key"),
 		input,
@@ -156,7 +160,55 @@ func (routes *Routes) recordPlayback(c *gin.Context) error {
 	return nil
 }
 
-func (routes *Routes) authenticate(c *gin.Context) (string, error) {
+func (routes *Routes) getPlaybackSnapshot(c *gin.Context) error {
+	device, err := routes.authenticate(c)
+	if err != nil {
+		return err
+	}
+	result, err := routes.service.GetPlaybackSnapshot(c.Request.Context(), device)
+	if err != nil {
+		return err
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, result)
+	return nil
+}
+
+func (routes *Routes) savePlaybackSnapshot(c *gin.Context) error {
+	var body struct {
+		QueueID      string   `json:"queueId"`
+		TrackIDs     []string `json:"trackIds"`
+		CurrentIndex *int     `json:"currentIndex"`
+		PositionMS   *int64   `json:"positionMs"`
+		OccurredAt   string   `json:"occurredAt"`
+		Completed    *bool    `json:"completed"`
+	}
+	if err := httpserver.DecodeJSON(c, &body); err != nil {
+		return err
+	}
+	if body.CurrentIndex == nil || body.PositionMS == nil || body.Completed == nil ||
+		body.OccurredAt == "" || !validLibraryUUID(body.QueueID) {
+		return routeLibraryValidationError()
+	}
+	device, err := routes.authenticate(c)
+	if err != nil {
+		return err
+	}
+	if err := routes.service.SavePlaybackSnapshot(c.Request.Context(), device, SavePlaybackSnapshotInput{
+		QueueID:      body.QueueID,
+		TrackIDs:     body.TrackIDs,
+		CurrentIndex: *body.CurrentIndex,
+		PositionMS:   *body.PositionMS,
+		OccurredAt:   body.OccurredAt,
+		Completed:    *body.Completed,
+	}); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+func (routes *Routes) authenticate(c *gin.Context) (PlaybackDevice, error) {
 	return routes.authenticator.Authenticate(c.Request.Context(), c.GetHeader("Authorization"))
 }
 

@@ -2,8 +2,10 @@ package library
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +118,67 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 	sessionOne := uuid.NewString()
 	sessionTwo := uuid.NewString()
 	base := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Millisecond)
+	t.Run("playback snapshots", func(t *testing.T) {
+		full := PlaybackSnapshotWrite{
+			Device:  PlaybackDevice{UserID: userID, InstallationID: uuid.NewString(), Platform: "WINDOWS"},
+			QueueID: uuid.NewString(), TrackIDs: []string{trackID, uuid.NewString(), trackID},
+			CurrentIndex: 2, PositionMS: 155_000, OccurredAt: base,
+		}
+		save := func(write PlaybackSnapshotWrite, wantErr error) {
+			t.Helper()
+			if err := repository.UpsertPlaybackSnapshot(ctx, write); !errors.Is(err, wantErr) {
+				t.Fatalf("snapshot write %#v: got %v, want %v", write, err, wantErr)
+			}
+		}
+		assertSnapshot := func(want PlaybackSnapshotWrite, revision int64) {
+			t.Helper()
+			got, err := repository.GetPlaybackSnapshot(ctx, userID)
+			if err != nil || got == nil || got.Revision != revision || got.Device != want.Device ||
+				got.QueueID != want.QueueID || !slices.Equal(got.TrackIDs, want.TrackIDs) ||
+				got.CurrentIndex != want.CurrentIndex || got.PositionMS != want.PositionMS ||
+				!got.OccurredAt.Equal(want.OccurredAt) || got.Completed != want.Completed {
+				t.Fatalf("snapshot = %#v, %v, want %#v at revision %d", got, err, want, revision)
+			}
+		}
+		progress := full
+		progress.TrackIDs = nil
+		save(progress, errSnapshotQueueMismatch)
+		save(full, nil)
+		save(full, nil)
+		assertSnapshot(full, 1)
+		if other, err := repository.GetPlaybackSnapshot(ctx, uuid.NewString()); err != nil || other != nil {
+			t.Fatalf("other account sees snapshot = %#v, %v", other, err)
+		}
+		progress.CurrentIndex = 0
+		progress.PositionMS = 400
+		progress.OccurredAt = base.Add(time.Minute)
+		invalid := progress
+		invalid.CurrentIndex = len(full.TrackIDs)
+		save(invalid, errSnapshotIndex)
+		invalid = progress
+		invalid.QueueID = uuid.NewString()
+		save(invalid, errSnapshotQueueMismatch)
+		invalid = progress
+		invalid.Device.InstallationID = uuid.NewString()
+		save(invalid, errSnapshotQueueMismatch)
+		assertSnapshot(full, 1)
+		save(progress, nil)
+		save(progress, nil)
+		save(full, nil)
+		want := progress
+		want.TrackIDs = full.TrackIDs
+		assertSnapshot(want, 2)
+		replacement := PlaybackSnapshotWrite{
+			Device:  PlaybackDevice{UserID: userID, InstallationID: uuid.NewString(), Platform: "ANDROID"},
+			QueueID: uuid.NewString(), TrackIDs: []string{trackID},
+			PositionMS: 123_000, Completed: true, OccurredAt: base.Add(2 * time.Minute),
+		}
+		save(replacement, nil)
+		save(progress, nil)
+		progress.OccurredAt = base.Add(3 * time.Minute)
+		save(progress, errSnapshotQueueMismatch)
+		assertSnapshot(replacement, 3)
+	})
 	write := func(session string, position int64, occurredAt time.Time, event PlaybackEvent, updatedAt time.Time) HistoryRecord {
 		t.Helper()
 		result, err := repository.UpsertPlayback(ctx, PlaybackWrite{

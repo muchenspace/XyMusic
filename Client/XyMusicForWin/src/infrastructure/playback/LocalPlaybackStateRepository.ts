@@ -1,12 +1,42 @@
 import type { PlaybackStateRepository } from "../../application/ports/PlaybackStateRepository";
+import type { HandoffProgress, PlaybackHandoffMode, PlaybackHandoffPreferences } from "../../application/ports/PlaybackSnapshotRepository";
 import { QuotaExceededError } from "../../application/ports/PlaybackStateRepository";
 import type { PersistedPlaybackState, PlaybackProgressCheckpoint, PlaybackSource } from "../../domain/playbackState";
 import { safeLocalStorage } from "../storage/webStorage";
 
 type SnapshotStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export class LocalPlaybackStateRepository implements PlaybackStateRepository {
+export class LocalPlaybackStateRepository implements PlaybackStateRepository, PlaybackHandoffPreferences {
   constructor(private readonly storage: SnapshotStorage = safeLocalStorage()) {}
+
+  readHandoffMode(): PlaybackHandoffMode {
+    try {
+      return this.storage.getItem(HANDOFF_MODE_KEY) === "silent" ? "silent" : "capsule";
+    } catch {
+      return "capsule";
+    }
+  }
+
+  writeHandoffMode(mode: PlaybackHandoffMode): void {
+    writeStorage(this.storage, HANDOFF_MODE_KEY, mode);
+  }
+
+  readHandoffProgress(ownerKey: string): HandoffProgress {
+    try {
+      const value = JSON.parse(this.storage.getItem(HANDOFF_PROGRESS_PREFIX + ownerKey) ?? "null");
+      if (Number.isSafeInteger(value?.handledRevision) && value.handledRevision >= 0
+        && Number.isSafeInteger(value?.lastLocalEventMs) && value.lastLocalEventMs >= 0) {
+        return { handledRevision: value.handledRevision, lastLocalEventMs: value.lastLocalEventMs };
+      }
+    } catch {
+      // An unavailable store must not interrupt local playback.
+    }
+    return { handledRevision: 0, lastLocalEventMs: 0 };
+  }
+
+  writeHandoffProgress(ownerKey: string, progress: HandoffProgress): void {
+    writeStorage(this.storage, HANDOFF_PROGRESS_PREFIX + ownerKey, JSON.stringify(progress));
+  }
 
   read(ownerKey: string): PersistedPlaybackState | null {
     const snapshot = readSnapshot(this.storage, SNAPSHOT_STORAGE_KEY, ownerKey);
@@ -189,6 +219,8 @@ function finiteNonNegative(value: unknown): number {
 
 const SNAPSHOT_STORAGE_KEY = "xymusic.desktop.playback-state.snapshot.v2";
 const CHECKPOINT_STORAGE_KEY = "xymusic.desktop.playback-state.checkpoint.v2";
+const HANDOFF_MODE_KEY = "xymusic.desktop.handoff-mode";
+const HANDOFF_PROGRESS_PREFIX = "xymusic.desktop.handoff-progress.";
 const COMPACT_SNAPSHOT_VERSION = 3;
 
 type CompactTrack = [string, string, string, readonly string[], string, string | null, string, number, boolean, string];

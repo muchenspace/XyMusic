@@ -2,6 +2,8 @@ package com.xymusic.app.feature.settings.presentation
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
@@ -17,6 +20,7 @@ import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.PlaybackHandoffMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthRepository
 import com.xymusic.app.feature.auth.domain.AuthResult
@@ -96,6 +100,27 @@ class SettingsScreenComposeTest {
         composeRule.waitForIdle()
 
         assertThat(settingsRepository.current.mobileDataPolicy).isEqualTo(MobileDataPolicy.WIFI_ONLY)
+    }
+
+    @Test
+    fun handoffChoiceShowsCurrentModeAndSavesBothOptions() {
+        val settings = InMemoryAppSettingsRepository()
+        composeRule.setSettingsContent(settingsRepository = settings)
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
+        val title = context.getString(R.string.settings_playback_handoff)
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
+        val capsule = context.getString(R.string.settings_handoff_capsule)
+        val silent = context.getString(R.string.settings_handoff_silent)
+        composeRule.onNodeWithText(capsule).assertIsDisplayed()
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText(silent).performClick()
+        composeRule.waitForIdle()
+        assertThat(settings.current.playbackHandoffMode).isEqualTo(PlaybackHandoffMode.SILENT)
+        composeRule.onNodeWithText(silent).assertIsDisplayed()
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText(capsule).performClick()
+        composeRule.waitForIdle()
+        assertThat(settings.current.playbackHandoffMode).isEqualTo(PlaybackHandoffMode.CAPSULE)
     }
 
     @Test

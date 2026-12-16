@@ -18,6 +18,8 @@ import com.xymusic.app.feature.player.adapter.media3.PlaybackSessionCommands
 import com.xymusic.app.feature.player.adapter.media3.globalPlaybackDurationMs
 import com.xymusic.app.feature.player.adapter.media3.globalPlaybackPositionMs
 import com.xymusic.app.feature.player.adapter.media3.playbackMetadataDurationMs
+import com.xymusic.app.feature.player.domain.PlaybackSnapshot
+import com.xymusic.app.feature.player.domain.PlaybackSnapshotTarget
 import com.xymusic.app.feature.player.domain.PlayerEvent
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
@@ -44,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,8 +58,10 @@ class Media3PlayerRepository
 constructor(
     private val connection: MediaControllerConnection,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
-) : PlayerRepository {
+) : PlayerRepository, PlaybackSnapshotTarget {
     private val mutableState = MutableStateFlow(PlayerState())
+    private val localChanges = MutableStateFlow(0L)
+    override val localPlaybackChanges = localChanges.asStateFlow()
     override val state: StateFlow<PlayerState> = mutableState.asStateFlow()
     private val mutableEvents = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 8)
     override val events = mutableEvents.asSharedFlow()
@@ -136,12 +141,45 @@ constructor(
         mutableState.value = PlayerState()
     }
 
+    override suspend fun applySnapshot(
+        snapshot: PlaybackSnapshot,
+        playWhenReady: Boolean,
+        stillCurrent: () -> Boolean,
+    ): Boolean {
+        if (!stillCurrent() || snapshot.completed) return false
+        val items = withContext(defaultDispatcher) {
+            val current = snapshot.tracks.getOrNull(snapshot.currentIndex) ?: return@withContext null
+            if (!isValidPlayerQueue(snapshot.tracks, current.queueItemId, snapshot.positionMs)) {
+                return@withContext null
+            }
+            snapshot.tracks.map(PlayerQueueItem::toMedia3MediaItem)
+        } ?: return false
+        val position = snapshot.positionMs
+        if (!stillCurrent()) return false
+        val result = withController(
+            changesLocalPlayback = false,
+            rebuildQueueAfterCommand = true,
+            positionDiscontinuity = { true },
+            publishedPositionMs = { position },
+        ) { controller ->
+            // Connecting an empty player and converting a large queue can both suspend.
+            // Recheck the owner and playback intent on the controller's own thread.
+            if (!stillCurrent() || !controller.canApplySnapshot(playWhenReady)) {
+                return@withController PlayerResult.Failure(PlayerFailure.PlaybackUnavailable)
+            }
+            pendingRestoredMediaItemSeek.cancel()
+            controller.installSnapshot(items, snapshot.currentIndex, position, playWhenReady)
+        }
+        return result is PlayerResult.Success
+    }
+
     override suspend fun setQueue(
         items: List<PlayerQueueItem>,
         startQueueItemId: String?,
         startPositionMs: Long,
         playWhenReady: Boolean,
     ): PlayerResult<Unit> {
+        localChanges.update { it + 1 }
         val prepared =
             withContext(defaultDispatcher) {
                 if (isValidPlayerQueue(items, startQueueItemId, startPositionMs)) {
@@ -181,6 +219,7 @@ constructor(
     }
 
     override suspend fun addToQueue(items: List<PlayerQueueItem>): PlayerResult<Unit> {
+        localChanges.update { it + 1 }
         val mediaItems =
             withContext(defaultDispatcher) {
                 if (items.isNotEmpty() && isValidPlayerQueue(items, null, 0)) {
@@ -314,21 +353,21 @@ constructor(
         }
     }
 
-    override suspend fun setRepeatMode(mode: RepeatMode): PlayerResult<Unit> = withController {
-        it.repeatMode =
-            when (mode) {
-                RepeatMode.ONE -> Player.REPEAT_MODE_ONE
-                RepeatMode.ALL -> Player.REPEAT_MODE_ALL
-            }
-    }
+    override suspend fun setRepeatMode(mode: RepeatMode): PlayerResult<Unit> =
+        withController(changesLocalPlayback = false) {
+            it.repeatMode =
+                when (mode) {
+                    RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+                    RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+                }
+        }
 
-    override suspend fun setShuffleEnabled(enabled: Boolean): PlayerResult<Unit> = withController {
-        it.shuffleModeEnabled = enabled
-    }
+    override suspend fun setShuffleEnabled(enabled: Boolean): PlayerResult<Unit> =
+        withController(changesLocalPlayback = false) { it.shuffleModeEnabled = enabled }
 
     override suspend fun setPlaybackSpeed(speed: Float): PlayerResult<Unit> {
         if (speed !in MIN_PLAYBACK_SPEED..MAX_PLAYBACK_SPEED) return invalidQueue()
-        return withController { it.setPlaybackSpeed(speed) }
+        return withController(changesLocalPlayback = false) { it.setPlaybackSpeed(speed) }
     }
 
     override suspend fun setSleepTimer(durationMs: Long?): PlayerResult<Unit> {
@@ -341,7 +380,7 @@ constructor(
             Bundle().apply {
                 putLong(PlaybackSessionCommands.ARG_SLEEP_TIMER_DURATION_MS, durationMs ?: 0L)
             }
-        return withController { controller ->
+        return withController(changesLocalPlayback = false) { controller ->
             if (!controller.isSessionCommandAvailable(PlaybackSessionCommands.SET_SLEEP_TIMER)) {
                 return@withController PlayerResult.Failure(
                     PlayerFailure.Unexpected("Sleep timer command is unavailable"),
@@ -365,11 +404,13 @@ constructor(
     }
 
     private suspend fun withController(
+        changesLocalPlayback: Boolean = true,
         rebuildQueueAfterCommand: Boolean = false,
         positionDiscontinuity: () -> Boolean = { false },
         publishedPositionMs: () -> Long? = { null },
         command: suspend (MediaController) -> Any?,
     ): PlayerResult<Unit> = withContext(Dispatchers.Main.immediate) {
+        if (changesLocalPlayback) localChanges.update { it + 1 }
         val controller =
             connection.current() ?: run {
                 when (connect()) {
@@ -767,6 +808,19 @@ internal fun Player.togglePlaybackIntent() {
         pause()
     } else {
         startPlayback()
+    }
+}
+
+internal fun Player.canApplySnapshot(startPlaying: Boolean): Boolean =
+    startPlaying || (!isPlaying && !playWhenReady && playbackState != Player.STATE_BUFFERING)
+
+internal fun Player.installSnapshot(items: List<MediaItem>, index: Int, positionMs: Long, startPlaying: Boolean) {
+    // A prepared but paused ExoPlayer would otherwise start fetching the new track immediately.
+    if (!startPlaying && playbackState != Player.STATE_IDLE) stop()
+    setMediaItems(items, index, positionMs)
+    if (startPlaying) {
+        prepare()
+        play()
     }
 }
 

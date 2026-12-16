@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.layout.isWideLandscape
@@ -91,12 +92,15 @@ fun LibraryScreen(
         mutableStateOf<LibraryTab?>(if (startInOverview) null else initialTab)
     }
 
-    LaunchedEffect(initialTab, startInOverview) {
-        viewModel.selectTab(activeTab ?: LibraryTab.Playlists)
+    val visibleTab = activeTab ?: LibraryTab.Playlists
+    LifecycleStartEffect(viewModel, visibleTab) {
+        viewModel.selectTab(visibleTab)
+        onStopOrDispose {
+            if (visibleTab == LibraryTab.History) viewModel.onHistoryHidden()
+        }
     }
     BackHandler(enabled = activeTab != null && onBack == null) {
         activeTab = null
-        viewModel.selectTab(LibraryTab.Playlists)
     }
     LaunchedEffect(viewModel, snackbarHostState, resources) {
         viewModel.effects.collect { effect ->
@@ -158,7 +162,6 @@ fun LibraryScreen(
                         onBack()
                     } else {
                         activeTab = null
-                        viewModel.selectTab(LibraryTab.Playlists)
                     }
                 }
             }
@@ -183,10 +186,7 @@ fun LibraryScreen(
                     LandscapeLibraryNavigation(
                         activeTab = activeTab,
                         onBack = navigateBack,
-                        onTabSelected = { tab ->
-                            activeTab = tab
-                            viewModel.selectTab(tab)
-                        },
+                        onTabSelected = { tab -> activeTab = tab },
                         modifier =
                         Modifier
                             .width(224.dp)
@@ -228,10 +228,7 @@ fun LibraryScreen(
                             null ->
                                 LibraryOverview(
                                     playlists = uiState.playlists,
-                                    onTabSelected = { tab ->
-                                        activeTab = tab
-                                        viewModel.selectTab(tab)
-                                    },
+                                    onTabSelected = { tab -> activeTab = tab },
                                     onPlaylistClick = onPlaylistClick,
                                     onCreatePlaylist = { showCreateDialog = true },
                                     wideLandscape = wideLandscape,

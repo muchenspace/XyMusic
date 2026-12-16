@@ -73,6 +73,36 @@ describe("library list cache", () => {
     app.unmount();
   });
 
+  it("rebuilds loaded recent pages on foreground refresh without losing them if the next refresh fails", async () => {
+    const item = (id: string) => ({ ...track(), id });
+    const history = vi.fn()
+      .mockResolvedValueOnce({ items: [item("a")], nextCursor: "old-2" })
+      .mockResolvedValueOnce({ items: [item("b")], nextCursor: "old-3" })
+      .mockResolvedValueOnce({ items: [item("c")], nextCursor: "new-2" })
+      .mockResolvedValueOnce({ items: [item("a")], nextCursor: "new-3" })
+      .mockResolvedValueOnce({ items: [item("d")], nextCursor: "fail" })
+      .mockRejectedValueOnce(new Error("offline"));
+    let store!: ReturnType<typeof useLibraryStore>;
+    const app = createApp(defineComponent({
+      setup() { store = useLibraryStore(); return () => h("div"); },
+    }));
+    app.use(createPinia());
+    app.provide(applicationServicesKey, {
+      library: { history }, libraryBrowser: new LibraryBrowserService({} as never),
+    } as unknown as ApplicationServices);
+    app.mount(document.createElement("div"));
+    await store.navigate("recent");
+    await store.loadMore();
+    await store.refreshRecent();
+    expect(store.tracks.map((entry) => entry.id)).toEqual(["c", "a"]);
+    expect(store.nextCursor).toBe("new-3");
+    await store.refreshRecent();
+    expect(store.tracks.map((entry) => entry.id)).toEqual(["c", "a"]);
+    expect(store.nextCursor).toBe("new-3");
+    expect(history.mock.calls.map((call) => call[0])).toEqual([undefined, "old-2", undefined, "new-2", undefined, "fail"]);
+    app.unmount();
+  });
+
   it("keeps a newly created playlist when switching through cached library views", async () => {
     const favorites = vi.fn().mockResolvedValue({ items: [], nextCursor: null });
     const created = playlist("playlist-new", "New Playlist");

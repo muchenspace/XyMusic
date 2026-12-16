@@ -215,6 +215,13 @@ describe("album backdrop integration", () => {
           value: { user: { id: "listener", username: "listener", displayName: "Listener", role: "USER" } },
         }),
       },
+      playbackHandoff: {
+        preference: "capsule",
+        attach: vi.fn(),
+        check: vi.fn(),
+        dismiss: vi.fn(),
+        detach: vi.fn(),
+      },
       homeFeed: {
         loadHome: async () => ({ kind: "success", value: { playlists: [], albums: [], tracks: [] } }),
         loadRandomAlbums: async () => ({ kind: "success", value: [] }),

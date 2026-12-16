@@ -322,6 +322,113 @@ func TestRecordPlaybackReturnsIdempotentReplayWithoutRepeatingSideEffect(t *test
 	}
 }
 
+func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
+	ctx := context.Background()
+	device := PlaybackDevice{UserID: "listener", InstallationID: "phone", Platform: "ANDROID"}
+	var stored *PlaybackSnapshotRecord
+	store := &libraryStoreStub{
+		getSnapshot: func(_ context.Context, userID string) (*PlaybackSnapshotRecord, error) {
+			if userID != device.UserID {
+				t.Fatalf("snapshot owner = %q", userID)
+			}
+			return stored, nil
+		},
+	}
+	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{
+		"a": testTrack("a", true),
+		"b": testTrack("b", false),
+	}}
+	service := newLibraryTestService(t, store, presenter, &passthroughIdempotency{})
+	assertEmpty := func() {
+		t.Helper()
+		result, err := service.GetPlaybackSnapshot(ctx, device)
+		if err != nil || result.Snapshot != nil {
+			t.Fatalf("expected no resumable snapshot, got %#v, %v", result, err)
+		}
+	}
+	assertEmpty()
+	stored = &PlaybackSnapshotRecord{
+		PlaybackSnapshotWrite: PlaybackSnapshotWrite{
+			Device: device, QueueID: "queue", TrackIDs: []string{"a", "missing", "b", "a"},
+			CurrentIndex: 3, PositionMS: 75, OccurredAt: time.Date(2026, 7, 16, 8, 0, 0, 123_000_000, time.UTC),
+		},
+		Revision: 42,
+	}
+	assertEmpty()
+	if presenter.calls != 0 {
+		t.Fatal("same-device snapshot looked up track metadata")
+	}
+	stored.Device = PlaybackDevice{UserID: device.UserID, InstallationID: "computer", Platform: "WINDOWS"}
+	response, err := service.GetPlaybackSnapshot(ctx, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := response.Snapshot
+	if snapshot == nil || snapshot.CurrentIndex != 2 || snapshot.SourcePlatform != "WINDOWS" ||
+		snapshot.QueueID != "queue" || snapshot.Revision != 42 || snapshot.PositionMS != 75 ||
+		snapshot.OccurredAt != "2026-07-16T08:00:00.123Z" || snapshot.Completed ||
+		!reflect.DeepEqual(snapshot.Tracks, []catalog.TrackSummaryDTO{testTrack("a", true), testTrack("b", false), testTrack("a", true)}) {
+		t.Fatalf("projected snapshot = %#v", snapshot)
+	}
+	stored.CurrentIndex = 1
+	assertEmpty()
+	stored.CurrentIndex = 4
+	assertEmpty()
+}
+
+func TestSavePlaybackSnapshotValidatesQueueAndMapsProgressConflicts(t *testing.T) {
+	ctx := context.Background()
+	device := PlaybackDevice{UserID: "listener", InstallationID: "phone", Platform: "ANDROID"}
+	var writes []PlaybackSnapshotWrite
+	var writeErr error
+	store := &libraryStoreStub{upsertSnapshot: func(_ context.Context, write PlaybackSnapshotWrite) error {
+		writes = append(writes, write)
+		return writeErr
+	}}
+	service := newLibraryTestService(t, store, &trackPresenterStub{}, &passthroughIdempotency{})
+	const trackID = "00000000-0000-0000-0000-000000000010"
+	valid := SavePlaybackSnapshotInput{
+		QueueID: "00000000-0000-0000-0000-000000000020", TrackIDs: []string{trackID, trackID},
+		CurrentIndex: 1, PositionMS: 75, OccurredAt: "2026-07-16T08:00:00Z", Completed: true,
+	}
+	for name, mutate := range map[string]func(*SavePlaybackSnapshotInput){
+		"invalid queue":      func(v *SavePlaybackSnapshotInput) { v.QueueID = "queue" },
+		"invalid track":      func(v *SavePlaybackSnapshotInput) { v.TrackIDs = []string{trackID, "track"} },
+		"empty full queue":   func(v *SavePlaybackSnapshotInput) { v.TrackIDs = []string{} },
+		"out of bounds":      func(v *SavePlaybackSnapshotInput) { v.CurrentIndex = 2 },
+		"negative index":     func(v *SavePlaybackSnapshotInput) { v.CurrentIndex = -1 },
+		"negative position":  func(v *SavePlaybackSnapshotInput) { v.PositionMS = -1 },
+		"unsafe position":    func(v *SavePlaybackSnapshotInput) { v.PositionMS = maximumSafeJSONInteger + 1 },
+		"invalid event time": func(v *SavePlaybackSnapshotInput) { v.OccurredAt = "invalid" },
+		"future event time":  func(v *SavePlaybackSnapshotInput) { v.OccurredAt = "2026-07-16T08:06:00Z" },
+	} {
+		input := valid
+		mutate(&input)
+		err := service.SavePlaybackSnapshot(ctx, device, input)
+		if !apperror.IsCode(err, apperror.CodeValidationError) || len(writes) != 0 {
+			t.Fatalf("%s: error = %v, writes = %#v", name, err, writes)
+		}
+	}
+	if err := service.SavePlaybackSnapshot(ctx, device, valid); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes) != 1 || writes[0].Device != device || writes[0].QueueID != valid.QueueID ||
+		!reflect.DeepEqual(writes[0].TrackIDs, valid.TrackIDs) || writes[0].CurrentIndex != 1 ||
+		writes[0].PositionMS != valid.PositionMS || !writes[0].Completed {
+		t.Fatalf("snapshot writes = %#v", writes)
+	}
+	progress := valid
+	progress.TrackIDs = nil
+	writeErr = errSnapshotQueueMismatch
+	if err := service.SavePlaybackSnapshot(ctx, device, progress); !apperror.IsCode(err, apperror.CodeVersionConflict) {
+		t.Fatalf("missing queue error = %v", err)
+	}
+	writeErr = errSnapshotIndex
+	if err := service.SavePlaybackSnapshot(ctx, device, progress); !apperror.IsCode(err, apperror.CodeValidationError) {
+		t.Fatalf("invalid progress index error = %v", err)
+	}
+}
+
 func newLibraryTestService(t *testing.T, store Store, tracks TrackPresenter, idempotency Idempotency) *Service {
 	return newLibraryTestServiceAt(t, store, tracks, idempotency, time.Date(2026, 7, 16, 8, 0, 0, 0, time.UTC))
 }
@@ -409,6 +516,22 @@ type libraryStoreStub struct {
 	removeFavorite      func(context.Context, string, string) error
 	listHistory         func(context.Context, ListHistoryQuery) ([]HistoryRecord, error)
 	upsertPlayback      func(context.Context, PlaybackWrite) (HistoryRecord, error)
+	getSnapshot         func(context.Context, string) (*PlaybackSnapshotRecord, error)
+	upsertSnapshot      func(context.Context, PlaybackSnapshotWrite) error
+}
+
+func (store *libraryStoreStub) GetPlaybackSnapshot(ctx context.Context, userID string) (*PlaybackSnapshotRecord, error) {
+	if store.getSnapshot == nil {
+		return nil, errors.New("unexpected GetPlaybackSnapshot call")
+	}
+	return store.getSnapshot(ctx, userID)
+}
+
+func (store *libraryStoreStub) UpsertPlaybackSnapshot(ctx context.Context, input PlaybackSnapshotWrite) error {
+	if store.upsertSnapshot == nil {
+		return errors.New("unexpected UpsertPlaybackSnapshot call")
+	}
+	return store.upsertSnapshot(ctx, input)
 }
 
 func (store *libraryStoreStub) ListFavorites(ctx context.Context, query ListFavoritesQuery) ([]FavoriteRecord, error) {

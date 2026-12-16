@@ -223,6 +223,13 @@ class LibraryScreenComposeTest {
         }
         assertThat(libraryRepository.favoriteRefreshes).isEqualTo(0)
         assertThat(playlistRepository.refreshes).isEqualTo(0)
+
+        composeRule.waitForIdle()
+        assertThat(libraryRepository.historyRefreshes).isEqualTo(1)
+        composeRule.onNodeWithContentDescription(context.getString(R.string.common_back)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.library_history)).performClick()
+        composeRule.waitForIdle()
+        assertThat(libraryRepository.historyRefreshes).isEqualTo(2)
     }
 
     @Test

@@ -152,11 +152,17 @@ constructor(
         selectedTab.value = tab
         savedStateHandle[KEY_LIBRARY_TAB] = tab.name
         refreshFailed.value = false
-        if (loadedTabs.add(tab)) {
+        if (tab == LibraryTab.History) {
+            if (changed || refreshJob?.isActive != true) refresh(tab)
+        } else if (loadedTabs.add(tab)) {
             refresh(tab)
         } else if (changed) {
             cancelActiveRefresh()
         }
+    }
+
+    fun onHistoryHidden() {
+        if (selectedTab.value == LibraryTab.History) cancelActiveRefresh()
     }
 
     fun refresh() {

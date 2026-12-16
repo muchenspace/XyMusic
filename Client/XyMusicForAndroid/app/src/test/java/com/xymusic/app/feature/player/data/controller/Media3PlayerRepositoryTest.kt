@@ -21,6 +21,38 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class Media3PlayerRepositoryTest {
     @Test
+    fun silentSnapshotPopulatesEmptyQueueAtSecondOccurrenceWithoutPlaybackCommands() {
+        val trackId = "00000000-0000-0000-0000-000000000001"
+        val items = listOf("first", "repeat").map { queueItem(it, trackId).toMedia3MediaItem() }
+        val idle = TogglePlayer(Player.STATE_IDLE, playWhenReady = false)
+
+        assertThat(idle.delegate.canApplySnapshot(startPlaying = false)).isTrue()
+        idle.delegate.installSnapshot(items, 1, 12_345, startPlaying = false)
+        assertThat(idle.commands).containsExactly("queue")
+        assertThat(idle.selectedItem).isEqualTo("repeat")
+        assertThat(idle.selectedPosition).isEqualTo(12_345L)
+        assertThat(idle.playWhenReady).isFalse()
+    }
+
+    @Test
+    fun snapshotRespectsExistingPlaybackIntentAndOnlyManualAcceptanceStartsAudio() {
+        val active = TogglePlayer(Player.STATE_READY, playWhenReady = true)
+        val loading = TogglePlayer(Player.STATE_BUFFERING, playWhenReady = false)
+        assertThat(active.delegate.canApplySnapshot(startPlaying = false)).isFalse()
+        assertThat(loading.delegate.canApplySnapshot(startPlaying = false)).isFalse()
+        val idle = TogglePlayer(Player.STATE_READY, playWhenReady = false)
+        val items = listOf(queueItem("remote", "00000000-0000-0000-0000-000000000001").toMedia3MediaItem())
+
+        idle.delegate.installSnapshot(items, 0, 10_000, startPlaying = false)
+        assertThat(idle.commands).containsExactly("stop", "queue").inOrder()
+        idle.commands.clear()
+        idle.delegate.installSnapshot(items, 0, 10_000, startPlaying = true)
+        assertThat(idle.commands).containsExactly("queue", "prepare", "play").inOrder()
+        assertThat(idle.selectedPosition).isEqualTo(10_000L)
+        assertThat(idle.playWhenReady).isTrue()
+    }
+
+    @Test
     fun togglingWhileBufferingCancelsThenRestoresPlaybackIntent() {
         val player = TogglePlayer(Player.STATE_BUFFERING, playWhenReady = true)
 
@@ -431,13 +463,23 @@ class Media3PlayerRepositoryTest {
 
     private class TogglePlayer(private val playbackState: Int, var playWhenReady: Boolean) {
         val commands = mutableListOf<String>()
+        var selectedItem: String? = null
+        var selectedPosition = 0L
 
         val delegate =
             Proxy.newProxyInstance(
                 Player::class.java.classLoader,
                 arrayOf(Player::class.java),
-            ) { _, method, _ ->
+            ) { _, method, args ->
                 when (method.name) {
+                    "isPlaying" -> playbackState == Player.STATE_READY && playWhenReady
+                    "stop" -> commands.add("stop")
+                    "setMediaItems" -> {
+                        val input = requireNotNull(args)
+                        selectedItem = ((input[0] as List<*>)[input[1] as Int] as MediaItem).mediaId
+                        selectedPosition = input[2] as Long
+                        commands.add("queue")
+                    }
                     "getPlaybackState" -> playbackState
                     "getPlayWhenReady" -> playWhenReady
                     "getCurrentMediaItem" -> MediaItem.EMPTY

@@ -12,6 +12,7 @@ import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.DnsSettings
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.PlaybackHandoffMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -54,6 +55,7 @@ constructor(@ApplicationContext context: Context) :
             values[Keys.THEME] = settings.theme.name
             values[Keys.MAIN_BACKDROP_ENABLED] = settings.mainBackdropEnabled
             values[Keys.MOBILE_DATA_POLICY] = settings.mobileDataPolicy.name
+            values[Keys.PLAYBACK_HANDOFF_MODE] = settings.playbackHandoffMode.name
             values[Keys.CACHE_LIMIT_MIB] = settings.cacheLimitMiB
             values[Keys.SECONDARY_LYRICS_MODE] = settings.secondaryLyricsMode.name
             values[Keys.SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON] = settings.showPlayerLyricsTranslationButton
@@ -72,6 +74,7 @@ constructor(@ApplicationContext context: Context) :
     private fun toSettings(values: Preferences): AppSettings = AppSettings(
         theme = values[Keys.THEME].enumOrDefault(ThemePreference.LIGHT),
         mainBackdropEnabled = values[Keys.MAIN_BACKDROP_ENABLED] ?: false,
+        playbackHandoffMode = values[Keys.PLAYBACK_HANDOFF_MODE].enumOrDefault(PlaybackHandoffMode.CAPSULE),
         mobileDataPolicy =
         values[Keys.MOBILE_DATA_POLICY].enumOrDefault(
             MobileDataPolicy.ALLOW_STREAMING,
@@ -100,6 +103,7 @@ constructor(@ApplicationContext context: Context) :
         val THEME = stringPreferencesKey("theme")
         val MAIN_BACKDROP_ENABLED = booleanPreferencesKey("main_backdrop_enabled")
         val MOBILE_DATA_POLICY = stringPreferencesKey("mobile_data_policy")
+        val PLAYBACK_HANDOFF_MODE = stringPreferencesKey("playback_handoff_mode")
         val CACHE_LIMIT_MIB = intPreferencesKey("cache_limit_mib")
         val SECONDARY_LYRICS_MODE = stringPreferencesKey("secondary_lyrics_mode")
         val SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON = booleanPreferencesKey("show_player_lyrics_translation_button")

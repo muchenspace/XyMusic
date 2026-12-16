@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"xymusic/server/internal/modules/catalog"
@@ -249,6 +250,91 @@ func (service *Service) recordPlayback(
 		return HistoryItemDTO{}, err
 	}
 	return presentHistory(history, track), nil
+}
+
+func (service *Service) SavePlaybackSnapshot(
+	ctx context.Context,
+	device PlaybackDevice,
+	input SavePlaybackSnapshotInput,
+) error {
+	if !validLibraryUUID(input.QueueID) {
+		return apperror.Validation("queueId must be a UUID")
+	}
+	if input.CurrentIndex < 0 || input.CurrentIndex > math.MaxInt32 ||
+		(input.TrackIDs != nil && input.CurrentIndex >= len(input.TrackIDs)) {
+		return apperror.Validation("currentIndex is outside the playback queue")
+	}
+	for _, id := range input.TrackIDs {
+		if !validLibraryUUID(id) {
+			return apperror.Validation("trackIds must contain UUIDs")
+		}
+	}
+	if input.PositionMS < 0 || input.PositionMS > maximumSafeJSONInteger {
+		return apperror.Validation("positionMs must be a non-negative integer")
+	}
+	occurredAt, err := time.Parse(time.RFC3339Nano, input.OccurredAt)
+	if err != nil || occurredAt.After(service.clock.Now().Add(5*time.Minute)) {
+		return apperror.Validation("occurredAt must be a valid playback time")
+	}
+	err = service.repository.UpsertPlaybackSnapshot(ctx, PlaybackSnapshotWrite{
+		Device:       device,
+		QueueID:      input.QueueID,
+		TrackIDs:     input.TrackIDs,
+		CurrentIndex: input.CurrentIndex,
+		PositionMS:   input.PositionMS,
+		OccurredAt:   occurredAt,
+		Completed:    input.Completed,
+	})
+	switch {
+	case errors.Is(err, errSnapshotQueueMismatch):
+		return apperror.Conflict(apperror.CodeVersionConflict, "Upload the current playback queue", nil)
+	case errors.Is(err, errSnapshotIndex):
+		return apperror.Validation("currentIndex is outside the playback queue")
+	default:
+		return err
+	}
+}
+
+func (service *Service) GetPlaybackSnapshot(
+	ctx context.Context,
+	device PlaybackDevice,
+) (PlaybackSnapshotResponse, error) {
+	row, err := service.repository.GetPlaybackSnapshot(ctx, device.UserID)
+	if err != nil {
+		return PlaybackSnapshotResponse{}, err
+	}
+	if row == nil || row.Device.InstallationID == device.InstallationID ||
+		row.CurrentIndex < 0 || row.CurrentIndex >= len(row.TrackIDs) {
+		return PlaybackSnapshotResponse{}, nil
+	}
+	tracks, err := service.tracks.TrackSummaries(ctx, device.UserID, row.TrackIDs)
+	if err != nil {
+		return PlaybackSnapshotResponse{}, fmt.Errorf("present playback snapshot tracks: %w", err)
+	}
+	byID := trackDTOsByID(tracks)
+	if _, playable := byID[row.TrackIDs[row.CurrentIndex]]; !playable {
+		return PlaybackSnapshotResponse{}, nil
+	}
+	// Project by queue slot, since the same song may occur more than once and
+	// other songs may have become unavailable since this queue was saved.
+	snapshot := &PlaybackSnapshotDTO{
+		Revision:       row.Revision,
+		SourcePlatform: row.Device.Platform,
+		QueueID:        row.QueueID,
+		Tracks:         make([]catalog.TrackSummaryDTO, 0, len(row.TrackIDs)),
+		PositionMS:     row.PositionMS,
+		OccurredAt:     formatLibraryTimestamp(row.OccurredAt),
+		Completed:      row.Completed,
+	}
+	for index, id := range row.TrackIDs {
+		if index == row.CurrentIndex {
+			snapshot.CurrentIndex = len(snapshot.Tracks)
+		}
+		if track, ok := byID[id]; ok {
+			snapshot.Tracks = append(snapshot.Tracks, track)
+		}
+	}
+	return PlaybackSnapshotResponse{Snapshot: snapshot}, nil
 }
 
 func (service *Service) requirePresentedTrack(

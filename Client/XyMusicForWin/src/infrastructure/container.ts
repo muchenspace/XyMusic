@@ -18,6 +18,7 @@ import { LyricsPreferencePersistence } from "../application/services/LyricsPrefe
 import { PlaybackStatePersistence } from "../application/services/PlaybackStatePersistence";
 import { PlaybackPreferences } from "../application/services/PlaybackPreferences";
 import { PlaybackSession } from "../application/services/PlaybackSession";
+import { PlaybackHandoff } from "../application/services/PlaybackHandoff";
 import { SessionUseCases } from "../application/use-cases/SessionUseCases";
 import { HtmlAudioPlayer } from "./audio/HtmlAudioPlayer";
 import { BrowserArtworkPaletteExtractor } from "./media/BrowserArtworkPaletteExtractor";
@@ -47,7 +48,9 @@ export function createApplicationServices(): ApplicationServices {
   const playback = new HttpPlaybackRepository(api);
   const playbackUseCases = new PlaybackUseCases(playback);
   const diagnostics = new TauriDiagnostics();
-  const playbackState = new PlaybackStateUseCases(new LocalPlaybackStateRepository());
+  const localPlayback = new LocalPlaybackStateRepository();
+  const playbackState = new PlaybackStateUseCases(localPlayback);
+  const sessionIds = new BrowserSessionIdGenerator();
   const scheduler = new BrowserTaskScheduler();
   const audio = new HtmlAudioPlayer();
   const playerPreferences = new LocalPlayerPreferences();
@@ -72,13 +75,16 @@ export function createApplicationServices(): ApplicationServices {
     new TauriNotifier(),
     scheduler,
     pageLifecycle,
-    new BrowserSessionIdGenerator(),
+    sessionIds,
   );
   return {
     catalog: catalogUseCases,
     library: libraryUseCases,
     playlists: playlistUseCases,
     playbackSession,
+    playbackHandoff: new PlaybackHandoff(
+      playbackSession, playback, localPlayback, sessionIds, () => api.serverTimeIsoString(), scheduler, diagnostics,
+    ),
     session: new SessionUseCases(new HttpSessionRepository(api)),
     desktopLyricsController: new DesktopLyricsController(desktopLyrics, uiPreferences, scheduler, pageLifecycle),
     desktopWindowController,

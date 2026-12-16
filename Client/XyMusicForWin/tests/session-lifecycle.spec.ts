@@ -10,6 +10,8 @@ import type { Track } from "../src/domain/music";
 import { useSessionLifecycle } from "../src/presentation/composables/useSessionLifecycle";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useHomeStore } from "../src/presentation/stores/homeStore";
+import { useLibraryStore } from "../src/presentation/stores/libraryStore";
+import { useNavigationStore } from "../src/presentation/stores/navigationStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
 import { useSessionStore } from "../src/presentation/stores/sessionStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
@@ -68,9 +70,25 @@ describe("session workspace restoration", () => {
     await flushPromises();
     expect(home.feed).toBeNull();
     expect(home.feedError).toBe("加载失败");
+    expect(services.playbackHandoff.attach).toHaveBeenCalledWith("http://music.test:3000|user-1", expect.any(Function));
+    expect(services.playbackHandoff.check).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event("focus"));
+    expect(services.playbackHandoff.check).toHaveBeenCalledOnce();
+    useNavigationStore().push({ kind: "library", view: "recent" });
+    const refresh = vi.spyOn(useLibraryStore(), "refreshRecent").mockResolvedValue();
+    window.dispatchEvent(new Event("blur"));
+    expect(services.playbackHandoff.dismiss).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(services.playbackHandoff.check).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledOnce();
 
     session.session = null;
     await nextTick();
+    expect(services.playbackHandoff.detach).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+    expect(services.playbackHandoff.check).toHaveBeenCalledTimes(2);
     expect(services.desktopWindowController.resetMiniMode).toHaveBeenCalledOnce();
     expect(player.queue).toEqual([]);
     expect(player.currentTrack).toBeUndefined();
@@ -99,6 +117,7 @@ function createServices(restorePlayback: (ownerKey: string) => unknown): Applica
       },
     }),
     library: {},
+    playbackHandoff: { preference: "capsule", check: vi.fn(), attach: vi.fn(), detach: vi.fn(), dismiss: vi.fn() },
     libraryBrowser: new LibraryBrowserService({} as never),
     playlists: {},
     playbackSession: new FakePlaybackSession({

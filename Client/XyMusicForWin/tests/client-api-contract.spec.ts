@@ -219,6 +219,36 @@ describe("desktop library and playback API contract", () => {
     expect(history).toMatchObject({ nextCursor: "history-next", items: [{ id: "track-1" }] });
   });
 
+  it("maps ordered handoff queues and distinguishes queue conflicts from other failures", async () => {
+    const update = {
+      queueId: "d3ed9078-67d1-4082-88c5-3b19e0b14d19", currentIndex: 2,
+      positionMs: 84_333, occurredAt: "2026-07-17T00:05:00.000Z", completed: false,
+    };
+    const snapshot = {
+      ...update, revision: 15, sourcePlatform: "ANDROID",
+      tracks: [trackDto("one"), trackDto("two"), trackDto("one")],
+    };
+    const api = new RecordingApi([
+      { snapshot: null }, { snapshot }, new ApiError("conflict", 409), undefined,
+      new ApiError("offline", 503), { snapshot: { ...snapshot, currentIndex: -1 } },
+    ]);
+    const repository = new HttpPlaybackRepository(api.client);
+    const { signal } = new AbortController();
+    await expect(repository.readSnapshot(signal)).resolves.toBeNull();
+    const remote = await repository.readSnapshot(signal);
+    expect(remote).toMatchObject({ ...update, revision: 15, sourcePlatform: "ANDROID" });
+    expect(remote?.tracks.map((track) => track.id)).toEqual(["one", "two", "one"]);
+    await expect(repository.writeSnapshot(update, signal)).resolves.toBe("queue-conflict");
+    const full = { ...update, trackIds: ["one", "two", "one"] };
+    await expect(repository.writeSnapshot(full, signal)).resolves.toBe("saved");
+    expect(parseBody(api.calls[2])).toEqual(update);
+    expect(parseBody(api.calls[3])).toEqual(full);
+    expect(api.calls.map((call) => call.init.method)).toEqual([undefined, undefined, "PUT", "PUT"]);
+    await expect(repository.writeSnapshot(update, signal)).rejects.toMatchObject({ status: 503 });
+    await expect(repository.readSnapshot(signal)).rejects.toMatchObject({ code: "INVALID_PLAYBACK_SNAPSHOT" });
+    expect(api.calls.every((call) => call.init.signal === signal && call.path === "api/v1/library/playback-snapshot")).toBe(true);
+  });
+
   it("covers on-demand playback grants and idempotent history events", async () => {
     const grant = {
       trackId: "track/1",

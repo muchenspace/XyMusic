@@ -24,6 +24,7 @@ import com.xymusic.app.feature.player.domain.PlaybackEventSink
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
 import com.xymusic.app.feature.player.domain.PlaybackModeStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
+import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.Clock
 import javax.inject.Inject
@@ -34,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @AndroidEntryPoint
 @UnstableApi
@@ -55,6 +57,9 @@ class PlaybackService : MediaSessionService() {
     lateinit var eventSink: PlaybackEventSink
 
     @Inject
+    lateinit var snapshotRepository: PlaybackSnapshotRepository
+
+    @Inject
     lateinit var sessionProvider: AppSessionProvider
 
     @Inject
@@ -70,6 +75,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var mediaSession: MediaSession
     private lateinit var mediaReloadCoordinator: PlaybackMediaReloadCoordinator
     private lateinit var persistenceController: PlaybackPersistenceController
+    private lateinit var snapshotPublisher: PlaybackSnapshotPublisher
     private lateinit var sleepTimerController: PlaybackSleepTimerController
     private lateinit var grantRecoveryController: PlaybackGrantRecoveryController
     private lateinit var artworkBitmapLoader: PlaybackArtworkBitmapLoader
@@ -97,6 +103,7 @@ class PlaybackService : MediaSessionService() {
                 player = player,
                 mediaSession = { mediaSession },
             )
+        snapshotPublisher = PlaybackSnapshotPublisher(serviceScope, snapshotRepository)
         persistenceController =
             PlaybackPersistenceController(
                 player = player,
@@ -104,6 +111,7 @@ class PlaybackService : MediaSessionService() {
                 queueStore = queueStore,
                 modeStore = modeStore,
                 eventSink = eventSink,
+                publishSnapshot = snapshotPublisher::offer,
                 clock = clock,
                 cancelSleepTimer = sleepTimerController::cancelForAccountChange,
                 clearPlaybackGrants = grantRepository::clear,
@@ -157,12 +165,17 @@ class PlaybackService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         val stopAfterFlush = !player.playWhenReady && !isPlaybackOngoing
         persistenceController.flushForTaskRemoval(stopAfterFlush) {
-            stopSelf()
+            serviceScope.launch {
+                // Give a pause sent just before swiping the app away time to finish.
+                withTimeoutOrNull(SNAPSHOT_FLUSH_TIMEOUT_MS) { snapshotPublisher.awaitPendingUpload() }
+                if (!player.playWhenReady && !isPlaybackOngoing) stopSelf()
+            }
         }
         // MediaSessionService would stop an idle service immediately, before this flush completes.
     }
 
     override fun onDestroy() {
+        if (::snapshotPublisher.isInitialized) snapshotPublisher.switchUser(null)
         if (::persistenceController.isInitialized) {
             persistenceController.cancelForDestroy {
                 if (::sleepTimerController.isInitialized) {
@@ -222,11 +235,13 @@ class PlaybackService : MediaSessionService() {
         when (state) {
             AppSessionState.Loading -> Unit
             AppSessionState.SignedOut -> {
+                snapshotPublisher.switchUser(null)
                 grantRecoveryController.resetForAccountChange()
                 persistenceController.clearForAccountChange(null)
             }
             is AppSessionState.SignedIn -> {
                 if (persistenceController.isActiveUser(state.userId)) return
+                snapshotPublisher.switchUser(state.userId)
                 grantRecoveryController.resetForAccountChange()
                 persistenceController.clearForAccountChange(state.userId)
                 persistenceController.restoreQueue()
@@ -250,5 +265,6 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val PLAYBACK_NOTIFICATION_CHANNEL_ID = "xymusic_playback_channel"
+        const val SNAPSHOT_FLUSH_TIMEOUT_MS = 2_000L
     }
 }

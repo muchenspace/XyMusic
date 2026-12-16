@@ -2,6 +2,7 @@ import type { DesktopLyricsController } from "./ports/DesktopLyricsController";
 import type { DesktopWindowController } from "./ports/DesktopWindowController";
 import type { Diagnostics } from "./ports/Diagnostics";
 import type { PlaybackSession } from "./ports/PlaybackSession";
+import type { PlaybackHandoff } from "./services/PlaybackHandoff";
 import type { UserInterfacePreferences } from "./ports/UserInterfacePreferences";
 import type { ArtworkPaletteService } from "./services/ArtworkPaletteService";
 import type { HomeFeedService } from "./services/HomeFeedService";
@@ -20,6 +21,7 @@ export interface ApplicationServices {
   library: LibraryUseCases;
   playlists: PlaylistUseCases;
   playbackSession: PlaybackSession;
+  playbackHandoff: PlaybackHandoff;
   session: SessionUseCases;
   desktopLyricsController: DesktopLyricsController;
   desktopWindowController: DesktopWindowController;

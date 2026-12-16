@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.PlaybackHandoffMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import kotlinx.coroutines.async
@@ -38,6 +39,17 @@ class DataStoreAppSettingsRepositoryTest {
 
         assertThat(settings.theme).isEqualTo(ThemePreference.LIGHT)
         assertThat(settings.mainBackdropEnabled).isFalse()
+    }
+
+    @Test
+    fun handoffModeIsLocalAndResetsToCapsule() = runTest {
+        val repository = repository().also { it.reset() }
+        assertThat(repository.settings.first().playbackHandoffMode).isEqualTo(PlaybackHandoffMode.CAPSULE)
+        repository.mutate { it.copy(playbackHandoffMode = PlaybackHandoffMode.SILENT) }
+        repository.mutate { it.copy(theme = ThemePreference.DARK) }
+        assertThat(repository.settings.first().playbackHandoffMode).isEqualTo(PlaybackHandoffMode.SILENT)
+        repository.reset()
+        assertThat(repository.settings.first().playbackHandoffMode).isEqualTo(PlaybackHandoffMode.CAPSULE)
     }
 
     @Test

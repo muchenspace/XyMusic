@@ -5,6 +5,7 @@ import type {
   QueueStart,
 } from "../../src/application/ports/PlaybackSession";
 import type { Track } from "../../src/domain/music";
+import type { PlaybackCheckpoint } from "../../src/application/ports/PlaybackSnapshotRepository";
 import type { PlaybackSource } from "../../src/domain/playbackState";
 import { keepCurrentTrack as retainCurrentTrack } from "../../src/domain/playbackQueue";
 import type { PlayMode } from "../../src/application/playbackMode";
@@ -20,6 +21,7 @@ interface FakePlaybackSessionOptions {
 
 export class FakePlaybackSession implements PlaybackSession {
   private readonly listeners = new Set<(state: PlaybackSessionState) => void>();
+  private readonly checkpointListeners = new Set<(checkpoint: PlaybackCheckpoint) => void>();
   private readonly restoreHandler: ((ownerKey: string) => Partial<PlaybackSessionState> | null) | undefined;
   private readonly onSetVolume: ((value: number) => number) | undefined;
   private readonly onFlushPlayerPreferences: (() => void) | undefined;
@@ -61,6 +63,27 @@ export class FakePlaybackSession implements PlaybackSession {
     this.listeners.add(listener);
     listener(this.stateValue);
     return () => this.listeners.delete(listener);
+  }
+
+  onCheckpoint(listener: (checkpoint: PlaybackCheckpoint) => void): () => void {
+    this.checkpointListeners.add(listener);
+    return () => this.checkpointListeners.delete(listener);
+  }
+
+  emitCheckpoint(checkpoint: PlaybackCheckpoint): void {
+    for (const listener of this.checkpointListeners) listener(checkpoint);
+  }
+
+  async applyHandoff(checkpoint: PlaybackCheckpoint, play: boolean): Promise<boolean> {
+    if (this.stateValue.loading || (!play && this.stateValue.isPlaying)) return false;
+    this.update({
+      queue: checkpoint.tracks,
+      currentIndex: checkpoint.currentIndex,
+      currentTime: checkpoint.positionMs / 1_000,
+      queueVersion: this.stateValue.queueVersion + 1,
+      isPlaying: play,
+    });
+    return true;
   }
 
   seed(tracks: Track[]): void {
@@ -194,7 +217,7 @@ export class FakePlaybackSession implements PlaybackSession {
 
   setCrossfadeSeconds(value: number): void { this.update({ crossfadeSeconds: value }); }
   setNotificationsEnabled(value: boolean): void { this.update({ notificationsEnabled: value }); }
-  dispose(): void { this.listeners.clear(); }
+  dispose(): void { this.listeners.clear(); this.checkpointListeners.clear(); }
 
   update(patch: Partial<PlaybackSessionState>): void {
     this.stateValue = { ...this.stateValue, ...patch };

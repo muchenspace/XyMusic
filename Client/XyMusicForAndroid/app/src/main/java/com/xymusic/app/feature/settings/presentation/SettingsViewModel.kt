@@ -9,6 +9,7 @@ import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.domain.settings.PlaybackHandoffMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
@@ -159,6 +160,10 @@ constructor(
 
     fun setMainBackdropEnabled(enabled: Boolean) = updateSettings {
         copy(mainBackdropEnabled = enabled)
+    }
+
+    fun setPlaybackHandoffMode(mode: PlaybackHandoffMode) = updateSettings {
+        copy(playbackHandoffMode = mode)
     }
 
     fun setSecondaryLyricsMode(mode: SecondaryLyricsMode) = updateSettings {

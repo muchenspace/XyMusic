@@ -15,7 +15,7 @@ import (
 	"xymusic/server/internal/shared/apperror"
 )
 
-func TestRoutesRegisterAllFiveLibraryEndpoints(t *testing.T) {
+func TestRoutesRegisterFavoritesAndHistoryEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &libraryAPIStub{calls: make(map[string]int)}
 	auth := &libraryAuthStub{userID: "user-1"}
@@ -78,6 +78,73 @@ func TestRoutesRegisterAllFiveLibraryEndpoints(t *testing.T) {
 	}
 }
 
+func TestPlaybackSnapshotRoutesUseAuthenticatedDevice(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	api := &libraryAPIStub{calls: make(map[string]int)}
+	auth := &libraryAuthStub{userID: "user-1", installationID: "installation-1", platform: "ANDROID"}
+	engine := gin.New()
+	routes, err := NewRoutes(api, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes.Register(engine)
+	call := func(method, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, "/api/v1/library/playback-snapshot", bytes.NewBufferString(body))
+		request.Header.Set("Authorization", "Bearer library-token")
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if response.Code != status {
+			t.Fatalf("%s status = %d, body = %s", method, response.Code, response.Body.String())
+		}
+		return response
+	}
+	expected := PlaybackDevice{UserID: auth.userID, InstallationID: auth.installationID, Platform: auth.platform}
+	empty := call(http.MethodGet, "", http.StatusOK)
+	if empty.Body.String() != `{"snapshot":null}` || api.device != expected || empty.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("empty snapshot = %s for %#v", empty.Body.String(), api.device)
+	}
+	const full = `{
+		"queueId":"00000000-0000-0000-0000-000000000099",
+		"trackIds":["00000000-0000-0000-0000-000000000010","00000000-0000-0000-0000-000000000010"],
+		"currentIndex":1,"positionMs":321,"occurredAt":"2026-07-16T08:00:00Z","completed":false,
+		"userId":"forged","installationId":"forged","sourcePlatform":"WINDOWS"
+	}`
+	call(http.MethodPut, full, http.StatusNoContent)
+	if api.device != expected || len(api.snapshotInput.TrackIDs) != 2 || api.snapshotInput.CurrentIndex != 1 ||
+		api.snapshotInput.PositionMS != 321 || api.snapshotInput.Completed || auth.lastAuthorization != "Bearer library-token" {
+		t.Fatalf("snapshot device = %#v, payload = %#v", api.device, api.snapshotInput)
+	}
+	api.snapshotResponse.Snapshot = &PlaybackSnapshotDTO{
+		Revision: 3, SourcePlatform: "WINDOWS", QueueID: api.snapshotInput.QueueID,
+		Tracks:     []catalog.TrackSummaryDTO{testTrack(api.snapshotInput.TrackIDs[0], false)},
+		PositionMS: 321, OccurredAt: api.snapshotInput.OccurredAt,
+	}
+	read := call(http.MethodGet, "", http.StatusOK)
+	var result PlaybackSnapshotResponse
+	if err := json.Unmarshal(read.Body.Bytes(), &result); err != nil || result.Snapshot == nil ||
+		result.Snapshot.Revision != 3 || result.Snapshot.SourcePlatform != "WINDOWS" ||
+		result.Snapshot.PositionMS != 321 || len(result.Snapshot.Tracks) != 1 {
+		t.Fatalf("snapshot response = %s, error = %v", read.Body.String(), err)
+	}
+	const progress = `{
+		"queueId":"00000000-0000-0000-0000-000000000099",
+		"currentIndex":0,"positionMs":0,"occurredAt":"2026-07-16T08:00:01Z","completed":false
+	}`
+	api.snapshotError = apperror.Conflict(apperror.CodeVersionConflict, "Queue changed", nil)
+	call(http.MethodPut, progress, http.StatusConflict)
+	if api.snapshotInput.TrackIDs != nil || api.snapshotInput.CurrentIndex != 0 || api.snapshotInput.PositionMS != 0 {
+		t.Fatalf("incremental snapshot = %#v", api.snapshotInput)
+	}
+	auth.err = apperror.Unauthorized(apperror.CodeAuthenticationRequired, "Authentication is required")
+	call(http.MethodGet, "", http.StatusUnauthorized)
+	call(http.MethodPut, full, http.StatusUnauthorized)
+	if api.calls["getPlaybackSnapshot"] != 2 || api.calls["savePlaybackSnapshot"] != 2 {
+		t.Fatalf("unauthorized requests reached the service: %#v", api.calls)
+	}
+}
+
 func TestRecordPlaybackRouteIgnoresUnknownJSONFieldsLikeLegacyRuntime(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &libraryAPIStub{calls: make(map[string]int)}
@@ -116,6 +183,14 @@ func TestRoutesRejectInvalidContractBeforeAuthentication(t *testing.T) {
 		{"favorites sort is required", http.MethodGet, "/api/v1/library/favorites", ""},
 		{"favorite track UUID", http.MethodPut, "/api/v1/library/favorites/not-a-uuid", ""},
 		{"history cursor cannot be empty", http.MethodGet, "/api/v1/library/history?cursor=", ""},
+		{"snapshot requires completed", http.MethodPut, "/api/v1/library/playback-snapshot", `{
+			"queueId":"00000000-0000-0000-0000-000000000010",
+			"currentIndex":0,"positionMs":0,"occurredAt":"2026-07-16T08:00:00Z"
+		}`},
+		{"snapshot requires an explicit index", http.MethodPut, "/api/v1/library/playback-snapshot", `{
+			"queueId":"00000000-0000-0000-0000-000000000010",
+			"positionMs":0,"occurredAt":"2026-07-16T08:00:00Z","completed":false
+		}`},
 		{"history rejects an empty object", http.MethodPut, "/api/v1/library/history/00000000-0000-0000-0000-000000000010", `{}`},
 		{"history rejects a wrong JSON type", http.MethodPut, "/api/v1/library/history/00000000-0000-0000-0000-000000000010", `{
 			"playbackSessionId":1,"positionMs":0,"occurredAt":"2026-07-16T08:00:00Z","event":"STARTED"
@@ -236,15 +311,17 @@ func TestRoutesPropagateAuthenticationFailure(t *testing.T) {
 
 type libraryAuthStub struct {
 	userID            string
+	installationID    string
+	platform          string
 	err               error
 	calls             int
 	lastAuthorization string
 }
 
-func (auth *libraryAuthStub) Authenticate(_ context.Context, authorization string) (string, error) {
+func (auth *libraryAuthStub) Authenticate(_ context.Context, authorization string) (PlaybackDevice, error) {
 	auth.calls++
 	auth.lastAuthorization = authorization
-	return auth.userID, auth.err
+	return PlaybackDevice{UserID: auth.userID, InstallationID: auth.installationID, Platform: auth.platform}, auth.err
 }
 
 type libraryAPIStub struct {
@@ -256,6 +333,24 @@ type libraryAPIStub struct {
 	favoriteInput  ListFavoritesInput
 	historyInput   ListHistoryInput
 	playbackInput  RecordPlaybackInput
+
+	device           PlaybackDevice
+	snapshotInput    SavePlaybackSnapshotInput
+	snapshotResponse PlaybackSnapshotResponse
+	snapshotError    error
+}
+
+func (api *libraryAPIStub) GetPlaybackSnapshot(_ context.Context, device PlaybackDevice) (PlaybackSnapshotResponse, error) {
+	api.calls["getPlaybackSnapshot"]++
+	api.device = device
+	return api.snapshotResponse, nil
+}
+
+func (api *libraryAPIStub) SavePlaybackSnapshot(_ context.Context, device PlaybackDevice, input SavePlaybackSnapshotInput) error {
+	api.calls["savePlaybackSnapshot"]++
+	api.device = device
+	api.snapshotInput = input
+	return api.snapshotError
 }
 
 func (api *libraryAPIStub) ListFavorites(_ context.Context, userID string, input ListFavoritesInput) (FavoritePageDTO, error) {

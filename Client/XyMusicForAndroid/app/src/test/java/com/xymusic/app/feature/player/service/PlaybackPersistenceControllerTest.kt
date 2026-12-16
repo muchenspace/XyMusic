@@ -5,7 +5,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.feature.player.domain.PlaybackCheckpoint
 import com.xymusic.app.feature.player.domain.PlaybackEventSink
+import com.xymusic.app.feature.player.domain.PlaybackEventType
 import com.xymusic.app.feature.player.domain.PlaybackModePreference
 import com.xymusic.app.feature.player.domain.PlaybackModeStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
@@ -127,6 +129,65 @@ class PlaybackPersistenceControllerTest {
     }
 
     @Test
+    fun snapshotsFollowRealPlaybackAndQueueOrderButIgnoreIdleFlushAndPassiveReplacement() = runTest {
+        val store = InMemoryPlaybackQueueStore(initialItems = storedQueue(resumePositionMs = 1_500))
+        val player = RecordingPlayer()
+        val events = mutableListOf<PlaybackCheckpoint>()
+        val snapshots = mutableListOf<Triple<List<String>, Int, PlaybackCheckpoint>>()
+        val controller = controller(
+            player,
+            store,
+            eventSink = PlaybackEventSink { _, event -> events += event },
+            publishSnapshot = { owner, ids, index, event ->
+                assertThat(owner).isEqualTo(USER_ID)
+                snapshots += Triple(ids, index, event)
+            },
+        )
+        controller.clearForAccountChange(USER_ID)
+        controller.restoreQueue()
+        assertThat(snapshots).isEmpty()
+
+        player.playWhenReady = true
+        player.isPlaying = true
+        player.listeners.forEach { it.onIsPlayingChanged(true) }
+        player.mediaItems.reverse()
+        player.currentMediaItemIndex = 1
+        player.listeners.forEach {
+            it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
+        }
+        player.currentPositionMs = 9_300
+        player.isPlaying = false
+        player.playWhenReady = false
+        player.listeners.forEach {
+            it.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            it.onIsPlayingChanged(false)
+        }
+        advanceUntilIdle()
+        assertThat(snapshots.first().first).containsExactly(TRACK_1, TRACK_2).inOrder()
+        assertThat(snapshots.first().third.event).isEqualTo(PlaybackEventType.STARTED)
+        assertThat(snapshots[1].first).containsExactly(TRACK_2, TRACK_1).inOrder()
+        assertThat(snapshots[1].second).isEqualTo(1)
+        assertThat(snapshots.last().third.positionMs).isEqualTo(9_300L)
+        assertThat(snapshots.last().third.event).isEqualTo(PlaybackEventType.PAUSED)
+        assertThat(snapshots).hasSize(3)
+
+        controller.flushForTaskRemoval(stopAfterFlush = true) {}
+        advanceUntilIdle()
+        val incoming = storedItem("remote", TRACK_2, 0, true, 12_000).toPlaybackMediaItem()
+        player.delegate.setMediaItems(listOf(incoming), 0, 12_000)
+        player.listeners.forEach {
+            it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
+            it.onMediaItemTransition(incoming, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        }
+        advanceUntilIdle()
+        assertThat(snapshots).hasSize(3)
+        assertThat(events.map { it.event })
+            .containsExactly(PlaybackEventType.STARTED, PlaybackEventType.PAUSED)
+            .inOrder()
+        assertThat(store.items.single().resumePositionMs).isEqualTo(12_000L)
+    }
+
+    @Test
     fun playbackModeSurvivesControllerRecreationAndModeChangesArePersisted() = runTest {
         val store = InMemoryPlaybackQueueStore(initialItems = storedQueue(resumePositionMs = 0))
         val modeStore = InMemoryPlaybackModeStore(
@@ -161,12 +222,14 @@ class PlaybackPersistenceControllerTest {
         store: PlaybackQueueStore,
         modeStore: PlaybackModeStore = InMemoryPlaybackModeStore(),
         eventSink: PlaybackEventSink = PlaybackEventSink { _, _ -> Unit },
+        publishSnapshot: (String, List<String>, Int, PlaybackCheckpoint) -> Unit = { _, _, _, _ -> },
     ) = PlaybackPersistenceController(
         player = player.delegate,
         serviceScope = this,
         queueStore = store,
         modeStore = modeStore,
         eventSink = eventSink,
+        publishSnapshot = publishSnapshot,
         clock = Clock.fixed(Instant.ofEpochMilli(10_000), ZoneOffset.UTC),
         cancelSleepTimer = {},
         clearPlaybackGrants = {},

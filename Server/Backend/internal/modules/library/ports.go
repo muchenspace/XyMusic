@@ -16,6 +16,8 @@ type Store interface {
 	RemoveFavorite(context.Context, string, string) error
 	ListHistory(context.Context, ListHistoryQuery) ([]HistoryRecord, error)
 	UpsertPlayback(context.Context, PlaybackWrite) (HistoryRecord, error)
+	GetPlaybackSnapshot(context.Context, string) (*PlaybackSnapshotRecord, error)
+	UpsertPlaybackSnapshot(context.Context, PlaybackSnapshotWrite) error
 }
 
 // TrackPresenter is the narrow catalog projection required by the library.

@@ -14,6 +14,9 @@ import com.xymusic.app.feature.player.domain.OfflineTrackRepository
 import com.xymusic.app.feature.player.domain.OfflineTrackUseCases
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueUseCases
+import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
+import com.xymusic.app.feature.player.domain.PlaybackSnapshotTarget
+import com.xymusic.app.feature.player.domain.PlaybackSnapshotUseCases
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerUseCases
 import com.xymusic.app.feature.playlist.domain.PlaylistRepository
@@ -45,6 +48,12 @@ object UseCaseModule {
 
     @Provides
     fun providePlayerUseCases(repository: PlayerRepository): PlayerUseCases = PlayerUseCases(repository)
+
+    @Provides
+    fun providePlaybackSnapshotUseCases(
+        repository: PlaybackSnapshotRepository,
+        target: PlaybackSnapshotTarget,
+    ): PlaybackSnapshotUseCases = PlaybackSnapshotUseCases(repository, target)
 
     @Provides
     fun providePlaylistUseCases(repository: PlaylistRepository): PlaylistUseCases = PlaylistUseCases(repository)

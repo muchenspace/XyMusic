@@ -11,11 +11,29 @@ func TestMigrationsCanBeRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 1 {
-		t.Fatalf("expected 1 baseline migration, got %d", len(migrations))
+	if len(migrations) != 2 {
+		t.Fatalf("expected 2 migrations, got %d", len(migrations))
 	}
 	if migrations[0].Tag != "0000_initial" {
 		t.Fatalf("unexpected migration tag: %s", migrations[0].Tag)
+	}
+	if migrations[1].Tag != "0001_playback_snapshots" || migrations[1].CreatedAt <= migrations[0].CreatedAt {
+		t.Fatalf("unexpected playback migration: %#v", migrations[1])
+	}
+	snapshotSQL := strings.ToUpper(strings.Join(migrations[1].SQL, "\n"))
+	for _, expected := range []string{
+		"CREATE TABLE PLAYBACK_SNAPSHOTS",
+		"USER_ID UUID PRIMARY KEY REFERENCES USERS(ID) ON DELETE CASCADE",
+		"INSTALLATION_ID UUID NOT NULL",
+		"QUEUE_ID UUID NOT NULL",
+		"TRACK_IDS UUID[] NOT NULL CHECK (CARDINALITY(TRACK_IDS) > 0)",
+		"CHECK (CURRENT_INDEX >= 0 AND CURRENT_INDEX < CARDINALITY(TRACK_IDS))",
+		"CHECK (POSITION_MS BETWEEN 0 AND 9007199254740991)",
+		"REVISION BIGINT NOT NULL DEFAULT 1 CHECK (REVISION > 0)",
+	} {
+		if !strings.Contains(snapshotSQL, expected) {
+			t.Fatalf("playback migration missing expected element %q", expected)
+		}
 	}
 	if len(migrations[0].SQL) < 2 {
 		t.Fatalf("migration parsing is incompatible: %#v", migrations[0])

@@ -460,10 +460,11 @@ func TestRefreshCASFailureRevokesFamily(t *testing.T) {
 
 func TestAuthenticateChecksBackedSessionAndAuthorizationVersion(t *testing.T) {
 	t.Parallel()
+	const installationID = "550e8400-e29b-41d4-a716-446655440000"
 	store := &storeStub{}
 	store.findAuthenticatedSession = func(_ context.Context, userID, sessionID string) (User, AuthSession, error) {
 		return User{ID: userID, Role: RoleAdmin, Status: UserStatusActive, AuthVersion: 4},
-			AuthSession{ID: sessionID, UserID: userID}, nil
+			AuthSession{ID: sessionID, UserID: userID, InstallationID: installationID, Platform: DevicePlatformWindows}, nil
 	}
 	service := newTestServiceWith(t, store, testDependencies{tokens: tokenStub{
 		principal: Principal{UserID: "user-1", SessionID: "session-1", AuthVersion: 4, Role: "ADMIN"},
@@ -472,7 +473,10 @@ func TestAuthenticateChecksBackedSessionAndAuthorizationVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if actor != (AuthenticatedActor{UserID: "user-1", SessionID: "session-1", Role: RoleAdmin, AuthVersion: 4}) {
+	if actor != (AuthenticatedActor{
+		UserID: "user-1", SessionID: "session-1", Role: RoleAdmin, AuthVersion: 4,
+		InstallationID: installationID, Platform: DevicePlatformWindows,
+	}) {
 		t.Fatalf("Authenticate() = %#v", actor)
 	}
 }

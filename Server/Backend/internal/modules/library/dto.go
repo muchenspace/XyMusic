@@ -47,4 +47,28 @@ type HistoryPageDTO struct {
 	NextCursor *string          `json:"nextCursor"`
 }
 
+type SavePlaybackSnapshotInput struct {
+	QueueID      string   `json:"queueId"`
+	TrackIDs     []string `json:"trackIds,omitempty"`
+	CurrentIndex int      `json:"currentIndex"`
+	PositionMS   int64    `json:"positionMs"`
+	OccurredAt   string   `json:"occurredAt"`
+	Completed    bool     `json:"completed"`
+}
+
+type PlaybackSnapshotDTO struct {
+	Revision       int64                     `json:"revision"`
+	SourcePlatform string                    `json:"sourcePlatform"`
+	QueueID        string                    `json:"queueId"`
+	Tracks         []catalog.TrackSummaryDTO `json:"tracks"`
+	CurrentIndex   int                       `json:"currentIndex"`
+	PositionMS     int64                     `json:"positionMs"`
+	OccurredAt     string                    `json:"occurredAt"`
+	Completed      bool                      `json:"completed"`
+}
+
+type PlaybackSnapshotResponse struct {
+	Snapshot *PlaybackSnapshotDTO `json:"snapshot"`
+}
+
 type MutationResult[T any] = mutationresult.Result[T]

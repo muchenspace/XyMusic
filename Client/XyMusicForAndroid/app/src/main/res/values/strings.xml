@@ -200,7 +200,16 @@
     <string name="settings_profile_saved">个人资料已保存</string>
     <string name="settings_profile_refresh_failed">无法刷新个人资料</string>
     <string name="settings_playback">播放与歌词</string>
-    <string name="settings_playback_summary">网络、缓存、主界面背景与歌词显示</string>
+    <string name="settings_playback_summary">跨设备续播、网络、缓存、主界面背景与歌词显示</string>
+    <string name="settings_playback_handoff">跨设备续播方式</string>
+    <string name="settings_handoff_capsule">胶囊提示</string>
+    <string name="settings_handoff_capsule_summary">启动或回到前台时提示，点按后切换到另一台设备的队列并继续播放。</string>
+    <string name="settings_handoff_silent">静默替换播放栏</string>
+    <string name="settings_handoff_silent_summary">启动或回到前台时，空闲的播放器自动恢复歌曲、进度和队列，保持暂停。</string>
+    <string name="handoff_from_windows">电脑端 · %1$s</string>
+    <string name="handoff_from_android">手机端 · %1$s</string>
+    <string name="handoff_from_other">其他设备 · %1$s</string>
+    <string name="handoff_continue">继续播放</string>
     <string name="settings_main_backdrop">主界面背景跟随专辑封面</string>
     <string name="settings_main_backdrop_summary">根据当前播放歌曲的专辑封面生成渐变背景</string>
     <string name="settings_wifi_only">仅通过 Wi-Fi 播放</string>

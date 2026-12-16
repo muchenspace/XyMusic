@@ -27,12 +27,15 @@ import com.xymusic.app.feature.player.data.media.PlaybackNetworkPolicy
 import com.xymusic.app.feature.player.data.media.TrackMediaSourceFactory
 import com.xymusic.app.feature.player.data.media.playbackDataSourceFactory
 import com.xymusic.app.feature.player.data.remote.HttpPlaybackGrantRepository
+import com.xymusic.app.feature.player.data.remote.HttpPlaybackSnapshotRepository
 import com.xymusic.app.feature.player.domain.LyricsSource
 import com.xymusic.app.feature.player.domain.OfflineTrackRepository
 import com.xymusic.app.feature.player.domain.PlaybackEventSink
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
 import com.xymusic.app.feature.player.domain.PlaybackModeStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
+import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
+import com.xymusic.app.feature.player.domain.PlaybackSnapshotTarget
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import dagger.Binds
 import dagger.Module
@@ -48,6 +51,16 @@ abstract class PlaybackBindingModule {
     @Binds
     @Singleton
     abstract fun bindPlayerRepository(implementation: Media3PlayerRepository): PlayerRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPlaybackSnapshotTarget(implementation: Media3PlayerRepository): PlaybackSnapshotTarget
+
+    @Binds
+    @Singleton
+    abstract fun bindPlaybackSnapshotRepository(
+        implementation: HttpPlaybackSnapshotRepository,
+    ): PlaybackSnapshotRepository
 
     @Binds
     @Singleton

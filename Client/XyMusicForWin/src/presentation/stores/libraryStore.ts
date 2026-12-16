@@ -80,6 +80,33 @@ export const useLibraryStore = defineStore("library-view", () => {
     });
   }
 
+  async function refreshRecent(): Promise<void> {
+    if (activeView.value !== "recent" || detailOpen.value || loading.value || loadingMore.value) return;
+    const request = libraryBrowser.beginRequest(true);
+    const length = tracks.value.length;
+    const refreshed = new Map<string, Track>();
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    try {
+      do {
+        const page = await library.history(cursor, PAGE_SIZE, request.controller.signal);
+        if (!request.isCurrent()) return;
+        for (const track of page.items) refreshed.set(track.id, track);
+        cursor = page.nextCursor ?? undefined;
+        if (cursor && cursors.has(cursor)) return;
+        if (cursor) cursors.add(cursor);
+      } while (cursor && refreshed.size < length);
+      tracks.value = applyFavoriteOverrides([...refreshed.values()]);
+      nextCursor.value = cursor ?? null;
+      error.value = "";
+      clearRetry();
+    } catch {
+      // Keep the visible list and its matching cursor until the entire refresh succeeds.
+    } finally {
+      libraryBrowser.settle(request);
+    }
+  }
+
   async function loadMore(): Promise<void> {
     const cursor = nextCursor.value;
     if (!cursor || loadingMore.value || loading.value) return;
@@ -440,7 +467,7 @@ export const useLibraryStore = defineStore("library-view", () => {
     };
   }
 
-  return { activeView, tracks, playlists, selectedPlaylist, detailOpen, heading, loading, loadingMore, detailLoadingMore, playlistMutating, error, retryAvailable, nextCursor, detailNextCursor, favoriteSort, playlistSort, visibleTracks, navigate, retry, loadMore, loadMoreCollection, changeSort, openAlbum, openArtist, openPlaylist, createPlaylist, updatePlaylist, deletePlaylist, addTrack, removeEntry, removeEntries, moveEntry, reorderEntries, removeFavorite, setFavorite, setPlaylists, cancelPending, reset };
+  return { activeView, tracks, playlists, selectedPlaylist, detailOpen, heading, loading, loadingMore, detailLoadingMore, playlistMutating, error, retryAvailable, nextCursor, detailNextCursor, favoriteSort, playlistSort, visibleTracks, navigate, refreshRecent, retry, loadMore, loadMoreCollection, changeSort, openAlbum, openArtist, openPlaylist, createPlaylist, updatePlaylist, deletePlaylist, addTrack, removeEntry, removeEntries, moveEntry, reorderEntries, removeFavorite, setFavorite, setPlaylists, cancelPending, reset };
 });
 
 const VIEW_TITLES: Record<LibraryView, string> = { discover: "发现音乐", recent: "最近播放", favorites: "喜欢的音乐", playlists: "我的歌单", settings: "设置" };

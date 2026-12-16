@@ -1,9 +1,41 @@
 import type { PlaybackEvent, PlaybackRepository } from "../../application/ports/PlaybackRepository";
+import type { PlaybackSnapshot, PlaybackSnapshotRepository, PlaybackSnapshotWrite } from "../../application/ports/PlaybackSnapshotRepository";
 import type { PlaybackGrant } from "../../domain/music";
 import { ApiClient } from "../http/ApiClient";
+import { ApiError } from "../http/ApiError";
+import type { TrackDto } from "../http/musicDtos";
+import { mapTrack } from "../http/musicMappers";
 
-export class HttpPlaybackRepository implements PlaybackRepository {
+const SNAPSHOT_PATH = "api/v1/library/playback-snapshot";
+type SnapshotDto = Omit<PlaybackSnapshot, "tracks"> & { tracks: TrackDto[] };
+
+export class HttpPlaybackRepository implements PlaybackRepository, PlaybackSnapshotRepository {
   constructor(private readonly api: ApiClient) {}
+
+  async readSnapshot(signal: AbortSignal): Promise<PlaybackSnapshot | null> {
+    const { snapshot } = await this.api.request<{ snapshot: SnapshotDto | null }>(SNAPSHOT_PATH, { signal });
+    if (snapshot === null) return null;
+    if (!snapshot || !Array.isArray(snapshot.tracks)
+      || !snapshot.tracks.every((track) => typeof track?.id === "string" && track.id && typeof track.title === "string")
+      || !Number.isSafeInteger(snapshot.currentIndex) || !snapshot.tracks[snapshot.currentIndex]
+      || !Number.isSafeInteger(snapshot.revision) || snapshot.revision <= 0
+      || !Number.isSafeInteger(snapshot.positionMs) || snapshot.positionMs < 0
+      || !Number.isFinite(Date.parse(snapshot.occurredAt)) || typeof snapshot.completed !== "boolean"
+      || !["ANDROID", "WINDOWS", "WEB"].includes(snapshot.sourcePlatform) || !snapshot.queueId) {
+      throw new ApiError("跨设备续播记录无效", 0, "INVALID_PLAYBACK_SNAPSHOT");
+    }
+    return { ...snapshot, tracks: snapshot.tracks.map(mapTrack) };
+  }
+
+  async writeSnapshot(snapshot: PlaybackSnapshotWrite, signal: AbortSignal): Promise<"saved" | "queue-conflict"> {
+    try {
+      await this.api.request(SNAPSHOT_PATH, { method: "PUT", signal, body: JSON.stringify(snapshot) });
+      return "saved";
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) return "queue-conflict";
+      throw cause;
+    }
+  }
 
   getPlaybackGrant(
     trackId: string,

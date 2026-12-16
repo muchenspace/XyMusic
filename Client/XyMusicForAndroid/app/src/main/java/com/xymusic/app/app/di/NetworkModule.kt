@@ -29,6 +29,7 @@ import com.xymusic.app.feature.auth.data.remote.SessionAuthApi
 import com.xymusic.app.feature.catalog.data.remote.CatalogApi
 import com.xymusic.app.feature.library.data.remote.LibraryApi
 import com.xymusic.app.feature.player.data.remote.PlaybackApi
+import com.xymusic.app.feature.player.data.remote.PlaybackSnapshotApi
 import com.xymusic.app.feature.playlist.data.remote.PlaylistApi
 import com.xymusic.app.feature.search.data.remote.SearchApi
 import com.xymusic.app.feature.settings.data.remote.ProfileApi
@@ -196,6 +197,14 @@ object NetworkModule {
         @ApiCallFactory callFactory: Call.Factory,
         json: Json,
     ): PlaybackApi = retrofit(apiBaseUrl, callFactory, json).create(PlaybackApi::class.java)
+
+    @Provides
+    @Singleton
+    fun providePlaybackSnapshotApi(
+        @ApiBaseUrl apiBaseUrl: HttpUrl,
+        @ApiCallFactory callFactory: Call.Factory,
+        json: Json,
+    ): PlaybackSnapshotApi = retrofit(apiBaseUrl, callFactory, json).create(PlaybackSnapshotApi::class.java)
 
     @Provides
     @Singleton

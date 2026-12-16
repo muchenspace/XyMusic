@@ -19,6 +19,59 @@ import type { PlaybackStatePersistence } from "../src/application/services/Playb
 import { PlaybackSession } from "../src/application/services/PlaybackSession";
 
 describe("playback session", () => {
+  it("restores a remote occurrence silently without loading audio or publishing the restoration", async () => {
+    const { session, audio, persistence } = createHarness();
+    const checkpoint = vi.fn();
+    session.onCheckpoint(checkpoint);
+    const tracks = [track("first"), track("other"), track("first")];
+    const snapshot = { tracks, currentIndex: 2, positionMs: 84_333, completed: false };
+    await expect(session.applyHandoff(snapshot, false)).resolves.toBe(true);
+    expect(session.state()).toMatchObject({ queue: tracks, currentIndex: 2, currentTime: 84.333, isPlaying: false });
+    expect(session.state().queue[0]).not.toBe(session.state().queue[2]);
+    expect(persistence.flush).toHaveBeenCalledOnce();
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(audio.load).not.toHaveBeenCalled();
+    expect(audio.play).not.toHaveBeenCalled();
+    await session.toggle();
+    expect(audio.seek).toHaveBeenCalledWith(84.333);
+    expect(audio.seek.mock.invocationCallOrder[0]).toBeLessThan(audio.play.mock.invocationCallOrder[0]!);
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(checkpoint).toHaveBeenLastCalledWith(snapshot);
+    await expect(session.applyHandoff({ ...snapshot, currentIndex: 1 }, false)).resolves.toBe(false);
+    expect(session.state().currentIndex).toBe(2);
+    session.dispose();
+  });
+
+  it("starts the accepted handoff at its millisecond position and publishes real changes only", async () => {
+    const { session, audio } = createHarness();
+    const checkpoint = vi.fn();
+    const unsubscribe = session.onCheckpoint(checkpoint);
+    const snapshot = { tracks: [track("first"), track("next")], currentIndex: 0, positionMs: 31_500, completed: false };
+    await expect(session.applyHandoff(snapshot, true)).resolves.toBe(true);
+    expect(audio.seek).toHaveBeenCalledWith(31.5);
+    expect(session.state()).toMatchObject({ currentTime: 31.5, isPlaying: true });
+    expect(checkpoint).toHaveBeenLastCalledWith(snapshot);
+    audio.setPlaybackPosition(51);
+    expect(checkpoint).toHaveBeenLastCalledWith({ ...snapshot, positionMs: 51_000 });
+    checkpoint.mockClear();
+    session.seekTo(120.5);
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(checkpoint).toHaveBeenCalledWith({ ...snapshot, positionMs: 120_500 });
+    session.seekTo(9.25);
+    expect(checkpoint).toHaveBeenLastCalledWith({ ...snapshot, positionMs: 9_250 });
+    checkpoint.mockClear();
+    await session.toggle();
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(checkpoint).toHaveBeenCalledWith({ ...snapshot, positionMs: 9_250 });
+    session.keepCurrentTrack();
+    expect(checkpoint).toHaveBeenLastCalledWith({ ...snapshot, positionMs: 9_250, tracks: [track("first")] });
+    unsubscribe();
+    checkpoint.mockClear();
+    session.seekTo(12);
+    expect(checkpoint).not.toHaveBeenCalled();
+    session.dispose();
+  });
+
   it("restores the persisted playback mode even without a resumable queue", () => {
     const harness = createHarness({
       restore: () => ({

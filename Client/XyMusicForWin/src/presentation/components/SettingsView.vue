@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { Camera, Headphones, Languages, LogOut, MonitorCog, Palette, Save, Server, ShieldCheck, UserRound } from "@lucide/vue";
 import type { ServerConfig, ServerProtocol, UserProfile } from "../../application/ports/SessionRepository";
 import type { DesktopLyricsFullscreenBehavior } from "../../application/ports/UserInterfacePreferences";
+import type { PlaybackHandoffMode } from "../../application/ports/PlaybackSnapshotRepository";
 import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import type { ThemePreference } from "../stores/themeStore";
 import PageHeader from "./ui/PageHeader.vue";
@@ -13,6 +14,7 @@ const props = defineProps<{
   serverConfig: ServerConfig;
   crossfadeSeconds: number;
   notificationsEnabled: boolean;
+  handoffMode: PlaybackHandoffMode;
   theme: "dark" | "light";
   themePreference: ThemePreference;
   windowBackdropEnabled: boolean;
@@ -34,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:crossfadeSeconds": [value: number];
   "update:notificationsEnabled": [value: boolean];
+  "update:handoffMode": [value: PlaybackHandoffMode];
   "update:themePreference": [value: ThemePreference];
   "update:windowBackdropEnabled": [value: boolean];
   "update:lyricsFontScale": [value: number];
@@ -57,7 +60,7 @@ const emit = defineEmits<{
 type SettingsCategory = "account" | "playback" | "lyrics" | "system";
 const settingsCategories = [
   { id: "account", label: "账户", description: "个人资料、账号信息与登录状态", icon: UserRound },
-  { id: "playback", label: "播放", description: "切歌效果与播放通知", icon: Headphones },
+  { id: "playback", label: "播放", description: "跨设备续播、切歌效果与播放通知", icon: Headphones },
   { id: "lyrics", label: "歌词", description: "播放页歌词与桌面歌词显示", icon: Languages },
   { id: "system", label: "外观与系统", description: "界面主题与服务器连接", icon: MonitorCog },
 ] as const;
@@ -177,7 +180,17 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 
           <template v-else-if="activeCategory === 'playback'">
             <section class="settings-card">
-              <div class="settings-card-heading"><span class="settings-icon"><Headphones :size="19" /></span><div><h3>播放偏好</h3><p>控制切歌效果与系统通知</p></div></div>
+              <div class="settings-card-heading"><span class="settings-icon"><Headphones :size="19" /></span><div><h3>播放偏好</h3><p>设置跨设备续播、切歌效果与系统通知</p></div></div>
+              <label class="field-group">
+                <span>跨设备续播方式</span>
+                <select id="playback-handoff-mode" aria-describedby="playback-handoff-description" :value="handoffMode" @change="emit('update:handoffMode', ($event.target as HTMLSelectElement).value as PlaybackHandoffMode)">
+                  <option value="capsule">胶囊提示</option>
+                  <option value="silent">静默替换播放栏</option>
+                </select>
+                <small id="playback-handoff-description">{{ handoffMode === "capsule"
+                  ? "启动或回到前台时显示提示，点击后切换到其他设备的队列并继续播放。"
+                  : "启动或回到前台时，若本机空闲，自动恢复其他设备的队列和进度，保持暂停。" }}</small>
+              </label>
               <label class="field-group">
                 <span>切歌淡入淡出</span>
                 <select :value="crossfadeSeconds" @change="emit('update:crossfadeSeconds', Number(($event.target as HTMLSelectElement).value))">
@@ -333,3 +346,13 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
     </div>
   </section>
 </template>
+
+<style scoped>
+#playback-handoff-description {
+  grid-column: 1 / -1;
+  margin-top: -4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+</style>

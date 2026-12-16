@@ -4,6 +4,7 @@ import type { Diagnostics } from "../ports/Diagnostics";
 import type { Notifier } from "../ports/Notifier";
 import type { PageLifecycle } from "../ports/PageLifecycle";
 import type { PlaybackEvent } from "../ports/PlaybackRepository";
+import type { PlaybackCheckpoint } from "../ports/PlaybackSnapshotRepository";
 import type {
   PlaybackSession as PlaybackSessionPort,
   PlaybackQueue,
@@ -49,6 +50,7 @@ interface CapturedPlaybackSession {
  */
 export class PlaybackSession implements PlaybackSessionPort {
   private readonly listeners = new Set<(state: PlaybackSessionState) => void>();
+  private readonly checkpointListeners = new Set<(checkpoint: PlaybackCheckpoint) => void>();
   private readonly removeAudioUpdate: () => void;
   private readonly removeAudioEnded: () => void;
   private readonly removeAudioError: () => void;
@@ -142,6 +144,54 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.listeners.add(listener);
     listener(this.stateValue);
     return () => this.listeners.delete(listener);
+  }
+
+  onCheckpoint(listener: (checkpoint: PlaybackCheckpoint) => void): () => void {
+    this.checkpointListeners.add(listener);
+    return () => this.checkpointListeners.delete(listener);
+  }
+
+  async applyHandoff(checkpoint: PlaybackCheckpoint, play: boolean): Promise<boolean> {
+    const { tracks, currentIndex, positionMs, completed } = checkpoint;
+    if (this.disposed || this.transitioning || this.stateValue.loading || completed
+      || !Number.isSafeInteger(currentIndex) || !tracks[currentIndex]
+      || !Number.isSafeInteger(positionMs) || positionMs < 0
+      || (!play && (this.stateValue.isPlaying || this.resumeAttemptActive))) return false;
+    const queue = this.ownQueue(tracks);
+    const track = queue[currentIndex]!;
+    const position = clampPlaybackPosition(positionMs / 1_000, track.duration);
+    this.advancePlaybackIntent();
+    if (!play) {
+      this.playbackSessionStarted = false;
+      this.cancelActivePlaybackForRestore();
+    }
+    this.pendingResumeTrackId = track.id;
+    this.pendingResumePosition = position;
+    this.pendingResumeWasExplicitSeek = true;
+    if (play) return this.playSelection(queue, currentIndex, "PAUSED", true, null);
+
+    this.activeGrant = null;
+    this.lastCheckpoint = position;
+    this.lastNativePosition = position;
+    this.lastNativeStatus = "paused";
+    this.updateState({
+      queue,
+      queueVersion: this.advanceQueueRevision(),
+      source: null,
+      positionDiscontinuityVersion: this.nextPositionDiscontinuityVersion(),
+      currentIndex,
+      isPlaying: false,
+      loading: false,
+      progress: track.duration > 0 ? position / track.duration * 100 : 0,
+      currentTime: position,
+      duration: track.duration,
+      error: "",
+    });
+    this.desktopPlayback.setTrack(track);
+    this.desktopPlayback.setPlayback("paused", position, track.duration);
+    this.schedulePersistState();
+    this.flushPersistState();
+    return true;
   }
 
   seed(tracks: readonly ReadonlyTrack[]): void {
@@ -273,7 +323,8 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.resumeAttemptActive = false;
       this.audio.pause();
       if (cancelledTransition) void this.prepareNext();
-      const pauseRecord = this.record("PAUSED");
+      const pausedAt = this.audio.snapshot().currentTime;
+      const pauseRecord = this.recordPlayback(track, this.playbackSessionId, pausedAt, "PAUSED");
       this.playbackSessionStarted = false;
       await pauseRecord;
       this.flushPersistState();
@@ -386,6 +437,8 @@ export class PlaybackSession implements PlaybackSessionPort {
       : this.audio.snapshot().currentTime;
     const positionChanged = playbackPositionMilliseconds(previousPosition)
       !== playbackPositionMilliseconds(normalized);
+    // The audio adapter can synchronously publish a time update while seeking.
+    this.lastCheckpoint = normalized;
     if (seekingPendingResume) {
       this.pendingResumePosition = normalized;
       this.pendingResumeWasExplicitSeek = true;
@@ -395,7 +448,6 @@ export class PlaybackSession implements PlaybackSessionPort {
     } else {
       this.audio.seek(normalized);
     }
-    this.lastCheckpoint = normalized;
     this.lastNativePosition = normalized;
     this.lastNativeStatus = this.stateValue.isPlaying ? "playing" : "paused";
     this.updateState({
@@ -407,6 +459,10 @@ export class PlaybackSession implements PlaybackSessionPort {
     });
     this.desktopPlayback.setPlayback(this.lastNativeStatus, normalized, this.stateValue.duration);
     this.scheduleProgressCheckpoint();
+    if (positionChanged && !seekingWhileLoading) {
+      if (this.playbackSessionStarted) void this.recordPlayback(track, this.playbackSessionId, normalized, "PROGRESS");
+      else this.publishCheckpoint(normalized);
+    }
     if (cancelledTransition) void this.prepareNext();
   }
 
@@ -431,6 +487,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.stopPlayback(null);
       return;
     }
+    this.publishCheckpoint(this.stateValue.currentTime);
     this.refreshPrefetch();
   }
 
@@ -448,6 +505,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       currentIndex: selection.currentIndex,
     });
     this.schedulePersistState();
+    this.publishCheckpoint(this.stateValue.currentTime);
     this.refreshPrefetch();
   }
 
@@ -564,6 +622,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     // Each queue occurrence owns its track. Growing the snapshot only copies new tracks.
     this.updateState({ queue: Object.freeze([...this.stateValue.queue, ...tracks.map(ownTrack)]) });
     this.schedulePersistState(this.extendingQueueRevision === revision ? "background" : "normal");
+    if (!this.stateValue.loading && this.extendingQueueRevision !== revision) this.publishCheckpoint(this.stateValue.currentTime);
     if (this.pendingQueueAdvance && this.stateValue.currentIndex === previousLength - 1) {
       const event = this.pendingQueueAdvance;
       void this.playQueueIndex(this.nextQueueIndex(event), event);
@@ -584,6 +643,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       return;
     }
     this.playbackPersistence.prioritizePendingSnapshot();
+    if (wasExtending && !this.stateValue.loading && !this.pendingQueueAdvance) this.publishCheckpoint(this.stateValue.currentTime);
     if (this.pendingQueueAdvance) {
       const event = this.pendingQueueAdvance;
       void this.playQueueIndex(this.nextQueueIndex(event), event);
@@ -607,6 +667,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.playbackPersistence.dispose();
     this.playbackPreferences.dispose();
     this.listeners.clear();
+    this.checkpointListeners.clear();
   }
 
   private get currentTrack(): ReadonlyTrack | undefined {
@@ -686,9 +747,9 @@ export class PlaybackSession implements PlaybackSessionPort {
       progress: snapshot.duration > 0 ? snapshot.currentTime / snapshot.duration * 100 : 0,
       isPlaying: !snapshot.paused,
     });
-    if (!snapshot.paused && snapshot.currentTime - this.lastCheckpoint >= 15 && currentTrack) {
+    if (!snapshot.paused && this.playbackSessionStarted && snapshot.currentTime - this.lastCheckpoint >= 15 && currentTrack) {
       this.lastCheckpoint = snapshot.currentTime;
-      void this.record("PROGRESS");
+      void this.recordPlayback(currentTrack, this.playbackSessionId, snapshot.currentTime, "PROGRESS");
     }
     const nativeStatus: PlaybackDesktopStatus = snapshot.paused ? "paused" : "playing";
     if (currentTrack && (nativeStatus !== this.lastNativeStatus || Math.abs(snapshot.currentTime - this.lastNativePosition) >= NATIVE_POSITION_INTERVAL_SECONDS)) {
@@ -874,7 +935,8 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.audio.stop();
     this.activeGrant = null;
     const selectedTrack = tracks[selectedIndex]!;
-    const resumingPendingTrack = selectedTrack.id === this.pendingResumeTrackId;
+    const resumingPendingTrack = selectedTrack.id === this.pendingResumeTrackId
+      && (replaceQueue || selectedTrack === this.currentTrack);
     if (!resumingPendingTrack) this.clearPendingResume();
     const initialPosition = clampPlaybackPosition(this.pendingResumePosition, selectedTrack.duration);
     const queueVersion = replaceQueue ? this.advanceQueueRevision() : this.stateValue.queueVersion;
@@ -891,7 +953,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     const selectedSessionId = this.sessionIds.next();
     this.playbackSessionId = selectedSessionId;
     this.playbackSessionStarted = false;
-    this.lastCheckpoint = 0;
+    this.lastCheckpoint = initialPosition;
     this.lastNativePosition = -1;
     this.desktopPlayback.setTrack(selectedTrack);
     this.lastNativeStatus = "paused";
@@ -981,19 +1043,27 @@ export class PlaybackSession implements PlaybackSessionPort {
     void this.recordPlayback(session.track, session.sessionId, position, event);
   }
 
-  private async record(event: PlaybackEvent): Promise<void> {
-    const track = this.currentTrack;
-    if (!track) return;
-    await this.recordPlayback(track, this.playbackSessionId, this.stateValue.currentTime, event);
-  }
-
   private async recordPlayback(
     track: ReadonlyTrack,
     sessionId: string,
     position: number,
     event: PlaybackEvent,
   ): Promise<void> {
+    if (this.currentTrack === track && this.playbackSessionId === sessionId) {
+      this.publishCheckpoint(position, event === "COMPLETED");
+    }
     await this.playback.record(track.id, sessionId, position * 1000, event).catch(() => undefined);
+  }
+
+  private publishCheckpoint(position: number, completed = false): void {
+    if (!this.currentTrack || !this.checkpointListeners.size) return;
+    const checkpoint: PlaybackCheckpoint = {
+      tracks: this.stateValue.queue,
+      currentIndex: this.stateValue.currentIndex,
+      positionMs: playbackPositionMilliseconds(position),
+      completed,
+    };
+    for (const listener of this.checkpointListeners) listener(checkpoint);
   }
 
   private async loadTrackWithRetry(
