@@ -49,27 +49,13 @@ const props = withDefaults(defineProps<{
 });
 const lyricsStore = useLyricsStore();
 const surfacePhase = ref<"closed" | "fading" | "open">("closed");
-const linesReady = ref(false);
-const followLyrics = computed(() => player.lyricsOpen && (!props.handoffOpening || linesReady.value));
-// Give the reveal its first paint before building timed lyric rows. Normal
-// opens, including reduced-motion opens, render the lyrics immediately.
-watch([() => props.handoffOpening, () => player.lyricsOpen], ([opening, open], _, cleanup) => {
-  linesReady.value = false;
-  if (!opening || !open) return;
-  let idle: number | undefined;
-  const frame = window.requestAnimationFrame(() => {
-    idle = window.requestIdleCallback(() => { linesReady.value = true; }, { timeout: 100 });
-  });
-  cleanup(() => {
-    window.cancelAnimationFrame(frame);
-    if (idle !== undefined) window.cancelIdleCallback(idle);
-  });
-}, { immediate: true });
-// During a handoff the outer clip replaces the normal opacity transition.
-// Keep the underlying album backdrop painted until that clip fills the window.
-watch(() => props.handoffOpening, (opening) => {
+// The session can fetch lyrics while the sheet expands. Mount and position
+// the rows together at the current playback time once the reveal completes.
+const followLyrics = computed(() => player.lyricsOpen && !props.handoffOpening);
+watch(() => props.handoffOpening, (opening, wasOpening) => {
   if (opening) surfacePhase.value = "fading";
   else if (player.lyricsOpen) surfacePhase.value = "open";
+  else if (wasOpening) surfacePhase.value = "closed";
 }, { immediate: true });
 // Keep the last painted lyrics through the exit fade. A late response still
 // populates the store for the next open or the independent desktop window.
@@ -1175,14 +1161,8 @@ function monotonicNow(): number {
 </template>
 
 <style scoped>
-.lyrics-surface.from-capsule { transition: none; }
-.from-capsule .lyrics-album > :not(.lyrics-cover-space),
-.from-capsule :is(.lyrics-collapse, .lyrics-scroll, .lyrics-loading, .lyrics-empty) {
-  animation: handoff-content 280ms var(--ease-glide) 140ms backwards;
-}
-.from-capsule :is(.lyrics-scroll, .lyrics-loading, .lyrics-empty) { animation-delay: 95ms; animation-duration: 220ms; }
-@keyframes handoff-content {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+.lyrics-surface.from-capsule,
+.from-capsule .lyrics-album > :not(.lyrics-cover-space) {
+  transition: none;
 }
 </style>

@@ -1,7 +1,8 @@
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { createPinia } from "pinia";
 import { flushPromises } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlaybackSnapshot } from "../src/application/ports/PlaybackSnapshotRepository";
 import type { ApplicationServices } from "../src/application/services";
 import { HomeFeedService } from "../src/application/services/HomeFeedService";
 import { LibraryBrowserService } from "../src/application/services/LibraryBrowserService";
@@ -17,7 +18,76 @@ import { useSessionStore } from "../src/presentation/stores/sessionStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 
 describe("session workspace restoration", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("checks once when a restored account gains focus and only acknowledges its completed entrance", async () => {
+    const services = createServices(() => null);
+    vi.mocked(services.session.restore).mockResolvedValueOnce({
+      kind: "success", current: true,
+      value: { user: { id: "user-1", username: "user", displayName: "User", role: "USER", bio: null, version: 1 } },
+    });
+    const focused = vi.mocked(document.hasFocus).mockReturnValue(false);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    let lifecycle!: ReturnType<typeof useSessionLifecycle>;
+    const app = createApp(defineComponent({
+      setup() {
+        lifecycle = useSessionLifecycle(() => undefined, () => undefined);
+        return () => h("div");
+      },
+    }));
+    app.use(createPinia());
+    app.provide(applicationServicesKey, services);
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    app.mount(element);
+    try {
+      await flushPromises();
+      const handoff = services.playbackHandoff;
+      const [, present] = vi.mocked(handoff.attach).mock.calls[0]!;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(handoff.check).not.toHaveBeenCalled();
+      focused.mockReturnValue(true);
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(handoff.check).toHaveBeenCalledOnce();
+
+      const snapshot: PlaybackSnapshot = {
+        state: "PAUSED", tracks: [createTrack()], currentIndex: 0, positionMs: 500, revision: 3, pauseId: "pause-3",
+        queueId: "queue-1", sourcePlatform: "ANDROID", occurredAt: "2026-12-16T09:00:00.000Z",
+      };
+      present(snapshot);
+      const interrupted = element.appendChild(document.createElement("aside"));
+      lifecycle.beforeHandoffEnter(interrupted);
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("blur"));
+      expect(handoff.dismiss).toHaveBeenCalledOnce();
+      present(null);
+      window.dispatchEvent(new Event("focus"));
+      expect(handoff.check).toHaveBeenCalledOnce();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(handoff.check).toHaveBeenCalledTimes(2);
+      const next = { ...snapshot };
+      present(next);
+      const visible = element.appendChild(document.createElement("aside"));
+      lifecycle.beforeHandoffEnter(visible);
+      lifecycle.afterHandoffEnter(interrupted);
+      expect(handoff.markPresented).not.toHaveBeenCalled();
+      lifecycle.afterHandoffEnter(visible);
+      expect(handoff.markPresented).toHaveBeenCalledOnce();
+      expect(vi.mocked(handoff.markPresented).mock.calls[0]![0]).toBe(next);
+      lifecycle.dismissHandoff();
+      expect(handoff.ignore).toHaveBeenCalledOnce();
+    } finally {
+      app.unmount();
+      element.remove();
+    }
+  });
 
   it("restores the local playback queue even when the home request fails", async () => {
     const track = createTrack();
@@ -52,6 +122,8 @@ describe("session workspace restoration", () => {
     app.mount(element);
     await flushPromises();
 
+    window.dispatchEvent(new Event("focus"));
+    expect(services.playbackHandoff.check).not.toHaveBeenCalled();
     session.session = {
       user: {
         id: "user-1",
@@ -117,7 +189,10 @@ function createServices(restorePlayback: (ownerKey: string) => unknown): Applica
       },
     }),
     library: {},
-    playbackHandoff: { preference: "capsule", check: vi.fn(), attach: vi.fn(), detach: vi.fn(), dismiss: vi.fn() },
+    playbackHandoff: {
+      preference: "capsule", check: vi.fn(), attach: vi.fn(), detach: vi.fn(), dismiss: vi.fn(),
+      markPresented: vi.fn(), ignore: vi.fn(),
+    },
     libraryBrowser: new LibraryBrowserService({} as never),
     playlists: {},
     playbackSession: new FakePlaybackSession({

@@ -11,7 +11,7 @@ export interface HandoffSource {
 }
 
 export interface HandoffTarget {
-  layer: HTMLElement;
+  backdrop: HTMLElement;
   cover: DOMRectReadOnly;
 }
 
@@ -34,26 +34,28 @@ function beginExpansion(source: HandoffSource, signal: AbortSignal) {
     image.style.removeProperty("height");
   }, { once: true });
 
-  return ({ layer, cover: end }: HandoffTarget) => {
-    // Both sides share the exact same inset at every point in the animation,
-    // independent of sidebar width, the player dock or the initiating button.
-    const page = layer.getBoundingClientRect();
+  return ({ backdrop, cover: end }: HandoffTarget) => {
+    const page = backdrop.getBoundingClientRect();
     const pill = source.surface.getBoundingClientRect();
     const start = image.getBoundingClientRect();
-    const side = Math.max(0, (page.width - pill.width) / 2);
-    const top = Math.max(0, pill.top - page.top);
-    const bottom = Math.max(0, page.bottom - pill.bottom);
+    if (!page.width || !page.height) return;
+
+    // Move only the sheet's vertical center. The horizontal center stays on
+    // the window axis regardless of the sidebar and the album column.
+    const offsetY = pill.top + pill.height / 2 - (page.top + page.height / 2);
+    const scaleX = pill.width / page.width;
+    const scaleY = pill.height / page.height;
     const timing = { duration, easing, fill: "both" } as const;
-    const clip = layer.animate([
-      { clipPath: `inset(${top}px ${side}px ${bottom}px round ${pill.height / 2}px)` },
-      { clipPath: "inset(0px 0px 0px round 0px)" },
+    const expansion = backdrop.animate([
+      { transform: `translate3d(0,${offsetY}px,0) scale(${scaleX},${scaleY})` },
+      { transform: "translate3d(0,0,0) scale(1,1)" },
     ], timing);
-    animations.push(clip);
+    animations.push(expansion);
     const fade = [{ opacity: 1 }, { opacity: 0 }];
     if (!end.width || !start.width) {
       // Narrow windows only show lyrics, so there is no album to land on.
       animations.push(image.animate(fade, { duration: 115, fill: "forwards" }));
-      return clip.finished;
+      return expansion.finished;
     }
 
     // Only the outline expands from the center. The cover goes directly
@@ -62,13 +64,13 @@ function beginExpansion(source: HandoffSource, signal: AbortSignal) {
     const dx = end.left + end.width / 2 - (start.left + start.width / 2);
     const dy = end.top + end.height / 2 - (start.top + start.height / 2);
     const cover = image.animate([
-      { transform: `translate3d(0,0,0) scale(${start.width / end.width})`, borderRadius: "33.33%" },
-      { transform: `translate3d(${dx}px,${dy}px,0) scale(1)`, borderRadius: "4%" },
+      { transform: `translate3d(0,0,0) scale(${start.width / end.width})` },
+      { transform: `translate3d(${dx}px,${dy}px,0) scale(1)` },
     ], timing);
     animations.push(cover, image.animate(fade, {
       delay: duration - 90, duration: 90, fill: "forwards",
     }));
-    return cover.finished;
+    return expansion.finished;
   };
 }
 

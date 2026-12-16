@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { PlaybackHandoffMode, PlaybackSnapshot } from "../../application/ports/PlaybackSnapshotRepository";
 import type { ServerConfig } from "../../application/ports/SessionRepository";
 import { useHomeStore } from "../stores/homeStore";
@@ -25,7 +25,12 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
   const handoff = services.playbackHandoff;
   const handoffMode = ref<PlaybackHandoffMode>(handoff.preference);
   const handoffCandidate = shallowRef<PlaybackSnapshot | null>(null);
-  let foreground = !document.hidden;
+  const sessionOwner = computed(() => session.session
+    ? services.session.sessionOwnerKey(session.serverConfig, session.session.user.id)
+    : null);
+  const entering = new WeakMap<Element, PlaybackSnapshot>();
+  let attachedOwner: string | null = null;
+  let foreground = false;
 
   function setHandoffMode(mode: PlaybackHandoffMode): void {
     try {
@@ -36,10 +41,15 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     }
   }
 
-  function enterForeground(): void {
-    if (foreground || document.hidden) return;
+  // Focus and visibility events can arrive in either order during WebView startup.
+  // Reconcile them again once the account and local playback queue are ready.
+  function syncForeground(): void {
+    if (document.hidden || !document.hasFocus()) {
+      leaveForeground();
+      return;
+    }
+    if (foreground || !attachedOwner || attachedOwner !== sessionOwner.value) return;
     foreground = true;
-    if (!session.session) return;
     void handoff.check();
     if (navigation.current.kind === "library" && navigation.current.view === "recent") void library.refreshRecent();
   }
@@ -50,9 +60,21 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     handoff.dismiss();
   }
 
-  function visibilityChanged(): void {
-    if (document.hidden) leaveForeground();
-    else enterForeground();
+  function beforeHandoffEnter(element: Element): void {
+    const snapshot = handoffCandidate.value;
+    if (snapshot) entering.set(element, snapshot);
+  }
+
+  function afterHandoffEnter(element: Element): void {
+    const snapshot = entering.get(element);
+    entering.delete(element);
+    if (!snapshot || !element.isConnected || snapshot !== handoffCandidate.value
+      || !foreground || attachedOwner !== sessionOwner.value) return;
+    if (document.hidden || !document.hasFocus()) {
+      leaveForeground();
+      return;
+    }
+    handoff.markPresented(snapshot);
   }
 
   watch(
@@ -63,31 +85,32 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     },
   );
 
-  watch(() => session.session
-    ? services.session.sessionOwnerKey(session.serverConfig, session.session.user.id)
-    : null, async (ownerKey) => {
+  watch(sessionOwner, async (ownerKey) => {
+    attachedOwner = null;
+    foreground = false;
     handoff.detach();
     services.playbackSession.clearGrants();
     if (!ownerKey) { resetApplicationState(false); return; }
     navigation.reset();
     player.restoreState(ownerKey);
     handoff.attach(ownerKey, (snapshot) => { handoffCandidate.value = snapshot; });
-    if (foreground) void handoff.check();
+    attachedOwner = ownerKey;
+    syncForeground();
     await home.load();
-    if (!session.session || services.session.sessionOwnerKey(session.serverConfig, session.session.user.id) !== ownerKey) return;
+    if (sessionOwner.value !== ownerKey) return;
     if (home.feed) library.setPlaylists(home.feed.playlists);
   });
 
   onMounted(() => {
-    window.addEventListener("focus", enterForeground);
+    window.addEventListener("focus", syncForeground);
     window.addEventListener("blur", leaveForeground);
-    document.addEventListener("visibilitychange", visibilityChanged);
+    document.addEventListener("visibilitychange", syncForeground);
     void session.restore();
   });
   onUnmounted(() => {
-    window.removeEventListener("focus", enterForeground);
+    window.removeEventListener("focus", syncForeground);
     window.removeEventListener("blur", leaveForeground);
-    document.removeEventListener("visibilitychange", visibilityChanged);
+    document.removeEventListener("visibilitychange", syncForeground);
     handoff.detach();
   });
 
@@ -150,8 +173,8 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
 
   return {
     logout, logoutAll, updateProfile, uploadAvatar, switchServer,
-    handoffMode, setHandoffMode, handoffCandidate,
+    handoffMode, setHandoffMode, handoffCandidate, beforeHandoffEnter, afterHandoffEnter,
     acceptHandoff: () => handoff.accept(),
-    dismissHandoff: () => handoff.dismiss(),
+    dismissHandoff: () => handoff.ignore(),
   };
 }

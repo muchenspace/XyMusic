@@ -58,26 +58,30 @@ describe("desktop authentication API contract", () => {
     expect(credentials.value).toBeNull();
   });
 
-  it("refreshes a restored credential before loading the current profile", async () => {
+  it("restores the current profile and avatar with one refresh and one credential write", async () => {
     const credentials = new MemoryCredentialStore();
     credentials.value = persistedCredential();
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(authResponse({ accessToken: "new-access", refreshToken: "new-refresh" })))
-      .mockResolvedValueOnce(jsonResponse(currentUser({ displayName: "Fresh profile", version: 4 })));
+    const write = vi.spyOn(credentials, "write");
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({
+      ...authResponse({ accessToken: "new-access", refreshToken: "new-refresh" }),
+      user: currentUser({ displayName: "Fresh profile", version: 4, avatar: { url: "/api/v1/assets/avatar-1" } }),
+    }));
     vi.stubGlobal("fetch", fetchMock);
     const api = new ApiClient({ credentialStore: credentials as SessionCredentialStore });
 
-    await expect(new HttpSessionRepository(api).restore())
-      .resolves.toMatchObject({ user: { id: "user-1", displayName: "Fresh profile", version: 4 } });
+    const user = {
+      id: "user-1", displayName: "Fresh profile", version: 4, avatarUrl: "https://music.example.com/api/v1/assets/avatar-1",
+    };
+    await expect(new HttpSessionRepository(api).restore()).resolves.toMatchObject({ user });
 
-    const [refresh, profile] = fetchMock.mock.calls.map(requestCall);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [refresh] = fetchMock.mock.calls.map(requestCall);
     expect(refresh.url).toBe("https://music.example.com/api/v1/auth/refresh");
     expect(refresh.init.method).toBe("POST");
     expect(new Headers(refresh.init.headers).get("Idempotency-Key")).toBe("refresh-key-1");
     expect(JSON.parse(String(refresh.init.body))).toEqual({ refreshToken: "persisted-refresh" });
-    expect(profile.url).toBe("https://music.example.com/api/v1/users/me");
-    expect(new Headers(profile.init.headers).get("Authorization")).toBe("Bearer new-access");
-    expect(credentials.value).toMatchObject({ refreshToken: "new-refresh", user: { displayName: "Fresh profile", version: 4 } });
+    expect(write).toHaveBeenCalledOnce();
+    expect(credentials.value).toMatchObject({ refreshToken: "new-refresh", user });
     expect(credentials.value?.refreshIdempotencyKey).not.toBe("refresh-key-1");
   });
 

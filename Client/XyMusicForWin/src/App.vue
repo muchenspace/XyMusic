@@ -121,7 +121,7 @@ const {
 
 const {
   logout, logoutAll, updateProfile, uploadAvatar, switchServer,
-  handoffMode, setHandoffMode, handoffCandidate, acceptHandoff, dismissHandoff,
+  handoffMode, setHandoffMode, handoffCandidate, beforeHandoffEnter, afterHandoffEnter, acceptHandoff, dismissHandoff,
 } = useSessionLifecycle(resetDialogs, clearActionError);
 const playbackLayer = ref<InstanceType<typeof PlaybackLayer>>();
 const {
@@ -448,10 +448,18 @@ function playCurrentCollectionTrack(index: number): void {
       </DesktopShell>
     </div>
   </div>
-  <Transition v-if="session.session" name="handoff" :css="!handoffBusy" appear @before-leave="$event.setAttribute('inert', '')">
+  <Transition
+    v-if="session.session"
+    name="handoff"
+    :css="!handoffBusy"
+    appear
+    @before-enter="beforeHandoffEnter"
+    @after-enter="afterHandoffEnter"
+    @before-leave="$event.setAttribute('inert', '')"
+  >
     <PlaybackHandoffCapsule
       v-if="capsuleSnapshot"
-      :key="capsuleSnapshot.revision"
+      :key="`${capsuleSnapshot.pauseId}:${capsuleSnapshot.revision}`"
       :snapshot="capsuleSnapshot"
       :busy="handoffBusy"
       :opening="handoffOpening"

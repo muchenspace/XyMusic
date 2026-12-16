@@ -108,7 +108,11 @@ fun MainNavigation(
     val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled)
     // The expanded player and lyrics need VSync; the collapsed mini bar only draws a
     // thin progress line and is served by a coarse tick.
-    val playbackPosition = rememberPlaybackPositionState(playerViewModel.playbackState, highFrequency = playerPresented)
+    val playbackPosition =
+        rememberPlaybackPositionState(
+            playerViewModel.playbackState,
+            highFrequency = playerPresented && handoffEntry == null,
+        )
     val trackActionsUiState by trackActionsViewModel.uiState.collectAsStateWithLifecycle()
     val playerIsFavorite = trackActionsUiState.playerIsFavorite
     val hasPlayerItem = playerUiState.player.currentItem != null
@@ -141,10 +145,12 @@ fun MainNavigation(
             } ?: return@LaunchedEffect
             if (handoffEntry !== entry || playerPresented || playerMotion.shouldCompose) return@LaunchedEffect
             playerPresented = true
-            // Let the small release animation continue while the pager lays out.
-            // Only the selected occurrence is allowed to supply the live page.
-            entry.motion.awaitPageLayout()
-            if (handoffEntry !== entry || !playerPresented) return@LaunchedEffect
+            // Keep the release animation running through the first draw. If
+            // drawing is suspended, leave the confirmed player open normally.
+            withTimeoutOrNull(1_000L) { entry.motion.awaitPageDraw() } ?: return@LaunchedEffect
+            if (handoffEntry !== entry || !playerPresented || playerUiState.player.currentItem?.queueItemId != target) {
+                return@LaunchedEffect
+            }
             entry.preview.cancel()
             entry.motion.revealPlayer()
         } finally {

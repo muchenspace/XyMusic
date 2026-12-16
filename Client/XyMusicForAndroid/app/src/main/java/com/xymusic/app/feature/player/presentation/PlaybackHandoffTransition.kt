@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -40,7 +41,7 @@ private const val EXPANSION_MS = 480
 internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
     private val stretch = Animatable(0f)
     private val content = Animatable(0f)
-    private val pagePlaced = CompletableDeferred<Unit>()
+    private val pageDrawn = CompletableDeferred<Unit>()
     private val thumbnailShape = RoundedCornerShape(14.dp)
     private var capsule = Rect.Zero
     private var thumbnail = Rect.Zero
@@ -71,7 +72,7 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         stretch.animateTo(1f, tween(190, easing = PressRelease))
     }
 
-    suspend fun awaitPageLayout() = pagePlaced.await()
+    suspend fun awaitPageDraw() = pageDrawn.await()
 
     suspend fun revealPlayer() {
         try {
@@ -84,21 +85,35 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
 
     // The outline is available before the player exists. Keep it on the same
     // layer as content is added so measuring the page cannot restart the reveal.
-    fun surface(color: Color): Modifier = Modifier
+    fun surface(color: Color, showPlayer: Boolean): Modifier = Modifier
         .onGloballyPositioned {
             layerOrigin = it.positionInRoot()
             layerCenterX = layerOrigin.x + it.size.width / 2f
         }
         .drawWithCache {
+            val page = if (showPlayer) obtainGraphicsLayer() else null
+            var recorded = false
             val path = Path()
             val full = Rect(Offset.Zero, size)
             val growX = 9.dp.toPx()
             val growY = 4.dp.toPx()
             onDrawWithContent {
                 if (capturedScale == null) return@onDrawWithContent
+                // Record the live page at full opacity, outside the capsule
+                // clip. Only the draw below composites it onto the screen.
+                if (page != null && !recorded) {
+                    page.record { this@onDrawWithContent.drawContent() }
+                    recorded = true
+                    pageDrawn.complete(Unit)
+                }
                 val time = content.value
-                if (time >= 1f || capsule.isEmpty) {
+                if (time >= 1f) {
                     drawContent()
+                    return@onDrawWithContent
+                }
+                if (page != null) page.alpha = fadeIn(CONTENT_START, CONTENT_OPAQUE)
+                if (capsule.isEmpty) {
+                    if (page != null && time > CONTENT_START) drawLayer(page)
                     return@onDrawWithContent
                 }
                 val t = Expansion.transform(time)
@@ -116,7 +131,7 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
                 path.addRoundRect(RoundRect(bounds, CornerRadius(radius)))
                 clipPath(path) {
                     if (time < CONTENT_OPAQUE) drawRect(color)
-                    this@onDrawWithContent.drawContent()
+                    if (page != null) drawLayer(page)
                 }
             }
         }
@@ -126,9 +141,6 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         return t * t * (3f - 2f * t)
     }
 
-    val pageContent = Modifier
-        .onGloballyPositioned { if (!pagePlaced.isCompleted) pagePlaced.complete(Unit) }
-        .graphicsLayer { alpha = fadeIn(CONTENT_START, CONTENT_OPAQUE) }
     val details = Modifier.graphicsLayer {
         val reveal = fadeIn(0.30f, 0.85f)
         alpha = reveal

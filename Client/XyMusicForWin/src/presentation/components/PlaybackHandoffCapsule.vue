@@ -163,7 +163,9 @@ button {
 .transferring .handoff-resume { overflow: visible; }
 .transferring .handoff-art-slot { z-index: 1; }
 .transferring .handoff-art { will-change: transform, opacity; }
-.expanding .handoff-surface {
+.expanding .handoff-art { border-radius: 4%; }
+.transferring .handoff-art :deep(img) { transition: none; }
+:is(.handoff-enter-active, .handoff-leave-active, .transferring) .handoff-surface {
   background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--surface-solid);
   backdrop-filter: none;
 }
@@ -173,7 +175,7 @@ button {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .handoff-capsule:not(.expanding) .handoff-surface {
+  .handoff-capsule:not(.transferring) .handoff-surface {
     transition: transform var(--motion-base) var(--ease-glide), border-color var(--motion-base);
   }
   .handoff-capsule:hover:not(.handoff-leave-active, .transferring) .handoff-surface { transform: scale(1.012); }

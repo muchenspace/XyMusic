@@ -103,6 +103,22 @@ export class PlaybackHandoff {
     this.present = undefined;
   }
 
+  // A window can lose focus while Vue is still bringing the capsule on screen.
+  // Only the entry that actually finished earns a full display interval.
+  markPresented(snapshot: PlaybackSnapshot): void {
+    if (!this.account || this.candidate !== snapshot || this.cancelExpiry) return;
+    this.rememberHandled(this.account, snapshot);
+    this.cancelExpiry = this.scheduler.delay(() => {
+      if (this.candidate === snapshot) this.dismiss();
+    }, 8_000);
+  }
+
+  ignore(): void {
+    if (!this.account || !this.candidate) return;
+    this.rememberHandled(this.account, this.candidate);
+    this.dismiss();
+  }
+
   dismiss(): void {
     this.read?.abort();
     this.read = undefined;
@@ -136,15 +152,12 @@ export class PlaybackHandoff {
           || selectionChanged(state, this.player.state())) return;
         this.read = undefined;
         if (!await this.player.applyHandoff(snapshot, false) || this.account !== account) return;
+        this.rememberHandled(account, snapshot);
       } else {
         this.candidate = snapshot;
-        this.present?.(snapshot);
-        this.cancelExpiry = this.scheduler.delay(() => this.dismiss(), 8_000);
         this.watchPause(snapshot);
+        this.present?.(snapshot);
       }
-      this.remember(account, {
-        ...account.progress, handledRevision: snapshot.revision, handledPauseId: snapshot.pauseId,
-      });
     } catch {
       if (!request.aborted) this.diagnostics.warn("playback-handoff", "跨设备续播检查失败");
     } finally {
@@ -175,6 +188,7 @@ export class PlaybackHandoff {
     const account = this.account;
     if (!snapshot || !account) return false;
     const before = this.player.state();
+    this.rememberHandled(account, snapshot);
     this.dismiss();
     if (!this.player.canApplyHandoff()) return false;
     const request = new CancellationSource();
@@ -195,6 +209,13 @@ export class PlaybackHandoff {
     } finally {
       if (this.read === request) this.read = undefined;
     }
+  }
+
+  private rememberHandled(account: Account, snapshot: PlaybackSnapshot): void {
+    if (account.progress.handledPauseId === snapshot.pauseId) return;
+    this.remember(account, {
+      ...account.progress, handledRevision: snapshot.revision, handledPauseId: snapshot.pauseId,
+    });
   }
 
   private remember(account: Account, progress: HandoffProgress): void {

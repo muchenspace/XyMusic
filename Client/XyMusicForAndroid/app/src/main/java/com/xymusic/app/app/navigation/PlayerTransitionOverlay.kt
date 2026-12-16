@@ -273,7 +273,9 @@ internal fun PlayerTransitionOverlay(
         val showPlayer = visible || motion.shouldCompose
         if (handoff != null || showPlayer) {
             val surfaceColor = MaterialTheme.colorScheme.surface
-            val reveal = remember(handoff, surfaceColor) { handoff?.surface(surfaceColor) ?: Modifier }
+            val reveal = remember(handoff, surfaceColor, showPlayer) {
+                handoff?.surface(surfaceColor, showPlayer) ?: Modifier
+            }
             val dragState = rememberDraggableState { dragDelta -> motion.dragBy(dragDelta, metrics) }
             val dragModifier =
                 Modifier.draggable(
@@ -308,7 +310,10 @@ internal fun PlayerTransitionOverlay(
                     return@Box
                 }
                 CompositionLocalProvider(LocalHandoffTransition provides handoff) {
-                    Box(Modifier.fillMaxSize().then(handoff?.pageContent ?: Modifier)) {
+                    // The transition records a reference to this live layer.
+                    // Its children can update without rebuilding the reveal.
+                    val page = if (handoff != null) Modifier.graphicsLayer() else Modifier
+                    Box(Modifier.fillMaxSize().then(page)) {
                         content(
                             {
                                 motion.requestDismiss(

@@ -19,6 +19,7 @@ defineEmits<{ favorite: [track: Track] }>();
 const player = usePlayerStore();
 const layoutTrack = inject(handoffLayoutTrack, null);
 const layer = ref<HTMLElement | null>(null);
+const backdrop = ref<HTMLElement | null>(null);
 const origin = ref<HTMLElement | null>(null);
 const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
@@ -38,7 +39,7 @@ watch([destination, () => layoutTrack?.value], ([to, track], _, cleanup) => {
 }, { flush: "post" });
 
 function handoffTarget(): HandoffTarget | undefined {
-  if (layer.value && handoffCover) return { layer: layer.value, cover: handoffCover };
+  if (backdrop.value && handoffCover) return { backdrop: backdrop.value, cover: handoffCover };
 }
 defineExpose({ handoffTarget });
 
@@ -106,6 +107,7 @@ function trapFocus(event: KeyboardEvent) {
     :tabindex="player.lyricsOpen ? -1 : undefined"
     @keydown.tab="trapFocus"
   >
+    <span v-if="handoffOpening" ref="backdrop" class="handoff-backdrop" aria-hidden="true"></span>
     <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening" :layout-track="layoutTrack ?? undefined">
       <div ref="destination" class="lyrics-cover-space" aria-hidden="true"></div>
     </LyricsView>
@@ -131,13 +133,29 @@ function trapFocus(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+/* Only this sheet expands. Content stays at its final size and fades over it. */
+.handoff-backdrop {
+  position: absolute;
+  inset: 0;
+  transform-origin: center;
+  border-radius: 8% / 12%;
+  background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--surface-solid);
+  animation: handoff-fade 80ms ease-out backwards;
+}
+.handoff-opening :deep(.lyrics-surface) { animation: handoff-fade 210ms var(--ease-glide) 230ms backwards; }
 /* The capsule supplies the moving cover. Put the normal bar and its real
    artwork at their final coordinates before measuring the destination. */
 .handoff-opening .player-dock { animation-duration: 0s; }
-.handoff-opening :deep(:is(.player-bar, .player-art-origin, .player-art, .now-playing, .player-art .artwork-image)) {
+.handoff-opening :deep(:is(.player-bar, .player-art-origin, .player-art, .now-playing, .player-art .artwork-image, .player-art img)) {
   transition: none;
 }
-.handoff-opening :deep(.player-bar) { animation: handoff-fade 225ms var(--ease-glide) 165ms backwards; }
+.handoff-opening :deep(.player-bar) {
+  background: var(--player-glass);
+  animation: handoff-fade 160ms var(--ease-glide) 270ms backwards;
+}
+/* Keep the lens out of layout so its first size observation and displacement
+   map generation also wait until the sheet has finished expanding. */
+.handoff-opening :deep(.player-glass) { display: none; }
 .handoff-opening .player-art { animation: handoff-fade 65ms linear 335ms backwards; }
 @keyframes handoff-fade {
   from { opacity: 0; }

@@ -2,7 +2,7 @@ import type { UserProfile } from "../../application/ports/SessionRepository";
 import { SessionCredentialStore, type PersistedSessionCredential } from "../session/SessionCredentialStore";
 import { ApiError } from "./ApiError";
 import { HttpTransport } from "./HttpTransport";
-import { normalizeServerUrl, resolveApiUrl } from "./url";
+import { normalizeServerUrl, resolveApiUrl, resolveServerResourceUrls } from "./url";
 
 export interface TokenPair {
   accessToken: string;
@@ -159,6 +159,9 @@ export class AuthSessionManager {
       if (!refreshed.user || refreshed.user.id !== current.user.id) {
         await this.replace(null, false, null);
         throw new ApiError("服务器返回了不匹配的用户会话", 0, "INVALID_AUTH_RESPONSE");
+      }
+      if (refreshed.user.avatar) {
+        refreshed.user.avatar.url = resolveServerResourceUrls(refreshed.user.avatar.url, current.serverUrl);
       }
       const next = toStoredSession(current.serverUrl, refreshed);
       if (this.userRevision !== expectedUserRevision && this.session?.user.id === next.user.id) next.user = this.session.user;

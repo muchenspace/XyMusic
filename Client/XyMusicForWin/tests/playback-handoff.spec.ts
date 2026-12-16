@@ -48,8 +48,13 @@ describe("cross-device playback", () => {
     await handoff.check();
     expect(player.state().queue).toHaveLength(0);
     expect(present).toHaveBeenLastCalledWith(snapshot());
-    expect(delay).toHaveBeenCalledWith(expect.any(Function), 8_000);
-    delay.mock.calls[0]![0]();
+    const shown = present.mock.calls[0]![0];
+    expect(delay).not.toHaveBeenCalledWith(expect.any(Function), 8_000);
+    handoff.markPresented(shown);
+    handoff.markPresented(shown);
+    const expiry = delay.mock.calls.filter(([, ms]) => ms === 8_000);
+    expect(expiry).toHaveLength(1);
+    expiry[0]![0]();
     expect(present).toHaveBeenLastCalledWith(null);
     expect(await handoff.accept()).toBe(false);
     handoff.attach(owner, present);
@@ -64,6 +69,40 @@ describe("cross-device playback", () => {
     handoff.attach("https://other.test|one", present);
     await handoff.check();
     expect(present).toHaveBeenLastCalledWith(snapshot());
+    handoff.detach();
+  });
+
+  it("offers an interrupted entrance again and rejects late acknowledgements for another entry or account", async () => {
+    const { handoff, present, readSnapshot, local, owner } = harness();
+    const first = snapshot();
+    readSnapshot.mockResolvedValueOnce(first);
+    await handoff.check();
+    handoff.dismiss();
+    handoff.markPresented(first);
+    expect(local.readHandoffProgress(owner).handledRevision).toBe(0);
+    const second = snapshot();
+    readSnapshot.mockResolvedValueOnce(second);
+    await handoff.check();
+    expect(present.mock.lastCall![0]).toBe(second);
+    handoff.markPresented(first);
+    expect(local.readHandoffProgress(owner).handledRevision).toBe(0);
+    handoff.attach("other", present);
+    await handoff.check();
+    handoff.markPresented(second);
+    expect(local.readHandoffProgress("other").handledRevision).toBe(0);
+    handoff.detach();
+  });
+
+  it("remembers an explicit dismissal even during entrance, without claiming the pause", async () => {
+    const { handoff, present, local, owner, confirmPlayback } = harness();
+    await handoff.check();
+    handoff.ignore();
+    expect(local.readHandoffProgress(owner)).toMatchObject({ handledRevision: 1, handledPauseId: "pause-1" });
+    expect(present).toHaveBeenLastCalledWith(null);
+    expect(confirmPlayback).not.toHaveBeenCalled();
+    present.mockClear();
+    await handoff.check();
+    expect(present).not.toHaveBeenCalled();
     handoff.detach();
   });
 
@@ -99,9 +138,10 @@ describe("cross-device playback", () => {
   });
 
   it("keeps local playback that started while a claim was in flight", async () => {
-    const { handoff, player, confirmPlayback } = harness();
+    const { handoff, player, confirmPlayback, local, owner } = harness();
     await handoff.check();
     const claiming = handoff.accept();
+    expect(local.readHandoffProgress(owner).handledPauseId).toBe("pause-1");
     player.update({ isPlaying: true });
     expect(await claiming).toBe(false);
     expect(confirmPlayback.mock.calls[0]![2].aborted).toBe(true);
@@ -110,7 +150,7 @@ describe("cross-device playback", () => {
   });
 
   it("applies silent mode only when idle and never echoes a passive restore", async () => {
-    const { handoff, local, player, present, readSnapshot, writeSnapshot } = harness();
+    const { handoff, local, player, present, readSnapshot, writeSnapshot, owner } = harness();
     handoff.setMode("silent");
     expect(local.readHandoffMode()).toBe("silent");
     player.update({ isPlaying: true });
@@ -119,6 +159,7 @@ describe("cross-device playback", () => {
     player.update({ isPlaying: false });
     await handoff.check();
     expect(player.state()).toMatchObject({ isPlaying: false, currentIndex: 2, currentTime: 155.25 });
+    expect(local.readHandoffProgress(owner).handledPauseId).toBe("pause-1");
     expect(writeSnapshot).not.toHaveBeenCalled();
     expect(present).not.toHaveBeenCalled();
     handoff.detach();

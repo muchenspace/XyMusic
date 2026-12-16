@@ -33,14 +33,10 @@ export class HttpSessionRepository implements SessionRepository {
       if (!session) return null;
       this.persistServerConfig(session.serverUrl);
       try {
-        await this.api.refreshSessionIfNeeded();
+        // Refresh already validates the account and persists its current profile.
+        const restored = await this.api.refreshSessionIfNeeded();
         this.ensureActive(operation);
-        const profile = await this.api.request<CurrentUserResponse>("api/v1/users/me", { signal: operation.controller.signal });
-        this.ensureActive(operation);
-        const user = toUserProfile(profile);
-        await this.api.updateUser(user);
-        this.ensureActive(operation);
-        return { user };
+        return restored ? { user: restored.user } : null;
       } catch (error) {
         if (isAbortError(error)) throw error;
         if (isAuthenticationFailure(error)) {

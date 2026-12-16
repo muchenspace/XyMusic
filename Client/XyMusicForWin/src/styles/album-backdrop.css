@@ -42,6 +42,13 @@
     --lyrics-orb-2-y 680ms var(--ease-emphasized);
 }
 
+/* The handoff fades in the finished gradient. Avoid tweening its color stops
+   and positions on either full-window surface during that fade. */
+.window-shell.has-album-backdrop:has(.handoff-opening),
+.handoff-opening .lyrics-view {
+  transition: none;
+}
+
 /* The opaque playback page draws this same gradient. Keep its values current
    underneath, but don't paint a second full-window copy during track changes. */
 .window-shell.has-album-backdrop:has(.lyrics-surface.opaque) {
