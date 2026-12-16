@@ -37,7 +37,7 @@
 }
 
 .artwork-image { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); width: 100%; height: 100%; place-items: center; overflow: hidden; background: var(--surface-solid); }
-.artwork-image img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.012); transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-slow) var(--ease-emphasized); }
+.artwork-image img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; opacity: 0; transform: scale(1.012); transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-slow) var(--ease-emphasized); }
 .artwork-image img.is-loaded { opacity: 1; transform: scale(1); }
 .artwork-image__fallback { display: grid; width: 100%; height: 100%; place-items: center; color: var(--text-muted); background: var(--surface); }
 .artwork-image__fallback svg { width: 31%; height: 31%; min-width: 22px; min-height: 22px; max-width: 54px; max-height: 54px; opacity: 0.78; }

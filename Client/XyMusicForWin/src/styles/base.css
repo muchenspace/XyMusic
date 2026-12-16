@@ -14,6 +14,7 @@ body {
   font-size: 15px;
   font-weight: 400;
   line-height: 1.55;
+  user-select: none;
 }
 
 h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
@@ -38,6 +39,7 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
+:read-write { user-select: text; }
 ::selection { color: var(--accent-contrast); background: var(--accent); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
