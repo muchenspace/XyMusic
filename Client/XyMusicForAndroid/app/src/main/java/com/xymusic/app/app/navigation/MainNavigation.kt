@@ -1,6 +1,10 @@
 package com.xymusic.app.app.navigation
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -228,13 +232,22 @@ fun MainNavigation(
                 modifier = dismissGestureModifier,
             )
         }
-        offer?.let { candidate ->
-            PlaybackHandoffCapsule(
-                offer = candidate,
-                onContinue = handoff::accept,
-                onDismiss = handoff::dismiss,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
+        // Keep the outgoing offer mounted until its own animations finish, without resizing the host.
+        AnimatedContent(
+            targetState = offer,
+            modifier = Modifier.align(Alignment.TopCenter),
+            contentAlignment = Alignment.TopCenter,
+            transitionSpec = { (EnterTransition.None togetherWith ExitTransition.None).using(null) },
+            label = "playbackHandoff",
+        ) { candidate ->
+            if (candidate != null) {
+                PlaybackHandoffCapsule(
+                    offer = candidate,
+                    enabled = candidate === offer,
+                    onContinue = handoff::accept,
+                    onDismiss = handoff::dismiss,
+                )
+            }
         }
     }
     TrackActionsSheetHost(

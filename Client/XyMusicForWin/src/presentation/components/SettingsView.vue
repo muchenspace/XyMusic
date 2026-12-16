@@ -7,6 +7,7 @@ import type { PlaybackHandoffMode } from "../../application/ports/PlaybackSnapsh
 import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import type { ThemePreference } from "../stores/themeStore";
 import PageHeader from "./ui/PageHeader.vue";
+import GlassSelect from "./ui/GlassSelect.vue";
 import GlassSelection from "./ui/GlassSelection.vue";
 
 const props = defineProps<{
@@ -58,6 +59,47 @@ const emit = defineEmits<{
 }>();
 
 type SettingsCategory = "account" | "playback" | "lyrics" | "system";
+const handoffChoices = [
+  { mode: "capsule", label: "胶囊提示", description: "启动或回到前台时显示提示，点击后接续另一台设备的队列和进度。" },
+  { mode: "silent", label: "静默替换播放栏", description: "启动或回到前台时，若本机空闲，自动恢复另一台设备的队列和进度，保持暂停。" },
+] as const;
+const secondaryLyricsChoices = [
+  { mode: "translation", label: "优先翻译", description: "没有翻译时，自动显示音译。" },
+  { mode: "romanization", label: "优先音译", description: "没有音译时，自动显示翻译。" },
+  { mode: "off", label: "仅原文", description: "只显示原文，隐藏翻译和音译。" },
+] as const;
+const crossfadeOptions = [
+  { value: 0, label: "关闭", hint: "预加载快速切换" },
+  { value: 1, label: "1 秒" },
+  { value: 2, label: "2 秒" },
+  { value: 3, label: "3 秒" },
+  { value: 5, label: "5 秒" },
+] as const;
+const notificationOptions = [
+  { value: false, label: "关闭", hint: "不请求系统通知权限" },
+  { value: true, label: "开启", hint: "切歌时显示系统通知" },
+] as const;
+const desktopVisibilityOptions = [
+  { value: false, label: "关闭" },
+  { value: true, label: "开启", hint: "主窗口隐藏后继续显示" },
+] as const;
+const desktopLockOptions = [
+  { value: false, label: "解锁", hint: "可拖动和操作" },
+  { value: true, label: "锁定", hint: "鼠标完全穿透" },
+] as const;
+const fullscreenOptions = [
+  { value: "show", label: "继续显示" },
+  { value: "hide", label: "自动隐藏", hint: "退出全屏后恢复" },
+] as const;
+const themeOptions = computed(() => [
+  { value: "system", label: "跟随系统", hint: props.theme === "dark" ? "当前深色" : "当前浅色" },
+  { value: "light", label: "浅色" },
+  { value: "dark", label: "深色" },
+] as const);
+const protocolOptions = [
+  { value: "http", label: "HTTP" },
+  { value: "https", label: "HTTPS" },
+] as const;
 const settingsCategories = [
   { id: "account", label: "账户", description: "个人资料、账号信息与登录状态", icon: UserRound },
   { id: "playback", label: "播放", description: "跨设备续播、切歌效果与播放通知", icon: Headphones },
@@ -181,33 +223,48 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
           <template v-else-if="activeCategory === 'playback'">
             <section class="settings-card">
               <div class="settings-card-heading"><span class="settings-icon"><Headphones :size="19" /></span><div><h3>播放偏好</h3><p>设置跨设备续播、切歌效果与系统通知</p></div></div>
-              <label class="field-group">
-                <span>跨设备续播方式</span>
-                <select id="playback-handoff-mode" aria-describedby="playback-handoff-description" :value="handoffMode" @change="emit('update:handoffMode', ($event.target as HTMLSelectElement).value as PlaybackHandoffMode)">
-                  <option value="capsule">胶囊提示</option>
-                  <option value="silent">静默替换播放栏</option>
-                </select>
-                <small id="playback-handoff-description">{{ handoffMode === "capsule"
-                  ? "启动或回到前台时显示提示，点击后切换到其他设备的队列并继续播放。"
-                  : "启动或回到前台时，若本机空闲，自动恢复其他设备的队列和进度，保持暂停。" }}</small>
-              </label>
-              <label class="field-group">
-                <span>切歌淡入淡出</span>
-                <select :value="crossfadeSeconds" @change="emit('update:crossfadeSeconds', Number(($event.target as HTMLSelectElement).value))">
-                  <option :value="0">关闭（预加载快速切换）</option>
-                  <option :value="1">1 秒</option>
-                  <option :value="2">2 秒</option>
-                  <option :value="3">3 秒</option>
-                  <option :value="5">5 秒</option>
-                </select>
-              </label>
-              <label class="field-group">
-                <span>播放通知</span>
-                <select :value="String(notificationsEnabled)" @change="emit('update:notificationsEnabled', ($event.target as HTMLSelectElement).value === 'true')">
-                  <option value="false">关闭（不请求系统通知权限）</option>
-                  <option value="true">开启（切歌时显示系统通知）</option>
-                </select>
-              </label>
+              <div class="field-group segmented-setting">
+                <span id="playback-handoff-label">跨设备续播方式</span>
+                <div
+                  id="playback-handoff-mode"
+                  class="setting-modes"
+                  :style="{ '--count': handoffChoices.length, '--index': handoffChoices.findIndex(choice => choice.mode === handoffMode) }"
+                  role="radiogroup"
+                  aria-labelledby="playback-handoff-label"
+                  aria-describedby="playback-handoff-description"
+                >
+                  <label v-for="choice in handoffChoices" :key="choice.mode">
+                    <input
+                      class="visually-hidden"
+                      type="radio"
+                      name="playback-handoff-mode"
+                      :value="choice.mode"
+                      :checked="choice.mode === handoffMode"
+                      @change="emit('update:handoffMode', choice.mode)"
+                    />
+                    <span>{{ choice.label }}</span>
+                  </label>
+                </div>
+                <small id="playback-handoff-description" class="mode-description" aria-live="polite">
+                  <span
+                    v-for="choice in handoffChoices"
+                    :key="choice.mode"
+                    :aria-hidden="choice.mode !== handoffMode"
+                  >{{ choice.description }}</span>
+                </small>
+              </div>
+              <GlassSelect
+                label="切歌淡入淡出"
+                :model-value="crossfadeSeconds"
+                :options="crossfadeOptions"
+                @update:model-value="emit('update:crossfadeSeconds', $event)"
+              />
+              <GlassSelect
+                label="播放通知"
+                :model-value="notificationsEnabled"
+                :options="notificationOptions"
+                @update:model-value="emit('update:notificationsEnabled', $event)"
+              />
             </section>
           </template>
 
@@ -254,39 +311,58 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
                   />
                 </label>
               </div>
-              <label class="field-group">
-                <span>歌词翻译与音译</span>
-                <select :value="lyricsSecondaryMode" @change="emit('update:lyricsSecondaryMode', ($event.target as HTMLSelectElement).value as SecondaryLyricsMode)">
-                  <option value="translation">优先翻译（无翻译时自动显示音译）</option>
-                  <option value="romanization">优先音译（无音译时自动显示翻译）</option>
-                  <option value="off">只显示原文</option>
-                </select>
-              </label>
+              <div class="field-group segmented-setting">
+                <span id="secondary-lyrics-label">歌词翻译与音译</span>
+                <div
+                  id="secondary-lyrics-mode"
+                  class="setting-modes"
+                  :style="{ '--count': secondaryLyricsChoices.length, '--index': secondaryLyricsChoices.findIndex(choice => choice.mode === lyricsSecondaryMode) }"
+                  role="radiogroup"
+                  aria-labelledby="secondary-lyrics-label"
+                  aria-describedby="secondary-lyrics-description"
+                >
+                  <label v-for="choice in secondaryLyricsChoices" :key="choice.mode">
+                    <input
+                      class="visually-hidden"
+                      type="radio"
+                      name="secondary-lyrics-mode"
+                      :value="choice.mode"
+                      :checked="choice.mode === lyricsSecondaryMode"
+                      @change="emit('update:lyricsSecondaryMode', choice.mode)"
+                    />
+                    <span>{{ choice.label }}</span>
+                  </label>
+                </div>
+                <small id="secondary-lyrics-description" class="mode-description" aria-live="polite">
+                  <span
+                    v-for="choice in secondaryLyricsChoices"
+                    :key="choice.mode"
+                    :aria-hidden="choice.mode !== lyricsSecondaryMode"
+                  >{{ choice.description }}</span>
+                </small>
+              </div>
             </section>
 
             <section class="settings-card">
               <div class="settings-card-heading"><span class="settings-icon"><MonitorCog :size="19" /></span><div><h3>桌面歌词</h3><p>控制独立悬浮歌词窗口、交互方式和显示效果</p></div></div>
-              <label class="field-group">
-                <span>显示桌面歌词</span>
-                <select :value="String(desktopLyricsVisible)" @change="emit('update:desktopLyricsVisible', ($event.target as HTMLSelectElement).value === 'true')">
-                  <option value="false">关闭</option>
-                  <option value="true">开启，主窗口隐藏后继续显示</option>
-                </select>
-              </label>
-              <label class="field-group">
-                <span>鼠标交互</span>
-                <select :value="String(desktopLyricsLocked)" @change="emit('update:desktopLyricsLocked', ($event.target as HTMLSelectElement).value === 'true')">
-                  <option value="false">解锁，可拖动和操作</option>
-                  <option value="true">锁定，鼠标完全穿透</option>
-                </select>
-              </label>
-              <label class="field-group">
-                <span>其他应用全屏时</span>
-                <select :value="desktopLyricsFullscreenBehavior" @change="emit('update:desktopLyricsFullscreenBehavior', ($event.target as HTMLSelectElement).value as DesktopLyricsFullscreenBehavior)">
-                  <option value="show">继续显示</option>
-                  <option value="hide">自动隐藏，退出全屏后恢复</option>
-                </select>
-              </label>
+              <GlassSelect
+                label="显示桌面歌词"
+                :model-value="desktopLyricsVisible"
+                :options="desktopVisibilityOptions"
+                @update:model-value="emit('update:desktopLyricsVisible', $event)"
+              />
+              <GlassSelect
+                label="鼠标交互"
+                :model-value="desktopLyricsLocked"
+                :options="desktopLockOptions"
+                @update:model-value="emit('update:desktopLyricsLocked', $event)"
+              />
+              <GlassSelect
+                label="其他应用全屏时"
+                :model-value="desktopLyricsFullscreenBehavior"
+                :options="fullscreenOptions"
+                @update:model-value="emit('update:desktopLyricsFullscreenBehavior', $event)"
+              />
               <label class="field-group lyrics-font-setting">
                 <span>字号 <output for="desktop-lyrics-font-scale">{{ Math.round(desktopLyricsFontScale * 100) }}%</output></span>
                 <input
@@ -312,14 +388,12 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
           <template v-else>
             <section class="settings-card">
               <div class="settings-card-heading"><span class="settings-icon"><Palette :size="19" /></span><div><h3>界面外观</h3><p>设置明暗主题和主窗口背景</p></div></div>
-              <label class="field-group">
-                <span>界面主题</span>
-                <select :value="themePreference" @change="emit('update:themePreference', ($event.target as HTMLSelectElement).value as ThemePreference)">
-                  <option value="system">跟随系统（当前{{ theme === "dark" ? "深色" : "浅色" }}）</option>
-                  <option value="light">浅色</option>
-                  <option value="dark">深色</option>
-                </select>
-              </label>
+              <GlassSelect
+                label="界面主题"
+                :model-value="themePreference"
+                :options="themeOptions"
+                @update:model-value="emit('update:themePreference', $event)"
+              />
               <label class="field-group settings-switch">
                 <span>主窗口背景跟随专辑封面</span>
                 <input
@@ -334,7 +408,7 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
             <form class="settings-card" @submit.prevent="requestServerSwitch">
               <div class="settings-card-heading"><span class="settings-icon"><Server :size="19" /></span><div><h3>服务器连接</h3><p>切换服务器会退出登录并清除旧服务器缓存</p></div></div>
               <div class="server-config-fields">
-                <label class="field-group server-protocol"><span>协议</span><select v-model="serverProtocol"><option value="http">HTTP</option><option value="https">HTTPS</option></select></label>
+                <GlassSelect v-model="serverProtocol" class="server-protocol" label="协议" :options="protocolOptions" />
                 <label class="field-group server-host"><span>服务器 IP / 域名</span><span class="input-shell"><Server :size="16" aria-hidden="true" /><input v-model.trim="serverHost" required autocomplete="off" /></span></label>
                 <label class="field-group server-port"><span>端口</span><input v-model.trim="serverPort" inputmode="numeric" required autocomplete="off" /></label>
               </div>
@@ -348,11 +422,70 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 </template>
 
 <style scoped>
-#playback-handoff-description {
-  grid-column: 1 / -1;
-  margin-top: -4px;
+.settings-card > .segmented-setting { row-gap: 8px; }
+.setting-modes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--glass-field);
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 3px var(--glass-shade);
+}
+.setting-modes::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / var(--count));
+  border-radius: var(--radius-sm);
+  background: linear-gradient(145deg, var(--glass-control), transparent 85%), var(--glass-control);
+  box-shadow: var(--control-shadow);
+  transform: translateX(calc(100% * var(--index)));
+  transition: transform var(--motion-page) var(--ease-glide);
+}
+.setting-modes label {
+  position: relative;
+  display: grid;
+  cursor: pointer;
+}
+.setting-modes label > span {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  transition: color var(--motion-fast), scale var(--motion-base) var(--ease-glide);
+}
+.setting-modes label:hover > span { color: var(--text); }
+.setting-modes input:checked + span { color: var(--glass-contrast); font-weight: 650; }
+.setting-modes input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
+.setting-modes label:active > span { scale: .97; }
+.mode-description {
+  display: grid;
+  grid-column: -2 / -1;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
+}
+/* Overlap the descriptions so a longer explanation cannot shift the next setting. */
+.mode-description span {
+  grid-area: 1 / 1;
+  transition: opacity var(--motion-fast) var(--ease-standard) 85ms;
+}
+.mode-description [aria-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 95ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-description span { transition-delay: 0ms; }
+}
+@media (forced-colors: active) {
+  .setting-modes { border: 1px solid ButtonText; }
+  .setting-modes input:checked + span { border: 2px solid Highlight; }
 }
 </style>

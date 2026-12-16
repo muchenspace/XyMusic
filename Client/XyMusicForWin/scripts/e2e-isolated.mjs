@@ -358,16 +358,14 @@ try {
 
   await step("client-preferences", async () => {
     await selectSettingsCategory("playback");
-    const playback = page.locator("#settings-category-panel");
-    await playback.locator("select").nth(0).selectOption("LOSSLESS");
-    await playback.locator("select").nth(1).selectOption("2");
-    await playback.locator("select").nth(2).selectOption("true");
+    await chooseSetting("切歌淡入淡出", "2 秒");
+    await chooseSetting("播放通知", "开启");
 
     await selectSettingsCategory("lyrics");
     await page.locator("#playback-lyrics-font-scale").fill("1.15");
 
     await selectSettingsCategory("system");
-    await page.locator("#settings-category-panel select").first().selectOption("dark");
+    await chooseSetting("界面主题", "深色");
     await page.waitForTimeout(200);
     if (await page.locator("html").getAttribute("data-theme") !== "dark") {
       throw new Error("theme preference did not update the document");
@@ -471,6 +469,12 @@ async function selectSettingsCategory(category) {
   const button = page.locator(`#settings-category-${category}`);
   await button.click();
   await page.waitForFunction((id) => document.getElementById(id)?.getAttribute("aria-current") === "page", `settings-category-${category}`);
+}
+
+async function chooseSetting(name, label) {
+  await page.getByRole("combobox", { name, exact: true }).click();
+  const menu = page.getByRole("listbox", { name, exact: true });
+  await menu.getByRole("option").filter({ has: page.getByText(label, { exact: true }) }).click();
 }
 
 function playlistCard(name) {

@@ -38,12 +38,22 @@ describe("settings view", () => {
   it("switches between manual and silent cross-device playback", async () => {
     const wrapper = mount(SettingsView, { props });
     await wrapper.get("#settings-category-playback").trigger("click");
-    const select = wrapper.get<HTMLSelectElement>("#playback-handoff-mode");
-    expect(select.element.value).toBe("capsule");
-    await select.setValue("silent");
+    const group = wrapper.get('#playback-handoff-mode[role="radiogroup"]');
+    const capsule = group.get<HTMLInputElement>('input[type="radio"][value="capsule"]');
+    const silent = group.get<HTMLInputElement>('input[type="radio"][value="silent"]');
+    const description = () => wrapper.get('#playback-handoff-description [aria-hidden="false"]').text();
+    expect(capsule.element.checked).toBe(true);
+    expect(silent.element.checked).toBe(false);
+    expect(description()).toContain("点击后");
+    await silent.setValue(true);
     await wrapper.setProps({ handoffMode: "silent" });
-    expect(wrapper.text()).toContain("保持暂停");
-    await select.setValue("capsule");
+    expect(silent.element.checked).toBe(true);
+    expect(capsule.element.checked).toBe(false);
+    expect(description()).toContain("保持暂停");
+    await capsule.setValue(true);
+    await wrapper.setProps({ handoffMode: "capsule" });
+    expect(capsule.element.checked).toBe(true);
+    expect(description()).toContain("点击后");
     expect(wrapper.emitted("update:handoffMode")).toEqual([["silent"], ["capsule"]]);
     wrapper.unmount();
   });
@@ -61,6 +71,30 @@ describe("settings view", () => {
     await toggle.setValue(false);
     expect(wrapper.emitted("update:windowBackdropEnabled")).toEqual([[true], [false]]);
     expect(wrapper.emitted("update:themePreference")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("keeps numeric and boolean values when selecting playback options by keyboard or pointer", async () => {
+    const wrapper = mount(SettingsView, { props, global: { stubs: { teleport: true } } });
+    await wrapper.get("#settings-category-playback").trigger("click");
+    const field = (name: string) => wrapper.findAll(".field-group").find(row => row.text().includes(name))!;
+    const fade = field("切歌淡入淡出").get('[role="combobox"]');
+    await fade.trigger("click");
+    expect(wrapper.get('[role="option"][aria-selected="true"]').text()).toContain("关闭");
+    await fade.trigger("keydown", { key: "End" });
+    await fade.trigger("keydown", { key: "Escape" });
+    expect(fade.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.emitted("update:crossfadeSeconds")).toBeUndefined();
+    await fade.trigger("click");
+    await fade.trigger("keydown", { key: "ArrowDown" });
+    await fade.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("update:crossfadeSeconds")).toEqual([[1]]);
+
+    const notifications = field("播放通知").get('[role="combobox"]');
+    await notifications.trigger("click");
+    await wrapper.findAll('[role="option"]').find(option => option.text().includes("开启"))!.trigger("click");
+    expect(wrapper.emitted("update:notificationsEnabled")).toEqual([[true]]);
+    expect(notifications.attributes("aria-expanded")).toBe("false");
     wrapper.unmount();
   });
 
@@ -90,12 +124,20 @@ describe("settings view", () => {
     await wrapper.get("#playback-lyrics-highlight-color").setValue("#abcdef");
     expect(wrapper.emitted("update:lyricsHighlightColor")).toEqual([["#abcdef"]]);
 
-    const secondarySelect = wrapper.findAll("select").find((select) => select.text().includes("优先音译"));
-    expect(secondarySelect).toBeDefined();
-    await secondarySelect!.setValue("romanization");
-    expect(wrapper.emitted("update:lyricsSecondaryMode")).toEqual([["romanization"]]);
+    const modes = wrapper.get('#secondary-lyrics-mode[role="radiogroup"]');
+    const description = () => wrapper.get('#secondary-lyrics-description [aria-hidden="false"]').text();
+    expect(modes.get<HTMLInputElement>('input[value="translation"]').element.checked).toBe(true);
+    expect(description()).toContain("自动显示音译");
+    await modes.get('input[value="romanization"]').setValue(true);
+    await wrapper.setProps({ lyricsSecondaryMode: "romanization" });
+    expect(description()).toContain("自动显示翻译");
+    await modes.get('input[value="off"]').setValue(true);
+    await wrapper.setProps({ lyricsSecondaryMode: "off" });
+    expect(description()).toContain("只显示原文");
+    expect(wrapper.emitted("update:lyricsSecondaryMode")).toEqual([["romanization"], ["off"]]);
 
     expect(wrapper.find("#desktop-word-lyrics").exists()).toBe(false);
+    wrapper.unmount();
   });
 
   it("accepts image extensions as well as MIME types for Windows file pickers", () => {

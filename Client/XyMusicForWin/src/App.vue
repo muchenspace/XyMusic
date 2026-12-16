@@ -441,10 +441,13 @@ function playCurrentCollectionTrack(index: number): void {
       </DesktopShell>
     </div>
   </div>
-  <PlaybackHandoffCapsule
-    v-if="handoffCandidate && session.session"
-    :snapshot="handoffCandidate"
-    @accept="acceptHandoff"
-    @dismiss="dismissHandoff"
-  />
+  <Transition v-if="session.session" name="handoff" appear @before-leave="$event.setAttribute('inert', '')">
+    <PlaybackHandoffCapsule
+      v-if="handoffCandidate"
+      :key="handoffCandidate.revision"
+      :snapshot="handoffCandidate"
+      @accept="acceptHandoff"
+      @dismiss="dismissHandoff"
+    />
+  </Transition>
 </template>
