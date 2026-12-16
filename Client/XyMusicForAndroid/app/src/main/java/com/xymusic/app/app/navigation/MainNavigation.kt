@@ -18,8 +18,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,15 +45,28 @@ import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.feature.player.presentation.PlaybackArtwork
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffCapsule
+import com.xymusic.app.feature.player.presentation.PlaybackHandoffTransition
 import com.xymusic.app.feature.player.presentation.PlayerScreen
 import com.xymusic.app.feature.player.presentation.PlayerUiEffect
 import com.xymusic.app.feature.player.presentation.PlayerUiState
 import com.xymusic.app.feature.player.presentation.PlayerViewModel
 import com.xymusic.app.feature.player.presentation.rememberPlaybackArtwork
 import com.xymusic.app.feature.player.presentation.rememberPlaybackPositionState
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private class HandoffEntry(
+    val motion: PlaybackHandoffTransition,
+    val expansion: Job,
+    val accepted: Deferred<Boolean>,
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,6 +98,8 @@ fun MainNavigation(
     val loadingAlbumId by catalogPlaybackViewModel.loadingAlbumId.collectAsStateWithLifecycle()
     var playerPresented by rememberSaveable { mutableStateOf(false) }
     val playerMotion = remember { PlayerOverlayMotion(initialVisible = playerPresented) }
+    val handoffScope = rememberCoroutineScope()
+    var handoffEntry by remember { mutableStateOf<HandoffEntry?>(null) }
     val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled)
     // The expanded player and lyrics need VSync; the collapsed mini bar only draws a
     // thin progress line and is served by a coarse tick.
@@ -90,6 +107,48 @@ fun MainNavigation(
     val trackActionsUiState by trackActionsViewModel.uiState.collectAsStateWithLifecycle()
     val playerIsFavorite = trackActionsUiState.playerIsFavorite
     val hasPlayerItem = playerUiState.player.currentItem != null
+
+    fun continueFromCapsule(motion: PlaybackHandoffTransition) {
+        if (handoffEntry != null || handoff.offer.value !== motion.offer) return
+        if (playerPresented || playerMotion.shouldCompose) {
+            handoff.accept()
+            return
+        }
+        // Register for the next frame on release, before starting Media3 work.
+        val expansion = handoffScope.launch(start = CoroutineStart.UNDISPATCHED) { motion.expand() }
+        val accepted = handoff.accept()
+        if (accepted == null) {
+            expansion.cancel()
+            return
+        }
+        handoffEntry = HandoffEntry(motion, expansion, accepted)
+    }
+
+    LaunchedEffect(handoffEntry) {
+        val entry = handoffEntry ?: return@LaunchedEffect
+        try {
+            if (!entry.accepted.await()) return@LaunchedEffect
+            // Media3 can acknowledge the queue before the UI observes the new
+            // item. Never reveal the old item or wait indefinitely for a stale one.
+            val target = entry.motion.offer.trackId
+            withTimeoutOrNull(1_000L) {
+                snapshotFlow { playerUiState.player.currentItem?.trackId }.first { it == target }
+            } ?: return@LaunchedEffect
+            if (handoffEntry !== entry || playerPresented || playerMotion.shouldCompose) return@LaunchedEffect
+            playerPresented = true
+            entry.motion.revealPlayer()
+            entry.expansion.join()
+        } finally {
+            entry.expansion.cancel()
+            if (handoffEntry === entry) handoffEntry = null
+        }
+    }
+    LaunchedEffect(playerUiState.player.currentItem?.trackId) {
+        val entry = handoffEntry ?: return@LaunchedEffect
+        if (playerPresented && playerUiState.player.currentItem?.trackId != entry.motion.offer.trackId) {
+            handoffEntry = null
+        }
+    }
 
     // Building PlaybackService, ExoPlayer and the media session runs on the main thread,
     // so start it only after the first frame has been drawn.
@@ -103,6 +162,7 @@ fun MainNavigation(
         LifecycleStartEffect(handoff) {
             handoff.enterForeground()
             onStopOrDispose {
+                handoffEntry = null
                 if (activity?.isChangingConfigurations != true) handoff.leaveForeground()
             }
         }
@@ -160,7 +220,7 @@ fun MainNavigation(
             config = layoutConfig,
             chromeState = chromeState,
             drawBackdrop = artwork.mainBackdrop?.let { draw ->
-                { if (!playerMotion.coversContent) draw() }
+                { if (handoffEntry != null || !playerMotion.coversContent) draw() }
             },
             snackbarHostState = snackbarHostState,
             navigationRail = {
@@ -182,6 +242,7 @@ fun MainNavigation(
                         ambientPalette = artwork.palette,
                         playbackPosition = playbackPosition,
                         onOpenPlayer = {
+                            handoffEntry = null
                             playerPresented = true
                         },
                         onTogglePlayback = playerViewModel::togglePlayback,
@@ -217,7 +278,11 @@ fun MainNavigation(
         PlayerTransitionOverlay(
             motion = playerMotion,
             visible = playerPresented,
-            onDismissRequest = { playerPresented = false },
+            handoff = handoffEntry?.motion,
+            onDismissRequest = {
+                handoffEntry = null
+                playerPresented = false
+            },
             modifier = Modifier.fillMaxSize(),
         ) { onDismiss, dismissGestureModifier ->
             PlayerOverlayContent(
@@ -234,7 +299,7 @@ fun MainNavigation(
         }
         // Keep the outgoing offer mounted until its own animations finish, without resizing the host.
         AnimatedContent(
-            targetState = offer,
+            targetState = handoffEntry?.motion?.offer ?: offer,
             modifier = Modifier.align(Alignment.TopCenter),
             contentAlignment = Alignment.TopCenter,
             transitionSpec = { (EnterTransition.None togetherWith ExitTransition.None).using(null) },
@@ -243,8 +308,8 @@ fun MainNavigation(
             if (candidate != null) {
                 PlaybackHandoffCapsule(
                     offer = candidate,
-                    enabled = candidate === offer,
-                    onContinue = handoff::accept,
+                    enabled = candidate === offer && handoffEntry == null,
+                    onContinue = ::continueFromCapsule,
                     onDismiss = handoff::dismiss,
                 )
             }

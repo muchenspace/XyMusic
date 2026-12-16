@@ -1,5 +1,6 @@
 package com.xymusic.app.app.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
@@ -8,7 +9,9 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -18,9 +21,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.xymusic.app.feature.player.presentation.LocalHandoffTransition
+import com.xymusic.app.feature.player.presentation.PlaybackHandoffTransition
 import com.xymusic.app.feature.player.presentation.PlayerDismissTarget
 import com.xymusic.app.feature.player.presentation.playerDismissDurationMillis
 import com.xymusic.app.feature.player.presentation.resolvePlayerDismissTarget
@@ -75,8 +81,15 @@ internal class PlayerOverlayMotion(initialVisible: Boolean) {
     val startDragImmediately: Boolean
         get() = offsetY.isRunning
 
-    suspend fun updateVisibility(visible: Boolean, metrics: PlayerOverlayMetrics) {
+    suspend fun updateVisibility(visible: Boolean, metrics: PlayerOverlayMetrics, fromCapsule: Boolean = false) {
         when {
+            visible && fromCapsule -> {
+                // The capsule owns the reveal. The player must already be at its
+                // resting position when its cover reports the destination.
+                offsetY.snapTo(0f)
+                dismissRequested = false
+                phase = PlayerOverlayPhase.Visible
+            }
             visible && phase == PlayerOverlayPhase.Hidden -> enterFromHidden(metrics)
             visible && phase == PlayerOverlayPhase.Exiting -> returnToVisible()
             !visible && phase != PlayerOverlayPhase.Hidden && phase != PlayerOverlayPhase.Exiting -> {
@@ -234,6 +247,7 @@ internal fun PlayerTransitionOverlay(
     visible: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    handoff: PlaybackHandoffTransition? = null,
     content: @Composable (
         onDismiss: () -> Unit,
         dismissGestureModifier: Modifier,
@@ -251,17 +265,18 @@ internal fun PlayerTransitionOverlay(
                 dismissVelocityThreshold = with(density) { 1_000.dp.toPx() },
             )
 
-        LaunchedEffect(visible, dismissTargetOffset) {
-            motion.updateVisibility(visible = visible, metrics = metrics)
+        LaunchedEffect(visible, dismissTargetOffset, handoff) {
+            motion.updateVisibility(visible = visible, metrics = metrics, fromCapsule = handoff != null)
         }
 
-        if (visible || motion.shouldCompose) {
+        val showPlayer = visible || motion.shouldCompose
+        if (handoff != null || showPlayer) {
             val dragState = rememberDraggableState { dragDelta -> motion.dragBy(dragDelta, metrics) }
             val dragModifier =
                 Modifier.draggable(
                     state = dragState,
                     orientation = Orientation.Vertical,
-                    enabled = motion.dragEnabled,
+                    enabled = handoff == null && motion.dragEnabled,
                     startDragImmediately = motion.startDragImmediately,
                     onDragStarted = { motion.startDrag(scope, metrics) },
                     onDragStopped = { releaseVelocity ->
@@ -278,20 +293,40 @@ internal fun PlayerTransitionOverlay(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = motion.translationY(metrics.dismissTargetOffset)
-                    }.testTag(PlayerTransitionTestTags.Surface),
+                        translationY = if (handoff == null) motion.translationY(metrics.dismissTargetOffset) else 0f
+                    }
+                    .then(handoff?.surface(MaterialTheme.colorScheme.surface) ?: Modifier)
+                    .testTag(PlayerTransitionTestTags.Surface),
             ) {
-                content(
-                    {
-                        motion.requestDismiss(
-                            scope = scope,
-                            metrics = metrics,
-                            releaseVelocity = 0f,
-                            onDismissRequest = onDismissRequest,
+                // Only paint the expanding surface while the requested item is pending.
+                // Composing the player here would expose the previous track.
+                if (!showPlayer) {
+                    BackHandler(onBack = onDismissRequest)
+                    // The surface covers navigation before the player owns input.
+                    Box(
+                        Modifier.matchParentSize().pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        },
+                    )
+                    return@Box
+                }
+                CompositionLocalProvider(LocalHandoffTransition provides handoff) {
+                    Box(Modifier.fillMaxSize().then(handoff?.pageContent ?: Modifier)) {
+                        content(
+                            {
+                                motion.requestDismiss(
+                                    scope = scope,
+                                    metrics = metrics,
+                                    releaseVelocity = 0f,
+                                    onDismissRequest = onDismissRequest,
+                                )
+                            },
+                            dragModifier,
                         )
-                    },
-                    dragModifier,
-                )
+                    }
+                }
             }
         }
     }

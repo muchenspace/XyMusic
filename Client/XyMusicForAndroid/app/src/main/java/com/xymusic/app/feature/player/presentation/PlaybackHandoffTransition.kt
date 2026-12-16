@@ -1,0 +1,141 @@
+package com.xymusic.app.feature.player.presentation
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import com.xymusic.app.feature.player.domain.PlaybackHandoffOffer
+import kotlin.math.roundToInt
+
+// Both player layouts use PlayerArtwork. Only the artwork inside the opening
+// overlay should publish a destination for this particular handoff.
+internal val LocalHandoffTransition = compositionLocalOf<PlaybackHandoffTransition?> { null }
+
+private val Expansion = CubicBezierEasing(0.22f, 0.76f, 0.2f, 1f)
+private const val EXPANSION_MS = 480
+
+internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
+    private val outline = Animatable(0f)
+    private val content = Animatable(0f)
+    private var capsule = Rect.Zero
+    private var thumbnail = Rect.Zero
+    private var capsulePosition: LayoutCoordinates? = null
+    private var thumbnailPosition: LayoutCoordinates? = null
+    private var finished by mutableStateOf(false)
+    private var layerOrigin by mutableStateOf(Offset.Zero)
+    private var destination by mutableStateOf(Rect.Zero)
+
+    var capturedScale by mutableStateOf<Float?>(null)
+        private set
+    val capsuleAlpha get() = if (finished) 0f else 1f - fadeIn(0f, 0.24f)
+    val hasDestination get() = !destination.isEmpty
+
+    val capsuleAnchor = Modifier.onGloballyPositioned { capsulePosition = it }
+    val coverAnchor = Modifier.onGloballyPositioned { thumbnailPosition = it }
+
+    fun capture(scale: Float) {
+        // Capture the displayed bounds on release, even for a very short tap.
+        capturedScale = scale
+        capsule = capsulePosition?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+        thumbnail = thumbnailPosition?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+    }
+
+    suspend fun expand() {
+        outline.animateTo(1f, tween(EXPANSION_MS, easing = LinearEasing))
+    }
+
+    suspend fun revealPlayer() {
+        // Use the time remaining in the reveal. If the controller took longer,
+        // give the cover its own short landing instead of jumping to the end.
+        val remaining = (EXPANSION_MS * (1f - outline.value)).roundToInt().coerceAtLeast(240)
+        try {
+            content.animateTo(1f, tween(remaining, easing = LinearEasing))
+        } finally {
+            // The outgoing AnimatedContent may outlive an interrupted reveal.
+            finished = true
+        }
+    }
+
+    // The outline is available before the player exists. Keep it on the same
+    // layer as content is added so measuring the page cannot restart the reveal.
+    fun surface(color: Color): Modifier = Modifier
+        .onGloballyPositioned { layerOrigin = it.positionInRoot() }
+        .drawWithCache {
+            val path = Path()
+            val full = Rect(Offset.Zero, size)
+            onDrawWithContent {
+                val t = Expansion.transform(outline.value)
+                val bounds = lerp(capsule.translate(-layerOrigin), full, t)
+                val radius = capsule.height * 0.5f * (1f - t)
+                path.reset()
+                path.addRoundRect(RoundRect(bounds, CornerRadius(radius)))
+                clipPath(path) {
+                    drawRect(color)
+                    this@onDrawWithContent.drawContent()
+                }
+            }
+        }
+
+    private fun fadeIn(start: Float, end: Float): Float {
+        val t = ((content.value - start) / (end - start)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    val pageContent = Modifier.graphicsLayer { alpha = fadeIn(0.12f, 0.74f) }
+    val details = Modifier.graphicsLayer {
+        val reveal = fadeIn(0.30f, 0.85f)
+        alpha = reveal
+        translationY = 10.dp.toPx() * (1f - reveal)
+    }
+    val playerCover = Modifier
+        .onGloballyPositioned {
+            // boundsInRoot would include the pager's current clipping rectangle.
+            destination = Rect(it.positionInRoot(), it.size.toSize())
+        }
+        .graphicsLayer { alpha = fadeIn(0.70f, 0.83f) }
+
+    // Move the original image above the pager, which would otherwise clip it
+    // as it crosses the status bar and the player's top bar.
+    val movingCover = Modifier.graphicsLayer {
+        val target = destination
+        if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
+            val t = Expansion.transform(content.value)
+            val parentScale = thumbnail.width / size.width
+            val delta = (target.center - thumbnail.center) * (t / parentScale)
+            translationX = delta.x
+            translationY = delta.y
+            val scale = 1f + (target.width / thumbnail.width - 1f) * t
+            scaleX = scale
+            scaleY = scale
+            val radiusPx = 14.dp.toPx() + (22.dp.toPx() - 14.dp.toPx()) * t
+            shape = RoundedCornerShape((radiusPx / scale).toDp())
+            clip = true
+            // Fade the small cover only once the full-resolution layer is opaque.
+            alpha = if (finished) 0f else 1f - fadeIn(0.82f, 1f)
+        } else {
+            alpha = capsuleAlpha
+        }
+    }
+}

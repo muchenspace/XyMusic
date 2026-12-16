@@ -8,6 +8,7 @@ class PlaybackHandoffOffer internal constructor(
     internal val localVersion: Long,
 ) {
     private val track get() = snapshot.tracks[snapshot.currentIndex]
+    val trackId: String get() = track.trackId
     val title: String get() = track.title
     val artworkUrl: String? get() = track.artworkUrl
     val artworkCacheKey: String? get() = track.artworkCacheKey

@@ -6,11 +6,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +47,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
@@ -71,7 +74,7 @@ private val Retreat = CubicBezierEasing(0.4f, 0f, 0.65f, 1f)
 internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
     offer: PlaybackHandoffOffer,
     enabled: Boolean,
-    onContinue: () -> Unit,
+    onContinue: (PlaybackHandoffTransition) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -89,11 +92,19 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     val interaction = remember { MutableInteractionSource() }
     val closeInteraction = remember { MutableInteractionSource() }
+    val handoff = remember(offer) { PlaybackHandoffTransition(offer) }
+    val pressed = interaction.collectIsPressedAsState()
+    val pressScale = animateFloatAsState(
+        targetValue = if (pressed.value) 0.975f else 1f,
+        animationSpec = tween(65, easing = XyMotion.EaseOutQuart),
+        label = "handoffPress",
+    )
     val action = stringResource(R.string.handoff_continue)
     val foreground = MaterialTheme.colorScheme.onSurface
     val coverMotion = Modifier.handoffReveal(transition, 65, offsetX = 24.dp, initialScale = 0.84f)
-    val textMotion = Modifier.handoffReveal(transition, 100, offsetY = 5.dp)
-    val actionMotion = Modifier.handoffReveal(transition, 145, offsetX = (-12).dp, initialScale = 0.86f)
+    val fading = Modifier.graphicsLayer { alpha = handoff.capsuleAlpha }
+    val textMotion = fading.handoffReveal(transition, 100, offsetY = 5.dp)
+    val actionMotion = fading.handoffReveal(transition, 145, offsetX = (-12).dp, initialScale = 0.86f)
 
     Box(
         modifier = modifier
@@ -110,6 +121,11 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                 scaleY = scaleX
             }
             .padding(vertical = 10.dp)
+            .graphicsLayer {
+                scaleX = handoff.capturedScale ?: pressScale.value
+                scaleY = scaleX
+            }
+            .then(handoff.capsuleAnchor)
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         // Stretch the glass independently so artwork and text keep their proportions.
@@ -117,6 +133,7 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
             offer = offer,
             modifier = Modifier.matchParentSize().graphicsLayer {
                 scaleX = 1f - 0.32f * (1f - expansion.value)
+                alpha = handoff.capsuleAlpha
             },
         )
         Row(
@@ -132,7 +149,10 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                         indication = null,
                         role = Role.Button,
                         onClickLabel = action,
-                        onClick = onContinue,
+                        onClick = {
+                            handoff.capture(pressScale.value)
+                            onContinue(handoff)
+                        },
                     )
                     .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -143,9 +163,9 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                     cacheKey = offer.artworkCacheKey,
                     contentDescription = null,
                     fallbackImageRes = R.drawable.xymusic_compact,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = coverMotion.size(42.dp),
-                    elevation = 1.dp,
+                    shape = if (handoff.hasDestination) RectangleShape else RoundedCornerShape(14.dp),
+                    modifier = coverMotion.size(42.dp).then(handoff.coverAnchor).then(handoff.movingCover),
+                    elevation = if (handoff.hasDestination) 0.dp else 1.dp,
                 )
                 HandoffTrack(offer, Modifier.weight(1f).then(textMotion))
                 Box(

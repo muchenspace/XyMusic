@@ -15,6 +15,7 @@ import { usePlaybackBackdrop } from "./presentation/composables/usePlaybackBackd
 import { usePlaybackShortcuts } from "./presentation/composables/usePlaybackShortcuts";
 import { useDesktopLyricsBridge } from "./presentation/composables/useDesktopLyricsBridge";
 import { useSessionLifecycle } from "./presentation/composables/useSessionLifecycle";
+import { useHandoffTransition } from "./presentation/composables/useHandoffTransition";
 import { useWindowFullscreen } from "./presentation/composables/useWindowFullscreen";
 import { useHomeStore } from "./presentation/stores/homeStore";
 import { useDesktopLyricsStore } from "./presentation/stores/desktopLyricsStore";
@@ -122,6 +123,10 @@ const {
   logout, logoutAll, updateProfile, uploadAvatar, switchServer,
   handoffMode, setHandoffMode, handoffCandidate, acceptHandoff, dismissHandoff,
 } = useSessionLifecycle(resetDialogs, clearActionError);
+const playbackLayer = ref<InstanceType<typeof PlaybackLayer>>();
+const {
+  snapshot: capsuleSnapshot, busy: handoffBusy, opening: handoffOpening, resume: resumeHandoff,
+} = useHandoffTransition(handoffCandidate, acceptHandoff, () => playbackLayer.value?.handoffTarget());
 const lyricsTextColor = computed(() => lyrics.colors[theme.theme].textColor);
 const lyricsHighlightColor = computed(() => lyrics.colors[theme.theme].highlightColor);
 const homeFeedRequired = computed(() => currentEntry.value.kind === "library" && libraryViewRequiresHomeFeed(currentLibraryView.value));
@@ -426,6 +431,8 @@ function playCurrentCollectionTrack(index: number): void {
         </div>
         <template #player>
           <PlaybackLayer
+            ref="playbackLayer"
+            :handoff-opening="handoffOpening"
             :fullscreen="windowFullscreen"
             :theme="theme.theme"
             :colors="playbackBackdrop.colors.value"
@@ -441,12 +448,14 @@ function playCurrentCollectionTrack(index: number): void {
       </DesktopShell>
     </div>
   </div>
-  <Transition v-if="session.session" name="handoff" appear @before-leave="$event.setAttribute('inert', '')">
+  <Transition v-if="session.session" name="handoff" :css="!handoffBusy" appear @before-leave="$event.setAttribute('inert', '')">
     <PlaybackHandoffCapsule
-      v-if="handoffCandidate"
-      :key="handoffCandidate.revision"
-      :snapshot="handoffCandidate"
-      @accept="acceptHandoff"
+      v-if="capsuleSnapshot"
+      :key="capsuleSnapshot.revision"
+      :snapshot="capsuleSnapshot"
+      :busy="handoffBusy"
+      :opening="handoffOpening"
+      @accept="resumeHandoff"
       @dismiss="dismissHandoff"
     />
   </Transition>

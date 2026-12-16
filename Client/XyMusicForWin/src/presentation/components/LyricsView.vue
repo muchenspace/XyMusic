@@ -38,12 +38,18 @@ import {
 } from "./lyricsTransition";
 
 const player = usePlayerStore();
-const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme }>(), {
+const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme; handoffOpening?: boolean }>(), {
   fullscreen: false,
   theme: "dark",
 });
 const lyricsStore = useLyricsStore();
 const surfacePhase = ref<"closed" | "fading" | "open">("closed");
+// During a handoff the outer clip replaces the normal opacity transition.
+// Keep the underlying album backdrop painted until that clip fills the window.
+watch(() => props.handoffOpening, (opening) => {
+  if (opening) surfacePhase.value = "fading";
+  else if (player.lyricsOpen) surfacePhase.value = "open";
+});
 // Keep the last painted lyrics through the exit fade. A late response still
 // populates the store for the next open or the independent desktop window.
 function readSurfaceContent() {
@@ -1044,7 +1050,7 @@ function monotonicNow(): number {
 <template>
   <div
     class="lyrics-surface"
-    :class="{ visible: player.lyricsOpen, opaque: player.lyricsOpen && surfacePhase === 'open' }"
+    :class="{ visible: player.lyricsOpen, opaque: player.lyricsOpen && surfacePhase === 'open', 'from-capsule': handoffOpening }"
     :inert="!player.lyricsOpen || undefined"
     @transitionstart.self="surfacePhase = 'fading'"
     @transitionend.self="surfacePhase = player.lyricsOpen ? 'open' : 'closed'"
@@ -1144,3 +1150,16 @@ function monotonicNow(): number {
     </section>
   </div>
 </template>
+
+<style scoped>
+.lyrics-surface.from-capsule { transition: none; }
+.from-capsule .lyrics-album > :not(.lyrics-cover-space),
+.from-capsule :is(.lyrics-collapse, .lyrics-scroll, .lyrics-loading, .lyrics-empty) {
+  animation: handoff-content 280ms var(--ease-glide) 140ms backwards;
+}
+.from-capsule :is(.lyrics-scroll, .lyrics-loading, .lyrics-empty) { animation-delay: 185ms; }
+@keyframes handoff-content {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+</style>

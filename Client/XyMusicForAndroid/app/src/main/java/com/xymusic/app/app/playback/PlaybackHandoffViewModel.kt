@@ -8,7 +8,9 @@ import com.xymusic.app.feature.player.domain.PlaybackSnapshotUseCases
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,13 +78,19 @@ constructor(
         pending.value = null
     }
 
-    fun accept() {
-        val selected = pending.value ?: return
+    fun accept(): Deferred<Boolean>? {
+        val selected = pending.value ?: return null
         dismiss()
         val request = generation
-        work = viewModelScope.launch {
-            snapshots.accept(selected) { foreground && request == generation }
-        }
+        return viewModelScope.async {
+            try {
+                snapshots.accept(selected) { foreground && request == generation }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }.also { work = it }
     }
 
     private companion object {

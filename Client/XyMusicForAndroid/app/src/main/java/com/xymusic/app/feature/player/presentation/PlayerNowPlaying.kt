@@ -136,7 +136,11 @@ private fun ArtworkDetails(
     modifier: Modifier = Modifier,
     centered: Boolean = false,
 ) {
-    Column(modifier = modifier, horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
+    val detailsMotion = LocalHandoffTransition.current?.details ?: Modifier
+    Column(
+        modifier = modifier.then(detailsMotion),
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
         Text(
             text = item.artistLine.ifBlank {
                 stringResource(R.string.catalog_unknown_artist)
@@ -208,6 +212,8 @@ internal fun PlayerArtwork(
     isPlaying: Boolean = true,
     shadowTint: Color = Color.Unspecified,
 ) {
+    val handoff = LocalHandoffTransition.current
+    val handoffTarget = handoff?.takeIf { it.offer.trackId == item.trackId }?.playerCover ?: Modifier
     val artworkScale =
         animateFloatAsState(
             targetValue = if (isPlaying) 1f else PAUSED_ARTWORK_SCALE,
@@ -220,7 +226,7 @@ internal fun PlayerArtwork(
         label = "playerArtworkElevation",
     )
     Box(
-        modifier = modifier.aspectRatio(1f),
+        modifier = modifier.aspectRatio(1f).then(handoffTarget),
         contentAlignment = Alignment.Center,
     ) {
         MediaArtwork(
