@@ -108,7 +108,7 @@ class PlaybackMediaSessionCallbackTest {
             val sleepTimerController =
                 PlaybackSleepTimerController(
                     serviceScope = backgroundScope,
-                    player = player,
+                    pauseForTimer = { player.pause() },
                     mediaSession = { requireNotNull(session) },
                 )
             val reloadCoordinator =

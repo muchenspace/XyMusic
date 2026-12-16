@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { inject, nextTick, ref, watch } from "vue";
 import type { PlaybackBackdropColors, PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
-import type { HandoffTarget } from "../composables/useHandoffTransition";
+import { handoffLayoutTrack, type HandoffTarget } from "../composables/useHandoffTransition";
 import { usePlayerStore } from "../stores/playerStore";
 import LyricsView from "./LyricsView.vue";
 import PlayerBar from "./PlayerBar.vue";
@@ -17,13 +17,25 @@ const props = defineProps<{
 defineEmits<{ favorite: [track: Track] }>();
 
 const player = usePlayerStore();
+const layoutTrack = inject(handoffLayoutTrack, null);
 const layer = ref<HTMLElement | null>(null);
-const dock = ref<HTMLElement | null>(null);
 const origin = ref<HTMLElement | null>(null);
 const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
 let handoffCover: DOMRectReadOnly | undefined;
 let returnFocus: HTMLElement | null = null;
+
+// The hidden album column uses the real CSS grid and the offered metadata.
+// ResizeObserver runs after layout, before a click needs the destination.
+watch([destination, () => layoutTrack?.value], ([to, track], _, cleanup) => {
+  handoffCover = undefined;
+  if (!to || !track) return;
+  const measure = () => { handoffCover = to.getBoundingClientRect(); };
+  const observer = new ResizeObserver(measure);
+  observer.observe(to);
+  if (layer.value) observer.observe(layer.value);
+  cleanup(() => observer.disconnect());
+}, { flush: "post" });
 
 function handoffTarget(): HandoffTarget | undefined {
   if (layer.value && handoffCover) return { layer: layer.value, cover: handoffCover };
@@ -33,17 +45,13 @@ defineExpose({ handoffTarget });
 // Measure the two layout boxes, never the moving image. Reversing mid-flight
 // lets the compositor continue from the currently displayed transform.
 watch([layer, origin, destination, () => player.lyricsOpen, () => props.handoffOpening], ([container, from, to, open, opening], _, cleanup) => {
-  handoffCover = undefined;
   if (!open || !container || !from || !to) {
     coverTransform.value = "";
     return;
   }
-  // On a cold start the newly mounted dock may still be rising into place.
-  // Its transient scale and offset must not become part of the cover transform.
-  if (opening) dock.value?.getAnimations().forEach(animation => animation.finish());
   const placeCover = () => {
     const start = from.getBoundingClientRect();
-    const end = to.getBoundingClientRect();
+    const end = opening && handoffCover ? handoffCover : to.getBoundingClientRect();
     if (opening) handoffCover = end;
     coverTransform.value = start.width && end.width
       ? `translate(${end.left - start.left}px, ${end.top - start.top}px) scale(${end.width / start.width})`
@@ -88,7 +96,7 @@ function trapFocus(event: KeyboardEvent) {
 
 <template>
   <div
-    v-if="player.currentTrack"
+    v-if="player.currentTrack || layoutTrack"
     ref="layer"
     class="playback-layer"
     :class="{ expanded: player.lyricsOpen, 'handoff-opening': handoffOpening }"
@@ -98,10 +106,10 @@ function trapFocus(event: KeyboardEvent) {
     :tabindex="player.lyricsOpen ? -1 : undefined"
     @keydown.tab="trapFocus"
   >
-    <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening">
+    <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening" :layout-track="layoutTrack ?? undefined">
       <div ref="destination" class="lyrics-cover-space" aria-hidden="true"></div>
     </LyricsView>
-    <div ref="dock" class="player-dock">
+    <div v-if="player.currentTrack" class="player-dock">
       <PlayerBar :colors="colors" @favorite="$emit('favorite', $event)">
         <template #artwork>
           <div ref="origin" class="player-art-origin">
@@ -125,6 +133,7 @@ function trapFocus(event: KeyboardEvent) {
 <style scoped>
 /* The capsule supplies the moving cover. Put the normal bar and its real
    artwork at their final coordinates before measuring the destination. */
+.handoff-opening .player-dock { animation-duration: 0s; }
 .handoff-opening :deep(:is(.player-bar, .player-art-origin, .player-art, .now-playing, .player-art .artwork-image)) {
   transition: none;
 }

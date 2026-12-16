@@ -326,7 +326,14 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 	ctx := context.Background()
 	device := PlaybackDevice{UserID: "listener", InstallationID: "phone", Platform: "ANDROID"}
 	var stored *PlaybackSnapshotRecord
+	current := true
 	store := &libraryStoreStub{
+		confirmPlayback: func(_ context.Context, receiver PlaybackDevice, input ConfirmPlaybackInput) (bool, error) {
+			if receiver != device || input.Claim || input.Revision != stored.Revision || input.PauseID != stored.PauseID {
+				t.Fatalf("unexpected confirmation %#v for %#v", input, receiver)
+			}
+			return current, nil
+		},
 		getSnapshot: func(_ context.Context, userID string) (*PlaybackSnapshotRecord, error) {
 			if userID != device.UserID {
 				t.Fatalf("snapshot owner = %q", userID)
@@ -350,6 +357,7 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 	stored = &PlaybackSnapshotRecord{
 		PlaybackSnapshotWrite: PlaybackSnapshotWrite{
 			Device: device, QueueID: "queue", TrackIDs: []string{"a", "missing", "b", "a"},
+			State: SnapshotPaused, PauseID: "00000000-0000-0000-0000-000000000043",
 			CurrentIndex: 3, PositionMS: 75, OccurredAt: time.Date(2026, 7, 16, 8, 0, 0, 123_000_000, time.UTC),
 		},
 		Revision: 42,
@@ -359,6 +367,13 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 		t.Fatal("same-device snapshot looked up track metadata")
 	}
 	stored.Device = PlaybackDevice{UserID: device.UserID, InstallationID: "computer", Platform: "WINDOWS"}
+	for _, state := range []SnapshotState{SnapshotPlaying, SnapshotInactive, SnapshotCompleted} {
+		stored.State = state
+		assertEmpty()
+	}
+	stored.State, stored.Claimed = SnapshotPaused, true
+	assertEmpty()
+	stored.Claimed = false
 	response, err := service.GetPlaybackSnapshot(ctx, device)
 	if err != nil {
 		t.Fatal(err)
@@ -366,10 +381,13 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 	snapshot := response.Snapshot
 	if snapshot == nil || snapshot.CurrentIndex != 2 || snapshot.SourcePlatform != "WINDOWS" ||
 		snapshot.QueueID != "queue" || snapshot.Revision != 42 || snapshot.PositionMS != 75 ||
-		snapshot.OccurredAt != "2026-07-16T08:00:00.123Z" || snapshot.Completed ||
+		snapshot.OccurredAt != "2026-07-16T08:00:00.123Z" || snapshot.State != SnapshotPaused || snapshot.PauseID != stored.PauseID ||
 		!reflect.DeepEqual(snapshot.Tracks, []catalog.TrackSummaryDTO{testTrack("a", true), testTrack("b", false), testTrack("a", true)}) {
 		t.Fatalf("projected snapshot = %#v", snapshot)
 	}
+	current = false
+	assertEmpty()
+	current = true
 	stored.CurrentIndex = 1
 	assertEmpty()
 	stored.CurrentIndex = 4
@@ -389,9 +407,12 @@ func TestSavePlaybackSnapshotValidatesQueueAndMapsProgressConflicts(t *testing.T
 	const trackID = "00000000-0000-0000-0000-000000000010"
 	valid := SavePlaybackSnapshotInput{
 		QueueID: "00000000-0000-0000-0000-000000000020", TrackIDs: []string{trackID, trackID},
-		CurrentIndex: 1, PositionMS: 75, OccurredAt: "2026-07-16T08:00:00Z", Completed: true,
+		CurrentIndex: 1, PositionMS: 75, OccurredAt: "2026-07-16T08:00:00Z", State: SnapshotCompleted,
 	}
 	for name, mutate := range map[string]func(*SavePlaybackSnapshotInput){
+		"missing state":      func(v *SavePlaybackSnapshotInput) { v.State = "" },
+		"missing pause id":   func(v *SavePlaybackSnapshotInput) { v.State = SnapshotPaused },
+		"unexpected pause":   func(v *SavePlaybackSnapshotInput) { v.PauseID = trackID },
 		"invalid queue":      func(v *SavePlaybackSnapshotInput) { v.QueueID = "queue" },
 		"invalid track":      func(v *SavePlaybackSnapshotInput) { v.TrackIDs = []string{trackID, "track"} },
 		"empty full queue":   func(v *SavePlaybackSnapshotInput) { v.TrackIDs = []string{} },
@@ -414,7 +435,7 @@ func TestSavePlaybackSnapshotValidatesQueueAndMapsProgressConflicts(t *testing.T
 	}
 	if len(writes) != 1 || writes[0].Device != device || writes[0].QueueID != valid.QueueID ||
 		!reflect.DeepEqual(writes[0].TrackIDs, valid.TrackIDs) || writes[0].CurrentIndex != 1 ||
-		writes[0].PositionMS != valid.PositionMS || !writes[0].Completed {
+		writes[0].PositionMS != valid.PositionMS || writes[0].State != SnapshotCompleted {
 		t.Fatalf("snapshot writes = %#v", writes)
 	}
 	progress := valid
@@ -518,6 +539,7 @@ type libraryStoreStub struct {
 	upsertPlayback      func(context.Context, PlaybackWrite) (HistoryRecord, error)
 	getSnapshot         func(context.Context, string) (*PlaybackSnapshotRecord, error)
 	upsertSnapshot      func(context.Context, PlaybackSnapshotWrite) error
+	confirmPlayback     func(context.Context, PlaybackDevice, ConfirmPlaybackInput) (bool, error)
 }
 
 func (store *libraryStoreStub) GetPlaybackSnapshot(ctx context.Context, userID string) (*PlaybackSnapshotRecord, error) {
@@ -525,6 +547,13 @@ func (store *libraryStoreStub) GetPlaybackSnapshot(ctx context.Context, userID s
 		return nil, errors.New("unexpected GetPlaybackSnapshot call")
 	}
 	return store.getSnapshot(ctx, userID)
+}
+
+func (store *libraryStoreStub) ConfirmPlayback(ctx context.Context, device PlaybackDevice, input ConfirmPlaybackInput) (bool, error) {
+	if store.confirmPlayback == nil {
+		return false, errors.New("unexpected playback confirmation")
+	}
+	return store.confirmPlayback(ctx, device, input)
 }
 
 func (store *libraryStoreStub) UpsertPlaybackSnapshot(ctx context.Context, input PlaybackSnapshotWrite) error {

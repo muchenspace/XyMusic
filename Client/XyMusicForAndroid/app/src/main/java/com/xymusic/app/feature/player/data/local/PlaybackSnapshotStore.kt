@@ -20,7 +20,16 @@ constructor(@ApplicationContext context: Context) {
 
     fun markLocalEvent(owner: SnapshotOwner, timestamp: Long) = advance(owner.key("local"), timestamp)
 
-    fun markHandled(owner: SnapshotOwner, revision: Long) = advance(owner.key("handled"), revision)
+    fun handledPauseId(owner: SnapshotOwner): String? = preferences.getString(owner.key("pause"), null)
+
+    @Synchronized
+    fun markHandled(owner: SnapshotOwner, revision: Long, pauseId: String) {
+        if (revision <= handledRevision(owner)) return
+        preferences.edit {
+            putLong(owner.key("handled"), revision)
+            putString(owner.key("pause"), pauseId)
+        }
+    }
 
     @Synchronized
     private fun advance(key: String, value: Long) {

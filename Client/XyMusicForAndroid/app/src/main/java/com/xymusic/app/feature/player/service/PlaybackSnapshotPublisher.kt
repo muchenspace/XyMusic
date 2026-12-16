@@ -5,6 +5,7 @@ import com.xymusic.app.feature.player.domain.PlaybackEventType
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
 import com.xymusic.app.feature.player.domain.SnapshotOwner
+import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.SnapshotWriteResult
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,7 @@ internal class PlaybackSnapshotPublisher(
         trackIds: List<String>,
         currentIndex: Int,
         checkpoint: PlaybackCheckpoint,
+        pauseId: String?,
     ) {
         val source = owner ?: return
         if (source.userId != userId || repository.activeOwner() != source) return
@@ -61,13 +63,19 @@ internal class PlaybackSnapshotPublisher(
             repository.latestRemoteEvent(source) + 1,
         )
         repository.markLocalEvent(source, timestamp)
+        val state = when (checkpoint.event) {
+            PlaybackEventType.STARTED, PlaybackEventType.PROGRESS -> SnapshotState.PLAYING
+            PlaybackEventType.COMPLETED -> SnapshotState.COMPLETED
+            PlaybackEventType.PAUSED -> if (pauseId == null) SnapshotState.INACTIVE else SnapshotState.PAUSED
+        }
         pending = PlaybackSnapshotWrite(
             queueId = checkNotNull(queueId),
             trackIds = queue,
             currentIndex = currentIndex,
             positionMs = checkpoint.positionMs,
             occurredAtEpochMillis = timestamp,
-            completed = checkpoint.event == PlaybackEventType.COMPLETED,
+            state = state,
+            pauseId = pauseId.takeIf { state == SnapshotState.PAUSED },
         )
         if (worker?.isActive == true) return
         val job = scope.launch(start = CoroutineStart.LAZY) { drain(source) }

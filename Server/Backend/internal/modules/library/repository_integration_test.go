@@ -122,7 +122,7 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 		full := PlaybackSnapshotWrite{
 			Device:  PlaybackDevice{UserID: userID, InstallationID: uuid.NewString(), Platform: "WINDOWS"},
 			QueueID: uuid.NewString(), TrackIDs: []string{trackID, uuid.NewString(), trackID},
-			CurrentIndex: 2, PositionMS: 155_000, OccurredAt: base,
+			CurrentIndex: 2, PositionMS: 155_000, OccurredAt: base, State: SnapshotPlaying,
 		}
 		save := func(write PlaybackSnapshotWrite, wantErr error) {
 			t.Helper()
@@ -136,7 +136,7 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 			if err != nil || got == nil || got.Revision != revision || got.Device != want.Device ||
 				got.QueueID != want.QueueID || !slices.Equal(got.TrackIDs, want.TrackIDs) ||
 				got.CurrentIndex != want.CurrentIndex || got.PositionMS != want.PositionMS ||
-				!got.OccurredAt.Equal(want.OccurredAt) || got.Completed != want.Completed {
+				!got.OccurredAt.Equal(want.OccurredAt) || got.State != want.State || got.PauseID != want.PauseID {
 				t.Fatalf("snapshot = %#v, %v, want %#v at revision %d", got, err, want, revision)
 			}
 		}
@@ -150,6 +150,7 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 			t.Fatalf("other account sees snapshot = %#v, %v", other, err)
 		}
 		progress.CurrentIndex = 0
+		progress.State, progress.PauseID = SnapshotPaused, uuid.NewString()
 		progress.PositionMS = 400
 		progress.OccurredAt = base.Add(time.Minute)
 		invalid := progress
@@ -168,16 +169,35 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 		want := progress
 		want.TrackIDs = full.TrackIDs
 		assertSnapshot(want, 2)
+		otherDevice := PlaybackDevice{UserID: userID, InstallationID: uuid.NewString(), Platform: "ANDROID"}
+		confirm := func(device PlaybackDevice, revision int64, claim, valid bool) {
+			t.Helper()
+			got, err := repository.ConfirmPlayback(ctx, device, ConfirmPlaybackInput{
+				PauseID: progress.PauseID, Revision: revision, Claim: claim,
+			})
+			if err != nil || got != valid {
+				t.Fatalf("confirm = %v, %v, want %v", got, err, valid)
+			}
+		}
+		confirm(full.Device, 2, true, false)
+		confirm(otherDevice, 1, true, false)
+		confirm(otherDevice, 2, false, true)
+		confirm(otherDevice, 2, true, true)
+		confirm(otherDevice, 2, true, false)
+		progress.OccurredAt = progress.OccurredAt.Add(time.Second)
+		save(progress, nil)
+		confirm(otherDevice, 3, false, false)
 		replacement := PlaybackSnapshotWrite{
 			Device:  PlaybackDevice{UserID: userID, InstallationID: uuid.NewString(), Platform: "ANDROID"},
 			QueueID: uuid.NewString(), TrackIDs: []string{trackID},
-			PositionMS: 123_000, Completed: true, OccurredAt: base.Add(2 * time.Minute),
+			PositionMS: 123_000, State: SnapshotCompleted, OccurredAt: base.Add(2 * time.Minute),
 		}
 		save(replacement, nil)
 		save(progress, nil)
 		progress.OccurredAt = base.Add(3 * time.Minute)
 		save(progress, errSnapshotQueueMismatch)
-		assertSnapshot(replacement, 3)
+		assertSnapshot(replacement, 4)
+		confirm(otherDevice, 4, false, false)
 	})
 	write := func(session string, position int64, occurredAt time.Time, event PlaybackEvent, updatedAt time.Time) HistoryRecord {
 		t.Helper()

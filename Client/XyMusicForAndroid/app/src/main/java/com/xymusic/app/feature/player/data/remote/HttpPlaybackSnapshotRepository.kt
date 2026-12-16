@@ -15,6 +15,7 @@ import com.xymusic.app.feature.player.domain.PlaybackSnapshot
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
 import com.xymusic.app.feature.player.domain.SnapshotOwner
+import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.SnapshotWriteResult
 import com.xymusic.app.feature.player.domain.isValidPlayerQueue
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
@@ -62,8 +63,10 @@ constructor(
 
     override fun handledRevision(owner: SnapshotOwner): Long = store.handledRevision(owner)
 
-    override fun markHandled(owner: SnapshotOwner, revision: Long) {
-        if (owner == activeOwner()) store.markHandled(owner, revision)
+    override fun handledPauseId(owner: SnapshotOwner): String? = store.handledPauseId(owner)
+
+    override fun markHandled(owner: SnapshotOwner, revision: Long, pauseId: String) {
+        if (owner == activeOwner()) store.markHandled(owner, revision, pauseId)
     }
 
     override suspend fun latest(owner: SnapshotOwner): PlaybackSnapshot? = withContext(ioDispatcher) {
@@ -75,7 +78,9 @@ constructor(
                 return@withContext null
             }
             val dto = response.body()?.snapshot ?: return@withContext null
-            if (owner != activeOwner() || dto.completed || dto.revision <= handledRevision(owner)) {
+            if (owner != activeOwner() || dto.state != SnapshotState.PAUSED.name ||
+                dto.revision <= handledRevision(owner) || dto.pauseId == handledPauseId(owner)
+            ) {
                 return@withContext null
             }
             val snapshot = dto.toSnapshot()
@@ -98,6 +103,16 @@ constructor(
         }.getOrNull()
     }
 
+    override suspend fun confirm(owner: SnapshotOwner, snapshot: PlaybackSnapshot, claim: Boolean): Boolean =
+        withContext(ioDispatcher) {
+            runCatchingPreservingCancellation {
+                val context = requestContext(owner) ?: return@withContext false
+                val response = api.confirm(context, ConfirmPlaybackDto(snapshot.pauseId, snapshot.revision, claim))
+                response.errorBody()?.close()
+                owner == activeOwner() && response.isSuccessful && response.body()?.valid == true
+            }.getOrDefault(false)
+        }
+
     override suspend fun publish(owner: SnapshotOwner, snapshot: PlaybackSnapshotWrite): SnapshotWriteResult =
         withContext(ioDispatcher) {
             runCatchingPreservingCancellation {
@@ -110,7 +125,8 @@ constructor(
                         currentIndex = snapshot.currentIndex,
                         positionMs = snapshot.positionMs,
                         occurredAt = Instant.ofEpochMilli(snapshot.occurredAtEpochMillis).toString(),
-                        completed = snapshot.completed,
+                        state = snapshot.state.name,
+                        pauseId = snapshot.pauseId,
                     ),
                 )
                 response.errorBody()?.close()
@@ -154,6 +170,7 @@ constructor(
 
 private fun PlaybackSnapshotDto.toSnapshot(): PlaybackSnapshot {
     UUID.fromString(queueId)
+    UUID.fromString(pauseId)
     require(currentIndex in tracks.indices)
     val items = tracks.map { track ->
         PlayerQueueItem(
@@ -177,6 +194,7 @@ private fun PlaybackSnapshotDto.toSnapshot(): PlaybackSnapshot {
         currentIndex = currentIndex,
         positionMs = positionMs,
         occurredAtEpochMillis = Instant.parse(occurredAt).toEpochMilli(),
-        completed = completed,
+        state = SnapshotState.valueOf(state),
+        pauseId = pauseId,
     )
 }

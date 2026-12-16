@@ -18,6 +18,7 @@ type Store interface {
 	UpsertPlayback(context.Context, PlaybackWrite) (HistoryRecord, error)
 	GetPlaybackSnapshot(context.Context, string) (*PlaybackSnapshotRecord, error)
 	UpsertPlaybackSnapshot(context.Context, PlaybackSnapshotWrite) error
+	ConfirmPlayback(context.Context, PlaybackDevice, ConfirmPlaybackInput) (bool, error)
 }
 
 // TrackPresenter is the narrow catalog projection required by the library.

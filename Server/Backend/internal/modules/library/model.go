@@ -79,6 +79,26 @@ type PlaybackDevice struct {
 	Platform       string
 }
 
+type SnapshotState string
+
+const (
+	SnapshotPlaying   SnapshotState = "PLAYING"
+	SnapshotPaused    SnapshotState = "PAUSED"
+	SnapshotCompleted SnapshotState = "COMPLETED"
+	SnapshotInactive  SnapshotState = "INACTIVE"
+)
+
+func (state SnapshotState) valid(pauseID string) bool {
+	switch state {
+	case SnapshotPaused:
+		return validLibraryUUID(pauseID)
+	case SnapshotPlaying, SnapshotCompleted, SnapshotInactive:
+		return pauseID == ""
+	default:
+		return false
+	}
+}
+
 type PlaybackSnapshotWrite struct {
 	Device       PlaybackDevice
 	QueueID      string
@@ -86,12 +106,14 @@ type PlaybackSnapshotWrite struct {
 	CurrentIndex int
 	PositionMS   int64
 	OccurredAt   time.Time
-	Completed    bool
+	State        SnapshotState
+	PauseID      string
 }
 
 type PlaybackSnapshotRecord struct {
 	PlaybackSnapshotWrite
 	Revision int64
+	Claimed  bool
 }
 
 var (

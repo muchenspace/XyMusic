@@ -7,12 +7,11 @@ import ArtworkImage from "./ui/ArtworkImage.vue";
 
 const props = defineProps<{ snapshot: PlaybackSnapshot; busy: boolean; opening: boolean }>();
 const emit = defineEmits<{ accept: [source: HandoffSource]; dismiss: [] }>();
-const capsule = ref<HTMLElement>();
 const artwork = ref<HTMLElement>();
 const surface = ref<HTMLElement>();
 function resume() {
-  if (!props.busy && capsule.value && artwork.value && surface.value) {
-    emit("accept", { capsule: capsule.value, artwork: artwork.value, surface: surface.value });
+  if (!props.busy && artwork.value && surface.value) {
+    emit("accept", { artwork: artwork.value, surface: surface.value });
   }
 }
 const device = computed(() => ({ ANDROID: "手机端", WINDOWS: "电脑端", WEB: "网页端" })[props.snapshot.sourcePlatform]);
@@ -28,17 +27,13 @@ const position = computed(() => {
 <template>
   <aside
     v-if="track"
-    ref="capsule"
     class="handoff-capsule"
     :class="{ transferring: busy, expanding: opening }"
     :inert="busy || undefined"
     aria-label="跨设备续播"
     aria-live="polite"
   >
-    <!-- Keep the reveal in window coordinates while the pressed capsule scales. -->
-    <Teleport to="body">
-      <div ref="surface" class="handoff-surface" aria-hidden="true"></div>
-    </Teleport>
+    <span ref="surface" class="handoff-surface" aria-hidden="true"></span>
     <button
       class="handoff-resume"
       type="button"
@@ -67,22 +62,14 @@ const position = computed(() => {
 </template>
 
 <style scoped>
-.handoff-surface {
-  position: fixed;
-  inset: 0;
-  z-index: 319;
-  pointer-events: none;
-  clip-path: inset(50%);
-  background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--surface-solid);
-}
 .handoff-capsule {
   --handoff-arrive: cubic-bezier(.2, .88, .28, 1.09);
   --handoff-retreat: cubic-bezier(.4, 0, .65, 1);
   position: fixed;
   z-index: 320;
   top: calc(var(--titlebar-height) + 12px);
-  inset-inline: 0;
-  margin-inline: auto;
+  left: 50%;
+  translate: -50% 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -90,13 +77,13 @@ const position = computed(() => {
   padding: 6px 10px 6px 6px;
   border-radius: var(--radius-full);
   color: var(--text);
-  transform-origin: center top;
+  transform-origin: center;
 }
 /* Expand the glass independently so the lettering and cover keep their proportions. */
-.handoff-capsule::before {
-  content: "";
+.handoff-surface {
   position: absolute;
   inset: 0;
+  transform-origin: center;
   pointer-events: none;
   border-radius: inherit;
   border: 1px solid var(--glass-edge);
@@ -126,10 +113,12 @@ button {
 .handoff-art-slot { position: relative; width: 42px; height: 42px; }
 .handoff-art {
   position: absolute;
-  inset: 0 auto auto 0;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
   width: 100%;
   height: 100%;
-  transform-origin: top left;
+  transform-origin: center;
   border-radius: 14px;
   box-shadow: 0 0 0 1px var(--glass-edge), var(--shadow-sm);
 }
@@ -173,56 +162,59 @@ button {
 .transferring.handoff-leave-active { visibility: hidden; transition: none; }
 .transferring .handoff-resume { overflow: visible; }
 .transferring .handoff-art-slot { z-index: 1; }
-.expanding::before, .expanding :is(.handoff-copy, .handoff-play, .handoff-close) {
+.transferring .handoff-art { will-change: transform, opacity; }
+.expanding .handoff-surface {
+  background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--surface-solid);
+  backdrop-filter: none;
+}
+.expanding :is(.handoff-surface, .handoff-copy, .handoff-play, .handoff-close) {
   opacity: 0;
   transition: opacity 115ms var(--ease-standard);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .handoff-capsule {
-    transition: scale var(--motion-base) var(--ease-glide);
+  .handoff-capsule:not(.expanding) .handoff-surface {
+    transition: transform var(--motion-base) var(--ease-glide), border-color var(--motion-base);
   }
-  .handoff-capsule:hover:not(.handoff-leave-active, .transferring) { scale: 1.012; }
-  .handoff-capsule:has(.handoff-resume:active):not(.transferring) {
-    scale: .975;
+  .handoff-capsule:hover:not(.handoff-leave-active, .transferring) .handoff-surface { transform: scale(1.012); }
+  .handoff-capsule:has(.handoff-resume:active):not(.transferring) .handoff-surface {
+    transform: scale(.975);
     transition-duration: 65ms;
   }
-  .handoff-capsule:not(.expanding)::before { transition: border-color var(--motion-base); }
-  .handoff-capsule:hover::before { border-color: var(--glass-highlight); }
+  .handoff-capsule:hover .handoff-surface { border-color: var(--glass-highlight); }
   .handoff-resume:hover .handoff-play { scale: 1.05; }
   .handoff-resume:active .handoff-play, .handoff-close:active { scale: .9; transition-duration: 85ms; }
 
   .handoff-enter-active {
     transition: transform 450ms var(--handoff-arrive), opacity 190ms var(--ease-standard);
   }
-  .handoff-enter-from { transform: translateY(-16px) scale(.92); opacity: 0; }
-  .handoff-enter-active::before { transition: transform 450ms var(--handoff-arrive); }
-  .handoff-enter-from::before { transform: scaleX(.68); }
-  .handoff-enter-active :is(.handoff-art-slot, .handoff-copy, .handoff-play, .handoff-close) {
+  .handoff-enter-from { transform: translateY(-10px) scale(.9); opacity: 0; }
+  .handoff-enter-active:not(.transferring) .handoff-surface { transition: transform 450ms var(--handoff-arrive); }
+  .handoff-enter-from .handoff-surface { transform: scaleX(.68); }
+  .handoff-enter-active:not(.transferring) :is(.handoff-art-slot, .handoff-copy, .handoff-play, .handoff-close) {
     transition: opacity 190ms var(--ease-standard), transform 260ms var(--ease-glide);
     transition-delay: var(--reveal-delay);
   }
-  .handoff-art-slot { --reveal-delay: 65ms; }
-  .handoff-copy { --reveal-delay: 100ms; }
-  .handoff-play, .handoff-close { --reveal-delay: 145ms; }
-  .handoff-enter-from .handoff-art-slot { transform: translateX(24px) scale(.84); opacity: 0; }
+  .handoff-art-slot, .handoff-play, .handoff-close { --reveal-delay: 90ms; }
+  .handoff-copy { --reveal-delay: 65ms; }
+  .handoff-enter-from .handoff-art-slot { transform: scale(.9); opacity: 0; }
   .handoff-enter-from .handoff-copy { transform: translateY(5px); opacity: 0; }
-  .handoff-enter-from :is(.handoff-play, .handoff-close) { transform: translateX(-12px) scale(.86); opacity: 0; }
+  .handoff-enter-from :is(.handoff-play, .handoff-close) { transform: scale(.9); opacity: 0; }
 
   .handoff-leave-active {
     transition: transform 280ms var(--handoff-retreat), opacity 205ms 75ms ease-in;
   }
   .handoff-leave-to { transform: translateY(-12px) scale(.94); opacity: 0; }
-  .handoff-leave-active::before { transition: transform 280ms var(--handoff-retreat); }
-  .handoff-leave-to::before { transform: scaleX(.76); }
+  .handoff-leave-active .handoff-surface { transition: transform 280ms var(--handoff-retreat); }
+  .handoff-leave-to .handoff-surface { transform: scaleX(.76); }
   .handoff-leave-active button { transition: opacity 140ms ease-in, transform 200ms ease-in; }
   .handoff-leave-to button { transform: scale(.95); opacity: 0; }
   .handoff-leave-to .handoff-close { transform: translateX(-18px); }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .handoff-capsule::before { background: var(--surface-solid); backdrop-filter: none; }
+  .handoff-surface { background: var(--surface-solid); backdrop-filter: none; }
 }
 @media (forced-colors: active) {
-  .handoff-capsule::before, .handoff-play { background: Canvas; border: 1px solid ButtonText; }
+  .handoff-surface, .handoff-play { background: Canvas; border: 1px solid ButtonText; }
 }
 </style>

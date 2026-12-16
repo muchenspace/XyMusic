@@ -20,11 +20,19 @@ export class HttpPlaybackRepository implements PlaybackRepository, PlaybackSnaps
       || !Number.isSafeInteger(snapshot.currentIndex) || !snapshot.tracks[snapshot.currentIndex]
       || !Number.isSafeInteger(snapshot.revision) || snapshot.revision <= 0
       || !Number.isSafeInteger(snapshot.positionMs) || snapshot.positionMs < 0
-      || !Number.isFinite(Date.parse(snapshot.occurredAt)) || typeof snapshot.completed !== "boolean"
+      || !Number.isFinite(Date.parse(snapshot.occurredAt)) || snapshot.state !== "PAUSED"
+      || typeof snapshot.pauseId !== "string" || !snapshot.pauseId
       || !["ANDROID", "WINDOWS", "WEB"].includes(snapshot.sourcePlatform) || !snapshot.queueId) {
       throw new ApiError("跨设备续播记录无效", 0, "INVALID_PLAYBACK_SNAPSHOT");
     }
     return { ...snapshot, tracks: snapshot.tracks.map(mapTrack) };
+  }
+
+  async confirmPlayback(snapshot: PlaybackSnapshot, claim: boolean, signal: AbortSignal): Promise<boolean> {
+    const result = await this.api.request<{ valid: boolean }>(`${SNAPSHOT_PATH}/confirm`, {
+      method: "POST", signal, body: JSON.stringify({ pauseId: snapshot.pauseId, revision: snapshot.revision, claim }),
+    });
+    return result.valid === true;
   }
 
   async writeSnapshot(snapshot: PlaybackSnapshotWrite, signal: AbortSignal): Promise<"saved" | "queue-conflict"> {

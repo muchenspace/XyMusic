@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @HiltViewModel
 class PlaybackHandoffViewModel
@@ -40,21 +41,29 @@ constructor(
         work = viewModelScope.launch {
             var checked = false
             try {
-                combine(settings.settings, snapshots.localPlaybackChanges) { preferences, version ->
-                    preferences.playbackHandoffMode to version
-                }.distinctUntilChanged().collectLatest { (mode, version) ->
+                combine(settings.settings, snapshots.localPlaybackChanges, snapshots.canReceive) { preferences, version, idle ->
+                    Triple(preferences.playbackHandoffMode, version, idle)
+                }.distinctUntilChanged().collectLatest { (mode, version, idle) ->
                     // A local command or preference change cancels this check until the next foreground entry.
                     if (checked || version != initialVersion) {
                         pending.value = null
                         return@collectLatest
                     }
                     checked = true
+                    if (!idle) return@collectLatest
                     val offer = snapshots.check(mode) {
                         foreground && request == generation && snapshots.localPlaybackChanges.value == initialVersion
                     } ?: return@collectLatest
                     if (request != generation) return@collectLatest
                     pending.value = offer
-                    delay(CAPSULE_DURATION_MS)
+                    // While visible, only invalidate this offer. Never fetch another
+                    // queue until the next foreground transition.
+                    withTimeoutOrNull(CAPSULE_DURATION_MS) {
+                        while (pending.value === offer) {
+                            delay(1_000L)
+                            if (!snapshots.stillAvailable(offer)) break
+                        }
+                    }
                     pending.compareAndSet(offer, null)
                 }
             } catch (cancelled: CancellationException) {

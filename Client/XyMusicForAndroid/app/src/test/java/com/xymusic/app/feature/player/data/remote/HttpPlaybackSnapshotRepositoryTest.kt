@@ -19,6 +19,7 @@ import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.data.network.SessionRequestContext
 import com.xymusic.app.feature.player.data.local.PlaybackSnapshotStore
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
+import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.SnapshotWriteResult
 import com.xymusic.app.support.InMemoryServerConfigRepository
 import com.xymusic.app.support.InMemoryTokenVault
@@ -93,8 +94,10 @@ class HttpPlaybackSnapshotRepositoryTest {
         assertThat(repository.latestRemoteEvent(owner)).isEqualTo(result.occurredAtEpochMillis)
         assertThat(repository.latestRemoteEvent(owner.copy(sessionId = "other"))).isEqualTo(0L)
         assertThat(db.catalogDao().track(TRACK)).isNotNull()
-        repository.markHandled(owner, 7)
-        repository.markHandled(owner, 6)
+        assertThat(repository.confirm(owner, result, claim = true)).isTrue()
+        repository.markHandled(owner, 7, PAUSE)
+        repository.markHandled(owner, 6, "other")
+        assertThat(repository.handledPauseId(owner)).isEqualTo(PAUSE)
         assertThat(repository.latest(owner)).isNull()
         assertThat(repository.handledRevision(owner.copy(sessionId = "renewed"))).isEqualTo(7)
         assertThat(repository.handledRevision(owner.copy(userId = "other"))).isEqualTo(0)
@@ -121,7 +124,7 @@ class HttpPlaybackSnapshotRepositoryTest {
     fun nullInvalidCompletedOrOlderSnapshotDoesNotReplaceLocalState() = runTest {
         val owner = checkNotNull(repository.activeOwner())
         val valid = checkNotNull(api.snapshot)
-        for (invalid in listOf(null, valid.copy(currentIndex = 2), valid.copy(completed = true))) {
+        for (invalid in listOf(null, valid.copy(currentIndex = 2), valid.copy(state = "COMPLETED"), valid.copy(state = "PLAYING"))) {
             api.snapshot = invalid
             assertThat(repository.latest(owner)).isNull()
         }
@@ -159,13 +162,20 @@ class HttpPlaybackSnapshotRepositoryTest {
             currentIndex = 1,
             positionMs = 12_345,
             occurredAt = OCCURRED,
-            completed = false,
+            state = "PAUSED",
+            pauseId = PAUSE,
         )
 
         override suspend fun latest(context: SessionRequestContext): Response<PlaybackSnapshotResponseDto> {
             beforeResponse()
             return Response.success(PlaybackSnapshotResponseDto(snapshot))
         }
+
+        override suspend fun confirm(
+            context: SessionRequestContext,
+            request: ConfirmPlaybackDto,
+        ): Response<PlaybackConfirmationDto> =
+            Response.success(PlaybackConfirmationDto(request.pauseId == PAUSE && request.revision == 7L && request.claim))
 
         override suspend fun publish(
             context: SessionRequestContext,
@@ -181,6 +191,7 @@ class HttpPlaybackSnapshotRepositoryTest {
         const val OCCURRED = "2026-12-16T10:00:00.123Z"
         const val TRACK = "11111111-1111-1111-1111-111111111111"
         const val QUEUE = "22222222-2222-2222-2222-222222222222"
+        const val PAUSE = "44444444-4444-4444-4444-444444444444"
 
         fun write() = PlaybackSnapshotWrite(
             queueId = QUEUE,
@@ -188,7 +199,8 @@ class HttpPlaybackSnapshotRepositoryTest {
             currentIndex = 1,
             positionMs = 12_345,
             occurredAtEpochMillis = Instant.parse(OCCURRED).toEpochMilli(),
-            completed = false,
+            state = SnapshotState.PLAYING,
+            pauseId = null,
         )
 
         fun track() = TrackSummaryDto(

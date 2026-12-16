@@ -27,6 +27,7 @@ type API interface {
 	RecordPlayback(context.Context, string, string, string, RecordPlaybackInput) (MutationResult[HistoryItemDTO], error)
 	GetPlaybackSnapshot(context.Context, PlaybackDevice) (PlaybackSnapshotResponse, error)
 	SavePlaybackSnapshot(context.Context, PlaybackDevice, SavePlaybackSnapshotInput) error
+	ConfirmPlayback(context.Context, PlaybackDevice, ConfirmPlaybackInput) (bool, error)
 }
 
 type Authenticator interface {
@@ -63,6 +64,7 @@ func (routes *Routes) Register(router gin.IRouter) {
 	library.PUT("/history/:trackId", httpserver.Handle(routes.recordPlayback))
 	library.GET("/playback-snapshot", httpserver.Handle(routes.getPlaybackSnapshot))
 	library.PUT("/playback-snapshot", httpserver.Handle(routes.savePlaybackSnapshot))
+	library.POST("/playback-snapshot/confirm", httpserver.Handle(routes.confirmPlayback))
 }
 
 func (routes *Routes) listFavorites(c *gin.Context) error {
@@ -176,17 +178,18 @@ func (routes *Routes) getPlaybackSnapshot(c *gin.Context) error {
 
 func (routes *Routes) savePlaybackSnapshot(c *gin.Context) error {
 	var body struct {
-		QueueID      string   `json:"queueId"`
-		TrackIDs     []string `json:"trackIds"`
-		CurrentIndex *int     `json:"currentIndex"`
-		PositionMS   *int64   `json:"positionMs"`
-		OccurredAt   string   `json:"occurredAt"`
-		Completed    *bool    `json:"completed"`
+		QueueID      string        `json:"queueId"`
+		TrackIDs     []string      `json:"trackIds"`
+		CurrentIndex *int          `json:"currentIndex"`
+		PositionMS   *int64        `json:"positionMs"`
+		OccurredAt   string        `json:"occurredAt"`
+		State        SnapshotState `json:"state"`
+		PauseID      string        `json:"pauseId"`
 	}
 	if err := httpserver.DecodeJSON(c, &body); err != nil {
 		return err
 	}
-	if body.CurrentIndex == nil || body.PositionMS == nil || body.Completed == nil ||
+	if body.CurrentIndex == nil || body.PositionMS == nil || !body.State.valid(body.PauseID) ||
 		body.OccurredAt == "" || !validLibraryUUID(body.QueueID) {
 		return routeLibraryValidationError()
 	}
@@ -200,11 +203,30 @@ func (routes *Routes) savePlaybackSnapshot(c *gin.Context) error {
 		CurrentIndex: *body.CurrentIndex,
 		PositionMS:   *body.PositionMS,
 		OccurredAt:   body.OccurredAt,
-		Completed:    *body.Completed,
+		State:        body.State,
+		PauseID:      body.PauseID,
 	}); err != nil {
 		return err
 	}
 	c.Status(http.StatusNoContent)
+	return nil
+}
+
+func (routes *Routes) confirmPlayback(c *gin.Context) error {
+	var input ConfirmPlaybackInput
+	if err := httpserver.DecodeJSON(c, &input); err != nil {
+		return err
+	}
+	device, err := routes.authenticate(c)
+	if err != nil {
+		return err
+	}
+	valid, err := routes.service.ConfirmPlayback(c.Request.Context(), device, input)
+	if err != nil {
+		return err
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"valid": valid})
 	return nil
 }
 

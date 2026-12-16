@@ -7,6 +7,7 @@ import com.xymusic.app.feature.player.domain.PlaybackSnapshot
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
 import com.xymusic.app.feature.player.domain.SnapshotOwner
+import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.SnapshotWriteResult
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -22,18 +23,19 @@ class PlaybackSnapshotPublisherTest {
         val repo = RecordingRepository()
         val publisher = PlaybackSnapshotPublisher(this, repo)
         publisher.switchUser(USER)
-        publisher.offer(USER, IDS, 2, checkpoint(1_000))
+        publisher.offer(USER, IDS, 2, checkpoint(1_000), null)
         runCurrent()
-        publisher.offer(USER, IDS, 2, checkpoint(2_000))
+        publisher.offer(USER, IDS, 2, checkpoint(2_000), null)
         runCurrent()
         repo.next = SnapshotWriteResult.QUEUE_CONFLICT
-        publisher.offer(USER, IDS, 2, checkpoint(3_000))
+        publisher.offer(USER, IDS, 2, checkpoint(3_000), null)
         runCurrent()
 
         val changed = listOf("a", "a", "b")
-        publisher.offer(USER, changed, 1, checkpoint(4_000))
+        publisher.offer(USER, changed, 1, checkpoint(4_000), null)
         runCurrent()
         val writes = repo.writes
+        assertThat(writes.all { it.state == SnapshotState.PLAYING && it.pauseId == null }).isTrue()
         assertThat(writes.map { it.trackIds }).containsExactly(IDS, null, null, IDS, changed).inOrder()
         assertThat(writes.map { it.currentIndex }).containsExactly(2, 2, 2, 2, 1).inOrder()
         assertThat(writes[2]).isEqualTo(writes[3].copy(trackIds = null))
@@ -51,15 +53,18 @@ class PlaybackSnapshotPublisherTest {
         repo.next = SnapshotWriteResult.FAILED
         val publisher = PlaybackSnapshotPublisher(this, repo)
         publisher.switchUser(USER)
-        publisher.offer(USER, IDS, 0, checkpoint(500))
+        publisher.offer(USER, IDS, 0, checkpoint(500), null)
         runCurrent()
-        publisher.offer(USER, IDS, 0, checkpoint(800))
-        publisher.offer(USER, IDS, 0, checkpoint(1_250).copy(event = PlaybackEventType.PAUSED))
+        publisher.offer(USER, IDS, 0, checkpoint(800), null)
+        val pauseId = UUID.randomUUID().toString()
+        publisher.offer(USER, IDS, 0, checkpoint(1_250).copy(event = PlaybackEventType.PAUSED), pauseId)
         assertThat(repo.timestamp).isEqualTo(102L)
         gate.complete(Unit)
         runCurrent()
         assertThat(repo.writes.map { it.trackIds }).containsExactly(IDS, IDS)
         assertThat(repo.writes.map { it.positionMs }).containsExactly(500L, 1_250L).inOrder()
+        assertThat(repo.writes.last().state).isEqualTo(SnapshotState.PAUSED)
+        assertThat(repo.writes.last().pauseId).isEqualTo(pauseId)
     }
 
     @Test
@@ -67,29 +72,29 @@ class PlaybackSnapshotPublisherTest {
         val repo = RecordingRepository()
         val publisher = PlaybackSnapshotPublisher(this, repo)
         publisher.switchUser(USER)
-        publisher.offer(USER, IDS, 2, checkpoint(1_000))
+        publisher.offer(USER, IDS, 2, checkpoint(1_000), null)
         runCurrent()
         val gate = CompletableDeferred<Unit>()
         repo.gate = gate
         repo.next = SnapshotWriteResult.QUEUE_CONFLICT
-        publisher.offer(USER, IDS, 2, checkpoint(2_000))
+        publisher.offer(USER, IDS, 2, checkpoint(2_000), null)
         runCurrent()
-        publisher.offer(USER, listOf("a"), 0, checkpoint(3_000))
+        publisher.offer(USER, listOf("a"), 0, checkpoint(3_000), null)
         gate.complete(Unit)
         runCurrent()
         assertThat(repo.writes.map { it.trackIds }).containsExactly(IDS, null, listOf("a")).inOrder()
 
-        publisher.offer(USER, IDS, 0, checkpoint(4_000))
+        publisher.offer(USER, IDS, 0, checkpoint(4_000), null)
         repo.owner = repo.owner.copy(userId = "other")
         publisher.switchUser("other")
-        publisher.offer(USER, IDS, 0, checkpoint(5_000))
-        publisher.offer("other", IDS, 1, checkpoint(6_000))
+        publisher.offer(USER, IDS, 0, checkpoint(5_000), null)
+        publisher.offer("other", IDS, 1, checkpoint(6_000), null)
         runCurrent()
         assertThat(repo.writes).hasSize(3)
-        publisher.offer("other", IDS, 0, checkpoint(7_000).copy(event = PlaybackEventType.COMPLETED))
+        publisher.offer("other", IDS, 0, checkpoint(7_000).copy(event = PlaybackEventType.COMPLETED), null)
         runCurrent()
         assertThat(repo.writes.last().trackIds).isEqualTo(IDS)
-        assertThat(repo.writes.last().completed).isTrue()
+        assertThat(repo.writes.last().state).isEqualTo(SnapshotState.COMPLETED)
     }
 
     @Test
@@ -98,7 +103,7 @@ class PlaybackSnapshotPublisherTest {
         repo.remoteTimestamp = 601
         val publisher = PlaybackSnapshotPublisher(this, repo)
         publisher.switchUser(USER)
-        publisher.offer(USER, IDS, 0, checkpoint(500))
+        publisher.offer(USER, IDS, 0, checkpoint(500), null)
         runCurrent()
         assertThat(repo.writes.single().occurredAtEpochMillis).isEqualTo(602L)
     }
@@ -114,6 +119,9 @@ class PlaybackSnapshotPublisherTest {
         override fun activeOwner() = owner
 
         override suspend fun latest(owner: SnapshotOwner): PlaybackSnapshot? = error("Unexpected query")
+
+        override suspend fun confirm(owner: SnapshotOwner, snapshot: PlaybackSnapshot, claim: Boolean): Boolean =
+            error("Unexpected confirmation")
 
         override suspend fun publish(owner: SnapshotOwner, snapshot: PlaybackSnapshotWrite): SnapshotWriteResult {
             check(this.owner == owner)
@@ -132,7 +140,9 @@ class PlaybackSnapshotPublisherTest {
 
         override fun handledRevision(owner: SnapshotOwner) = 0L
 
-        override fun markHandled(owner: SnapshotOwner, revision: Long) = error("Unexpected update")
+        override fun handledPauseId(owner: SnapshotOwner): String? = null
+
+        override fun markHandled(owner: SnapshotOwner, revision: Long, pauseId: String) = error("Unexpected update")
     }
 
     private companion object {

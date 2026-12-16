@@ -90,7 +90,11 @@ func TestPlaybackSnapshotRoutesUseAuthenticatedDevice(t *testing.T) {
 	routes.Register(engine)
 	call := func(method, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		request := httptest.NewRequest(method, "/api/v1/library/playback-snapshot", bytes.NewBufferString(body))
+		path := "/api/v1/library/playback-snapshot"
+		if method == http.MethodPost {
+			path += "/confirm"
+		}
+		request := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 		request.Header.Set("Authorization", "Bearer library-token")
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
@@ -108,16 +112,19 @@ func TestPlaybackSnapshotRoutesUseAuthenticatedDevice(t *testing.T) {
 	const full = `{
 		"queueId":"00000000-0000-0000-0000-000000000099",
 		"trackIds":["00000000-0000-0000-0000-000000000010","00000000-0000-0000-0000-000000000010"],
-		"currentIndex":1,"positionMs":321,"occurredAt":"2026-07-16T08:00:00Z","completed":false,
+		"currentIndex":1,"positionMs":321,"occurredAt":"2026-07-16T08:00:00Z","state":"PAUSED",
+		"pauseId":"00000000-0000-0000-0000-000000000088",
 		"userId":"forged","installationId":"forged","sourcePlatform":"WINDOWS"
 	}`
 	call(http.MethodPut, full, http.StatusNoContent)
 	if api.device != expected || len(api.snapshotInput.TrackIDs) != 2 || api.snapshotInput.CurrentIndex != 1 ||
-		api.snapshotInput.PositionMS != 321 || api.snapshotInput.Completed || auth.lastAuthorization != "Bearer library-token" {
+		api.snapshotInput.PositionMS != 321 || api.snapshotInput.State != SnapshotPaused || api.snapshotInput.PauseID == "" ||
+		auth.lastAuthorization != "Bearer library-token" {
 		t.Fatalf("snapshot device = %#v, payload = %#v", api.device, api.snapshotInput)
 	}
 	api.snapshotResponse.Snapshot = &PlaybackSnapshotDTO{
 		Revision: 3, SourcePlatform: "WINDOWS", QueueID: api.snapshotInput.QueueID,
+		State: SnapshotPaused, PauseID: api.snapshotInput.PauseID,
 		Tracks:     []catalog.TrackSummaryDTO{testTrack(api.snapshotInput.TrackIDs[0], false)},
 		PositionMS: 321, OccurredAt: api.snapshotInput.OccurredAt,
 	}
@@ -125,12 +132,16 @@ func TestPlaybackSnapshotRoutesUseAuthenticatedDevice(t *testing.T) {
 	var result PlaybackSnapshotResponse
 	if err := json.Unmarshal(read.Body.Bytes(), &result); err != nil || result.Snapshot == nil ||
 		result.Snapshot.Revision != 3 || result.Snapshot.SourcePlatform != "WINDOWS" ||
-		result.Snapshot.PositionMS != 321 || len(result.Snapshot.Tracks) != 1 {
+		result.Snapshot.PositionMS != 321 || result.Snapshot.PauseID != api.snapshotInput.PauseID || len(result.Snapshot.Tracks) != 1 {
 		t.Fatalf("snapshot response = %s, error = %v", read.Body.String(), err)
+	}
+	claim := call(http.MethodPost, `{"pauseId":"00000000-0000-0000-0000-000000000088","revision":3,"claim":true}`, http.StatusOK)
+	if api.device != expected || claim.Body.String() != `{"valid":true}` {
+		t.Fatalf("unexpected claim: %s", claim.Body.String())
 	}
 	const progress = `{
 		"queueId":"00000000-0000-0000-0000-000000000099",
-		"currentIndex":0,"positionMs":0,"occurredAt":"2026-07-16T08:00:01Z","completed":false
+		"currentIndex":0,"positionMs":0,"occurredAt":"2026-07-16T08:00:01Z","state":"PLAYING"
 	}`
 	api.snapshotError = apperror.Conflict(apperror.CodeVersionConflict, "Queue changed", nil)
 	call(http.MethodPut, progress, http.StatusConflict)
@@ -183,13 +194,13 @@ func TestRoutesRejectInvalidContractBeforeAuthentication(t *testing.T) {
 		{"favorites sort is required", http.MethodGet, "/api/v1/library/favorites", ""},
 		{"favorite track UUID", http.MethodPut, "/api/v1/library/favorites/not-a-uuid", ""},
 		{"history cursor cannot be empty", http.MethodGet, "/api/v1/library/history?cursor=", ""},
-		{"snapshot requires completed", http.MethodPut, "/api/v1/library/playback-snapshot", `{
+		{"snapshot requires state", http.MethodPut, "/api/v1/library/playback-snapshot", `{
 			"queueId":"00000000-0000-0000-0000-000000000010",
 			"currentIndex":0,"positionMs":0,"occurredAt":"2026-07-16T08:00:00Z"
 		}`},
 		{"snapshot requires an explicit index", http.MethodPut, "/api/v1/library/playback-snapshot", `{
 			"queueId":"00000000-0000-0000-0000-000000000010",
-			"positionMs":0,"occurredAt":"2026-07-16T08:00:00Z","completed":false
+			"positionMs":0,"occurredAt":"2026-07-16T08:00:00Z","state":"PLAYING"
 		}`},
 		{"history rejects an empty object", http.MethodPut, "/api/v1/library/history/00000000-0000-0000-0000-000000000010", `{}`},
 		{"history rejects a wrong JSON type", http.MethodPut, "/api/v1/library/history/00000000-0000-0000-0000-000000000010", `{
@@ -338,6 +349,11 @@ type libraryAPIStub struct {
 	snapshotInput    SavePlaybackSnapshotInput
 	snapshotResponse PlaybackSnapshotResponse
 	snapshotError    error
+}
+
+func (api *libraryAPIStub) ConfirmPlayback(_ context.Context, device PlaybackDevice, input ConfirmPlaybackInput) (bool, error) {
+	api.device = device
+	return input.Claim && input.Revision == 3 && input.PauseID == api.snapshotInput.PauseID, nil
 }
 
 func (api *libraryAPIStub) GetPlaybackSnapshot(_ context.Context, device PlaybackDevice) (PlaybackSnapshotResponse, error) {

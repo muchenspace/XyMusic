@@ -48,12 +48,19 @@ type HistoryPageDTO struct {
 }
 
 type SavePlaybackSnapshotInput struct {
-	QueueID      string   `json:"queueId"`
-	TrackIDs     []string `json:"trackIds,omitempty"`
-	CurrentIndex int      `json:"currentIndex"`
-	PositionMS   int64    `json:"positionMs"`
-	OccurredAt   string   `json:"occurredAt"`
-	Completed    bool     `json:"completed"`
+	QueueID      string        `json:"queueId"`
+	TrackIDs     []string      `json:"trackIds,omitempty"`
+	CurrentIndex int           `json:"currentIndex"`
+	PositionMS   int64         `json:"positionMs"`
+	OccurredAt   string        `json:"occurredAt"`
+	State        SnapshotState `json:"state"`
+	PauseID      string        `json:"pauseId,omitempty"`
+}
+
+type ConfirmPlaybackInput struct {
+	PauseID  string `json:"pauseId"`
+	Revision int64  `json:"revision"`
+	Claim    bool   `json:"claim"`
 }
 
 type PlaybackSnapshotDTO struct {
@@ -64,7 +71,8 @@ type PlaybackSnapshotDTO struct {
 	CurrentIndex   int                       `json:"currentIndex"`
 	PositionMS     int64                     `json:"positionMs"`
 	OccurredAt     string                    `json:"occurredAt"`
-	Completed      bool                      `json:"completed"`
+	State          SnapshotState             `json:"state"`
+	PauseID        string                    `json:"pauseId"`
 }
 
 type PlaybackSnapshotResponse struct {

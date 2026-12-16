@@ -100,7 +100,7 @@ class PlaybackService : MediaSessionService() {
         sleepTimerController =
             PlaybackSleepTimerController(
                 serviceScope = serviceScope,
-                player = player,
+                pauseForTimer = { persistenceController.pauseForSleepTimer() },
                 mediaSession = { mediaSession },
             )
         snapshotPublisher = PlaybackSnapshotPublisher(serviceScope, snapshotRepository)

@@ -26,7 +26,7 @@ class Media3PlayerRepositoryTest {
         val items = listOf("first", "repeat").map { queueItem(it, trackId).toMedia3MediaItem() }
         val idle = TogglePlayer(Player.STATE_IDLE, playWhenReady = false)
 
-        assertThat(idle.delegate.canApplySnapshot(startPlaying = false)).isTrue()
+        assertThat(idle.delegate.canApplySnapshot()).isTrue()
         idle.delegate.installSnapshot(items, 1, 12_345, startPlaying = false)
         assertThat(idle.commands).containsExactly("queue")
         assertThat(idle.selectedItem).isEqualTo("repeat")
@@ -38,8 +38,8 @@ class Media3PlayerRepositoryTest {
     fun snapshotRespectsExistingPlaybackIntentAndOnlyManualAcceptanceStartsAudio() {
         val active = TogglePlayer(Player.STATE_READY, playWhenReady = true)
         val loading = TogglePlayer(Player.STATE_BUFFERING, playWhenReady = false)
-        assertThat(active.delegate.canApplySnapshot(startPlaying = false)).isFalse()
-        assertThat(loading.delegate.canApplySnapshot(startPlaying = false)).isFalse()
+        assertThat(active.delegate.canApplySnapshot()).isFalse()
+        assertThat(loading.delegate.canApplySnapshot()).isFalse()
         val idle = TogglePlayer(Player.STATE_READY, playWhenReady = false)
         val items = listOf(queueItem("remote", "00000000-0000-0000-0000-000000000001").toMedia3MediaItem())
 

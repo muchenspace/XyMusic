@@ -11,8 +11,10 @@ import com.xymusic.app.feature.player.domain.PlaybackSnapshotTarget
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotUseCases
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
 import com.xymusic.app.feature.player.domain.SnapshotOwner
+import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.SnapshotWriteResult
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
+import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.support.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,8 +33,8 @@ class PlaybackHandoffViewModelTest {
     private val remote = Snapshots()
     private val preferences = HandoffSettings()
     private val applied = mutableListOf<Pair<PlaybackSnapshot, Boolean>>()
-    private var busy = false
     private val target = object : PlaybackSnapshotTarget {
+        override val state = MutableStateFlow(PlayerState())
         override val localPlaybackChanges = MutableStateFlow(0L)
 
         override suspend fun applySnapshot(
@@ -40,7 +42,7 @@ class PlaybackHandoffViewModelTest {
             playWhenReady: Boolean,
             stillCurrent: () -> Boolean,
         ): Boolean {
-            val canApply = stillCurrent() && (playWhenReady || !busy)
+            val canApply = stillCurrent() && !state.value.isPlaying
             if (canApply) applied += snapshot to playWhenReady
             return canApply
         }
@@ -96,7 +98,7 @@ class PlaybackHandoffViewModelTest {
         runCurrent()
         assertThat(model.offer.value?.positionMs).isEqualTo(219_501L)
         model.leaveForeground()
-        remote.snapshot = remote.snapshot.copy(revision = 2, completed = true)
+        remote.snapshot = remote.snapshot.copy(revision = 2, state = SnapshotState.COMPLETED, pauseId = "other")
         model.enterForeground()
         runCurrent()
         assertThat(model.offer.value).isNull()
@@ -108,18 +110,55 @@ class PlaybackHandoffViewModelTest {
     fun silentRecoveryWaitsForAnIdleForegroundTransition() = runTest {
         preferences.mutate { it.copy(playbackHandoffMode = PlaybackHandoffMode.SILENT) }
         val model = viewModel()
-        busy = true
+        target.state.value = PlayerState(isPlaying = true)
         model.enterForeground()
         runCurrent()
         assertThat(model.offer.value).isNull()
         assertThat(applied).isEmpty()
         assertThat(remote.handled).isEqualTo(0L)
-        busy = false
+        target.state.value = PlayerState()
         model.leaveForeground()
         model.enterForeground()
         runCurrent()
         assertThat(applied.single()).isEqualTo(remote.snapshot to false)
         assertThat(remote.handled).isEqualTo(remote.snapshot.revision)
+        assertThat(model.offer.value).isNull()
+        model.leaveForeground()
+    }
+
+    @Test
+    fun aVisibleOfferExpiresWhenItsSourceResumesWithoutFetchingAnotherQueue() = runTest {
+        val model = viewModel()
+        model.enterForeground()
+        runCurrent()
+        assertThat(model.offer.value).isNotNull()
+        remote.snapshot = remote.snapshot.copy(revision = 2, state = SnapshotState.PLAYING)
+        advanceTimeBy(1_001)
+        assertThat(model.offer.value).isNull()
+        assertThat(remote.reads).isEqualTo(1)
+        assertThat(applied).isEmpty()
+        model.leaveForeground()
+    }
+
+    @Test
+    fun localPlaybackAndResumedOrPreviouslySeenPausesCannotBeTakenOver() = runTest {
+        val model = viewModel()
+        target.state.value = PlayerState(isPlaying = true)
+        model.enterForeground()
+        runCurrent()
+        assertThat(model.offer.value).isNull()
+        model.leaveForeground()
+        target.state.value = PlayerState()
+        model.enterForeground()
+        runCurrent()
+        assertThat(model.offer.value).isNotNull()
+        remote.snapshot = remote.snapshot.copy(revision = 2, state = SnapshotState.PLAYING)
+        assertThat(model.accept()?.await()).isFalse()
+        assertThat(applied).isEmpty()
+        model.leaveForeground()
+        remote.snapshot = remote.snapshot.copy(revision = 3, state = SnapshotState.PAUSED)
+        model.enterForeground()
+        runCurrent()
         assertThat(model.offer.value).isNull()
         model.leaveForeground()
     }
@@ -152,7 +191,7 @@ class PlaybackHandoffViewModelTest {
         assertThat(applied).isEmpty()
         assertThat(remote.reads).isEqualTo(1)
         model.leaveForeground()
-        remote.snapshot = remote.snapshot.copy(revision = 2, occurredAtEpochMillis = 3_000)
+        remote.snapshot = remote.snapshot.copy(revision = 2, occurredAtEpochMillis = 3_000, pauseId = "pause-2")
         model.enterForeground()
         runCurrent()
         assertThat(applied.single()).isEqualTo(remote.snapshot to false)
@@ -220,6 +259,8 @@ class PlaybackHandoffViewModelTest {
         var owner = SnapshotOwner("server", "first", "session", 1)
         var reads = 0
         var handled = 0L
+        var handledPause: String? = null
+        var claimed = false
         var localEvent = 0L
         var delayResponse: CompletableDeferred<Unit>? = null
         var snapshot = PlaybackSnapshot(
@@ -230,7 +271,8 @@ class PlaybackHandoffViewModelTest {
             currentIndex = 1,
             positionMs = 155_000,
             occurredAtEpochMillis = 2_000,
-            completed = false,
+            state = SnapshotState.PAUSED,
+            pauseId = "pause-1",
         )
 
         override fun activeOwner() = owner
@@ -239,6 +281,14 @@ class PlaybackHandoffViewModelTest {
             reads++
             delayResponse?.await()
             return snapshot
+        }
+
+        override suspend fun confirm(owner: SnapshotOwner, snapshot: PlaybackSnapshot, claim: Boolean): Boolean {
+            if (claimed || owner != this.owner || this.snapshot.state != SnapshotState.PAUSED ||
+                snapshot.pauseId != this.snapshot.pauseId || snapshot.revision != this.snapshot.revision
+            ) return false
+            claimed = claim
+            return true
         }
 
         override suspend fun publish(owner: SnapshotOwner, snapshot: PlaybackSnapshotWrite): SnapshotWriteResult =
@@ -254,8 +304,11 @@ class PlaybackHandoffViewModelTest {
 
         override fun handledRevision(owner: SnapshotOwner) = handled
 
-        override fun markHandled(owner: SnapshotOwner, revision: Long) {
+        override fun handledPauseId(owner: SnapshotOwner) = handledPause
+
+        override fun markHandled(owner: SnapshotOwner, revision: Long, pauseId: String) {
             handled = revision
+            handledPause = pauseId
         }
     }
 }

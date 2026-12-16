@@ -4,7 +4,7 @@ import type { Diagnostics } from "../ports/Diagnostics";
 import type { Notifier } from "../ports/Notifier";
 import type { PageLifecycle } from "../ports/PageLifecycle";
 import type { PlaybackEvent } from "../ports/PlaybackRepository";
-import type { PlaybackCheckpoint } from "../ports/PlaybackSnapshotRepository";
+import type { PlaybackCheckpoint, SnapshotState } from "../ports/PlaybackSnapshotRepository";
 import type {
   PlaybackSession as PlaybackSessionPort,
   PlaybackQueue,
@@ -60,6 +60,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   private loadRequest = 0;
   private playbackSessionId: string;
   private lastCheckpoint = 0;
+  private pauseId?: string;
   private loadController: CancellationSource | null = null;
   private lastNativePosition = -1;
   private pendingResumeTrackId = "";
@@ -151,12 +152,17 @@ export class PlaybackSession implements PlaybackSessionPort {
     return () => this.checkpointListeners.delete(listener);
   }
 
+  canApplyHandoff(): boolean {
+    return !this.disposed && !this.transitioning && !this.stateValue.loading && !this.stateValue.isPlaying
+      && !this.resumeAttemptActive && !this.pendingQueueAdvance;
+  }
+
   async applyHandoff(checkpoint: PlaybackCheckpoint, play: boolean): Promise<boolean> {
-    const { tracks, currentIndex, positionMs, completed } = checkpoint;
-    if (this.disposed || this.transitioning || this.stateValue.loading || completed
+    const { tracks, currentIndex, positionMs, state, pauseId } = checkpoint;
+    if (!this.canApplyHandoff() || state !== "PAUSED" || !pauseId
       || !Number.isSafeInteger(currentIndex) || !tracks[currentIndex]
-      || !Number.isSafeInteger(positionMs) || positionMs < 0
-      || (!play && (this.stateValue.isPlaying || this.resumeAttemptActive))) return false;
+      || !Number.isSafeInteger(positionMs) || positionMs < 0) return false;
+    this.pauseId = undefined;
     const queue = this.ownQueue(tracks);
     const track = queue[currentIndex]!;
     const position = clampPlaybackPosition(positionMs / 1_000, track.duration);
@@ -205,6 +211,7 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   restoreState(ownerKey: string): boolean {
     if (this.disposed) return false;
+    this.pauseId = undefined;
     this.cancelActivePlaybackForRestore();
     this.playbackSessionStarted = false;
     const restored = this.playbackPersistence.restore(ownerKey);
@@ -324,12 +331,14 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.audio.pause();
       if (cancelledTransition) void this.prepareNext();
       const pausedAt = this.audio.snapshot().currentTime;
+      this.pauseId = this.sessionIds.next();
       const pauseRecord = this.recordPlayback(track, this.playbackSessionId, pausedAt, "PAUSED");
       this.playbackSessionStarted = false;
       await pauseRecord;
       this.flushPersistState();
       return;
     }
+    this.invalidatePause();
     if (this.pendingResumeTrackId === track.id || this.audio.snapshot().duration <= 0) {
       await this.playQueueIndex(this.stateValue.currentIndex, null);
       return;
@@ -475,6 +484,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (this.disposed) return;
     const selection = removeTrackAtIndex(this.stateValue.queue, this.stateValue.currentIndex, index);
     if (!selection) return;
+    if (!selection.tracks.length) this.invalidatePause();
     if (this.transitioning) this.loadRequest += 1;
     this.updateState({
       queue: Object.freeze(selection.tracks),
@@ -511,6 +521,7 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   clearQueue(): void {
     if (this.disposed) return;
+    this.invalidatePause();
     this.updateState({
       queue: EMPTY_QUEUE,
       queueVersion: this.advanceQueueRevision(),
@@ -522,6 +533,7 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   stopPlayback(terminalEvent: PlaybackTerminalEvent | null = "PAUSED"): void {
     if (this.disposed) return;
+    this.invalidatePause();
     const previousSession = this.capturePlaybackSession();
     this.loadRequest += 1;
     this.loadController?.abort();
@@ -551,6 +563,7 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   reset(): void {
     if (this.disposed) return;
+    this.pauseId = undefined;
     this.resumeAttemptActive = false;
     this.finishPlaybackSession(this.capturePlaybackSession(), "PAUSED");
     this.loadRequest += 1;
@@ -921,6 +934,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     replaceQueue: boolean,
     source: PlaybackSource | null = this.stateValue.source,
   ): Promise<boolean> {
+    this.invalidatePause();
     this.pendingQueueAdvance = null;
     this.resumeAttemptActive = false;
     const previousSession = this.capturePlaybackSession();
@@ -1050,18 +1064,30 @@ export class PlaybackSession implements PlaybackSessionPort {
     event: PlaybackEvent,
   ): Promise<void> {
     if (this.currentTrack === track && this.playbackSessionId === sessionId) {
-      this.publishCheckpoint(position, event === "COMPLETED");
+      // History also uses PAUSED when switching tracks. Only an explicit
+      // pause command creates a resumable pause ID.
+      const state = event === "PAUSED" ? (this.pauseId ? "PAUSED" : "INACTIVE")
+        : event === "COMPLETED" ? "COMPLETED" : "PLAYING";
+      this.publishCheckpoint(position, state);
     }
     await this.playback.record(track.id, sessionId, position * 1000, event).catch(() => undefined);
   }
 
-  private publishCheckpoint(position: number, completed = false): void {
+  private invalidatePause(): void {
+    if (!this.pauseId) return;
+    this.pauseId = undefined;
+    this.publishCheckpoint(this.stateValue.currentTime, "INACTIVE");
+  }
+
+  private publishCheckpoint(position: number, state: SnapshotState = this.pauseId ? "PAUSED"
+    : this.stateValue.isPlaying ? "PLAYING" : "INACTIVE"): void {
     if (!this.currentTrack || !this.checkpointListeners.size) return;
     const checkpoint: PlaybackCheckpoint = {
       tracks: this.stateValue.queue,
       currentIndex: this.stateValue.currentIndex,
       positionMs: playbackPositionMilliseconds(position),
-      completed,
+      state,
+      pauseId: state === "PAUSED" ? this.pauseId : undefined,
     };
     for (const listener of this.checkpointListeners) listener(checkpoint);
   }
@@ -1120,6 +1146,7 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   private async activatePrefetched(fadeSeconds: number, terminalEvent: PlaybackTerminalEvent): Promise<void> {
     if (this.transitioning || this.prefetchedIndex < 0) return;
+    this.invalidatePause();
     const previousSession = this.capturePlaybackSession();
     const request = ++this.loadRequest;
     const index = this.prefetchedIndex;

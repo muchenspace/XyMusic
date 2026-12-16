@@ -27,30 +27,33 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.xymusic.app.feature.player.domain.PlaybackHandoffOffer
-import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 
 // Both player layouts use PlayerArtwork. Only the artwork inside the opening
 // overlay should publish a destination for this particular handoff.
 internal val LocalHandoffTransition = compositionLocalOf<PlaybackHandoffTransition?> { null }
 
-private val Expansion = CubicBezierEasing(0.22f, 0.76f, 0.2f, 1f)
+private val Expansion = CubicBezierEasing(0.25f, 0.32f, 0.18f, 1f)
+private val PressRelease = CubicBezierEasing(0.18f, 0.85f, 0.32f, 1.12f)
 private const val EXPANSION_MS = 480
 
 internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
-    private val outline = Animatable(0f)
+    private val stretch = Animatable(0f)
     private val content = Animatable(0f)
+    private val pagePlaced = CompletableDeferred<Unit>()
+    private val thumbnailShape = RoundedCornerShape(14.dp)
     private var capsule = Rect.Zero
     private var thumbnail = Rect.Zero
     private var capsulePosition: LayoutCoordinates? = null
     private var thumbnailPosition: LayoutCoordinates? = null
     private var finished by mutableStateOf(false)
     private var layerOrigin by mutableStateOf(Offset.Zero)
+    private var layerCenterX by mutableStateOf(0f)
     private var destination by mutableStateOf(Rect.Zero)
 
     var capturedScale by mutableStateOf<Float?>(null)
         private set
     val capsuleAlpha get() = if (finished) 0f else 1f - fadeIn(0f, 0.24f)
-    val hasDestination get() = !destination.isEmpty
 
     val capsuleAnchor = Modifier.onGloballyPositioned { capsulePosition = it }
     val coverAnchor = Modifier.onGloballyPositioned { thumbnailPosition = it }
@@ -62,16 +65,17 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         thumbnail = thumbnailPosition?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
     }
 
-    suspend fun expand() {
-        outline.animateTo(1f, tween(EXPANSION_MS, easing = LinearEasing))
+    suspend fun preview() {
+        // A pending claim only stretches the pill. Never fill the window
+        // with an empty player while the other device's pause is checked.
+        stretch.animateTo(1f, tween(190, easing = PressRelease))
     }
 
+    suspend fun awaitPageLayout() = pagePlaced.await()
+
     suspend fun revealPlayer() {
-        // Use the time remaining in the reveal. If the controller took longer,
-        // give the cover its own short landing instead of jumping to the end.
-        val remaining = (EXPANSION_MS * (1f - outline.value)).roundToInt().coerceAtLeast(240)
         try {
-            content.animateTo(1f, tween(remaining, easing = LinearEasing))
+            content.animateTo(1f, tween(EXPANSION_MS, easing = LinearEasing))
         } finally {
             // The outgoing AnimatedContent may outlive an interrupted reveal.
             finished = true
@@ -81,18 +85,37 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
     // The outline is available before the player exists. Keep it on the same
     // layer as content is added so measuring the page cannot restart the reveal.
     fun surface(color: Color): Modifier = Modifier
-        .onGloballyPositioned { layerOrigin = it.positionInRoot() }
+        .onGloballyPositioned {
+            layerOrigin = it.positionInRoot()
+            layerCenterX = layerOrigin.x + it.size.width / 2f
+        }
         .drawWithCache {
             val path = Path()
             val full = Rect(Offset.Zero, size)
+            val growX = 9.dp.toPx()
+            val growY = 4.dp.toPx()
             onDrawWithContent {
-                val t = Expansion.transform(outline.value)
-                val bounds = lerp(capsule.translate(-layerOrigin), full, t)
-                val radius = capsule.height * 0.5f * (1f - t)
+                if (capturedScale == null) return@onDrawWithContent
+                val time = content.value
+                if (time >= 1f || capsule.isEmpty) {
+                    drawContent()
+                    return@onDrawWithContent
+                }
+                val t = Expansion.transform(time)
+                val halfWidth = (capsule.width / 2f + growX * stretch.value).coerceAtMost(size.width / 2f)
+                val halfHeight = capsule.height / 2f + growY * stretch.value
+                val center = Offset(size.width / 2f, capsule.center.y - layerOrigin.y)
+                val extent = Offset(halfWidth, halfHeight)
+                val bounds = lerp(Rect(center - extent, center + extent), full, t)
+                val radius = halfHeight * (1f - t)
+                if (time <= CONTENT_START) {
+                    drawRoundRect(color, bounds.topLeft, bounds.size, CornerRadius(radius))
+                    return@onDrawWithContent
+                }
                 path.reset()
                 path.addRoundRect(RoundRect(bounds, CornerRadius(radius)))
                 clipPath(path) {
-                    drawRect(color)
+                    if (time < CONTENT_OPAQUE) drawRect(color)
                     this@onDrawWithContent.drawContent()
                 }
             }
@@ -103,7 +126,9 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         return t * t * (3f - 2f * t)
     }
 
-    val pageContent = Modifier.graphicsLayer { alpha = fadeIn(0.12f, 0.74f) }
+    val pageContent = Modifier
+        .onGloballyPositioned { if (!pagePlaced.isCompleted) pagePlaced.complete(Unit) }
+        .graphicsLayer { alpha = fadeIn(CONTENT_START, CONTENT_OPAQUE) }
     val details = Modifier.graphicsLayer {
         val reveal = fadeIn(0.30f, 0.85f)
         alpha = reveal
@@ -120,22 +145,36 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
     // as it crosses the status bar and the player's top bar.
     val movingCover = Modifier.graphicsLayer {
         val target = destination
+        clip = true
+        shape = thumbnailShape
         if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
             val t = Expansion.transform(content.value)
             val parentScale = thumbnail.width / size.width
-            val delta = (target.center - thumbnail.center) * (t / parentScale)
+            // Pass through the central axis at thumbnail size, then grow
+            // toward the album's measured center, including in landscape.
+            val lift = (1f - t / 0.48f).coerceAtLeast(0f)
+            val grow = ((t - 0.48f) / 0.52f).coerceAtLeast(0f)
+            val x = layerCenterX + (thumbnail.center.x - layerCenterX) * lift * lift +
+                (target.center.x - layerCenterX) * grow * grow
+            val y = thumbnail.center.y + (target.center.y - thumbnail.center.y) * t * t
+            val delta = (Offset(x, y) - thumbnail.center) / parentScale
             translationX = delta.x
             translationY = delta.y
-            val scale = 1f + (target.width / thumbnail.width - 1f) * t
+            val scale = 1f + (target.width / thumbnail.width - 1f) * t * t * t
             scaleX = scale
             scaleY = scale
             val radiusPx = 14.dp.toPx() + (22.dp.toPx() - 14.dp.toPx()) * t
             shape = RoundedCornerShape((radiusPx / scale).toDp())
-            clip = true
             // Fade the small cover only once the full-resolution layer is opaque.
             alpha = if (finished) 0f else 1f - fadeIn(0.82f, 1f)
         } else {
+            shadowElevation = 1.dp.toPx()
             alpha = capsuleAlpha
         }
+    }
+
+    private companion object {
+        const val CONTENT_START = 0.12f
+        const val CONTENT_OPAQUE = 0.74f
     }
 }

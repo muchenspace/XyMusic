@@ -1,10 +1,11 @@
-import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
+import { computed, nextTick, onScopeDispose, provide, ref, shallowRef, watch, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import type { PlaybackSnapshot } from "../../application/ports/PlaybackSnapshotRepository";
+import type { ReadonlyTrack } from "../../domain/music";
+import { useApplicationServices } from "../services";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import { usePlayerStore } from "../stores/playerStore";
 
 export interface HandoffSource {
-  capsule: HTMLElement;
   artwork: HTMLElement;
   surface: HTMLElement;
 }
@@ -14,24 +15,19 @@ export interface HandoffTarget {
   cover: DOMRectReadOnly;
 }
 
-const duration = 480;
-const easing = "cubic-bezier(.22,.76,.2,1)";
+export const handoffLayoutTrack: InjectionKey<ComputedRef<ReadonlyTrack | undefined>> = Symbol("handoffLayoutTrack");
 
-// Start the outline in the click handler, before queue projection or page layout.
-// The capsule is centered even as a mini window returns to its normal size.
+const duration = 480;
+const easing = "cubic-bezier(.25,.32,.18,1)";
+
+// While the claim is pending, scale only the existing glass. No full-window
+// layer, destination measurement or artwork resize is needed on pointer release.
 function beginExpansion(source: HandoffSource, signal: AbortSignal) {
-  const pill = source.capsule.getBoundingClientRect();
   const image = source.artwork;
-  const thumbnail = image.getBoundingClientRect();
-  const windowWidth = window.innerWidth;
-  const side = `calc(50% - ${pill.width / 2}px)`;
-  const frames = [
-    { clipPath: `inset(${pill.top}px ${side} calc(100% - ${pill.bottom}px) ${side} round ${pill.height / 2}px)` },
-    { clipPath: "inset(0px 0px 0px 0px round 0px)" },
-  ];
-  const timing = { duration, easing, fill: "both" } as const;
-  const outline = source.surface.animate(frames, timing);
-  const animations = [outline];
+  const preview = source.surface.animate([
+    { scale: "1 1" }, { scale: "1.045 1.12" },
+  ], { duration: 190, easing: "cubic-bezier(.18,.85,.32,1.08)", fill: "both" });
+  const animations = [preview];
   signal.addEventListener("abort", () => {
     for (const animation of animations) animation.cancel();
     image.style.removeProperty("width");
@@ -39,27 +35,35 @@ function beginExpansion(source: HandoffSource, signal: AbortSignal) {
   }, { once: true });
 
   return ({ layer, cover: end }: HandoffTarget) => {
-    const slot = image.getBoundingClientRect();
-    const start = windowWidth === window.innerWidth ? thumbnail : slot;
-    const clip = layer.animate(frames, timing);
-    // Reuse the current frame instead of playing the reveal a second time.
-    if (outline.startTime !== null) clip.startTime = outline.startTime;
+    // Both sides share the exact same inset at every point in the animation,
+    // independent of sidebar width, the player dock or the initiating button.
+    const page = layer.getBoundingClientRect();
+    const pill = source.surface.getBoundingClientRect();
+    const start = image.getBoundingClientRect();
+    const side = Math.max(0, (page.width - pill.width) / 2);
+    const top = Math.max(0, pill.top - page.top);
+    const bottom = Math.max(0, page.bottom - pill.bottom);
+    const timing = { duration, easing, fill: "both" } as const;
+    const clip = layer.animate([
+      { clipPath: `inset(${top}px ${side}px ${bottom}px round ${pill.height / 2}px)` },
+      { clipPath: "inset(0px 0px 0px round 0px)" },
+    ], timing);
+    animations.push(clip);
     const fade = [{ opacity: 1 }, { opacity: 0 }];
-    animations.push(clip, source.surface.animate(fade, { duration: 145, fill: "forwards" }));
-    if (!end.width || !start.width || !slot.width) {
+    if (!end.width || !start.width) {
       // Narrow windows only show lyrics, so there is no album to land on.
       animations.push(image.animate(fade, { duration: 115, fill: "forwards" }));
       return clip.finished;
     }
 
-    // The pressed scale is already in the captured rectangle. Paint at full
-    // resolution, then transform the cover relative to its unscaled slot.
+    // Only the outline expands from the center. The cover goes directly
+    // to its own column, without crossing the center and reversing direction.
     image.style.width = image.style.height = `${end.width}px`;
-    const position = (box: DOMRectReadOnly) =>
-      `translate(${box.left - slot.left}px, ${box.top - slot.top}px) scale(${box.width / end.width})`;
+    const dx = end.left + end.width / 2 - (start.left + start.width / 2);
+    const dy = end.top + end.height / 2 - (start.top + start.height / 2);
     const cover = image.animate([
-      { transform: position(start), borderRadius: "33.33%" },
-      { transform: position(end), borderRadius: "4%" },
+      { transform: `translate3d(0,0,0) scale(${start.width / end.width})`, borderRadius: "33.33%" },
+      { transform: `translate3d(${dx}px,${dy}px,0) scale(1)`, borderRadius: "4%" },
     ], timing);
     animations.push(cover, image.animate(fade, {
       delay: duration - 90, duration: 90, fill: "forwards",
@@ -74,10 +78,15 @@ export function useHandoffTransition(
   getTarget: () => HandoffTarget | undefined,
 ) {
   const player = usePlayerStore();
+  const handoff = useApplicationServices().playbackHandoff;
   const desktop = useDesktopWindowStore();
   const held = shallowRef<PlaybackSnapshot | null>(null);
   const opening = ref(false);
   const snapshot = computed(() => held.value ?? candidate.value);
+  provide(handoffLayoutTrack, computed(() => {
+    const offer = snapshot.value;
+    return offer?.tracks[offer.currentIndex];
+  }));
   let flight: AbortController | undefined;
 
   function finish() {
@@ -105,21 +114,28 @@ export function useHandoffTransition(
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const reveal = needsPage && !reduced ? beginExpansion(source, signal) : undefined;
       const previousQueue = player.queueVersion;
-      const accepted = accept().catch(() => false);
-      const queue = player.queueVersion;
-      const isTarget = () => player.queueVersion === queue && player.currentTrack?.id === track.id;
-      if (!needsPage || queue === previousQueue || !isTarget()) return;
-      const stop = watch([isTarget, () => player.lyricsOpen, () => desktop.miniMode], ([matches, open, mini]) => {
-        if (!matches || (opening.value && (!open || mini))) finish();
-      }, { flush: "sync" });
-      signal.addEventListener("abort", stop, { once: true });
       window.addEventListener("blur", finish, { signal });
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) finish();
       }, { signal });
-
-      // The audio session publishes the selected queue before streaming starts.
-      // Never wait for the stream to buffer before giving visual feedback.
+      const accepted = accept().catch(() => false);
+      if (!needsPage) return;
+      // The claim is asynchronous. Wait for the selected queue, not for
+      // the audio stream to finish buffering, and cancel on a rejected claim.
+      const selected = new Promise<boolean>((resolve) => {
+        const stop = watch(() => player.queueVersion, () => resolve(true), { once: true });
+        signal.addEventListener("abort", () => { stop(); resolve(false); }, { once: true });
+        if (player.queueVersion !== previousQueue) resolve(true);
+      });
+      if (!await Promise.race([accepted, selected]) || signal.aborted) return;
+      const queue = player.queueVersion;
+      const isTarget = () => player.queueVersion === queue && player.currentTrack?.id === track.id
+        && player.currentIndex === offer.currentIndex;
+      if (queue === previousQueue || !handoff.appliedToQueue(offer.pauseId, queue) || !isTarget()) return;
+      const stop = watch([isTarget, () => player.lyricsOpen, () => desktop.miniMode], ([matches, open, mini]) => {
+        if (!matches || (opening.value && (!open || mini))) finish();
+      }, { flush: "sync" });
+      signal.addEventListener("abort", stop, { once: true });
       void accepted.then(ok => {
         if (ok || signal.aborted) return;
         const shouldClose = opening.value && player.lyricsOpen && isTarget();

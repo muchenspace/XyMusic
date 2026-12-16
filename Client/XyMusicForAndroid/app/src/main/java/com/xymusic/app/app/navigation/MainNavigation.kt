@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -64,7 +65,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private class HandoffEntry(
     val motion: PlaybackHandoffTransition,
-    val expansion: Job,
+    val preview: Job,
     val accepted: Deferred<Boolean>,
 )
 
@@ -100,6 +101,10 @@ fun MainNavigation(
     val playerMotion = remember { PlayerOverlayMotion(initialVisible = playerPresented) }
     val handoffScope = rememberCoroutineScope()
     var handoffEntry by remember { mutableStateOf<HandoffEntry?>(null) }
+    // Allocate and measure the transition surface with the offer. Accepting it
+    // clears the offer, so retain the very same instance through the reveal.
+    val prepared = remember(offer) { offer?.let(::PlaybackHandoffTransition) }
+    val capsule = handoffEntry?.motion ?: prepared
     val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled)
     // The expanded player and lyrics need VSync; the collapsed mini bar only draws a
     // thin progress line and is served by a coarse tick.
@@ -115,13 +120,13 @@ fun MainNavigation(
             return
         }
         // Register for the next frame on release, before starting Media3 work.
-        val expansion = handoffScope.launch(start = CoroutineStart.UNDISPATCHED) { motion.expand() }
+        val preview = handoffScope.launch(start = CoroutineStart.UNDISPATCHED) { motion.preview() }
         val accepted = handoff.accept()
         if (accepted == null) {
-            expansion.cancel()
+            preview.cancel()
             return
         }
-        handoffEntry = HandoffEntry(motion, expansion, accepted)
+        handoffEntry = HandoffEntry(motion, preview, accepted)
     }
 
     LaunchedEffect(handoffEntry) {
@@ -130,22 +135,26 @@ fun MainNavigation(
             if (!entry.accepted.await()) return@LaunchedEffect
             // Media3 can acknowledge the queue before the UI observes the new
             // item. Never reveal the old item or wait indefinitely for a stale one.
-            val target = entry.motion.offer.trackId
+            val target = entry.motion.offer.queueItemId
             withTimeoutOrNull(1_000L) {
-                snapshotFlow { playerUiState.player.currentItem?.trackId }.first { it == target }
+                snapshotFlow { playerUiState.player.currentItem?.queueItemId }.first { it == target }
             } ?: return@LaunchedEffect
             if (handoffEntry !== entry || playerPresented || playerMotion.shouldCompose) return@LaunchedEffect
             playerPresented = true
+            // Let the small release animation continue while the pager lays out.
+            // Only the selected occurrence is allowed to supply the live page.
+            entry.motion.awaitPageLayout()
+            if (handoffEntry !== entry || !playerPresented) return@LaunchedEffect
+            entry.preview.cancel()
             entry.motion.revealPlayer()
-            entry.expansion.join()
         } finally {
-            entry.expansion.cancel()
+            entry.preview.cancel()
             if (handoffEntry === entry) handoffEntry = null
         }
     }
-    LaunchedEffect(playerUiState.player.currentItem?.trackId) {
+    LaunchedEffect(playerUiState.player.currentItem?.queueItemId) {
         val entry = handoffEntry ?: return@LaunchedEffect
-        if (playerPresented && playerUiState.player.currentItem?.trackId != entry.motion.offer.trackId) {
+        if (playerPresented && playerUiState.player.currentItem?.queueItemId != entry.motion.offer.queueItemId) {
             handoffEntry = null
         }
     }
@@ -278,8 +287,9 @@ fun MainNavigation(
         PlayerTransitionOverlay(
             motion = playerMotion,
             visible = playerPresented,
-            handoff = handoffEntry?.motion,
+            handoff = handoffEntry?.motion ?: prepared?.takeUnless { playerPresented || playerMotion.shouldCompose },
             onDismissRequest = {
+                if (handoffEntry != null && !playerPresented) handoff.dismiss()
                 handoffEntry = null
                 playerPresented = false
             },
@@ -299,16 +309,16 @@ fun MainNavigation(
         }
         // Keep the outgoing offer mounted until its own animations finish, without resizing the host.
         AnimatedContent(
-            targetState = handoffEntry?.motion?.offer ?: offer,
-            modifier = Modifier.align(Alignment.TopCenter),
+            targetState = capsule,
+            modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
             contentAlignment = Alignment.TopCenter,
             transitionSpec = { (EnterTransition.None togetherWith ExitTransition.None).using(null) },
             label = "playbackHandoff",
         ) { candidate ->
             if (candidate != null) {
                 PlaybackHandoffCapsule(
-                    offer = candidate,
-                    enabled = candidate === offer && handoffEntry == null,
+                    handoff = candidate,
+                    enabled = candidate.offer === offer && handoffEntry == null,
                     onContinue = ::continueFromCapsule,
                     onDismiss = handoff::dismiss,
                 )

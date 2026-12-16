@@ -222,7 +222,8 @@ describe("desktop library and playback API contract", () => {
   it("maps ordered handoff queues and distinguishes queue conflicts from other failures", async () => {
     const update = {
       queueId: "d3ed9078-67d1-4082-88c5-3b19e0b14d19", currentIndex: 2,
-      positionMs: 84_333, occurredAt: "2026-07-17T00:05:00.000Z", completed: false,
+      positionMs: 84_333, occurredAt: "2026-07-17T00:05:00.000Z", state: "PAUSED" as const,
+      pauseId: "00000000-0000-0000-0000-000000000011",
     };
     const snapshot = {
       ...update, revision: 15, sourcePlatform: "ANDROID",
@@ -231,6 +232,7 @@ describe("desktop library and playback API contract", () => {
     const api = new RecordingApi([
       { snapshot: null }, { snapshot }, new ApiError("conflict", 409), undefined,
       new ApiError("offline", 503), { snapshot: { ...snapshot, currentIndex: -1 } },
+      { valid: true }, { valid: false },
     ]);
     const repository = new HttpPlaybackRepository(api.client);
     const { signal } = new AbortController();
@@ -247,6 +249,10 @@ describe("desktop library and playback API contract", () => {
     await expect(repository.writeSnapshot(update, signal)).rejects.toMatchObject({ status: 503 });
     await expect(repository.readSnapshot(signal)).rejects.toMatchObject({ code: "INVALID_PLAYBACK_SNAPSHOT" });
     expect(api.calls.every((call) => call.init.signal === signal && call.path === "api/v1/library/playback-snapshot")).toBe(true);
+    await expect(repository.confirmPlayback(remote!, false, signal)).resolves.toBe(true);
+    await expect(repository.confirmPlayback(remote!, true, signal)).resolves.toBe(false);
+    expect(api.calls[7].path).toBe("api/v1/library/playback-snapshot/confirm");
+    expect(parseBody(api.calls[7])).toEqual({ revision: 15, pauseId: update.pauseId, claim: true });
   });
 
   it("covers on-demand playback grants and idempotent history events", async () => {

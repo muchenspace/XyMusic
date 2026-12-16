@@ -74,8 +74,12 @@ export class FakePlaybackSession implements PlaybackSession {
     for (const listener of this.checkpointListeners) listener(checkpoint);
   }
 
+  canApplyHandoff(): boolean {
+    return !this.stateValue.loading && !this.stateValue.isPlaying;
+  }
+
   async applyHandoff(checkpoint: PlaybackCheckpoint, play: boolean): Promise<boolean> {
-    if (this.stateValue.loading || (!play && this.stateValue.isPlaying)) return false;
+    if (!this.canApplyHandoff() || checkpoint.state !== "PAUSED" || !checkpoint.pauseId) return false;
     this.update({
       queue: checkpoint.tracks,
       currentIndex: checkpoint.currentIndex,

@@ -60,8 +60,8 @@ const emit = defineEmits<{
 
 type SettingsCategory = "account" | "playback" | "lyrics" | "system";
 const handoffChoices = [
-  { mode: "capsule", label: "胶囊提示", description: "启动或回到前台时显示提示，点击后接续另一台设备的队列和进度。" },
-  { mode: "silent", label: "静默替换播放栏", description: "启动或回到前台时，若本机空闲，自动恢复另一台设备的队列和进度，保持暂停。" },
+  { mode: "capsule", label: "胶囊提示", description: "启动或回到前台时，若本机空闲且另一台设备已手动暂停，显示提示。点击后接续播放。" },
+  { mode: "silent", label: "静默替换播放栏", description: "启动或回到前台时，若本机空闲且另一台设备已手动暂停，自动恢复队列和进度，保持暂停。" },
 ] as const;
 const secondaryLyricsChoices = [
   { mode: "translation", label: "优先翻译", description: "没有翻译时，自动显示音译。" },

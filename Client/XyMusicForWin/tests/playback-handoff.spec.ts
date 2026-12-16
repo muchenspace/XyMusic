@@ -13,7 +13,7 @@ function snapshot(revision = 1): PlaybackSnapshot {
     coverUrl: "", duration: 210, liked: false, publishedAt: "",
   };
   return {
-    revision, sourcePlatform: "ANDROID", queueId: "remote", occurredAt, completed: false,
+    revision, sourcePlatform: "ANDROID", queueId: "remote", occurredAt, state: "PAUSED", pauseId: `pause-${revision}`,
     tracks: [track, { ...track, id: "b" }, track], currentIndex: 2, positionMs: 155_250,
   };
 }
@@ -27,17 +27,18 @@ function harness() {
   });
   const readSnapshot = vi.fn<PlaybackSnapshotRepository["readSnapshot"]>().mockResolvedValue(snapshot());
   const writeSnapshot = vi.fn<PlaybackSnapshotRepository["writeSnapshot"]>().mockResolvedValue("saved");
+  const confirmPlayback = vi.fn<PlaybackSnapshotRepository["confirmPlayback"]>().mockResolvedValue(true);
   const player = new FakePlaybackSession();
   const present = vi.fn();
   const delay = vi.fn((_callback: () => void, _ms: number) => vi.fn());
   let id = 0;
   const handoff = new PlaybackHandoff(
-    player, { readSnapshot, writeSnapshot }, local, { next: () => `queue-${++id}` },
+    player, { readSnapshot, writeSnapshot, confirmPlayback }, local, { next: () => `queue-${++id}` },
     () => occurredAt, { delay, whenIdle: vi.fn() }, { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   );
   const owner = "https://music.test|one";
   handoff.attach(owner, present);
-  return { owner, handoff, player, readSnapshot, writeSnapshot, local, present, delay };
+  return { owner, handoff, player, readSnapshot, writeSnapshot, confirmPlayback, local, present, delay };
 }
 
 describe("cross-device playback", () => {
@@ -59,9 +60,52 @@ describe("cross-device playback", () => {
     await expect(handoff.accept()).resolves.toBe(true);
     expect(player.state()).toMatchObject({ isPlaying: true, currentIndex: 2, currentTime: 155.25 });
     expect(await handoff.accept()).toBe(false);
+    player.update({ isPlaying: false });
     handoff.attach("https://other.test|one", present);
     await handoff.check();
     expect(present).toHaveBeenLastCalledWith(snapshot());
+    handoff.detach();
+  });
+
+  it("never interrupts local playback or accepts a resumed or previously offered pause", async () => {
+    const { player, handoff, present, confirmPlayback, readSnapshot } = harness();
+    player.update({ isPlaying: true });
+    await handoff.check();
+    expect(readSnapshot).not.toHaveBeenCalled();
+    player.update({ isPlaying: false });
+    await handoff.check();
+    confirmPlayback.mockResolvedValueOnce(false);
+    expect(await handoff.accept()).toBe(false);
+    expect(confirmPlayback).toHaveBeenCalledWith(snapshot(), true, expect.anything());
+    expect(player.state().queue).toHaveLength(0);
+    present.mockClear();
+    readSnapshot.mockResolvedValueOnce({ ...snapshot(), revision: 2, positionMs: 7_000 });
+    await handoff.check();
+    expect(present).not.toHaveBeenCalled();
+    handoff.detach();
+  });
+
+  it("withdraws a stale prompt without discovering another queue or claiming the pause", async () => {
+    const { handoff, confirmPlayback, delay, present, readSnapshot } = harness();
+    await handoff.check();
+    confirmPlayback.mockResolvedValueOnce(false);
+    const recheck = delay.mock.calls.find(([, ms]) => ms === 1_000)!;
+    await recheck[0]();
+    expect(confirmPlayback).toHaveBeenCalledWith(snapshot(), false, expect.anything());
+    expect(present).toHaveBeenLastCalledWith(null);
+    expect(readSnapshot).toHaveBeenCalledOnce();
+    expect(await handoff.accept()).toBe(false);
+    handoff.detach();
+  });
+
+  it("keeps local playback that started while a claim was in flight", async () => {
+    const { handoff, player, confirmPlayback } = harness();
+    await handoff.check();
+    const claiming = handoff.accept();
+    player.update({ isPlaying: true });
+    expect(await claiming).toBe(false);
+    expect(confirmPlayback.mock.calls[0]![2].aborted).toBe(true);
+    expect(player.state().queue).toHaveLength(0);
     handoff.detach();
   });
 
@@ -102,7 +146,7 @@ describe("cross-device playback", () => {
     player.emitCheckpoint(first);
     await flushPromises();
     expect(writeSnapshot.mock.calls[0]![0]).toEqual({
-      queueId: "queue-1", trackIds: ["a", "b", "a"], currentIndex: 2, positionMs: 155_250, completed: false, occurredAt,
+      queueId: "queue-1", trackIds: ["a", "b", "a"], currentIndex: 2, positionMs: 155_250, state: "PAUSED", pauseId: first.pauseId, occurredAt,
     });
     writeSnapshot.mockResolvedValueOnce("queue-conflict");
     player.emitCheckpoint({ ...first, positionMs: 160_000 });
@@ -139,7 +183,7 @@ describe("cross-device playback", () => {
   });
 
   it("shows the other device, song and position, with independent resume and dismiss actions", async () => {
-    const wrapper = mount(PlaybackHandoffCapsule, { props: { snapshot: snapshot() } });
+    const wrapper = mount(PlaybackHandoffCapsule, { props: { snapshot: snapshot(), busy: false, opening: false } });
     expect(wrapper.text()).toContain("手机端");
     expect(wrapper.text()).toContain("晴天");
     expect(wrapper.text()).toContain("02:35");
@@ -147,7 +191,7 @@ describe("cross-device playback", () => {
     expect(wrapper.emitted("dismiss")).toEqual([[]]);
     expect(wrapper.emitted("accept")).toBeUndefined();
     await wrapper.get(".handoff-resume").trigger("click");
-    expect(wrapper.emitted("accept")).toEqual([[]]);
+    expect(wrapper.emitted("accept")).toHaveLength(1);
     wrapper.unmount();
   });
 });

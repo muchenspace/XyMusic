@@ -1,15 +1,19 @@
 import type { ReadonlyTrack } from "../../domain/music";
 
 export type PlaybackHandoffMode = "capsule" | "silent";
+export type SnapshotState = "PLAYING" | "PAUSED" | "COMPLETED" | "INACTIVE";
 
 export interface PlaybackCheckpoint {
   readonly tracks: readonly ReadonlyTrack[];
   readonly currentIndex: number;
   readonly positionMs: number;
-  readonly completed: boolean;
+  readonly state: SnapshotState;
+  readonly pauseId?: string;
 }
 
 export interface PlaybackSnapshot extends PlaybackCheckpoint {
+  readonly state: "PAUSED";
+  readonly pauseId: string;
   readonly revision: number;
   readonly sourcePlatform: "ANDROID" | "WINDOWS" | "WEB";
   readonly queueId: string;
@@ -22,16 +26,19 @@ export interface PlaybackSnapshotWrite {
   readonly currentIndex: number;
   readonly positionMs: number;
   readonly occurredAt: string;
-  readonly completed: boolean;
+  readonly state: SnapshotState;
+  readonly pauseId?: string;
 }
 
 export interface PlaybackSnapshotRepository {
   readSnapshot(signal: AbortSignal): Promise<PlaybackSnapshot | null>;
+  confirmPlayback(snapshot: PlaybackSnapshot, claim: boolean, signal: AbortSignal): Promise<boolean>;
   writeSnapshot(snapshot: PlaybackSnapshotWrite, signal: AbortSignal): Promise<"saved" | "queue-conflict">;
 }
 
 export interface HandoffProgress {
   readonly handledRevision: number;
+  readonly handledPauseId: string;
   readonly lastLocalEventMs: number;
 }
 

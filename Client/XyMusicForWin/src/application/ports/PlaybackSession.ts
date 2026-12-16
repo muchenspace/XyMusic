@@ -42,6 +42,7 @@ export interface PlaybackSession {
   state(): PlaybackSessionState;
   subscribe(listener: (state: PlaybackSessionState) => void): () => void;
   onCheckpoint(listener: (checkpoint: PlaybackCheckpoint) => void): () => void;
+  canApplyHandoff(): boolean;
   applyHandoff(checkpoint: PlaybackCheckpoint, play: boolean): Promise<boolean>;
   seed(tracks: readonly ReadonlyTrack[]): void;
   restoreState(ownerKey: string): boolean;

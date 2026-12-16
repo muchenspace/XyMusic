@@ -23,6 +23,7 @@ import com.xymusic.app.feature.player.domain.PlaybackSnapshotTarget
 import com.xymusic.app.feature.player.domain.PlayerEvent
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
+import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.isValidPlayerQueue
 import com.xymusic.app.feature.player.domain.model.PlaybackStartAction
 import com.xymusic.app.feature.player.domain.model.PlaybackState
@@ -146,7 +147,7 @@ constructor(
         playWhenReady: Boolean,
         stillCurrent: () -> Boolean,
     ): Boolean {
-        if (!stillCurrent() || snapshot.completed) return false
+        if (!stillCurrent() || snapshot.state != SnapshotState.PAUSED || snapshot.pauseId.isBlank()) return false
         val items = withContext(defaultDispatcher) {
             val current = snapshot.tracks.getOrNull(snapshot.currentIndex) ?: return@withContext null
             if (!isValidPlayerQueue(snapshot.tracks, current.queueItemId, snapshot.positionMs)) {
@@ -164,7 +165,7 @@ constructor(
         ) { controller ->
             // Connecting an empty player and converting a large queue can both suspend.
             // Recheck the owner and playback intent on the controller's own thread.
-            if (!stillCurrent() || !controller.canApplySnapshot(playWhenReady)) {
+            if (!stillCurrent() || !controller.canApplySnapshot()) {
                 return@withController PlayerResult.Failure(PlayerFailure.PlaybackUnavailable)
             }
             pendingRestoredMediaItemSeek.cancel()
@@ -811,8 +812,8 @@ internal fun Player.togglePlaybackIntent() {
     }
 }
 
-internal fun Player.canApplySnapshot(startPlaying: Boolean): Boolean =
-    startPlaying || (!isPlaying && !playWhenReady && playbackState != Player.STATE_BUFFERING)
+internal fun Player.canApplySnapshot(): Boolean =
+    !isPlaying && !playWhenReady && playbackState != Player.STATE_BUFFERING
 
 internal fun Player.installSnapshot(items: List<MediaItem>, index: Int, positionMs: Long, startPlaying: Boolean) {
     // A prepared but paused ExoPlayer would otherwise start fetching the new track immediately.

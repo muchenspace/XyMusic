@@ -17,11 +17,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -258,12 +258,13 @@ internal fun PlayerTransitionOverlay(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val dismissTargetOffset = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val metrics =
+        val metrics = remember(dismissTargetOffset, density) {
             PlayerOverlayMetrics(
                 dismissTargetOffset = dismissTargetOffset,
                 dismissThreshold = minOf(with(density) { 180.dp.toPx() }, dismissTargetOffset),
                 dismissVelocityThreshold = with(density) { 1_000.dp.toPx() },
             )
+        }
 
         LaunchedEffect(visible, dismissTargetOffset, handoff) {
             motion.updateVisibility(visible = visible, metrics = metrics, fromCapsule = handoff != null)
@@ -271,6 +272,8 @@ internal fun PlayerTransitionOverlay(
 
         val showPlayer = visible || motion.shouldCompose
         if (handoff != null || showPlayer) {
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            val reveal = remember(handoff, surfaceColor) { handoff?.surface(surfaceColor) ?: Modifier }
             val dragState = rememberDraggableState { dragDelta -> motion.dragBy(dragDelta, metrics) }
             val dragModifier =
                 Modifier.draggable(
@@ -295,21 +298,13 @@ internal fun PlayerTransitionOverlay(
                     .graphicsLayer {
                         translationY = if (handoff == null) motion.translationY(metrics.dismissTargetOffset) else 0f
                     }
-                    .then(handoff?.surface(MaterialTheme.colorScheme.surface) ?: Modifier)
+                    .then(reveal)
                     .testTag(PlayerTransitionTestTags.Surface),
             ) {
-                // Only paint the expanding surface while the requested item is pending.
-                // Composing the player here would expose the previous track.
                 if (!showPlayer) {
-                    BackHandler(onBack = onDismissRequest)
-                    // The surface covers navigation before the player owns input.
-                    Box(
-                        Modifier.matchParentSize().pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                            }
-                        },
-                    )
+                    // Premeasure only the viewport. Until a tap, the hidden
+                    // surface must neither own back navigation nor draw pixels.
+                    BackHandler(enabled = handoff?.capturedScale != null, onBack = onDismissRequest)
                     return@Box
                 }
                 CompositionLocalProvider(LocalHandoffTransition provides handoff) {

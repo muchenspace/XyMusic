@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Close
@@ -72,7 +71,7 @@ private val Retreat = CubicBezierEasing(0.4f, 0f, 0.65f, 1f)
 
 @Composable
 internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
-    offer: PlaybackHandoffOffer,
+    handoff: PlaybackHandoffTransition,
     enabled: Boolean,
     onContinue: (PlaybackHandoffTransition) -> Unit,
     onDismiss: () -> Unit,
@@ -92,7 +91,7 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     val interaction = remember { MutableInteractionSource() }
     val closeInteraction = remember { MutableInteractionSource() }
-    val handoff = remember(offer) { PlaybackHandoffTransition(offer) }
+    val offer = handoff.offer
     val pressed = interaction.collectIsPressedAsState()
     val pressScale = animateFloatAsState(
         targetValue = if (pressed.value) 0.975f else 1f,
@@ -101,10 +100,10 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
     )
     val action = stringResource(R.string.handoff_continue)
     val foreground = MaterialTheme.colorScheme.onSurface
-    val coverMotion = Modifier.handoffReveal(transition, 65, offsetX = 24.dp, initialScale = 0.84f)
+    val coverMotion = Modifier.handoffReveal(transition, 65, initialScale = 0.9f)
     val fading = Modifier.graphicsLayer { alpha = handoff.capsuleAlpha }
     val textMotion = fading.handoffReveal(transition, 100, offsetY = 5.dp)
-    val actionMotion = fading.handoffReveal(transition, 145, offsetX = (-12).dp, initialScale = 0.86f)
+    val actionMotion = fading.handoffReveal(transition, 145, initialScale = 0.9f)
 
     Box(
         modifier = modifier
@@ -114,27 +113,25 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
             .fillMaxWidth()
             .graphicsLayer {
                 val remaining = 1f - expansion.value
-                transformOrigin = TransformOrigin(0.5f, 0f)
+                transformOrigin = TransformOrigin.Center
                 alpha = opacity.value
-                translationY = -16.dp.toPx() * remaining
-                scaleX = 1f - 0.08f * remaining
+                translationY = -10.dp.toPx() * remaining
+                scaleX = (1f - 0.08f * remaining) * (handoff.capturedScale ?: pressScale.value)
                 scaleY = scaleX
             }
             .padding(vertical = 10.dp)
-            .graphicsLayer {
-                scaleX = handoff.capturedScale ?: pressScale.value
-                scaleY = scaleX
-            }
-            .then(handoff.capsuleAnchor)
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         // Stretch the glass independently so artwork and text keep their proportions.
         CapsuleGlass(
             offer = offer,
-            modifier = Modifier.matchParentSize().graphicsLayer {
-                scaleX = 1f - 0.32f * (1f - expansion.value)
-                alpha = handoff.capsuleAlpha
-            },
+            modifier = Modifier.matchParentSize()
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin.Center
+                    scaleX = 1f - 0.32f * (1f - expansion.value)
+                    alpha = handoff.capsuleAlpha
+                }
+                .then(handoff.capsuleAnchor),
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(end = 2.dp),
@@ -163,9 +160,9 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                     cacheKey = offer.artworkCacheKey,
                     contentDescription = null,
                     fallbackImageRes = R.drawable.xymusic_compact,
-                    shape = if (handoff.hasDestination) RectangleShape else RoundedCornerShape(14.dp),
+                    // A single layer owns the thumbnail clip during both phases.
+                    shape = RectangleShape,
                     modifier = coverMotion.size(42.dp).then(handoff.coverAnchor).then(handoff.movingCover),
-                    elevation = if (handoff.hasDestination) 0.dp else 1.dp,
                 )
                 HandoffTrack(offer, Modifier.weight(1f).then(textMotion))
                 Box(
@@ -260,7 +257,6 @@ private fun HandoffTrack(offer: PlaybackHandoffOffer, modifier: Modifier) {
 private fun Modifier.handoffReveal(
     visibility: Transition<EnterExitState>,
     delayMillis: Int,
-    offsetX: Dp = 0.dp,
     offsetY: Dp = 0.dp,
     initialScale: Float = 1f,
 ): Modifier {
@@ -277,7 +273,6 @@ private fun Modifier.handoffReveal(
     return graphicsLayer {
         val remaining = 1f - progress.value
         alpha = progress.value
-        translationX = offsetX.toPx() * remaining
         translationY = offsetY.toPx() * remaining
         scaleX = 1f - (1f - initialScale) * remaining
         scaleY = scaleX

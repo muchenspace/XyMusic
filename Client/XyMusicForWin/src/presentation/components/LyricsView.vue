@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, type Ref,
 import { ChevronDown, Languages, Minus, Plus } from "@lucide/vue";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
 import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
-import type { LyricLine, Lyrics } from "../../domain/music";
+import type { LyricLine, Lyrics, ReadonlyTrack } from "../../domain/music";
 import {
   resolveLyricPlaybackPosition,
   resolveLyricPlaybackRenderPlan,
@@ -38,18 +38,39 @@ import {
 } from "./lyricsTransition";
 
 const player = usePlayerStore();
-const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme; handoffOpening?: boolean }>(), {
+const props = withDefaults(defineProps<{
+  fullscreen?: boolean;
+  theme?: PlaybackThemeScheme;
+  handoffOpening?: boolean;
+  layoutTrack?: ReadonlyTrack;
+}>(), {
   fullscreen: false,
   theme: "dark",
 });
 const lyricsStore = useLyricsStore();
 const surfacePhase = ref<"closed" | "fading" | "open">("closed");
+const linesReady = ref(false);
+const followLyrics = computed(() => player.lyricsOpen && (!props.handoffOpening || linesReady.value));
+// Give the reveal its first paint before building timed lyric rows. Normal
+// opens, including reduced-motion opens, render the lyrics immediately.
+watch([() => props.handoffOpening, () => player.lyricsOpen], ([opening, open], _, cleanup) => {
+  linesReady.value = false;
+  if (!opening || !open) return;
+  let idle: number | undefined;
+  const frame = window.requestAnimationFrame(() => {
+    idle = window.requestIdleCallback(() => { linesReady.value = true; }, { timeout: 100 });
+  });
+  cleanup(() => {
+    window.cancelAnimationFrame(frame);
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+  });
+}, { immediate: true });
 // During a handoff the outer clip replaces the normal opacity transition.
 // Keep the underlying album backdrop painted until that clip fills the window.
 watch(() => props.handoffOpening, (opening) => {
   if (opening) surfacePhase.value = "fading";
   else if (player.lyricsOpen) surfacePhase.value = "open";
-});
+}, { immediate: true });
 // Keep the last painted lyrics through the exit fade. A late response still
 // populates the store for the next open or the independent desktop window.
 function readSurfaceContent() {
@@ -61,9 +82,10 @@ function readSurfaceContent() {
   };
 }
 const surfaceContent = computed<ReturnType<typeof readSurfaceContent> | null>((previous) => {
-  if (player.lyricsOpen) return readSurfaceContent();
+  if (player.lyricsOpen) return followLyrics.value ? readSurfaceContent() : null;
   return surfacePhase.value !== "closed" ? previous ?? null : null;
 });
+const albumTrack = computed(() => player.lyricsOpen || surfacePhase.value !== "closed" ? player.currentTrack : props.layoutTrack);
 const playbackBackdrop = usePlaybackBackdrop({
   theme: () => props.theme,
 });
@@ -83,7 +105,7 @@ const lineTransitionActive = ref(false);
 const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
   currentTime: () => player.currentTime,
   isPlaying: () => player.isPlaying && !player.loading,
-  isActive: () => player.lyricsOpen,
+  isActive: () => followLyrics.value,
   discontinuityToken: () => `${player.positionDiscontinuityVersion}:${player.currentTrack?.id ?? ""}`,
   renderPlan: (positionSeconds) => {
     const plan = resolveLyricPlaybackRenderPlan(lyricsStore.lyrics, positionSeconds);
@@ -341,7 +363,7 @@ function applyLineElementEmphasis(element: HTMLElement, emphasis: number): void 
 }
 
 watch(
-  () => player.lyricsOpen
+  () => followLyrics.value
     ? [displayedPlaybackTime.value, lyricsStore.lyrics] as const
     : null,
   (visiblePlayback) => {
@@ -772,7 +794,7 @@ function clearPendingLyricSeek(): void {
   pendingLyricSeekTimer = 0;
 }
 
-watch([activeIndex, () => player.lyricsOpen, lineTimelineRevision], ([index, open]) => {
+watch([activeIndex, followLyrics, lineTimelineRevision], ([index, open]) => {
   if (open) void scrollToActiveLine(index);
 }, { immediate: true });
 
@@ -1056,10 +1078,10 @@ function monotonicNow(): number {
     @transitionend.self="surfacePhase = player.lyricsOpen ? 'open' : 'closed'"
   >
     <section
-      v-if="surfaceContent && player.currentTrack"
+      v-if="albumTrack"
       class="lyrics-view"
+      :style="surfacePhase === 'closed' && !player.lyricsOpen ? { visibility: 'hidden' } : playbackBackdrop.style.value"
       :class="{ 'has-album-backdrop': playbackBackdrop.hasAlbumBackdrop.value }"
-      :style="playbackBackdrop.style.value"
     >
       <div v-if="props.fullscreen" class="lyrics-titlebar-drag-region" aria-hidden="true"></div>
       <div v-else class="lyrics-titlebar-drag-region" data-tauri-drag-region aria-hidden="true" @dblclick="toggleMaximizeWindow"></div>
@@ -1071,11 +1093,12 @@ function monotonicNow(): number {
           <div class="lyrics-album">
             <slot />
             <p>正在播放</p>
-            <h2>{{ player.currentTrack.title }}</h2>
-            <span>{{ player.currentTrack.artist }} · {{ player.currentTrack.album || "未知专辑" }}</span>
+            <h2>{{ albumTrack.title }}</h2>
+            <span>{{ albumTrack.artist }} · {{ albumTrack.album || "未知专辑" }}</span>
           </div>
 
-          <div v-if="surfaceContent.loading" class="lyrics-loading" role="status" aria-label="正在加载歌词"><span></span><span></span><span></span><span></span></div>
+          <div v-if="!surfaceContent" aria-hidden="true"></div>
+          <div v-else-if="surfaceContent.loading" class="lyrics-loading" role="status" aria-label="正在加载歌词"><span></span><span></span><span></span><span></span></div>
           <div
             v-else-if="surfaceContent.lyrics?.lines.length"
             ref="lyricsScrollElement"
@@ -1157,7 +1180,7 @@ function monotonicNow(): number {
 .from-capsule :is(.lyrics-collapse, .lyrics-scroll, .lyrics-loading, .lyrics-empty) {
   animation: handoff-content 280ms var(--ease-glide) 140ms backwards;
 }
-.from-capsule :is(.lyrics-scroll, .lyrics-loading, .lyrics-empty) { animation-delay: 185ms; }
+.from-capsule :is(.lyrics-scroll, .lyrics-loading, .lyrics-empty) { animation-delay: 95ms; animation-duration: 220ms; }
 @keyframes handoff-content {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }

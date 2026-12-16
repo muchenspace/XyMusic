@@ -41,7 +41,7 @@ internal class PlaybackPersistenceController(
     private val queueStore: PlaybackQueueStore,
     private val modeStore: PlaybackModeStore,
     private val eventSink: PlaybackEventSink,
-    private val publishSnapshot: (String, List<String>, Int, PlaybackCheckpoint) -> Unit,
+    private val publishSnapshot: (String, List<String>, Int, PlaybackCheckpoint, String?) -> Unit,
     private val clock: Clock,
     private val cancelSleepTimer: () -> Unit,
     private val clearPlaybackGrants: () -> Unit,
@@ -61,11 +61,20 @@ internal class PlaybackPersistenceController(
     private var activePlaybackSessionId: String? = null
     private var activePlaybackQueueItemId: String? = null
     private var lastCheckpoint: PlaybackCheckpoint? = null
+    private var activePauseId: String? = null
+    private var timerPause = false
     private var snapshotTrackIds: List<String>? = null
     private var snapshotIndex = C.INDEX_UNSET
     private var persistenceGeneration = 0L
 
     fun isActiveUser(userId: String): Boolean = activeUserId == userId
+
+    fun pauseForSleepTimer() {
+        // Media3 reports a programmatic pause as a user request too.
+        if (!player.playWhenReady) return
+        timerPause = true
+        player.pause()
+    }
 
     fun clearForAccountChange(nextUserId: String?) {
         suppressPersistence = true
@@ -382,7 +391,7 @@ internal class PlaybackPersistenceController(
         return job
     }
 
-    private fun currentCheckpoint(event: PlaybackEventType): PlaybackCheckpoint? {
+    private fun currentCheckpoint(event: PlaybackEventType, updateHistory: Boolean = true): PlaybackCheckpoint? {
         val mediaItem = player.currentMediaItem ?: return null
         val sessionId = activePlaybackSessionId ?: return null
         if (activePlaybackQueueItemId != mediaItem.mediaId) return null
@@ -402,11 +411,11 @@ internal class PlaybackPersistenceController(
             occurredAtEpochMillis = clock.millis(),
             event = event,
         ).also {
-            lastCheckpoint = it
+            if (updateHistory) lastCheckpoint = it
             val target = currentPersistenceTarget() ?: return@also
             val trackIds = currentTrackIds() ?: return@also
             snapshotIndex = player.currentMediaItemIndex
-            publishSnapshot(target.ownerUserId, trackIds, snapshotIndex, it)
+            publishSnapshot(target.ownerUserId, trackIds, snapshotIndex, it, activePauseId)
         }
     }
 
@@ -429,9 +438,28 @@ internal class PlaybackPersistenceController(
     }
 
     private fun resetPlaybackSession() {
+        activePauseId = null
+        timerPause = false
         activePlaybackSessionId = null
         activePlaybackQueueItemId = null
         lastCheckpoint = null
+    }
+
+    private fun invalidatePreviousPause() {
+        if (activePauseId == null) return
+        activePauseId = null
+        val previous = lastCheckpoint ?: return
+        val target = currentPersistenceTarget() ?: return
+        val ids = snapshotTrackIds ?: return
+        // A skip while paused can leave the new track idle indefinitely. Revoke
+        // the old slot without recording a new listen or a pause on the new one.
+        publishSnapshot(
+            target.ownerUserId,
+            ids,
+            snapshotIndex,
+            previous.copy(event = PlaybackEventType.PAUSED, occurredAtEpochMillis = clock.millis()),
+            null,
+        )
     }
 
     private fun startPeriodicCheckpoints() {
@@ -457,6 +485,7 @@ internal class PlaybackPersistenceController(
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                    if (player.mediaItemCount == 0) invalidatePreviousPause()
                     val previousIds = snapshotTrackIds
                     snapshotTrackIds = null
                     if (
@@ -488,6 +517,7 @@ internal class PlaybackPersistenceController(
                     return
                 }
                 if (oldPosition.mediaItem?.mediaId == newPosition.mediaItem?.mediaId) return
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) invalidatePreviousPause()
                 val transitionEvent =
                     if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
                         PlaybackEventType.COMPLETED
@@ -510,6 +540,8 @@ internal class PlaybackPersistenceController(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    activePauseId = null
+                    timerPause = false
                     if (startPlaybackSessionIfNeeded()) {
                         scheduleCurrentCheckpoint(PlaybackEventType.STARTED)
                     } else if (lastCheckpoint?.event == PlaybackEventType.PAUSED) {
@@ -520,17 +552,27 @@ internal class PlaybackPersistenceController(
                     startPeriodicCheckpoints()
                 } else {
                     checkpointJob?.cancel()
-                    if (!player.playWhenReady && lastCheckpoint?.event != PlaybackEventType.PAUSED) {
-                        scheduleCurrentCheckpoint(PlaybackEventType.PAUSED)
-                    }
                 }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                // Pausing during a rebuffer can leave isPlaying unchanged.
-                if (!playWhenReady && lastCheckpoint?.event != PlaybackEventType.PAUSED) {
-                    scheduleCurrentCheckpoint(PlaybackEventType.PAUSED)
+                val timer = timerPause
+                timerPause = false
+                if (playWhenReady) {
+                    // Revoke the pause even while the audio stream is buffering.
+                    if (activePauseId != null) {
+                        activePauseId = null
+                        // onIsPlayingChanged records the actual history event.
+                        currentCheckpoint(PlaybackEventType.PROGRESS, updateHistory = false)
+                    }
+                    return
                 }
+                if (activePlaybackSessionId == null || player.playbackState == Player.STATE_ENDED) return
+                val userPause = !timer && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                activePauseId = if (userPause) activePauseId ?: UUID.randomUUID().toString() else null
+                if (lastCheckpoint?.event != PlaybackEventType.PAUSED) scheduleCurrentCheckpoint(PlaybackEventType.PAUSED)
+                else currentCheckpoint(PlaybackEventType.PAUSED)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -539,6 +581,7 @@ internal class PlaybackPersistenceController(
                         activePlaybackQueueItemId != mediaItem?.mediaId
                 val repeated = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
                 if (queueItemChanged || repeated) {
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) invalidatePreviousPause()
                     lastCheckpoint
                         ?.takeUnless { it.event == PlaybackEventType.PAUSED }
                         ?.copy(

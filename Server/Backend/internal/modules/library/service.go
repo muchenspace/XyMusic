@@ -257,6 +257,9 @@ func (service *Service) SavePlaybackSnapshot(
 	device PlaybackDevice,
 	input SavePlaybackSnapshotInput,
 ) error {
+	if !input.State.valid(input.PauseID) {
+		return apperror.Validation("only a paused snapshot must include a valid pauseId")
+	}
 	if !validLibraryUUID(input.QueueID) {
 		return apperror.Validation("queueId must be a UUID")
 	}
@@ -283,7 +286,8 @@ func (service *Service) SavePlaybackSnapshot(
 		CurrentIndex: input.CurrentIndex,
 		PositionMS:   input.PositionMS,
 		OccurredAt:   occurredAt,
-		Completed:    input.Completed,
+		State:        input.State,
+		PauseID:      input.PauseID,
 	})
 	switch {
 	case errors.Is(err, errSnapshotQueueMismatch):
@@ -303,7 +307,8 @@ func (service *Service) GetPlaybackSnapshot(
 	if err != nil {
 		return PlaybackSnapshotResponse{}, err
 	}
-	if row == nil || row.Device.InstallationID == device.InstallationID ||
+	if row == nil || row.State != SnapshotPaused || row.Claimed || !row.State.valid(row.PauseID) ||
+		row.Device.InstallationID == device.InstallationID ||
 		row.CurrentIndex < 0 || row.CurrentIndex >= len(row.TrackIDs) {
 		return PlaybackSnapshotResponse{}, nil
 	}
@@ -324,7 +329,8 @@ func (service *Service) GetPlaybackSnapshot(
 		Tracks:         make([]catalog.TrackSummaryDTO, 0, len(row.TrackIDs)),
 		PositionMS:     row.PositionMS,
 		OccurredAt:     formatLibraryTimestamp(row.OccurredAt),
-		Completed:      row.Completed,
+		State:          row.State,
+		PauseID:        row.PauseID,
 	}
 	for index, id := range row.TrackIDs {
 		if index == row.CurrentIndex {
@@ -334,7 +340,21 @@ func (service *Service) GetPlaybackSnapshot(
 			snapshot.Tracks = append(snapshot.Tracks, track)
 		}
 	}
+	// Resolving a large queue may outlive the pause that triggered this read.
+	valid, err := service.ConfirmPlayback(ctx, device, ConfirmPlaybackInput{
+		PauseID: row.PauseID, Revision: row.Revision,
+	})
+	if err != nil || !valid {
+		return PlaybackSnapshotResponse{}, err
+	}
 	return PlaybackSnapshotResponse{Snapshot: snapshot}, nil
+}
+
+func (service *Service) ConfirmPlayback(ctx context.Context, device PlaybackDevice, input ConfirmPlaybackInput) (bool, error) {
+	if !validLibraryUUID(input.PauseID) || input.Revision < 1 || input.Revision > maximumSafeJSONInteger {
+		return false, apperror.Validation("invalid playback pause or revision")
+	}
+	return service.repository.ConfirmPlayback(ctx, device, input)
 }
 
 func (service *Service) requirePresentedTrack(

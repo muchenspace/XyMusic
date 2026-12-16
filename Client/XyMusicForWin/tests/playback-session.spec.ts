@@ -24,7 +24,7 @@ describe("playback session", () => {
     const checkpoint = vi.fn();
     session.onCheckpoint(checkpoint);
     const tracks = [track("first"), track("other"), track("first")];
-    const snapshot = { tracks, currentIndex: 2, positionMs: 84_333, completed: false };
+    const snapshot = { tracks, currentIndex: 2, positionMs: 84_333, state: "PAUSED" as const, pauseId: "remote" };
     await expect(session.applyHandoff(snapshot, false)).resolves.toBe(true);
     expect(session.state()).toMatchObject({ queue: tracks, currentIndex: 2, currentTime: 84.333, isPlaying: false });
     expect(session.state().queue[0]).not.toBe(session.state().queue[2]);
@@ -36,8 +36,9 @@ describe("playback session", () => {
     expect(audio.seek).toHaveBeenCalledWith(84.333);
     expect(audio.seek.mock.invocationCallOrder[0]).toBeLessThan(audio.play.mock.invocationCallOrder[0]!);
     expect(checkpoint).toHaveBeenCalledOnce();
-    expect(checkpoint).toHaveBeenLastCalledWith(snapshot);
+    expect(checkpoint).toHaveBeenLastCalledWith({ ...snapshot, state: "PLAYING", pauseId: undefined });
     await expect(session.applyHandoff({ ...snapshot, currentIndex: 1 }, false)).resolves.toBe(false);
+    await expect(session.applyHandoff({ ...snapshot, currentIndex: 1 }, true)).resolves.toBe(false);
     expect(session.state().currentIndex).toBe(2);
     session.dispose();
   });
@@ -46,8 +47,9 @@ describe("playback session", () => {
     const { session, audio } = createHarness();
     const checkpoint = vi.fn();
     const unsubscribe = session.onCheckpoint(checkpoint);
-    const snapshot = { tracks: [track("first"), track("next")], currentIndex: 0, positionMs: 31_500, completed: false };
-    await expect(session.applyHandoff(snapshot, true)).resolves.toBe(true);
+    const snapshot = { tracks: [track("first"), track("next")], currentIndex: 0, positionMs: 31_500, state: "PLAYING" as const };
+    await expect(session.applyHandoff(snapshot, true)).resolves.toBe(false);
+    await expect(session.applyHandoff({ ...snapshot, state: "PAUSED", pauseId: "remote" }, true)).resolves.toBe(true);
     expect(audio.seek).toHaveBeenCalledWith(31.5);
     expect(session.state()).toMatchObject({ currentTime: 31.5, isPlaying: true });
     expect(checkpoint).toHaveBeenLastCalledWith(snapshot);
@@ -62,9 +64,12 @@ describe("playback session", () => {
     checkpoint.mockClear();
     await session.toggle();
     expect(checkpoint).toHaveBeenCalledOnce();
-    expect(checkpoint).toHaveBeenCalledWith({ ...snapshot, positionMs: 9_250 });
+    const pauseId = checkpoint.mock.calls[0]![0].pauseId;
+    expect(pauseId).toBeTruthy();
+    const paused = { ...snapshot, positionMs: 9_250, state: "PAUSED", pauseId };
+    expect(checkpoint).toHaveBeenCalledWith(paused);
     session.keepCurrentTrack();
-    expect(checkpoint).toHaveBeenLastCalledWith({ ...snapshot, positionMs: 9_250, tracks: [track("first")] });
+    expect(checkpoint).toHaveBeenLastCalledWith({ ...paused, tracks: [track("first")] });
     unsubscribe();
     checkpoint.mockClear();
     session.seekTo(12);

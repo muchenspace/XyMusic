@@ -6,12 +6,19 @@ import kotlinx.serialization.Serializable
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Tag
 
 interface PlaybackSnapshotApi {
     @GET("api/v1/library/playback-snapshot")
     suspend fun latest(@Tag context: SessionRequestContext): Response<PlaybackSnapshotResponseDto>
+
+    @POST("api/v1/library/playback-snapshot/confirm")
+    suspend fun confirm(
+        @Tag context: SessionRequestContext,
+        @Body request: ConfirmPlaybackDto,
+    ): Response<PlaybackConfirmationDto>
 
     @PUT("api/v1/library/playback-snapshot")
     suspend fun publish(
@@ -24,6 +31,12 @@ interface PlaybackSnapshotApi {
 data class PlaybackSnapshotResponseDto(val snapshot: PlaybackSnapshotDto?)
 
 @Serializable
+data class ConfirmPlaybackDto(val pauseId: String, val revision: Long, val claim: Boolean)
+
+@Serializable
+data class PlaybackConfirmationDto(val valid: Boolean)
+
+@Serializable
 data class PlaybackSnapshotDto(
     val revision: Long,
     val sourcePlatform: String,
@@ -32,7 +45,8 @@ data class PlaybackSnapshotDto(
     val currentIndex: Int,
     val positionMs: Long,
     val occurredAt: String,
-    val completed: Boolean,
+    val state: String,
+    val pauseId: String,
 )
 
 @Serializable
@@ -42,5 +56,6 @@ data class PlaybackSnapshotWriteDto(
     val currentIndex: Int,
     val positionMs: Long,
     val occurredAt: String,
-    val completed: Boolean,
+    val state: String,
+    val pauseId: String?,
 )

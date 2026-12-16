@@ -1,7 +1,6 @@
 package com.xymusic.app.feature.player.service
 
 import android.os.SystemClock
-import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionResult
 import com.xymusic.app.feature.player.adapter.media3.PlaybackSessionCommands
@@ -13,7 +12,7 @@ import kotlinx.coroutines.launch
 
 internal class PlaybackSleepTimerController(
     private val serviceScope: CoroutineScope,
-    private val player: Player,
+    private val pauseForTimer: () -> Unit,
     private val mediaSession: () -> MediaSession,
 ) {
     private var timerJob: Job? = null
@@ -43,7 +42,7 @@ internal class PlaybackSleepTimerController(
                 timerJob = null
                 state = state.cancel()
                 broadcastState()
-                player.pause()
+                pauseForTimer()
             }
     }
 

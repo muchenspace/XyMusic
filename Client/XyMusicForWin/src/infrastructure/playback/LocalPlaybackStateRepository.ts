@@ -25,13 +25,14 @@ export class LocalPlaybackStateRepository implements PlaybackStateRepository, Pl
     try {
       const value = JSON.parse(this.storage.getItem(HANDOFF_PROGRESS_PREFIX + ownerKey) ?? "null");
       if (Number.isSafeInteger(value?.handledRevision) && value.handledRevision >= 0
+        && typeof value.handledPauseId === "string"
         && Number.isSafeInteger(value?.lastLocalEventMs) && value.lastLocalEventMs >= 0) {
-        return { handledRevision: value.handledRevision, lastLocalEventMs: value.lastLocalEventMs };
+        return { handledRevision: value.handledRevision, handledPauseId: value.handledPauseId, lastLocalEventMs: value.lastLocalEventMs };
       }
     } catch {
       // An unavailable store must not interrupt local playback.
     }
-    return { handledRevision: 0, lastLocalEventMs: 0 };
+    return { handledRevision: 0, handledPauseId: "", lastLocalEventMs: 0 };
   }
 
   writeHandoffProgress(ownerKey: string, progress: HandoffProgress): void {

@@ -239,11 +239,11 @@ func (repository *Repository) GetPlaybackSnapshot(ctx context.Context, userID st
 	record.Device.UserID = userID
 	err := repository.pool.QueryRow(ctx, `
 		SELECT installation_id, source_platform, queue_id, track_ids::text[],
-		       current_index, position_ms, occurred_at, completed, revision
+		       current_index, position_ms, occurred_at, playback_state, COALESCE(pause_id::text, ''), revision, claimed
 		FROM playback_snapshots
 		WHERE user_id = $1`, userID).Scan(
 		&record.Device.InstallationID, &record.Device.Platform, &record.QueueID, &record.TrackIDs,
-		&record.CurrentIndex, &record.PositionMS, &record.OccurredAt, &record.Completed, &record.Revision,
+		&record.CurrentIndex, &record.PositionMS, &record.OccurredAt, &record.State, &record.PauseID, &record.Revision, &record.Claimed,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -261,8 +261,8 @@ func (repository *Repository) UpsertPlaybackSnapshot(ctx context.Context, input 
 	_, err := repository.pool.Exec(ctx, `
 		INSERT INTO playback_snapshots (
 			user_id, installation_id, source_platform, queue_id, track_ids,
-			current_index, position_ms, occurred_at, completed
-		) VALUES ($1, $2, $3, $4, $5::text[]::uuid[], $6, $7, $8, $9)
+			current_index, position_ms, occurred_at, playback_state, pause_id
+		) VALUES ($1, $2, $3, $4, $5::text[]::uuid[], $6, $7, $8, $9, NULLIF($10::text, '')::uuid)
 		ON CONFLICT (user_id) DO UPDATE SET
 			installation_id = excluded.installation_id,
 			source_platform = excluded.source_platform,
@@ -271,11 +271,13 @@ func (repository *Repository) UpsertPlaybackSnapshot(ctx context.Context, input 
 			current_index = excluded.current_index,
 			position_ms = excluded.position_ms,
 			occurred_at = excluded.occurred_at,
-			completed = excluded.completed,
+			playback_state = excluded.playback_state,
+			pause_id = excluded.pause_id,
+			claimed = playback_snapshots.claimed AND playback_snapshots.pause_id IS NOT DISTINCT FROM excluded.pause_id,
 			revision = playback_snapshots.revision + 1
 		WHERE playback_snapshots.occurred_at < excluded.occurred_at`,
 		input.Device.UserID, input.Device.InstallationID, input.Device.Platform, input.QueueID, input.TrackIDs,
-		input.CurrentIndex, input.PositionMS, input.OccurredAt, input.Completed,
+		input.CurrentIndex, input.PositionMS, input.OccurredAt, input.State, input.PauseID,
 	)
 	if err != nil {
 		return fmt.Errorf("save playback snapshot: %w", err)
@@ -288,12 +290,14 @@ func (repository *Repository) updateSnapshotProgress(ctx context.Context, input 
 	// the track array. A concurrent full replacement invalidates its queue ID.
 	result, err := repository.pool.Exec(ctx, `
 		UPDATE playback_snapshots SET
-			current_index = $4, position_ms = $5, occurred_at = $6, completed = $7,
+			current_index = $4, position_ms = $5, occurred_at = $6, playback_state = $7,
+			pause_id = NULLIF($8::text, '')::uuid,
+			claimed = claimed AND pause_id IS NOT DISTINCT FROM NULLIF($8::text, '')::uuid,
 			revision = revision + 1
 		WHERE user_id = $1 AND installation_id = $2 AND queue_id = $3
 		  AND $4 >= 0 AND $4 < cardinality(track_ids) AND occurred_at < $6`,
 		input.Device.UserID, input.Device.InstallationID, input.QueueID,
-		input.CurrentIndex, input.PositionMS, input.OccurredAt, input.Completed,
+		input.CurrentIndex, input.PositionMS, input.OccurredAt, input.State, input.PauseID,
 	)
 	if err != nil {
 		return fmt.Errorf("update playback snapshot progress: %w", err)
@@ -320,6 +324,27 @@ func (repository *Repository) updateSnapshotProgress(ctx context.Context, input 
 	default:
 		return errSnapshotQueueMismatch
 	}
+}
+
+// Silent restores and visible prompts only check the pause. A manual resume
+// consumes it in a single conditional write, even if two clients tap at once.
+func (repository *Repository) ConfirmPlayback(ctx context.Context, device PlaybackDevice, input ConfirmPlaybackInput) (bool, error) {
+	const match = ` WHERE user_id = $1 AND installation_id <> $2
+		AND playback_state = 'PAUSED' AND pause_id = $3 AND revision = $4 AND NOT claimed`
+	args := []any{device.UserID, device.InstallationID, input.PauseID, input.Revision}
+	if input.Claim {
+		result, err := repository.pool.Exec(ctx, `UPDATE playback_snapshots SET claimed = true`+match, args...)
+		if err != nil {
+			return false, fmt.Errorf("claim playback pause: %w", err)
+		}
+		return result.RowsAffected() == 1, nil
+	}
+	var valid bool
+	err := repository.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM playback_snapshots`+match+`)`, args...).Scan(&valid)
+	if err != nil {
+		return false, fmt.Errorf("check playback pause: %w", err)
+	}
+	return valid, nil
 }
 
 type historyScanner interface {
