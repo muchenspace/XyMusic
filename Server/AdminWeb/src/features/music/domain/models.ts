@@ -131,6 +131,7 @@ export interface MetadataLyrics {
   format: "PLAIN" | "LRC";
   language: string;
   timing: LyricTiming;
+  offsetTenths: number;
   translation?: string | null;
   romanization?: string | null;
 }
@@ -155,7 +156,7 @@ export interface TrackTagValues {
 }
 
 export interface TrackDetail extends TrackSummary {
-  lyrics: Array<{ id: string; language: string; format: "PLAIN" | "LRC"; timing: LyricTiming; content: string; translation?: string | null; romanization?: string | null; isDefault: boolean; version: number; updatedAt: string }>;
+  lyrics: Array<MetadataLyrics & { id: string; isDefault: boolean; version: number; updatedAt: string }>;
   lyricPage: number;
   lyricPageSize: number;
   lyricTotal: number;
@@ -287,6 +288,9 @@ export function validateTrackMetadataRecord(record: TrackMetadataRecord): TrackM
 export function validateLyricsTiming(lyrics: MetadataLyrics | null | undefined): void {
   if (lyrics && lyrics.timing !== "LINE" && lyrics.timing !== "WORD") {
     throw new Error("Track metadata lyrics timing is invalid");
+  }
+  if (lyrics && (!Number.isSafeInteger(lyrics.offsetTenths) || (lyrics.format === "PLAIN" && lyrics.offsetTenths !== 0))) {
+    throw new Error("Track metadata lyrics offset is invalid");
   }
 }
 

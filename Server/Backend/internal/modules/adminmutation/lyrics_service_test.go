@@ -29,6 +29,7 @@ func TestUpsertLyricsRejectsMissingOrInconsistentTimingBeforeStore(t *testing.T)
 				Language:        "und",
 				Format:          test.format,
 				Timing:          test.timing,
+				OffsetTenths:    new(int64),
 				Content:         OptionalString{Set: true, Value: test.content},
 				IsDefault:       OptionalBool{Set: true, Value: true},
 			})
@@ -49,6 +50,7 @@ func TestUpsertLyricsRejectsNonCanonicalTimingBeforeStore(t *testing.T) {
 				Language:        "und",
 				Format:          "LRC",
 				Timing:          timing,
+				OffsetTenths:    new(int64),
 				Content:         OptionalString{Set: true, Value: "[00:01.00]<00:01.00>word"},
 				IsDefault:       OptionalBool{Set: true, Value: true},
 			})
@@ -76,7 +78,8 @@ func TestUpsertLyricsNormalizesOptionalTranslationAndRomanization(t *testing.T) 
 			captured = input
 			return StoredLyric{
 				ID: "lyric-1", Language: input.Language, Format: input.Format, Timing: input.Timing,
-				Content: input.Content.Value, Translation: input.Translation.Value, Romanization: input.Romanization.Value,
+				OffsetTenths: *input.OffsetTenths,
+				Content:      input.Content.Value, Translation: input.Translation.Value, Romanization: input.Romanization.Value,
 				IsDefault: input.IsDefault.Value, TrackVersion: 2,
 			}, nil
 		},
@@ -89,6 +92,7 @@ func TestUpsertLyricsNormalizesOptionalTranslationAndRomanization(t *testing.T) 
 		Language:        "ja",
 		Format:          "LRC",
 		Timing:          "LINE",
+		OffsetTenths:    new(int64(5008)),
 		Content:         OptionalString{Set: true, Value: "[00:01.00]こんにちは"},
 		Translation:     OptionalNullableString{Set: true, Value: &rawTrans},
 		Romanization:    OptionalNullableString{Set: true, Value: &rawRoma},
@@ -97,7 +101,7 @@ func TestUpsertLyricsNormalizesOptionalTranslationAndRomanization(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if captured.Translation.Value == nil || *captured.Translation.Value != "[00:01.00]你好" ||
+	if dto.OffsetTenths != 5008 || captured.Translation.Value == nil || *captured.Translation.Value != "[00:01.00]你好" ||
 		dto.Translation == nil || *dto.Translation != "[00:01.00]你好" ||
 		captured.Romanization.Value == nil || *captured.Romanization.Value != "[00:01.00]kon ni chi wa" ||
 		dto.Romanization == nil || *dto.Romanization != "[00:01.00]kon ni chi wa" {

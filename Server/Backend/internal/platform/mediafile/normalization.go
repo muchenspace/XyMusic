@@ -405,35 +405,25 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 	if value == nil {
 		return nil, nil
 	}
-	if typed, ok := value.(MetadataLyrics); ok {
-		entry := map[string]any{"content": typed.Content, "format": typed.Format, "language": typed.Language, "timing": string(typed.Timing)}
-		if typed.Translation != nil {
-			entry["translation"] = *typed.Translation
-		}
-		if typed.Romanization != nil {
-			entry["romanization"] = *typed.Romanization
-		}
-		value = entry
-	}
 	if typed, ok := value.(*MetadataLyrics); ok {
 		if typed == nil {
 			return nil, nil
 		}
-		entry := map[string]any{"content": typed.Content, "format": typed.Format, "language": typed.Language, "timing": string(typed.Timing)}
-		if typed.Translation != nil {
-			entry["translation"] = *typed.Translation
+		value = *typed
+	}
+	if typed, ok := value.(MetadataLyrics); ok {
+		value = map[string]any{
+			"content": typed.Content, "format": typed.Format, "language": typed.Language,
+			"timing": string(typed.Timing), "offsetTenths": typed.OffsetTenths,
+			"translation": typed.Translation, "romanization": typed.Romanization,
 		}
-		if typed.Romanization != nil {
-			entry["romanization"] = *typed.Romanization
-		}
-		value = entry
 	}
 	input, err := objectValue(value, "lyrics")
 	if err != nil {
 		return nil, err
 	}
 	if err := rejectUnknownKeys(input, map[string]struct{}{
-		"content": {}, "format": {}, "language": {}, "timing": {}, "translation": {}, "romanization": {},
+		"content": {}, "format": {}, "language": {}, "timing": {}, "offsetTenths": {}, "translation": {}, "romanization": {},
 	}); err != nil {
 		return nil, err
 	}
@@ -460,6 +450,10 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 	if !lyrics.ValidTiming(timingValue) {
 		return nil, apperror.Validation("lyrics.timing is invalid")
 	}
+	offset, ok := ExactInteger(input["offsetTenths"])
+	if !ok || !lyrics.ValidOffset(format, content, offset) {
+		return nil, apperror.Validation("lyrics.offsetTenths is invalid")
+	}
 	timing := lyrics.Timing(timingValue)
 	if err := lyrics.ValidateDocument(format, timing, content); err != nil {
 		return nil, apperror.Validation("lyrics.timing does not match lyrics.content")
@@ -477,6 +471,7 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 		Format:       format,
 		Language:     language,
 		Timing:       timing,
+		OffsetTenths: offset,
 		Translation:  translation,
 		Romanization: romanization,
 	}, nil
@@ -499,7 +494,7 @@ func normalizeOptionalMultiline(value any, field string, maximum int) (*string, 
 	if strings.ContainsRune(text, '\x00') {
 		return nil, apperror.Validation(field + " contains an invalid character")
 	}
-	cleaned := strings.TrimSpace(normalizeLineEndings(norm.NFC.String(text)))
+	cleaned := lyrics.NormalizeSecondaryTrack(text)
 	if cleaned == "" {
 		return nil, nil
 	}

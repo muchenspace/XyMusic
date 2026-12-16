@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -103,10 +104,17 @@ func readSidecarLyricsCached(snapshot *sourceScanSnapshot, audioPath string) ([]
 		if value == "" {
 			continue
 		}
+		value, offset, err := sharedlyrics.SplitOffset(candidate.format, value)
+		if err != nil {
+			return nil, fmt.Errorf("read sidecar lyrics offset: %w", err)
+		}
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
 		seen[candidate.language] = struct{}{}
 		result = append(result, scannedLyric{
 			Content: value, Format: candidate.format, Language: candidate.language,
-			Timing: sharedlyrics.DetectTiming(candidate.format, value),
+			Timing: sharedlyrics.DetectTiming(candidate.format, value), OffsetTenths: offset,
 			Origin: "EXTERNAL", IsDefault: len(result) == 0,
 		})
 	}
@@ -152,7 +160,7 @@ func mergeLyrics(sidecars []scannedLyric, embedded *mediafile.MetadataLyrics) []
 		if _, exists := languages[language]; !exists {
 			result = append(result, scannedLyric{
 				Content: embedded.Content, Format: embedded.Format, Language: language,
-				Timing: embedded.Timing, Translation: embedded.Translation, Romanization: embedded.Romanization,
+				Timing: embedded.Timing, OffsetTenths: embedded.OffsetTenths, Translation: embedded.Translation, Romanization: embedded.Romanization,
 				Origin: "SCAN", IsDefault: len(result) == 0,
 			})
 		}

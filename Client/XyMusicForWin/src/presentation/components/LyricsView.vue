@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, type Ref, watch } from "vue";
-import { ChevronDown, Languages, Minus, Plus, RotateCcw } from "@lucide/vue";
+import { ChevronDown, Languages, Minus, Plus } from "@lucide/vue";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
 import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { LyricLine, Lyrics } from "../../domain/music";
@@ -52,7 +52,6 @@ function readSurfaceContent() {
     loading: lyricsStore.loading,
     error: lyricsStore.error,
     secondary: lyricsStore.activeSecondaryTrack,
-    offset: lyricsStore.offset,
   };
 }
 const surfaceContent = computed<ReturnType<typeof readSurfaceContent> | null>((previous) => {
@@ -81,19 +80,13 @@ const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
   isActive: () => player.lyricsOpen,
   discontinuityToken: () => `${player.positionDiscontinuityVersion}:${player.currentTrack?.id ?? ""}`,
   renderPlan: (positionSeconds) => {
-    const plan = resolveLyricPlaybackRenderPlan(
-      lyricsStore.lyrics,
-      positionSeconds + lyricsStore.offset,
-    );
+    const plan = resolveLyricPlaybackRenderPlan(lyricsStore.lyrics, positionSeconds);
     return {
       ...plan,
       requiresAnimationFrame: plan.requiresAnimationFrame || lineTransitionActive.value,
-      nextChangeAtSeconds: plan.nextChangeAtSeconds === null
-        ? null
-        : plan.nextChangeAtSeconds - lyricsStore.offset,
     };
   },
-  renderPlanDependencies: () => [lyricsStore.lyrics, lyricsStore.offset, lineTransitionActive.value],
+  renderPlanDependencies: () => [lyricsStore.lyrics, lineTransitionActive.value],
 });
 provide(lyricsPlaybackPositionKey, displayedPlaybackTime);
 const windowControls = useDesktopWindowStore();
@@ -237,7 +230,7 @@ function syncLineTimeline(lyrics: Lyrics | null): void {
 function updateActivePosition(): void {
   const lyrics = lyricsStore.lyrics;
   syncLineTimeline(lyrics);
-  const playbackTime = displayedPlaybackTime.value + lyricsStore.offset;
+  const playbackTime = displayedPlaybackTime.value;
   const nextObservedLineIndex = resolveLyricPlaybackPosition(lyrics, playbackTime).lineIndex;
   observedLineIndex = nextObservedLineIndex;
   if (lyricLayoutStabilization || explicitLyricSeek) return;
@@ -343,7 +336,7 @@ function applyLineElementEmphasis(element: HTMLElement, emphasis: number): void 
 
 watch(
   () => player.lyricsOpen
-    ? [displayedPlaybackTime.value, lyricsStore.offset, lyricsStore.lyrics] as const
+    ? [displayedPlaybackTime.value, lyricsStore.lyrics] as const
     : null,
   (visiblePlayback) => {
     if (visiblePlayback) updateActivePosition();
@@ -796,7 +789,7 @@ function seek(line: LyricLine, index: number, event: MouseEvent) {
     markSeekForAutoFollow(targetIndex);
     autoFollowPaused = false;
     window.clearTimeout(autoFollowTimer);
-    player.seekTo(line.time - lyricsStore.offset);
+    player.seekTo(line.time);
   }
 }
 
@@ -1105,7 +1098,7 @@ function monotonicNow(): number {
             <button
               v-for="(line, index) in surfaceContent.lyrics.lines"
               :key="`${surfaceContent.lyrics.trackId}-${line.time ?? 'plain'}-${index}`"
-              v-memo="[line, lineTimelineRevision, surfaceContent.secondary, surfaceContent.lyrics.timing, surfaceContent.offset]"
+              v-memo="[line, lineTimelineRevision, surfaceContent.secondary, surfaceContent.lyrics.timing]"
               :ref="(element) => setLineElement(index, element)"
               type="button"
               class="lyric-line"
@@ -1117,7 +1110,6 @@ function monotonicNow(): number {
                 :line-emphasis-state="emphasisStateForLine(index)"
                 :line="line"
                 :next-line-time="surfaceContent.lyrics.lines[index + 1]?.time"
-                :offset="surfaceContent.offset"
                 :active-secondary-track="surfaceContent.secondary"
                 :timing="surfaceContent.lyrics.timing"
               />
@@ -1147,16 +1139,7 @@ function monotonicNow(): number {
             <button type="button" title="增大歌词" aria-label="增大歌词" :disabled="lyricsStore.fontScale >= 1.25" @click="lyricsStore.adjustFont(0.1)"><Plus :size="16" /></button>
           </div>
         </div>
-        <div class="lyrics-menu-row">
-          <span>时间偏移</span>
-          <div class="lyrics-size-control">
-            <button type="button" title="歌词提前" aria-label="歌词提前0.1秒" :disabled="lyricsStore.offset <= -5" @click="lyricsStore.adjustOffset(-0.1)"><Minus :size="16" /></button>
-            <strong>{{ lyricsStore.offset > 0 ? "+" : "" }}{{ lyricsStore.offset.toFixed(1) }}s</strong>
-            <button type="button" title="歌词延后" aria-label="歌词延后0.1秒" :disabled="lyricsStore.offset >= 5" @click="lyricsStore.adjustOffset(0.1)"><Plus :size="16" /></button>
-          </div>
-        </div>
         <button type="button" class="lyrics-menu-action" role="menuitem" @click="lyricsStore.cycleSecondaryLyricsMode"><Languages :size="16" /><span>翻译 / 音译</span><strong>{{ secondaryLyricsMenuLabel }}</strong></button>
-        <button type="button" class="lyrics-menu-action" role="menuitem" @click="lyricsStore.resetOffset"><RotateCcw :size="16" /><span>重置时间偏移</span></button>
       </div>
     </section>
   </div>

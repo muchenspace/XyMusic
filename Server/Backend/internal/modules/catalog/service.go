@@ -159,6 +159,7 @@ func (s *Service) GetTrack(ctx context.Context, userID, trackID string, _ GetTra
 			Language:     lyric.Language,
 			Format:       lyric.Format,
 			Timing:       lyric.Timing,
+			OffsetTenths: lyric.OffsetTenths,
 			Content:      lyric.Content,
 			Translation:  translation,
 			Romanization: romanization,

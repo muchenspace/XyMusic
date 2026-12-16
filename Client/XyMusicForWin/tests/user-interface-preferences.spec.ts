@@ -12,7 +12,7 @@ describe("local user interface preferences", () => {
     expect(new LocalUserInterfacePreferences(storage).readWindowBackdropEnabled()).toBe(false);
   });
 
-  it("normalizes malformed theme, lyrics, and offset values", () => {
+  it("normalizes malformed theme and lyrics values", () => {
     const storage = new MemoryStorage({
       "xy-music-theme": "sepia",
       "xymusic.appearance.window-backdrop": "sometimes",
@@ -22,7 +22,6 @@ describe("local user interface preferences", () => {
       "xymusic.playback-lyrics.dark.highlight-color": "#xyzxyz",
       "xymusic.playback-lyrics.light.text-color": "#12345",
       "xymusic.playback-lyrics.light.highlight-color": "blue",
-      "xymusic.desktop.lyrics.offsets.v1": JSON.stringify({ valid: 2.34, high: 99, invalid: "1" }),
       "xymusic.desktop-lyrics.visible": "sometimes",
       "xymusic.desktop-lyrics.locked": "sometimes",
       "xymusic.desktop-lyrics.fullscreen-behavior": "auto",
@@ -50,12 +49,9 @@ describe("local user interface preferences", () => {
       textColor: "#f4f5f7",
       highlightColor: "#cf9437",
     });
-    expect(preferences.readLyricsOffset("valid")).toBe(2.3);
-    expect(preferences.readLyricsOffset("high")).toBe(5);
-    expect(preferences.readLyricsOffset("invalid")).toBe(0);
   });
 
-  it("writes normalized values, removes zero offsets, and bounds retained offsets", () => {
+  it("writes normalized preference values", () => {
     const storage = new MemoryStorage();
     const preferences = new LocalUserInterfacePreferences(storage);
     preferences.writeTheme("light");
@@ -71,8 +67,6 @@ describe("local user interface preferences", () => {
     preferences.writeDesktopLyricsFontScale(1.35);
     preferences.writeDesktopLyricsTextColor("#ABCDEF");
     preferences.writeDesktopLyricsHighlightColor("#123456");
-    for (let index = 0; index < 105; index += 1) preferences.writeLyricsOffset(`track-${index}`, index / 10);
-    preferences.writeLyricsOffset("track-104", 0);
 
     expect(storage.values).toMatchObject({
       "xy-music-theme": "light",
@@ -89,11 +83,6 @@ describe("local user interface preferences", () => {
       "xymusic.desktop-lyrics.text-color": "#abcdef",
       "xymusic.desktop-lyrics.highlight-color": "#123456",
     });
-    const offsets = JSON.parse(storage.values["xymusic.desktop.lyrics.offsets.v1"] ?? "{}") as Record<string, number>;
-    expect(Object.keys(offsets)).toHaveLength(99);
-    expect(offsets["track-0"]).toBeUndefined();
-    expect(offsets["track-104"]).toBeUndefined();
-    expect(Math.max(...Object.values(offsets))).toBe(5);
   });
 
   it("tolerates unavailable storage for every operation", () => {
@@ -122,7 +111,6 @@ describe("local user interface preferences", () => {
       textColor: "#f4f5f7",
       highlightColor: "#cf9437",
     });
-    expect(preferences.readLyricsOffset("track")).toBe(0);
     expect(() => {
       preferences.writeTheme("dark");
       preferences.writeLyricsFontScale(1);
@@ -137,8 +125,6 @@ describe("local user interface preferences", () => {
       preferences.writeDesktopLyricsFontScale(1.1);
       preferences.writeDesktopLyricsTextColor("#ffffff");
       preferences.writeDesktopLyricsHighlightColor("#cf9437");
-      preferences.writeLyricsOffset("track", 1);
-      preferences.clearLyricsOffsets();
     }).not.toThrow();
   });
 

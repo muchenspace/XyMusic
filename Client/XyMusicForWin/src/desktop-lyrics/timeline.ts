@@ -256,10 +256,9 @@ export function estimatePlaybackSeconds(clock: DesktopLyricsClockPayload, nowMs 
 export function buildDesktopLyricsFrame(
   lyrics: Lyrics | null,
   clock: DesktopLyricsClockPayload,
-  offsetSeconds: number,
   nowMs = Date.now(),
 ): DesktopLyricsFrame {
-  const playbackSeconds = estimatePlaybackSeconds(clock, nowMs) + finiteNumber(offsetSeconds);
+  const playbackSeconds = estimatePlaybackSeconds(clock, nowMs);
   if (!lyrics?.lines.length || !isMatchingTrack(lyrics, clock)) {
     return { playbackSeconds, activeIndex: -1, current: null, next: null, top: null, bottom: null, activeSlot: null };
   }

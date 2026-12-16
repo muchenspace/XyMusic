@@ -15,7 +15,7 @@ import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import { isSecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import { safeLocalStorage } from "../storage/webStorage";
 
-type PreferenceStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
 
 export class LocalUserInterfacePreferences implements UserInterfacePreferences {
   constructor(private readonly storage: PreferenceStorage = safeLocalStorage()) {}
@@ -108,44 +108,12 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
     this.set(DESKTOP_LYRICS_HIGHLIGHT_COLOR_KEY, normalizeColor(value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR));
   }
 
-  readLyricsOffset(trackId: string): number {
-    return trackId ? this.readOffsets()[trackId] ?? 0 : 0;
-  }
-
-  writeLyricsOffset(trackId: string, offset: number): void {
-    if (!trackId) return;
-    const offsets = this.readOffsets();
-    delete offsets[trackId];
-    const normalized = normalizeOffset(offset);
-    if (normalized !== 0) offsets[trackId] = normalized;
-    while (Object.keys(offsets).length > MAX_LYRICS_OFFSETS) delete offsets[Object.keys(offsets)[0]!];
-    this.set(OFFSETS_KEY, JSON.stringify(offsets));
-  }
-
-  clearLyricsOffsets(): void {
-    this.remove(OFFSETS_KEY);
-  }
-
   private readDesktopLyricsColors(): Pick<DesktopLyricsPreferencesSnapshot, "textColor" | "highlightColor"> {
     const storedTextColor = this.tryGet(DESKTOP_LYRICS_TEXT_COLOR_KEY);
     const storedHighlightColor = this.tryGet(DESKTOP_LYRICS_HIGHLIGHT_COLOR_KEY);
     const textColor = normalizeColor(storedTextColor.value, DEFAULT_DESKTOP_LYRICS_TEXT_COLOR);
     const highlightColor = normalizeColor(storedHighlightColor.value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR);
     return { textColor, highlightColor };
-  }
-
-  private readOffsets(): Record<string, number> {
-    try {
-      const value = JSON.parse(this.get(OFFSETS_KEY) ?? "{}") as Record<string, unknown>;
-      if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-      return Object.fromEntries(
-        Object.entries(value)
-          .filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1]))
-          .map(([trackId, offset]) => [trackId, normalizeOffset(offset)]),
-      );
-    } catch {
-      return {};
-    }
   }
 
   private get(key: string): string | null {
@@ -167,14 +135,6 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
     } catch {
       // UI preferences are optional; storage failures must not break playback or navigation.
       return false;
-    }
-  }
-
-  private remove(key: string): void {
-    try {
-      this.storage.removeItem(key);
-    } catch {
-      // Keep the in-memory UI usable when browser storage is unavailable.
     }
   }
 }
@@ -205,11 +165,6 @@ function normalizeFontScale(value: number): number {
   return Number.isFinite(value) && value >= MIN_FONT_SCALE && value <= MAX_FONT_SCALE ? value : DEFAULT_FONT_SCALE;
 }
 
-function normalizeOffset(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(MIN_LYRICS_OFFSET, Math.min(MAX_LYRICS_OFFSET, Number(value.toFixed(1))));
-}
-
 const THEME_KEY = "xy-music-theme";
 const WINDOW_BACKDROP_KEY = "xymusic.appearance.window-backdrop";
 const FONT_SCALE_KEY = "xymusic.desktop.lyrics.font-scale";
@@ -224,13 +179,9 @@ const DESKTOP_LYRICS_FULLSCREEN_BEHAVIOR_KEY = "xymusic.desktop-lyrics.fullscree
 const DESKTOP_LYRICS_FONT_SCALE_KEY = "xymusic.desktop-lyrics.font-scale";
 const DESKTOP_LYRICS_TEXT_COLOR_KEY = "xymusic.desktop-lyrics.text-color";
 const DESKTOP_LYRICS_HIGHLIGHT_COLOR_KEY = "xymusic.desktop-lyrics.highlight-color";
-const OFFSETS_KEY = "xymusic.desktop.lyrics.offsets.v1";
 const DEFAULT_FONT_SCALE = 1;
 const MIN_FONT_SCALE = 0.85;
 const MAX_FONT_SCALE = 1.25;
-const MIN_LYRICS_OFFSET = -5;
-const MAX_LYRICS_OFFSET = 5;
-const MAX_LYRICS_OFFSETS = 100;
 const DEFAULT_DESKTOP_LYRICS_FONT_SCALE = 1;
 const MIN_DESKTOP_LYRICS_FONT_SCALE = 0.75;
 const MAX_DESKTOP_LYRICS_FONT_SCALE = 1.5;

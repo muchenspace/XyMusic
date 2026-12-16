@@ -538,7 +538,11 @@ func metadataLyrics(result LyricResult) (*MetadataLyrics, error) {
 	if err := lyrics.ValidateRomanization(romanization); err != nil {
 		return nil, apperror.Validation("Lyrics romanization is invalid")
 	}
+	if !lyrics.ValidOffset(format, result.Content, result.OffsetTenths) {
+		return nil, apperror.Validation("Lyrics offset is invalid")
+	}
 	return &MetadataLyrics{
+		OffsetTenths: result.OffsetTenths,
 		Content:      result.Content,
 		Format:       format,
 		Language:     "und",

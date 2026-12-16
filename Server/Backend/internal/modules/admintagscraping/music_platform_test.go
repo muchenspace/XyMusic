@@ -516,14 +516,14 @@ func TestAllThreeSourcesReturnTranslationsAndRomanizationsInVerbatimAndLineModes
 
 func TestNeteaseEnhancedLyricReturnsWordTimingWithoutVerbatim(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		return responseFor(request, http.StatusOK, "application/json", []byte(`{"lrc":{"lyric":"[00:01.00]<00:01.00>word"}}`)), nil
+		return responseFor(request, http.StatusOK, "application/json", []byte(`{"lrc":{"lyric":"[offset:-9999900]\n[00:01.00]<00:01.00>word"}}`)), nil
 	})}
 	platform := NewMusicPlatformClient(client)
 	result, err := platform.Lyric(context.Background(), SourceNetease, Candidate{ID: "163", Name: "Song"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Content != "[00:01.00]<00:01.00>word" || result.Timing != "WORD" {
+	if result.Content != "[00:01.00]<00:01.00>word" || result.Timing != "WORD" || result.OffsetTenths != -99999 {
 		t.Fatalf("enhanced lyric result = %#v", result)
 	}
 }
@@ -557,7 +557,7 @@ func TestQQVerbatimLyricWithoutWordMarkersStaysLineTiming(t *testing.T) {
 }
 
 func TestQQVerbatimLyricUsesMusicUAndDecryptsQRC(t *testing.T) {
-	qrc := `<Lyric_1 LyricType="1" LyricContent="[0,1000]你(0,500)好(500,500)"/>`
+	qrc := `<Lyric_1 LyricType="1" LyricContent="[offset:500800]&#10;[0,1000]你(0,500)好(500,500)"/>`
 	encrypted, err := encryptQRCForTest([]byte(qrc))
 	if err != nil {
 		t.Fatal(err)
@@ -596,7 +596,7 @@ func TestQQVerbatimLyricUsesMusicUAndDecryptsQRC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Content != "[00:00.000]<00:00.000>你<00:00.500>好<00:01.000>" || result.Timing != "WORD" {
+	if result.Content != "[00:00.000]<00:00.000>你<00:00.500>好<00:01.000>" || result.Timing != "WORD" || result.OffsetTenths != 5008 {
 		t.Fatalf("verbatim lyrics = %#v", result)
 	}
 }

@@ -22,7 +22,6 @@ export function useDesktopLyricsBridge(): void {
       positionSeconds: finitePosition(player.currentTime),
       anchoredAtMs: Date.now(),
       positionDiscontinuityVersion: player.positionDiscontinuityVersion,
-      offsetSeconds: lyricsStore.offset,
       secondaryLyricsMode: lyricsStore.secondaryLyricsMode,
       locked: desktopLyrics.locked,
       fontScale: desktopLyrics.fontScale,
@@ -45,7 +44,6 @@ export function useDesktopLyricsBridge(): void {
   watch([
     () => player.currentTrack,
     () => lyricsStore.lyrics,
-    () => lyricsStore.offset,
     () => lyricsStore.secondaryLyricsMode,
     () => desktopLyrics.locked,
     () => desktopLyrics.visible,

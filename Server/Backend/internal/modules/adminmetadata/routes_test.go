@@ -110,7 +110,7 @@ func TestRoutesStripUnknownJSONFieldsBeforeIdempotency(t *testing.T) {
 		"expectedVersion":1,
 		"patch":{
 			"credits":[{"name":"Artist","role":"PRIMARY","nestedUnknown":true}],
-			"lyrics":{"content":"text","format":"PLAIN","language":"en","timing":"LINE","lyricUnknown":true},
+			"lyrics":{"content":"text","format":"PLAIN","language":"en","timing":"LINE", "offsetTenths": 0,"lyricUnknown":true},
 			"patchUnknown":"discard"
 		},
 		"reason":"edit",
@@ -158,7 +158,7 @@ func TestRoutesPreserveWordLyricTimingInMetadataPatch(t *testing.T) {
 	engine := gin.New()
 	routes.Register(engine)
 	trackID := "00000000-0000-0000-0000-000000000001"
-	body := `{"expectedVersion":1,"patch":{"lyrics":{"content":"[00:01.00]<00:01.00>word","format":"LRC","language":"und","timing":"WORD"}},"reason":"edit lyrics"}`
+	body := `{"expectedVersion":1,"patch":{"lyrics":{"content":"[00:01.00]<00:01.00>word","format":"LRC","language":"und","timing":"WORD", "offsetTenths": -99999}},"reason":"edit lyrics"}`
 	request := httptest.NewRequest(
 		http.MethodPatch, "/api/v1/admin/tracks/"+trackID+"/metadata", bytes.NewBufferString(body),
 	)
@@ -171,8 +171,23 @@ func TestRoutesPreserveWordLyricTimingInMetadataPatch(t *testing.T) {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
 	lyrics, ok := api.updateInput.Patch["lyrics"].(map[string]any)
-	if !ok || lyrics["timing"] != "WORD" {
+	if !ok || lyrics["timing"] != "WORD" || lyrics["offsetTenths"] != int64(-99999) {
 		t.Fatalf("lyrics patch=%#v", api.updateInput.Patch["lyrics"])
+	}
+}
+
+func TestMetadataRejectsInvalidOffsetOrCompetingTags(t *testing.T) {
+	for _, invalid := range []any{nil, 1.5, "123", true} {
+		if _, err := routeLyrics(map[string]any{
+			"content": "[00:01.00]Line", "language": "und", "format": "LRC", "timing": "LINE", "offsetTenths": invalid,
+		}); err == nil {
+			t.Fatalf("accepted invalid offset %#v", invalid)
+		}
+	}
+	if _, err := routeLyrics(map[string]any{
+		"content": "[offset:500]\n[00:01.00]Line", "language": "und", "format": "LRC", "timing": "LINE", "offsetTenths": 10,
+	}); err == nil {
+		t.Fatal("accepted two offset sources")
 	}
 }
 
@@ -187,7 +202,7 @@ func TestRoutesRejectNonCanonicalLyricTimingBeforeAPI(t *testing.T) {
 	routes.Register(engine)
 	trackID := "00000000-0000-0000-0000-000000000001"
 	for _, timing := range []string{"word", " WORD "} {
-		body := fmt.Sprintf(`{"expectedVersion":1,"patch":{"lyrics":{"content":"[00:01.00]<00:01.00>word","format":"LRC","language":"und","timing":%q}},"reason":"edit lyrics"}`, timing)
+		body := fmt.Sprintf(`{"expectedVersion":1,"patch":{"lyrics":{"content":"[00:01.00]<00:01.00>word","format":"LRC","language":"und","timing":%q,"offsetTenths":0}},"reason":"edit lyrics"}`, timing)
 		request := httptest.NewRequest(
 			http.MethodPatch, "/api/v1/admin/tracks/"+trackID+"/metadata", bytes.NewBufferString(body),
 		)

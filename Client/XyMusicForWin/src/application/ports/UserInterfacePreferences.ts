@@ -48,7 +48,4 @@ export interface UserInterfacePreferences {
   writeDesktopLyricsFontScale(value: number): void;
   writeDesktopLyricsTextColor(value: string): void;
   writeDesktopLyricsHighlightColor(value: string): void;
-  readLyricsOffset(trackId: string): number;
-  writeLyricsOffset(trackId: string, offset: number): void;
-  clearLyricsOffsets(): void;
 }

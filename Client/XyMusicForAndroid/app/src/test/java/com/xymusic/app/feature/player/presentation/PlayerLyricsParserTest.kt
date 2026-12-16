@@ -209,7 +209,8 @@ class PlayerLyricsParserTest {
     @Test
     fun lrcTranslationInheritsPrimaryOffsetAndExpandsRepeatedTimestamps() {
         val parsed = parsePlayerLyrics(
-            content = "[offset:+500]\n[00:10.00][00:30.00]Shape of you",
+            offsetTenths = 5L,
+            content = "[00:10.00][00:30.00]Shape of you",
             format = LyricsFormat.LRC,
             timing = LyricsTiming.LINE,
             language = "en",

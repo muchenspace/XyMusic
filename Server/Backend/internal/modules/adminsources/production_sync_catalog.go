@@ -295,6 +295,7 @@ func syncNewScannedLyrics(
 	languages := make([]string, len(incoming))
 	formats := make([]string, len(incoming))
 	timings := make([]string, len(incoming))
+	offsets := make([]int64, len(incoming))
 	contents := make([]string, len(incoming))
 	translations := make([]*string, len(incoming))
 	romanizations := make([]*string, len(incoming))
@@ -311,15 +312,16 @@ func syncNewScannedLyrics(
 			return fmt.Errorf("validate scanned lyric romanization %d: %w", index, err)
 		}
 		languages[index], formats[index], timings[index] = lyric.Language, lyric.Format, string(lyric.Timing)
+		offsets[index] = lyric.OffsetTenths
 		contents[index], translations[index], romanizations[index], origins[index], defaults[index] = lyric.Content, lyric.Translation, lyric.Romanization, lyric.Origin, lyric.IsDefault
 	}
 	if _, err := transaction.Exec(ctx, `INSERT INTO lyrics(
-		track_id,language,format,timing,content,translation,romanization,origin,is_default)
+		track_id,language,format,timing,content,translation,romanization,origin,is_default,offset_tenths)
 		SELECT $1,lyric.language,lyric.format::lyrics_format,lyric.timing::lyrics_timing,
-			lyric.content,lyric.translation,lyric.romanization,lyric.origin::lyrics_origin,lyric.is_default
-		FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::bool[])
-			AS lyric(language,format,timing,content,translation,romanization,origin,is_default)`,
-		trackID, languages, formats, timings, contents, translations, romanizations, origins, defaults); err != nil {
+			lyric.content,lyric.translation,lyric.romanization,lyric.origin::lyrics_origin,lyric.is_default,lyric.offset_tenths
+		FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::bool[],$10::bigint[])
+			AS lyric(language,format,timing,content,translation,romanization,origin,is_default,offset_tenths)`,
+		trackID, languages, formats, timings, contents, translations, romanizations, origins, defaults, offsets); err != nil {
 		return fmt.Errorf("store scanned local library lyrics: %w", err)
 	}
 	return nil
@@ -916,6 +918,7 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 	languages := make([]string, 0, len(incoming))
 	formats := make([]string, 0, len(incoming))
 	timings := make([]string, 0, len(incoming))
+	offsets := make([]int64, 0, len(incoming))
 	contents := make([]string, 0, len(incoming))
 	translations := make([]*string, 0, len(incoming))
 	romanizations := make([]*string, 0, len(incoming))
@@ -924,6 +927,7 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 		languages = append(languages, lyric.Language)
 		formats = append(formats, lyric.Format)
 		timings = append(timings, string(lyric.Timing))
+		offsets = append(offsets, lyric.OffsetTenths)
 		contents = append(contents, lyric.Content)
 		translations = append(translations, lyric.Translation)
 		romanizations = append(romanizations, lyric.Romanization)
@@ -940,20 +944,20 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 	}
 	if len(incoming) > 0 {
 		if _, err := transaction.Exec(ctx, `INSERT INTO lyrics(
-			track_id,language,format,timing,content,translation,romanization,origin,is_default)
+			track_id,language,format,timing,content,translation,romanization,origin,is_default,offset_tenths)
 			SELECT $1,lyric.language,lyric.format::lyrics_format,lyric.timing::lyrics_timing,
-				lyric.content,lyric.translation,lyric.romanization,lyric.origin::lyrics_origin,false
-			FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[])
-				AS lyric(language,format,timing,content,translation,romanization,origin)
-			ON CONFLICT(track_id,language) DO UPDATE SET format=EXCLUDED.format,timing=EXCLUDED.timing,
+				lyric.content,lyric.translation,lyric.romanization,lyric.origin::lyrics_origin,false,lyric.offset_tenths
+			FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::bigint[])
+				AS lyric(language,format,timing,content,translation,romanization,origin,offset_tenths)
+			ON CONFLICT(track_id,language) DO UPDATE SET format=EXCLUDED.format,timing=EXCLUDED.timing,offset_tenths=EXCLUDED.offset_tenths,
 				content=EXCLUDED.content,translation=EXCLUDED.translation,romanization=EXCLUDED.romanization,origin=EXCLUDED.origin,asset_id=NULL,
 				version=lyrics.version+1,updated_at=now()
 			WHERE lyrics.origin IN('SCAN','EXTERNAL') AND (
-				(lyrics.format,lyrics.timing,lyrics.content,lyrics.translation,lyrics.romanization,lyrics.origin) IS DISTINCT FROM
-				(EXCLUDED.format,EXCLUDED.timing,EXCLUDED.content,EXCLUDED.translation,EXCLUDED.romanization,EXCLUDED.origin)
+				(lyrics.format,lyrics.timing,lyrics.offset_tenths,lyrics.content,lyrics.translation,lyrics.romanization,lyrics.origin) IS DISTINCT FROM
+				(EXCLUDED.format,EXCLUDED.timing,EXCLUDED.offset_tenths,EXCLUDED.content,EXCLUDED.translation,EXCLUDED.romanization,EXCLUDED.origin)
 				OR lyrics.asset_id IS NOT NULL
 			)`,
-			trackID, languages, formats, timings, contents, translations, romanizations, origins); err != nil {
+			trackID, languages, formats, timings, contents, translations, romanizations, origins, offsets); err != nil {
 			return fmt.Errorf("store scanned local library lyrics: %w", err)
 		}
 	}

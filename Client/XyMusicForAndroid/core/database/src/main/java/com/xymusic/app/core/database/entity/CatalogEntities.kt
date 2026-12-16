@@ -182,6 +182,7 @@ data class LyricsEntity(
     @ColumnInfo(name = "language") val language: String,
     @ColumnInfo(name = "format") val format: LyricsFormat,
     @ColumnInfo(name = "timing") val timing: LyricsTiming,
+    @ColumnInfo(name = "offset_tenths") val offsetTenths: Long,
     @ColumnInfo(name = "content") val content: String,
     @ColumnInfo(name = "is_default") val isDefault: Boolean,
     @ColumnInfo(name = "track_version") val trackVersion: Long,

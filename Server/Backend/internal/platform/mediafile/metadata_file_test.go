@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -371,6 +372,43 @@ func TestVerifyMetadataRemuxRejectsChangedStreamsAndArtwork(t *testing.T) {
 	after.Metadata.HasArtwork = true
 	if err := VerifyMetadataRemux(before, after, metadata); WritebackErrorCode(err) != "ARTWORK_VERIFICATION_FAILED" {
 		t.Fatalf("artwork error=%v", err)
+	}
+}
+
+func TestLyricsOffsetRoundTripThroughFLAC(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("FFmpeg unavailable")
+	}
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("FFprobe unavailable")
+	}
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.flac")
+	output := filepath.Join(dir, "result.flac")
+	ctx := t.Context()
+	if log, err := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+		"anullsrc=r=44100:cl=mono", "-t", "0.1", source).CombinedOutput(); err != nil {
+		t.Fatalf("generate test FLAC: %v %s", err, log)
+	}
+	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata.Lyrics = &MetadataLyrics{
+		Format: "LRC", Language: "en", Timing: sharedlyrics.TimingWord, OffsetTenths: -99999,
+		Content: "[00:01.234]<00:01.234>Line<00:02.345>",
+	}
+	if err := RemuxMetadataToFile(ctx, source, output, "", ffmpeg, metadata, OSProcessRunner{}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ProbeMetadataFile(ctx, output, ffprobe, OSProcessRunner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result.Metadata.Lyrics, metadata.Lyrics) {
+		t.Fatalf("read back lyrics = %+v, want %+v", result.Metadata.Lyrics, metadata.Lyrics)
 	}
 }
 

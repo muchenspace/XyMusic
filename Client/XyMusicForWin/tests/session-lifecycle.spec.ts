@@ -178,9 +178,6 @@ function createServices(restorePlayback: (ownerKey: string) => unknown): Applica
       writeLyricsSecondaryMode() {},
       writeLyricsTextColor() {},
       writeLyricsHighlightColor() {},
-      readLyricsOffset: () => 0,
-      writeLyricsOffset() {},
-      clearLyricsOffsets() {},
     },
     lyricsCache: new LyricsCacheService({ getLyrics: vi.fn(async () => null) }),
   } as unknown as ApplicationServices;

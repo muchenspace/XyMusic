@@ -88,6 +88,7 @@ class CatalogTrackLyricsContractTest {
         language = "zh-CN",
         format = "PLAIN",
         timing = timing,
+        offsetTenths = 0L,
         content = "Line",
         romanization = "jyun loeng ngo",
         trackVersion = 1,

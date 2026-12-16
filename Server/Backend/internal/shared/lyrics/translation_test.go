@@ -13,12 +13,12 @@ func TestCleanScrapedTranslationStripsQQNoiseAndPlaceholders(t *testing.T) {
 	}
 }
 
-func TestCleanScrapedTranslationPreservesOffsetTag(t *testing.T) {
+func TestCleanScrapedTranslationUsesOnlyPrimaryOffset(t *testing.T) {
 	primary := "[00:01.00]Hello"
 	raw := "[offset:150]\n[00:01.00]你好"
 
 	got := CleanScrapedTranslation(primary, raw)
-	want := "[offset:150]\n[00:01.00]你好"
+	want := "[00:01.00]你好"
 	if got != want {
 		t.Fatalf("CleanScrapedTranslation() = %q, want %q", got, want)
 	}

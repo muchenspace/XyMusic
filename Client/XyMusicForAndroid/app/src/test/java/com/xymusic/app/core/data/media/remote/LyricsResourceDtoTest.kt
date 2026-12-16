@@ -26,7 +26,7 @@ class LyricsResourceDtoTest {
         val artistId = "33333333-3333-4333-8333-333333333333"
         val dto =
             Json.decodeFromString<LyricsResourceDto>(
-                """{"id":"$lyricId","trackId":"$trackId","language":"yue","format":"LRC","timing":"LINE","content":"[00:01.00]原谅我这一生不羁放纵爱自由","translation":" [00:01.00]翻译 ","romanization":" [00:01.00]jyun loeng ngo ze jat sang ","trackVersion":1,"updatedAt":"2026-07-28T00:00:00Z"}""",
+                """{"id":"$lyricId","trackId":"$trackId","language":"yue","format":"LRC","timing":"LINE","offsetTenths":5008,"content":"[00:01.00]原谅我这一生不羁放纵爱自由","translation":" [00:01.00]翻译 ","romanization":" [00:01.00]jyun loeng ngo ze jat sang ","trackVersion":1,"updatedAt":"2026-07-28T00:00:00Z"}""",
             )
 
         assertThat(dto.translation).isEqualTo(" [00:01.00]翻译 ")
@@ -48,6 +48,7 @@ class LyricsResourceDtoTest {
             )
 
         val lyricEntity = checkNotNull(detail.toWriteModel(cachedAtEpochMs = 1_000L).lyrics).single()
+        assertThat(lyricEntity.offsetTenths).isEqualTo(5_008L)
         assertThat(lyricEntity.translation).isEqualTo("[00:01.00]翻译")
         assertThat(lyricEntity.romanization).isEqualTo("[00:01.00]jyun loeng ngo ze jat sang")
     }

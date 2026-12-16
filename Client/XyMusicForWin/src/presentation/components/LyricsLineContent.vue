@@ -9,7 +9,6 @@ import WordByWordLyricText from "../../shared/lyrics/WordByWordLyricText.vue";
 
 const props = defineProps<{
   line: LyricLine;
-  offset: number;
   activeSecondaryTrack: ActiveSecondaryTrack;
   timing: LyricTiming;
   lineEmphasisState: Readonly<Ref<number>>;
@@ -24,7 +23,7 @@ const highlighting = computed(() => props.lineEmphasisState.value > 0.001);
 const wordProgresses = computed(() => {
   const words = props.line.words;
   if (!words) return [];
-  const time = playbackPosition.value + props.offset;
+  const time = playbackPosition.value;
   return words.map((word, index) => resolveLyricWordProgress(word, time, words[index + 1]?.time, props.nextLineTime));
 });
 

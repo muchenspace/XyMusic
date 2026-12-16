@@ -120,6 +120,55 @@ async function saveMetadata(): Promise<void> {
 }
 
 describe("TracksPage Tag editor", () => {
+  it("edits the global offset in tenths of a second and saves it independently of LRC timestamps", async () => {
+    const lyrics = {
+      content: "[00:01.234]<00:01.234>词<00:01.567>", format: "LRC", language: "und",
+      timing: "WORD", offsetTenths: 5008,
+    } as const;
+    server = record(1, { lyrics });
+    await openEditor();
+    await editor().findAll("button").find((item) => item.text() === "歌词")!.trigger("click");
+    const input = field("时间轴偏移（秒）");
+    expect(input.element.value).toBe("500.8");
+    await editor().get('[aria-label="增加 0.1 秒"]').trigger("click");
+    expect(input.element.value).toBe("500.9");
+    await input.setValue("-9999.9");
+    await input.trigger("keydown", { key: "Enter" });
+    await editor().get('[aria-label="减少 0.1 秒"]').trigger("click");
+    expect(input.element.value).toBe("-10000.0");
+    await input.setValue("0.05");
+    await input.trigger("blur");
+    expect(input.element.value).toBe("-10000.0");
+    expect(field("歌词内容").element.value).toBe(lyrics.content);
+    await saveMetadata();
+    expect(server.effective.lyrics).toEqual({ ...lyrics, offsetTenths: -100000 });
+    expect(input.element.value).toBe("-10000.0");
+  });
+
+  it("imports pasted LRC offsets, keeps tenth steps exact and disables the control for plain text", async () => {
+    await openEditor();
+    await editor().findAll("button").find((item) => item.text() === "歌词")!.trigger("click");
+    const input = field("时间轴偏移（秒）");
+    const plus = editor().get<HTMLButtonElement>('[aria-label="增加 0.1 秒"]');
+    expect(input.element.disabled).toBe(true);
+    expect(plus.element.disabled).toBe(true);
+    await field("歌词格式").setValue("LRC");
+    await field("歌词内容").setValue("[ti:Song][offset:-150]\n[00:01.123]Line");
+    expect(input.element.value).toBe("-0.2");
+    expect(field("歌词内容").element.value).toBe("[ti:Song]\n[00:01.123]Line");
+    await plus.trigger("click");
+    await plus.trigger("click");
+    expect(input.element.value).toBe("0.0");
+    await input.setValue("-.7");
+    await input.trigger("keydown", { key: "ArrowUp" });
+    expect(input.element.value).toBe("-0.6");
+    await input.setValue("+312.7");
+    await input.trigger("blur");
+    expect(input.element.value).toBe("312.7");
+    await saveMetadata();
+    expect(server.effective.lyrics).toMatchObject({ offsetTenths: 3127, content: "[ti:Song]\n[00:01.123]Line" });
+  });
+
   it("keeps the populated version and only submits edited fields after an active remote refresh", async () => {
     await openEditor();
     await field("标题").setValue("本地标题");

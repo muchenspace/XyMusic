@@ -50,6 +50,7 @@ type MetadataLyrics struct {
 	Format       string        `json:"format"`
 	Language     string        `json:"language"`
 	Timing       lyrics.Timing `json:"timing"`
+	OffsetTenths int64         `json:"offsetTenths"`
 	Translation  *string       `json:"translation,omitempty"`
 	Romanization *string       `json:"romanization,omitempty"`
 }

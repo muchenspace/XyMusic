@@ -18,9 +18,6 @@ var (
 	translationNoiseTagPattern = regexp.MustCompile(
 		`(?i)^\s*\[(?:kana|by|ti|ar|al|id|hash|sign|qq|total|language|tool|re|ve):[^\[\]\r\n]*\]\s*$`,
 	)
-	translationOffsetTagPattern = regexp.MustCompile(
-		`(?i)^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$`,
-	)
 	translationPlaceholderPattern = regexp.MustCompile(`^/+$`)
 	romanizationNoticePattern     = regexp.MustCompile(`(?i)^以下音译标注由.*生产$`)
 )
@@ -28,16 +25,18 @@ var (
 // NormalizeTranslation normalizes line endings, applies Unicode NFC, and trims
 // surrounding whitespace. Empty or whitespace-only values collapse to "".
 func NormalizeTranslation(value string) string {
-	return normalizeSecondaryTrack(value)
+	return NormalizeSecondaryTrack(value)
 }
 
 // NormalizeRomanization normalizes line endings, applies Unicode NFC, and trims
 // surrounding whitespace. Empty or whitespace-only values collapse to "".
 func NormalizeRomanization(value string) string {
-	return normalizeSecondaryTrack(value)
+	return NormalizeSecondaryTrack(value)
 }
 
-func normalizeSecondaryTrack(value string) string {
+func NormalizeSecondaryTrack(value string) string {
+	// The primary timeline owns the offset for the entire lyrics document.
+	value, _ = stripOffsetTags(value)
 	value = strings.ReplaceAll(value, "\r\n", "\n")
 	value = strings.ReplaceAll(value, "\r", "\n")
 	return strings.TrimSpace(norm.NFC.String(value))
@@ -60,7 +59,7 @@ func validateSecondaryTrack(track *string, field string, maximum int) error {
 	if strings.ContainsRune(*track, '\x00') {
 		return fmt.Errorf("lyrics %s contains an invalid character", field)
 	}
-	cleaned := normalizeSecondaryTrack(*track)
+	cleaned := NormalizeSecondaryTrack(*track)
 	if cleaned == "" {
 		return fmt.Errorf("lyrics %s must not be empty when set", field)
 	}
@@ -87,24 +86,17 @@ func CleanScrapedRomanization(primary, rawRomanization string) string {
 }
 
 func cleanScrapedSecondaryTrack(primary, raw string, extraNoiseBody *regexp.Regexp) string {
-	normalized := normalizeSecondaryTrack(raw)
+	normalized := NormalizeSecondaryTrack(raw)
 	if normalized == "" {
 		return ""
 	}
 	lines := strings.Split(normalized, "\n")
 	kept := make([]string, 0, len(lines))
 	meaningfulBodies := make([]string, 0, len(lines))
-	var offsetLine string
 
 	for _, rawLine := range lines {
 		trimmed := strings.TrimSpace(rawLine)
 		if trimmed == "" {
-			continue
-		}
-		if translationOffsetTagPattern.MatchString(trimmed) {
-			if offsetLine == "" {
-				offsetLine = trimmed
-			}
 			continue
 		}
 		if translationNoiseTagPattern.MatchString(trimmed) {
@@ -136,9 +128,6 @@ func cleanScrapedSecondaryTrack(primary, raw string, extraNoiseBody *regexp.Rege
 	}
 	if primary != "" && sameLyricBodyText(primary, meaningfulBodies) {
 		return ""
-	}
-	if offsetLine != "" {
-		kept = append([]string{offsetLine}, kept...)
 	}
 	return strings.Join(kept, "\n")
 }

@@ -103,6 +103,9 @@ func RemuxMetadataToFile(
 	runner ProcessRunner,
 ) error {
 	if metadata.Lyrics != nil {
+		if !sharedlyrics.ValidOffset(metadata.Lyrics.Format, metadata.Lyrics.Content, metadata.Lyrics.OffsetTenths) {
+			return fmt.Errorf("invalid lyrics offset for metadata writeback")
+		}
 		if err := sharedlyrics.ValidateDocument(metadata.Lyrics.Format, metadata.Lyrics.Timing, metadata.Lyrics.Content); err != nil {
 			return fmt.Errorf("validate lyrics before metadata writeback: %w", err)
 		}
@@ -287,7 +290,12 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 		if cleaned := CleanMultiline(firstTag(tags, "lyrics_romanization", "lyrics-romanization")); cleaned != "" {
 			romanization = &cleaned
 		}
+		lyricsContent, offset, err := sharedlyrics.SplitOffset(lyricsFormat, lyricsContent)
+		if err != nil {
+			return ProbedMetadataFile{}, fmt.Errorf("read embedded lyrics offset: %w", err)
+		}
 		lyrics = &MetadataLyrics{
+			OffsetTenths: offset,
 			Content:      lyricsContent,
 			Format:       lyricsFormat,
 			Language:     language,
@@ -738,7 +746,7 @@ func lyricsValue(value *MetadataLyrics) string {
 	if value == nil {
 		return ""
 	}
-	return value.Content
+	return sharedlyrics.ExportLRC(value.Content, value.OffsetTenths)
 }
 
 func lyricsLanguageValue(value *MetadataLyrics) string {

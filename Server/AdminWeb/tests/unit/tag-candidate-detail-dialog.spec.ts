@@ -40,7 +40,7 @@ function candidate(id = "remote-1", name = "候选歌曲"): TagCandidate {
 function detail(item: TagCandidate, content = "[00:01.00]第一行\n[00:04.00]第二行"): TagCandidateDetail {
   return {
     candidate: item,
-    lyrics: { content, format: "LRC", language: "und", timing: "LINE" },
+    lyrics: { content, format: "LRC", language: "und", timing: "LINE", offsetTenths: 0 },
   };
 }
 
@@ -163,7 +163,7 @@ describe("TagCandidateDetailDialog", () => {
         translation: "[00:01.13]要是这是场梦该有多好",
         format: "LRC",
         language: "und",
-        timing: "LINE",
+        timing: "LINE", offsetTenths: 0,
       },
     });
     const wrapper = mountDialog(item);
@@ -188,7 +188,7 @@ describe("TagCandidateDetailDialog", () => {
         romanization: "[00:19.349]gam tin o",
         format: "LRC",
         language: "und",
-        timing: "LINE",
+        timing: "LINE", offsetTenths: 0,
       },
     });
     const wrapper = mountDialog(item);

@@ -108,7 +108,6 @@ const frame = computed(() => {
       positionSeconds: playbackSeconds,
       anchoredAtMs: nowMs.value,
     },
-    state.value?.offsetSeconds ?? 0,
     nowMs.value,
   );
 });

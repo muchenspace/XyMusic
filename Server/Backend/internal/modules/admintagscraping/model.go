@@ -59,6 +59,7 @@ type Candidate struct {
 
 type LyricResult struct {
 	Content      string
+	OffsetTenths int64
 	Timing       lyrics.Timing
 	Translation  string
 	Romanization string
@@ -95,6 +96,7 @@ type MetadataLyrics struct {
 	Format       string        `json:"format"`
 	Language     string        `json:"language"`
 	Timing       lyrics.Timing `json:"timing"`
+	OffsetTenths int64         `json:"offsetTenths"`
 	Translation  *string       `json:"translation,omitempty"`
 	Romanization *string       `json:"romanization,omitempty"`
 }

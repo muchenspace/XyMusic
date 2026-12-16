@@ -267,6 +267,7 @@ class LocalApi:
                     "language": "en",
                     "format": "LRC",
                     "timing": "WORD",
+                    "offsetTenths": 0,
                     "content": WORD_LRC,
                     "trackVersion": 1,
                     "updatedAt": "2026-08-02T00:00:00.000Z",

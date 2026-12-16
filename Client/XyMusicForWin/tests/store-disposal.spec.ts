@@ -133,9 +133,6 @@ function preferences() {
     writeLyricsSecondaryMode() {},
     writeLyricsTextColor() {},
     writeLyricsHighlightColor() {},
-    readLyricsOffset: () => 0,
-    writeLyricsOffset() {},
-    clearLyricsOffsets() {},
   };
 }
 

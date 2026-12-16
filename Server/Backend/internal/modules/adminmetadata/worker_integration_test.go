@@ -199,7 +199,13 @@ func TestProductionWritebackWorker(t *testing.T) {
 	}
 	updated, err := service.Update(ctx, actorID, trackID, MetadataMutationInput{
 		ExpectedVersion: baseline.Version,
-		Patch:           map[string]any{"title": updatedTitle, "genres": []any{"Rock", "Test"}},
+		Patch: map[string]any{
+			"title": updatedTitle, "genres": []any{"Rock", "Test"},
+			"lyrics": map[string]any{
+				"format": "LRC", "timing": "WORD", "language": "und", "offsetTenths": 5008,
+				"content": "[00:01.234]<00:01.234>A<00:01.567>",
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -310,6 +316,7 @@ func TestProductionWritebackWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if stored.Version != updated.Version+1 || stored.Raw.Title != updatedTitle ||
+		stored.Raw.Lyrics == nil || stored.Raw.Lyrics.OffsetTenths != 5008 ||
 		stored.Source == nil || stored.Source.ChecksumSHA256 != outputChecksum {
 		t.Fatalf("stored metadata=%+v", stored)
 	}

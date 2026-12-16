@@ -188,6 +188,7 @@ type LyricsInput struct {
 	Language        string                 `json:"language"`
 	Format          string                 `json:"format"`
 	Timing          string                 `json:"timing"`
+	OffsetTenths    *int64                 `json:"offsetTenths"`
 	Content         OptionalString         `json:"content"`
 	Translation     OptionalNullableString `json:"translation"`
 	Romanization    OptionalNullableString `json:"romanization"`
@@ -284,6 +285,7 @@ type UpdateTrackParams struct {
 }
 type DeleteResult struct{ DeletedFiles, QuarantinedFiles, ScheduledObjects int }
 type StoredLyric struct {
+	OffsetTenths                  int64
 	ID, Language, Format, Content string
 	Timing                        string
 	Translation                   *string

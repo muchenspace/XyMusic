@@ -27,7 +27,6 @@ export interface DesktopLyricsSnapshot {
   anchoredAtMs: number;
   /** Mirrors the playback session's explicit seek/item discontinuity generation. */
   positionDiscontinuityVersion?: number;
-  offsetSeconds: number;
   secondaryLyricsMode: SecondaryLyricsMode;
   locked: boolean;
   fontScale: number;

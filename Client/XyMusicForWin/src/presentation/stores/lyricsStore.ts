@@ -22,7 +22,6 @@ export const useLyricsStore = defineStore("lyrics", () => {
   const lyrics = shallowRef<Lyrics | null>(null);
   const loading = ref(false);
   const error = ref("");
-  const offset = ref(0);
   const secondaryLyricsMode = ref<SecondaryLyricsMode>(storedPreferences.secondaryLyricsMode);
   const hasTranslation = computed(() => hasLyricTranslation(lyrics.value));
   const hasRomanization = computed(() => hasLyricRomanization(lyrics.value));
@@ -49,7 +48,6 @@ export const useLyricsStore = defineStore("lyrics", () => {
     if (lyricsCache.isDuplicate(trackId)) return;
     currentTrackId = trackId;
     error.value = "";
-    offset.value = uiPreferences.readLyricsOffset(trackId);
     const restored = lyricsCache.restore(trackId);
     lyrics.value = restored.value;
     loading.value = !restored.found;
@@ -62,11 +60,6 @@ export const useLyricsStore = defineStore("lyrics", () => {
       return;
     }
     lyrics.value = outcome.value;
-  }
-
-  function adjustOffset(delta: number) {
-    offset.value = Math.max(-5, Math.min(5, Number((offset.value + delta).toFixed(1))));
-    if (currentTrackId) uiPreferences.writeLyricsOffset(currentTrackId, offset.value);
   }
 
   function adjustFont(delta: number) {
@@ -106,24 +99,17 @@ export const useLyricsStore = defineStore("lyrics", () => {
     preferencePersistence.flush();
   }
 
-  function resetOffset() {
-    offset.value = 0;
-    if (currentTrackId) uiPreferences.writeLyricsOffset(currentTrackId, 0);
-  }
-
   function reset() {
     lyricsCache.reset();
     currentTrackId = "";
     lyrics.value = null;
     loading.value = false;
     error.value = "";
-    offset.value = 0;
   }
 
   function clearServerCache() {
     reset();
     lyricsCache.clear();
-    uiPreferences.clearLyricsOffsets();
   }
 
   onScopeDispose(() => {
@@ -132,10 +118,10 @@ export const useLyricsStore = defineStore("lyrics", () => {
   });
 
   return {
-    lyrics, loading, error, offset, secondaryLyricsMode, hasTranslation, hasRomanization, hasSecondaryLyrics, ensureLoaded,
-    activeSecondaryTrack, fontScale, colors, load, adjustOffset, adjustFont, setFontScale,
+    lyrics, loading, error, secondaryLyricsMode, hasTranslation, hasRomanization, hasSecondaryLyrics, ensureLoaded,
+    activeSecondaryTrack, fontScale, colors, load, adjustFont, setFontScale,
     setSecondaryLyricsMode, cycleSecondaryLyricsMode, setTextColor, setHighlightColor, flushPreferences,
-    resetOffset, reset, clearServerCache,
+    reset, clearServerCache,
   };
 });
 

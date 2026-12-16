@@ -705,7 +705,7 @@ private class PerformanceFixtureDispatcher(private val server: MockWebServer) : 
             700 + index,
         )}","trackId":"${trackId(
             index,
-        )}","language":"en","format":"LRC","timing":"LINE","content":"${lyricsContent()}","trackVersion":1,"updatedAt":"2026-01-01T00:00:00Z"}}
+        )}","language":"en","format":"LRC","timing":"LINE","offsetTenths":0,"content":"${lyricsContent()}","trackVersion":1,"updatedAt":"2026-01-01T00:00:00Z"}}
         """.trimIndent()
     }
 

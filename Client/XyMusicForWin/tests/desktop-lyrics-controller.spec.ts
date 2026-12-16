@@ -328,7 +328,6 @@ function snapshotInput() {
     positionSeconds: 1,
     anchoredAtMs: 1,
     positionDiscontinuityVersion: 0,
-    offsetSeconds: 0,
     secondaryLyricsMode: "off",
     locked: false,
     fontScale: 1,

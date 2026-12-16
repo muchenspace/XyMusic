@@ -65,7 +65,7 @@ function candidate(id: string, name: string): TagCandidate {
 function detail(item: TagCandidate): TagCandidateDetail {
   return {
     candidate: item,
-    lyrics: { content: `${item.name} 的歌词`, format: "PLAIN", language: "und", timing: "LINE" },
+    lyrics: { content: `${item.name} 的歌词`, format: "PLAIN", language: "und", timing: "LINE", offsetTenths: 0 },
   };
 }
 

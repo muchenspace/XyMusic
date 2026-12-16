@@ -477,7 +477,7 @@ func trackUpdatePayload(i UpdateTrackInput) map[string]any {
 func lyricsPayload(i LyricsInput) map[string]any {
 	payload := map[string]any{
 		"expectedVersion": i.ExpectedVersion, "language": i.Language,
-		"format": i.Format, "timing": i.Timing,
+		"format": i.Format, "timing": i.Timing, "offsetTenths": *i.OffsetTenths,
 		"content": i.Content.Value, "isDefault": i.IsDefault.Value,
 	}
 	if i.Translation.Set {

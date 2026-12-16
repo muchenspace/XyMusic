@@ -22,7 +22,7 @@ func TestNormalizeMetadataSnapshotAndOverrides(t *testing.T) {
 		"genres": []any{"Rock", " rock ", "Pop"}, "bpm": 120.126,
 		"isrc": "us-abc-1234567", "comment": " line 1\r\nline 2\rline 3 ",
 		"copyright":  nil,
-		"lyrics":     map[string]any{"content": " lyric\r\nline 2\r", "format": "PLAIN", "language": "EN-us", "timing": "LINE"},
+		"lyrics":     map[string]any{"content": " lyric\r\nline 2\r", "format": "PLAIN", "language": "EN-us", "timing": "LINE", "offsetTenths": 0},
 		"hasArtwork": true,
 	})
 	if err != nil {
@@ -92,15 +92,15 @@ func TestMetadataLyricsRequireConsistentTiming(t *testing.T) {
 		},
 		{
 			name:   "plain word timing",
-			lyrics: map[string]any{"content": "plain text", "format": "PLAIN", "language": "und", "timing": "WORD"},
+			lyrics: map[string]any{"content": "plain text", "format": "PLAIN", "language": "und", "timing": "WORD", "offsetTenths": -99999},
 		},
 		{
 			name:   "incomplete word timing",
-			lyrics: map[string]any{"content": "[00:01.00]<00:01.00>word\n[00:02.00]line", "format": "LRC", "language": "und", "timing": "WORD"},
+			lyrics: map[string]any{"content": "[00:01.00]<00:01.00>word\n[00:02.00]line", "format": "LRC", "language": "und", "timing": "WORD", "offsetTenths": -99999},
 		},
 		{
 			name:   "word content declared as line",
-			lyrics: map[string]any{"content": "[00:01.00]<00:01.00>word", "format": "LRC", "language": "und", "timing": "LINE"},
+			lyrics: map[string]any{"content": "[00:01.00]<00:01.00>word", "format": "LRC", "language": "und", "timing": "LINE", "offsetTenths": 0},
 		},
 	}
 	for _, test := range tests {

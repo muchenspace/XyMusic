@@ -86,6 +86,35 @@ describe("desktop catalog API contract", () => {
       .rejects.toMatchObject<ApiError>({ code: "INVALID_PAGINATION" });
   });
 
+  it("applies the global integer offset once to words, lines and translations", async () => {
+    const api = new RecordingApi([trackDetailDto({
+      lyric: lyricDto({
+        timing: "WORD", offsetTenths: 5008,
+        content: "[00:01.234]<00:01.234>A<00:01.567>",
+        translation: "[00:01.234]译文",
+        romanization: "[00:01.234]A",
+      }),
+    })]);
+    const lyrics = await new HttpCatalogRepository(api.client).getLyrics("track/1");
+    const line = lyrics?.lines[0];
+    expect(line).toMatchObject({ text: "A", translation: "译文", romanization: "A" });
+    expect(line?.time).toBeCloseTo(502.034, 6);
+    expect(line?.words?.[0]?.time).toBeCloseTo(502.034, 6);
+    expect(line?.words?.[0]?.endTime).toBeCloseTo(502.367, 6);
+  });
+
+  it("rejects missing or fractional offset counts", async () => {
+    const missing = lyricDto();
+    Reflect.deleteProperty(missing, "offsetTenths");
+    const api = new RecordingApi([
+      trackDetailDto({ lyric: missing }),
+      trackDetailDto({ lyric: lyricDto({ offsetTenths: 1.2 }) }),
+    ]);
+    const repository = new HttpCatalogRepository(api.client);
+    await expect(repository.getLyrics("track/1")).rejects.toThrow("Lyrics offset is invalid");
+    await expect(repository.getLyrics("track/1")).rejects.toThrow("Lyrics offset is invalid");
+  });
+
   it("parses optional lyric translation and rejects non-string translation values", async () => {
     const api = new RecordingApi([
       trackDetailDto({
@@ -383,6 +412,7 @@ function lyricDto(overrides: Partial<LyricDto> = {}): LyricDto {
     language: "zh",
     format: "LRC",
     timing: "LINE",
+    offsetTenths: 0,
     content: "[00:01.00]Line",
     trackVersion: 7,
     updatedAt: "2026-07-17T00:00:00Z",

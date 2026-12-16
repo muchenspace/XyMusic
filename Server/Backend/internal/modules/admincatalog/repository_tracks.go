@@ -193,7 +193,7 @@ func (repository *Repository) listLyrics(ctx context.Context, trackID string, li
 	limitPosition := len(arguments) + 1
 	arguments = append(arguments, limit)
 	rows, err := repository.pool.Query(ctx, `
-		SELECT id, language, format::text, timing::text, content, translation, romanization, is_default, version, updated_at
+		SELECT id, language, format::text, timing::text, offset_tenths, content, translation, romanization, is_default, version, updated_at
 		FROM lyrics
 		WHERE `+where+`
 		ORDER BY is_default DESC, language ASC, id ASC
@@ -205,7 +205,7 @@ func (repository *Repository) listLyrics(ctx context.Context, trackID string, li
 	for rows.Next() {
 		var lyric LyricRecord
 		if err := rows.Scan(
-			&lyric.ID, &lyric.Language, &lyric.Format, &lyric.Timing, &lyric.Content, &lyric.Translation, &lyric.Romanization,
+			&lyric.ID, &lyric.Language, &lyric.Format, &lyric.Timing, &lyric.OffsetTenths, &lyric.Content, &lyric.Translation, &lyric.Romanization,
 			&lyric.IsDefault, &lyric.Version, &lyric.UpdatedAt,
 		); err != nil {
 			rows.Close()

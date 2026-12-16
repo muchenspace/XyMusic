@@ -14,6 +14,7 @@ import (
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/platform/database"
 	platformsecurity "xymusic/server/internal/platform/security"
+	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/testsupport"
 )
 
@@ -123,7 +124,7 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 	}
 
 	repository := NewRepository(pool.Pool)
-	service, err := NewServiceWithOptions(repository, nil)
+	service, err := NewServiceWithOptions(repository, pagination.NewCursorCodec(cfg.Security.CursorSigningSecret))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,15 +145,24 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 			"albumArtists": []any{updatedArtistName}, "album": albumTitle,
 			"releaseDate": "2026-07", "trackNumber": 1, "trackTotal": 9,
 			"genres": []any{"Rock"},
-			"lyrics": map[string]any{"content": "integration lyric", "format": "PLAIN", "language": "en", "timing": "LINE"},
+			"lyrics": map[string]any{"content": "[00:01.234]integration lyric", "format": "LRC", "language": "en", "timing": "LINE", "offsetTenths": -99999},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if updated.Version != 2 || updated.Effective.Album == nil || *updated.Effective.Album != albumTitle ||
-		updated.Effective.Lyrics == nil || updated.Effective.Credits[0].Name != updatedArtistName {
+		updated.Effective.Lyrics == nil || updated.Effective.Lyrics.OffsetTenths != -99999 || updated.Effective.Credits[0].Name != updatedArtistName {
 		t.Fatalf("updated=%+v", updated)
+	}
+	var offset int64
+	var content string
+	if err := pool.QueryRow(ctx, `select offset_tenths, content from lyrics where track_id = $1 and is_default`, trackID).
+		Scan(&offset, &content); err != nil {
+		t.Fatal(err)
+	}
+	if offset != -99999 || content != "[00:01.234]integration lyric" {
+		t.Fatalf("projected lyrics = %d, %q", offset, content)
 	}
 	var projectedTitle, projectedArtist string
 	if err := pool.QueryRow(ctx, `

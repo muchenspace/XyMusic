@@ -235,9 +235,9 @@ func TestAdminMutationRoutesExecuteReplayAndRejectPayloadConflicts(t *testing.T)
 		{
 			name: "upsert lyrics", method: http.MethodPut, path: "/api/v1/admin/tracks/" + trackID + "/lyrics",
 			scope: "admin.track.lyrics:" + trackID + ":zh-CN", status: http.StatusOK,
-			initialBody:      `{"expectedVersion":2,"language":"zh-CN","format":"LRC","timing":"WORD","content":"[00:00]<00:00>Line","isDefault":true,"unknown":"first"}`,
-			replayBody:       `{"expectedVersion":2,"language":"zh-CN","format":"LRC","timing":"WORD","content":"[00:00]<00:00>Line","isDefault":true,"unknown":"second","another":true}`,
-			conflictBody:     `{"expectedVersion":2,"language":"zh-CN","format":"LRC","timing":"WORD","content":"[00:01]<00:01>Different","isDefault":true,"unknown":"second"}`,
+			initialBody:      `{"expectedVersion":2,"language":"zh-CN","format":"LRC","timing":"WORD","offsetTenths":5008,"content":"[00:00]<00:00>Line","isDefault":true,"unknown":"first"}`,
+			replayBody:       `{"expectedVersion":2,"language":"zh-CN","format":"LRC","timing":"WORD","offsetTenths":5008,"content":"[00:00]<00:00>Line","isDefault":true,"unknown":"second","another":true}`,
+			conflictBody:     `{"expectedVersion":2,"language":"zh-CN","format":"LRC","timing":"WORD","offsetTenths":5009,"content":"[00:00]<00:00>Line","isDefault":true,"unknown":"second"}`,
 			responseContains: `"language":"zh-CN"`,
 			assertCall: func(t *testing.T, call mutationCall) {
 				input := call.input.(LyricsInput)

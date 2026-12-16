@@ -114,7 +114,7 @@ func (r *Repository) FindTrack(ctx context.Context, userID, trackID string) (Tra
 func (r *Repository) FindLyric(ctx context.Context, trackID string) (*LyricRecord, error) {
 	var item LyricRecord
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, track_id, language, format::text, timing::text, content, translation, romanization, updated_at
+		SELECT id, track_id, language, format::text, timing::text, offset_tenths, content, translation, romanization, updated_at
 		FROM lyrics
 		WHERE track_id = $1 AND content IS NOT NULL
 		ORDER BY is_default DESC, language ASC, id ASC
@@ -125,6 +125,7 @@ func (r *Repository) FindLyric(ctx context.Context, trackID string) (*LyricRecor
 		&item.Language,
 		&item.Format,
 		&item.Timing,
+		&item.OffsetTenths,
 		&item.Content,
 		&item.Translation,
 		&item.Romanization,

@@ -57,6 +57,7 @@ internal suspend fun XyMusicDatabase.seedTrack(
                 language = "zh-CN",
                 format = LyricsFormat.LRC,
                 timing = LyricsTiming.LINE,
+                offsetTenths = 0L,
                 content = "[00:00.00]Track $trackId",
                 isDefault = true,
                 trackVersion = 1,

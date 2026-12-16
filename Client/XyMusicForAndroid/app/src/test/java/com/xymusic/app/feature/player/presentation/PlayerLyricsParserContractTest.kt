@@ -177,7 +177,8 @@ class PlayerLyricsParserContractTest {
     @Test
     fun lrcOffsetMovesLineAndWordTimingsAndClampsNegativeResults() {
         val parsed = parsePlayerLyrics(
-            content = "[offset:-1500]\n[00:01]<00:01>A<00:02>B<00:03>",
+            offsetTenths = -15L,
+            content = "[00:01]<00:01>A<00:02>B<00:03>",
             format = LyricsFormat.LRC,
             timing = LyricsTiming.WORD,
             language = null,
@@ -234,7 +235,8 @@ class PlayerLyricsParserContractTest {
     @Test
     fun negativeOffsetClampsRepeatedLineAndWordTimesWithoutExtendingAcrossTheDuplicate() {
         val parsed = parsePlayerLyrics(
-            content = "[offset:-2000]\n[00:01][00:02]<00:01>A",
+            offsetTenths = -20L,
+            content = "[00:01][00:02]<00:01>A",
             format = LyricsFormat.LRC,
             timing = LyricsTiming.WORD,
             language = null,
@@ -252,22 +254,24 @@ class PlayerLyricsParserContractTest {
     }
 
     @Test
-    fun offsetIsParsedWhenItSharesAMetadataLine() {
+    fun serverOffsetIsAppliedOnceToLineAndWordTimestamps() {
         val parsed = parsePlayerLyrics(
-            content = "[ar:Artist][offset:+500]\n[00:01]<00:01>A",
+            offsetTenths = 5_008L,
+            content = "[ar:Artist]\n[00:01.234]<00:01.234>A",
             format = LyricsFormat.LRC,
             timing = LyricsTiming.WORD,
             language = null,
         )
 
-        assertThat(parsed.lines.single().timeMs).isEqualTo(1_500L)
-        assertThat(parsed.lines.single().words.single().timeMs).isEqualTo(1_500L)
+        assertThat(parsed.lines.single().timeMs).isEqualTo(502_034L)
+        assertThat(parsed.lines.single().words.single().timeMs).isEqualTo(502_034L)
     }
 
     @Test
     fun minimumLongOffsetSaturatesAtZero() {
         val parsed = parsePlayerLyrics(
-            content = "[offset:-9223372036854775808]\n[00:01]<00:01>A<00:02>",
+            offsetTenths = Long.MIN_VALUE,
+            content = "[00:01]<00:01>A<00:02>",
             format = LyricsFormat.LRC,
             timing = LyricsTiming.WORD,
             language = null,

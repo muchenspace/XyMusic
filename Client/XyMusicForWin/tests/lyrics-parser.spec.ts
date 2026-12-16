@@ -431,7 +431,8 @@ describe("lyrics parser", () => {
 			language: "zh",
 			format: "LRC",
 			timing: "WORD",
-			content: "[offset:-1500]\n[00:01]<00:01>A<00:02>B<00:03>",
+			offsetTenths: -15,
+			content: "[00:01]<00:01>A<00:02>B<00:03>",
 			isDefault: true,
 		}]);
 
@@ -491,14 +492,16 @@ describe("lyrics parser", () => {
 		expect(result?.lines[0]?.words?.[0]?.endTime).toBe(3);
 	});
 
-	it("parses offset from a shared metadata line and clamps duplicate boundaries", () => {
+	it("applies the server offset to repeated word boundaries", () => {
 		const sharedOffset = buildLyrics("track-1", [{
 			language: "zh", format: "LRC", timing: "WORD",
-			content: "[ar:Artist][OFFSET:+500]\n[00:01]<00:01>A", isDefault: true,
+			offsetTenths: 5,
+			content: "[ar:Artist]\n[00:01]<00:01>A", isDefault: true,
 		}]);
 		const duplicates = buildLyrics("track-2", [{
 			language: "zh", format: "LRC", timing: "WORD",
-			content: "[offset:-2000]\n[00:01][00:02]<00:01>A", isDefault: true,
+			offsetTenths: -20,
+			content: "[00:01][00:02]<00:01>A", isDefault: true,
 		}]);
 
 		expect(sharedOffset?.lines[0]).toEqual({
@@ -509,10 +512,11 @@ describe("lyrics parser", () => {
 		expect(duplicates?.lines.map((line) => line.words?.[0]?.endTime)).toEqual([0, 0.24]);
 	});
 
-	it("saturates the minimum signed offset at zero", () => {
+	it("keeps timestamps on the playback timeline for a very large negative offset", () => {
 		const result = buildLyrics("track-1", [{
 			language: "zh", format: "LRC", timing: "WORD",
-			content: "[offset:-9223372036854775808]\n[00:01]<00:01>A<00:02>", isDefault: true,
+			offsetTenths: -Number.MAX_SAFE_INTEGER,
+			content: "[00:01]<00:01>A<00:02>", isDefault: true,
 		}]);
 
 		expect(result?.lines[0]).toEqual({
@@ -560,12 +564,13 @@ describe("lyrics parser", () => {
 		]);
 	});
 
-	it("inherits primary LRC offset and expands repeated chorus timestamps for translations", () => {
+	it("shares the global offset and expands repeated chorus timestamps for translations", () => {
 		const result = buildLyrics("track-1", [{
 			language: "en",
 			format: "LRC",
 			timing: "LINE",
-			content: "[offset:+500]\n[00:10.00][00:30.00]Shape of you",
+			offsetTenths: 5,
+			content: "[00:10.00][00:30.00]Shape of you",
 			translation: "[00:10.00][00:30.00]你的模样",
 			isDefault: true,
 		}]);
@@ -617,12 +622,10 @@ describe("lyrics parser", () => {
 	});
 });
 
-type TestResource = LyricResource & { isDefault?: boolean };
+type TestResource = Omit<LyricResource, "offsetTenths"> & { offsetTenths?: number; isDefault?: boolean };
 
 function buildLyrics(trackId: string, resources: TestResource | TestResource[]): ReturnType<typeof parseSingleLyrics> {
-	if (Array.isArray(resources)) {
-		if (resources.length > 1) throw new Error("Multiple lyric resources are not supported");
-		return parseSingleLyrics(trackId, resources[0] ?? null);
-	}
-	return parseSingleLyrics(trackId, resources);
+	if (Array.isArray(resources) && resources.length > 1) throw new Error("Multiple lyric resources are not supported");
+	const resource = Array.isArray(resources) ? resources[0] : resources;
+	return parseSingleLyrics(trackId, resource ? { offsetTenths: 0, ...resource } : null);
 }

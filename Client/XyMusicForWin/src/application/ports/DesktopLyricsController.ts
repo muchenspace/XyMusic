@@ -29,7 +29,6 @@ export interface DesktopLyricsSnapshotInput {
   positionSeconds: number;
   anchoredAtMs: number;
   positionDiscontinuityVersion?: number;
-  offsetSeconds: number;
   secondaryLyricsMode: SecondaryLyricsMode;
   locked: boolean;
   fontScale: number;

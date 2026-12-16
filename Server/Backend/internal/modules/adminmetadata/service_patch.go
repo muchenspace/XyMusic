@@ -195,7 +195,11 @@ func routeLyrics(value any) (map[string]any, error) {
 	if err := sharedlyrics.ValidateDocument(format, sharedlyrics.Timing(timing), content); err != nil {
 		return nil, routeContractError()
 	}
-	result := map[string]any{"content": content, "format": format, "language": language, "timing": timing}
+	offset, ok := exactInteger(item["offsetTenths"])
+	if !ok || !sharedlyrics.ValidOffset(format, content, offset) {
+		return nil, routeContractError()
+	}
+	result := map[string]any{"content": content, "format": format, "language": language, "timing": timing, "offsetTenths": offset}
 	if rawTranslation, hasTranslation := item["translation"]; hasTranslation && rawTranslation != nil {
 		translation, ok := routeString(rawTranslation, 0, sharedlyrics.MaxTranslationLength, nil)
 		if !ok {

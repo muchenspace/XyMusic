@@ -33,6 +33,7 @@ type scannedLyric struct {
 	Format       string
 	Language     string
 	Timing       sharedlyrics.Timing
+	OffsetTenths int64
 	Translation  *string
 	Romanization *string
 	Origin       string

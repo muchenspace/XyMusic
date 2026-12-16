@@ -150,9 +150,6 @@ function mountBridge(controller: FakeDesktopLyricsController, playbackSession: F
     writeLyricsSecondaryMode() {},
     writeLyricsTextColor() {},
     writeLyricsHighlightColor() {},
-    readLyricsOffset: () => 0,
-    writeLyricsOffset() {},
-    clearLyricsOffsets() {},
   };
   const services = {
     catalog: { lyrics: vi.fn(async () => null) },

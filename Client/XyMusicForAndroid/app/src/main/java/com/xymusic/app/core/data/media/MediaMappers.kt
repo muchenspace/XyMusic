@@ -225,12 +225,14 @@ private fun LyricsResourceDto.toEntity(): LyricsEntity {
     val documentFormat = LyricsFormat.fromWireValue(format)
     val documentTiming = LyricsTiming.fromWireValue(timing)
     requireValidLyricsDocument(documentFormat, documentTiming, content)
+    require(documentFormat == LyricsFormat.LRC || offsetTenths == 0L) { "Plain lyrics cannot have a time offset" }
     return LyricsEntity(
         id = id,
         trackId = trackId,
         language = language,
         format = documentFormat,
         timing = documentTiming,
+        offsetTenths = offsetTenths,
         content = content,
         isDefault = true,
         trackVersion = trackVersion,
@@ -251,6 +253,7 @@ internal fun TrackDetailReadModel.toDomain(): TrackDetail = TrackDetail(
             language = lyric.language,
             format = lyric.format,
             timing = lyric.timing,
+            offsetTenths = lyric.offsetTenths,
             content = lyric.content,
             trackVersion = lyric.trackVersion,
             updatedAtEpochMillis = lyric.updatedAtEpochMs,

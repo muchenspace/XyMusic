@@ -177,6 +177,7 @@ func (repository *Repository) ensureMetadataWith(ctx context.Context, database m
 							'format', lyric.format,
 							'language', lyric.language,
 							'timing', lyric.timing,
+							'offsetTenths', lyric.offset_tenths,
 							'translation', lyric.translation,
 							'romanization', lyric.romanization
 						))
@@ -495,8 +496,8 @@ func (repository *Repository) projectMetadata(
 	if previous.Lyrics != nil && (metadata.Lyrics == nil || metadata.Lyrics.Language != previous.Lyrics.Language) {
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM lyrics WHERE track_id = $1 AND language = $2 AND format = $3
-			  AND timing = $4 AND content = $5 AND asset_id IS NULL`,
-			trackID, previous.Lyrics.Language, previous.Lyrics.Format, previous.Lyrics.Timing, previous.Lyrics.Content); err != nil {
+			  AND timing = $4 AND content = $5 AND offset_tenths = $6 AND asset_id IS NULL`,
+			trackID, previous.Lyrics.Language, previous.Lyrics.Format, previous.Lyrics.Timing, previous.Lyrics.Content, previous.Lyrics.OffsetTenths); err != nil {
 			return fmt.Errorf("remove previous projected lyrics: %w", err)
 		}
 	}
@@ -505,13 +506,13 @@ func (repository *Repository) projectMetadata(
 			return fmt.Errorf("clear projected default lyrics: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO lyrics (id, track_id, format, timing, language, origin, content, translation, romanization, is_default)
-			VALUES ($1, $2, $3, $4, $5, 'SCRAPED', $6, $7, $8, true)
+			INSERT INTO lyrics (id, track_id, format, timing, language, origin, content, translation, romanization, offset_tenths, is_default)
+			VALUES ($1, $2, $3, $4, $5, 'SCRAPED', $6, $7, $8, $9, true)
 			ON CONFLICT (track_id, language) DO UPDATE SET
-				format = EXCLUDED.format, timing = EXCLUDED.timing, content = EXCLUDED.content,
+				format = EXCLUDED.format, timing = EXCLUDED.timing, content = EXCLUDED.content, offset_tenths = EXCLUDED.offset_tenths,
 				translation = EXCLUDED.translation, romanization = EXCLUDED.romanization, origin = 'SCRAPED',
 				asset_id = NULL, is_default = true, version = lyrics.version + 1, updated_at = now()`,
-			uuid.NewString(), trackID, metadata.Lyrics.Format, metadata.Lyrics.Timing, metadata.Lyrics.Language, metadata.Lyrics.Content, metadata.Lyrics.Translation, metadata.Lyrics.Romanization); err != nil {
+			uuid.NewString(), trackID, metadata.Lyrics.Format, metadata.Lyrics.Timing, metadata.Lyrics.Language, metadata.Lyrics.Content, metadata.Lyrics.Translation, metadata.Lyrics.Romanization, metadata.Lyrics.OffsetTenths); err != nil {
 			return fmt.Errorf("upsert projected lyrics: %w", err)
 		}
 	}

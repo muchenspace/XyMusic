@@ -97,8 +97,11 @@ func TestAdminMutationProductionLifecycle(t *testing.T) {
 	}
 	createdIDs = append(createdIDs, targetTrack.ID, sourceTrack.ID)
 	content := "[00:00.00] integration"
-	lyric, err := service.UpsertLyrics(ctx, targetTrack.ID, LyricsInput{ExpectedVersion: targetTrack.Version, Language: "zh", Format: "LRC", Timing: "LINE", Content: OptionalString{Set: true, Value: content}, IsDefault: OptionalBool{Set: true, Value: true}})
-	if err != nil || lyric.TrackVersion != 2 {
+	lyric, err := service.UpsertLyrics(ctx, targetTrack.ID, LyricsInput{
+		ExpectedVersion: targetTrack.Version, Language: "zh", Format: "LRC", Timing: "LINE", OffsetTenths: new(int64(-99999)),
+		Content: OptionalString{Set: true, Value: content}, IsDefault: OptionalBool{Set: true, Value: true},
+	})
+	if err != nil || lyric.TrackVersion != 2 || lyric.OffsetTenths != -99999 {
 		t.Fatalf("UpsertLyrics=%#v,%v", lyric, err)
 	}
 	newTitle := "__admin_mutation_it_target_updated_" + suffix
@@ -131,7 +134,8 @@ func TestAdminMutationProductionLifecycle(t *testing.T) {
 	}
 	if _, err := service.UpsertLyrics(ctx, sourceTrack.ID, LyricsInput{
 		ExpectedVersion: sourceTrack.Version, Language: "zh", Format: "LRC", Timing: "LINE",
-		Content: OptionalString{Set: true, Value: "[00:00.00] archived"}, IsDefault: OptionalBool{Set: true, Value: true},
+		OffsetTenths: new(int64),
+		Content:      OptionalString{Set: true, Value: "[00:00.00] archived"}, IsDefault: OptionalBool{Set: true, Value: true},
 	}); !apperror.IsCode(err, apperror.CodeInvalidStateTransition) {
 		t.Fatalf("UpsertLyrics archived error=%v", err)
 	}

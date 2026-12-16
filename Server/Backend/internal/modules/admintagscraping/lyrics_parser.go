@@ -8,12 +8,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"xymusic/server/internal/shared/lyrics"
 )
 
 type lyricDocument struct {
 	Lines         []lyricLine
 	HasWordTiming bool
-	OffsetMS      int
+	OffsetTenths  int64
 }
 
 type lyricLine struct {
@@ -30,13 +32,12 @@ type lyricWord struct {
 }
 
 var (
-	offsetPattern     = regexp.MustCompile(`(?i)^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$`)
-	lyricLinePattern  = regexp.MustCompile(`^\[(\d+),(\d+)\](.*)$`)
-	qrcWordPattern    = regexp.MustCompile(`\((\d+),(\d+)\)`)
-	qrcContentPattern = regexp.MustCompile(`(?s)<Lyric_1\s+LyricType="1"\s+LyricContent="(.*?)"\s*/>`)
-	krcWordPattern      = regexp.MustCompile(`<(\d+),(\d+),\d+>`)
-	krcLanguagePattern  = regexp.MustCompile(`(?i)^\s*\[language:([^\]]+)\]\s*$`)
-	yrcWordPattern      = regexp.MustCompile(`\((\d+),(\d+),\d+\)`)
+	lyricLinePattern   = regexp.MustCompile(`^\[(\d+),(\d+)\](.*)$`)
+	qrcWordPattern     = regexp.MustCompile(`\((\d+),(\d+)\)`)
+	qrcContentPattern  = regexp.MustCompile(`(?s)<Lyric_1\s+LyricType="1"\s+LyricContent="(.*?)"\s*/>`)
+	krcWordPattern     = regexp.MustCompile(`<(\d+),(\d+),\d+>`)
+	krcLanguagePattern = regexp.MustCompile(`(?i)^\s*\[language:([^\]]+)\]\s*$`)
+	yrcWordPattern     = regexp.MustCompile(`\((\d+),(\d+),\d+\)`)
 )
 
 func parseQRC(content string) (lyricDocument, error) {
@@ -55,22 +56,19 @@ func parseKRC(content string) (lyricDocument, error) {
 }
 
 func parseKRCWithSecondaryTracks(content string) (lyricDocument, string, string, error) {
-	normalized := strings.ReplaceAll(content, "\r", "")
+	normalized, offset, err := lyrics.SplitOffset("LRC", strings.ReplaceAll(content, "\r", ""))
+	if err != nil {
+		return lyricDocument{}, "", "", fmt.Errorf("read KRC offset: %w", err)
+	}
 	translationRows, romanizationRows := extractKRCLanguageTracks(normalized)
 
-	document := lyricDocument{Lines: make([]lyricLine, 0)}
+	document := lyricDocument{OffsetTenths: offset}
 	translationLines := make([]string, 0, len(translationRows))
 	romanizationLines := make([]string, 0, len(romanizationRows))
 	rawTimedIndex := 0
 
 	for _, rawLine := range strings.Split(normalized, "\n") {
 		trimmed := strings.TrimSpace(rawLine)
-		if offsetMatch := offsetPattern.FindStringSubmatch(trimmed); len(offsetMatch) == 2 {
-			if offset, err := strconv.Atoi(offsetMatch[1]); err == nil {
-				document.OffsetMS = offset
-			}
-			continue
-		}
 		lineMatch := lyricLinePattern.FindStringSubmatch(trimmed)
 		if len(lineMatch) != 4 {
 			continue
@@ -115,19 +113,9 @@ func parseKRCWithSecondaryTracks(content string) (lyricDocument, string, string,
 		return lyricDocument{}, "", "", fmt.Errorf("lyric content has no timed lines")
 	}
 	return document,
-		joinOptionalKRCTrackLines(document.OffsetMS, translationLines),
-		joinOptionalKRCTrackLines(document.OffsetMS, romanizationLines),
+		strings.Join(translationLines, "\n"),
+		strings.Join(romanizationLines, "\n"),
 		nil
-}
-
-func joinOptionalKRCTrackLines(offsetMS int, lines []string) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	if offsetMS != 0 {
-		lines = append([]string{fmt.Sprintf("[offset:%d]", offsetMS)}, lines...)
-	}
-	return strings.Join(lines, "\n")
 }
 
 func extractKRCLanguageTracks(content string) (translation [][]string, romanization [][]string) {
@@ -192,17 +180,14 @@ func parseYRC(content string) (lyricDocument, error) {
 	})
 }
 
-
 func parseTimedLines(content string, parseWords func(lyricLine, string) (lyricLine, bool, error)) (lyricDocument, error) {
-	document := lyricDocument{Lines: make([]lyricLine, 0)}
-	for _, rawLine := range strings.Split(strings.ReplaceAll(content, "\r", ""), "\n") {
+	normalized, offset, err := lyrics.SplitOffset("LRC", strings.ReplaceAll(content, "\r", ""))
+	if err != nil {
+		return lyricDocument{}, fmt.Errorf("read timed lyrics offset: %w", err)
+	}
+	document := lyricDocument{OffsetTenths: offset}
+	for _, rawLine := range strings.Split(normalized, "\n") {
 		trimmed := strings.TrimSpace(rawLine)
-		if offsetMatch := offsetPattern.FindStringSubmatch(trimmed); len(offsetMatch) == 2 {
-			if offset, err := strconv.Atoi(offsetMatch[1]); err == nil {
-				document.OffsetMS = offset
-			}
-			continue
-		}
 		lineMatch := lyricLinePattern.FindStringSubmatch(trimmed)
 		if len(lineMatch) != 4 {
 			continue
@@ -369,10 +354,7 @@ func parseYRCWords(line lyricLine, raw string) (lyricLine, bool, error) {
 }
 
 func renderLineLRC(document lyricDocument) string {
-	lines := make([]string, 0, len(document.Lines)+1)
-	if document.OffsetMS != 0 {
-		lines = append(lines, fmt.Sprintf("[offset:%d]", document.OffsetMS))
-	}
+	lines := make([]string, 0, len(document.Lines))
 	for _, line := range document.Lines {
 		body := strings.Builder{}
 		for _, word := range line.Words {
@@ -388,10 +370,7 @@ func renderLineLRC(document lyricDocument) string {
 }
 
 func renderEnhancedLRC(document lyricDocument) string {
-	lines := make([]string, 0, len(document.Lines)+1)
-	if document.OffsetMS != 0 {
-		lines = append(lines, fmt.Sprintf("[offset:%d]", document.OffsetMS))
-	}
+	lines := make([]string, 0, len(document.Lines))
 	for _, line := range document.Lines {
 		text := strings.Builder{}
 		text.WriteString(formatLyricTimestamp(line.StartMS, '[', ']'))

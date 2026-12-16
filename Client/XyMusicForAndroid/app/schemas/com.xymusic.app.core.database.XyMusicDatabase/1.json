@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "71cbec9506cba26a368e7046828f48c9",
+    "identityHash": "4203cb86c1655db179946b0785f33b21",
     "entities": [
       {
         "tableName": "artists",
@@ -486,7 +486,7 @@
       },
       {
         "tableName": "lyrics",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `track_id` TEXT NOT NULL, `language` TEXT NOT NULL, `format` TEXT NOT NULL, `timing` TEXT NOT NULL, `content` TEXT NOT NULL, `is_default` INTEGER NOT NULL, `track_version` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, `translation` TEXT, `romanization` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `track_id` TEXT NOT NULL, `language` TEXT NOT NULL, `format` TEXT NOT NULL, `timing` TEXT NOT NULL, `offset_tenths` INTEGER NOT NULL, `content` TEXT NOT NULL, `is_default` INTEGER NOT NULL, `track_version` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, `translation` TEXT, `romanization` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE CASCADE ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -516,6 +516,12 @@
             "fieldPath": "timing",
             "columnName": "timing",
             "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "offsetTenths",
+            "columnName": "offset_tenths",
+            "affinity": "INTEGER",
             "notNull": true
           },
           {
@@ -1485,7 +1491,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '71cbec9506cba26a368e7046828f48c9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4203cb86c1655db179946b0785f33b21')"
     ]
   }
 }

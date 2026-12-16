@@ -126,6 +126,7 @@ class CatalogMappersTest {
         language = "zh-CN",
         format = "LRC",
         timing = "LINE",
+        offsetTenths = 0L,
         content = "[00:00.00]Track",
         trackVersion = 1,
         updatedAt = "2026-07-11T00:00:00Z",

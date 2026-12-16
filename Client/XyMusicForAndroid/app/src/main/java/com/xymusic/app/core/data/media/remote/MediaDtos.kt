@@ -79,6 +79,7 @@ data class LyricsResourceDto(
     val language: String,
     val format: String,
     val timing: String,
+    val offsetTenths: Long,
     val content: String,
     val trackVersion: Long,
     val updatedAt: String,

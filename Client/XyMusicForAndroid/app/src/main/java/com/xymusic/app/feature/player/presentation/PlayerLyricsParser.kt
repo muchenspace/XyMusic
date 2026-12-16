@@ -1,7 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
 import com.xymusic.app.core.model.media.LRC_LINE_TIMESTAMP_PREFIX_REGEX
-import com.xymusic.app.core.model.media.LRC_METADATA_ONLY_LINE_REGEX
 import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.core.model.media.normalizeLyricsContent
@@ -30,6 +29,7 @@ internal fun parsePlayerLyrics(
     format: LyricsFormat,
     timing: LyricsTiming,
     language: String?,
+    offsetTenths: Long = 0L,
     translation: String? = null,
     romanization: String? = null,
 ): ParsedPlayerLyrics {
@@ -48,7 +48,7 @@ internal fun parsePlayerLyrics(
                 }
                 ParsedLrcLyrics(lines, timing)
             }
-            LyricsFormat.LRC -> parseLrcLyrics(normalizedContent, timing, translation, romanization)
+            LyricsFormat.LRC -> parseLrcLyrics(normalizedContent, timing, offsetTenths, translation, romanization)
         }
     return ParsedPlayerLyrics(
         lines = parsed.lines,
@@ -74,10 +74,10 @@ private fun parsePlainLyrics(content: String): List<PlayerLyricLineUi> = content
 private fun parseLrcLyrics(
     content: String,
     timing: LyricsTiming,
+    offsetTenths: Long,
     translation: String? = null,
     romanization: String? = null,
 ): ParsedLrcLyrics {
-    val offsetMs = parseLrcOffsetMs(content)
     val lines =
         content
             .lineSequence()
@@ -107,13 +107,13 @@ private fun parseLrcLyrics(
                 lineTimes.asSequence().map { timeMs ->
                     val lineShiftMs = timeMs - baseLineTimeMs
                     PlayerLyricLineUi(
-                        timeMs = applyLrcOffset(timeMs, offsetMs),
+                        timeMs = timeMs,
                         text = wordContent.text,
                         words = wordContent.words.map { word ->
                             word.copy(
-                                timeMs = applyLrcTiming(word.timeMs, lineShiftMs, offsetMs),
+                                timeMs = (word.timeMs + lineShiftMs).coerceAtLeast(0L),
                                 endTimeMs = word.endTimeMs?.let { endTime ->
-                                    applyLrcTiming(endTime, lineShiftMs, offsetMs)
+                                    (endTime + lineShiftMs).coerceAtLeast(0L)
                                 },
                             )
                         },
@@ -126,14 +126,15 @@ private fun parseLrcLyrics(
             (lines.isNotEmpty() && lines.all { line -> line.words.isNotEmpty() }),
     ) { "Word-timed lyrics must contain word timestamps for every line" }
     val withTranslation =
-        attachTimedSecondaryTrack(lines.withInferredFinalWordEnds(), offsetMs, translation) { line, text ->
+        attachTimedSecondaryTrack(lines, translation) { line, text ->
             line.copy(translation = text)
         }
     val finalizedLines =
-        attachTimedSecondaryTrack(withTranslation, offsetMs, romanization) { line, text ->
+        attachTimedSecondaryTrack(withTranslation, romanization) { line, text ->
             line.copy(romanization = text)
         }
-    return ParsedLrcLyrics(finalizedLines, timing)
+    val shifted = if (offsetTenths == 0L) finalizedLines else finalizedLines.map { it.shiftedBy(offsetTenths) }
+    return ParsedLrcLyrics(shifted.withInferredFinalWordEnds(), timing)
 }
 
 private fun attachPlainSecondaryTrack(
@@ -154,15 +155,13 @@ private fun attachPlainSecondaryTrack(
 
 private fun attachTimedSecondaryTrack(
     lines: List<PlayerLyricLineUi>,
-    primaryOffsetMs: Long,
     rawSecondary: String?,
     assign: (PlayerLyricLineUi, String) -> PlayerLyricLineUi,
 ): List<PlayerLyricLineUi> {
     if (rawSecondary.isNullOrBlank() || lines.isEmpty()) return lines
     val normalized = normalizeLyricsContent(rawSecondary)
     if (normalized.isBlank()) return lines
-    val offsetMs = if (hasLrcOffsetTag(normalized)) parseLrcOffsetMs(normalized) else primaryOffsetMs
-    val entries = parseTimedTranslationEntries(normalized, offsetMs)
+    val entries = parseTimedTranslationEntries(normalized)
     if (entries.isEmpty()) return lines
 
     val matched = arrayOfNulls<String>(lines.size)
@@ -236,7 +235,7 @@ private fun hasCloserLine(
     otherTime != null && abs(otherTime - targetTimeMs) < candidateDeltaMs - 1L
 }
 
-private fun parseTimedTranslationEntries(content: String, offsetMs: Long): List<TimedTranslationEntry> = content
+private fun parseTimedTranslationEntries(content: String): List<TimedTranslationEntry> = content
     .lineSequence()
     .flatMap { rawLine ->
         val timestampPrefix = LRC_LINE_TIMESTAMP_PREFIX_REGEX.find(rawLine) ?: return@flatMap emptySequence()
@@ -252,14 +251,10 @@ private fun parseTimedTranslationEntries(content: String, offsetMs: Long): List<
             )
         if (text.isBlank() || TRANSLATION_PLACEHOLDER_REGEX.matches(text)) return@flatMap emptySequence()
         lineTimes.asSequence().map { rawTimeMs ->
-            TimedTranslationEntry(timeMs = applyLrcOffset(rawTimeMs, offsetMs), text = text)
+            TimedTranslationEntry(timeMs = rawTimeMs, text = text)
         }
     }.sortedBy(TimedTranslationEntry::timeMs)
     .toList()
-
-private fun hasLrcOffsetTag(content: String): Boolean = content
-    .lineSequence()
-    .any { line -> LRC_METADATA_ONLY_LINE_REGEX.matches(line) && LRC_OFFSET_TAG_REGEX.containsMatchIn(line) }
 
 private fun List<PlayerLyricLineUi>.withInferredFinalWordEnds(): List<PlayerLyricLineUi> = mapIndexed { index, line ->
     if (line.words.isEmpty() || line.words.last().endTimeMs != null) return@mapIndexed line
@@ -312,25 +307,22 @@ private fun parseWordContent(lineContent: String): ParsedWordContent {
     }
 }
 
-private fun parseLrcOffsetMs(content: String): Long {
-    val value = content.lineSequence()
-        .filter(LRC_METADATA_ONLY_LINE_REGEX::matches)
-        .flatMap { line -> LRC_OFFSET_TAG_REGEX.findAll(line) }
-        .mapNotNull { match -> match.groupValues.getOrNull(1) }
-        .firstOrNull()
-        ?.toLongOrNull()
-    return value ?: 0L
-}
+// Match secondary tracks on the original timeline, then move every timestamp exactly once.
+private fun PlayerLyricLineUi.shiftedBy(offsetTenths: Long): PlayerLyricLineUi = copy(
+    timeMs = timeMs?.shiftedBy(offsetTenths),
+    words = words.map { word ->
+        word.copy(
+            timeMs = word.timeMs.shiftedBy(offsetTenths),
+            endTimeMs = word.endTimeMs?.shiftedBy(offsetTenths),
+        )
+    },
+)
 
-private fun applyLrcOffset(timeMs: Long, offsetMs: Long): Long = when {
-    offsetMs > 0L -> timeMs.coerceAtMost(Long.MAX_VALUE - offsetMs) + offsetMs
-    offsetMs == Long.MIN_VALUE -> 0L
-    offsetMs < 0L -> (timeMs + offsetMs).coerceAtLeast(0L)
-    else -> timeMs
+private fun Long.shiftedBy(offsetTenths: Long): Long = when {
+    offsetTenths < -(this / 100L) -> 0L
+    offsetTenths > (Long.MAX_VALUE - this) / 100L -> Long.MAX_VALUE
+    else -> this + offsetTenths * 100L
 }
-
-private fun applyLrcTiming(timeMs: Long, lineShiftMs: Long, offsetMs: Long): Long =
-    applyLrcOffset((timeMs + lineShiftMs).coerceAtLeast(0L), offsetMs)
 
 private fun stripEnhancedTimestamps(content: String): String = ENHANCED_LRC_TIMESTAMP_REGEX.replace(content, "").trim()
 
@@ -356,7 +348,6 @@ private fun timestampToTimeMs(minutes: String, seconds: String, fraction: String
 
 private val LRC_TIMESTAMP_REGEX = Regex("\\[(\\d{1,3}):([0-5]\\d)(?:[.:](\\d{1,3}))?]")
 private val LRC_LINE_TAG_REGEX = Regex("\\[[^]\\r\\n]*]")
-private val LRC_OFFSET_TAG_REGEX = Regex("\\[offset:([+-]?\\d+)]", RegexOption.IGNORE_CASE)
 private val ENHANCED_LRC_TIMESTAMP_REGEX = Regex("<\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?>")
 private val WORD_TIMESTAMP_REGEX = Regex("<(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>")
 private val TRANSLATION_PLACEHOLDER_REGEX = Regex("^/+$")

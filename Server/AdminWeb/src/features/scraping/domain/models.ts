@@ -17,6 +17,7 @@ export interface TagCandidateLyrics {
   format: "PLAIN" | "LRC";
   language: string;
   timing: "LINE" | "WORD";
+  offsetTenths: number;
   translation?: string | null;
   romanization?: string | null;
 }

@@ -133,9 +133,6 @@ describe("browser context menu guard", () => {
       writeLyricsSecondaryMode() {},
       writeLyricsTextColor() {},
       writeLyricsHighlightColor() {},
-      readLyricsOffset: () => 0,
-      writeLyricsOffset() {},
-      clearLyricsOffsets() {},
     } as unknown as UserInterfacePreferences;
     const services = {
       playbackSession,

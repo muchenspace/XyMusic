@@ -56,7 +56,7 @@ class XyMusicDatabaseTest {
     fun baselineV1SchemaIncludesLyricsSecondaryTracksAndOmitsArtworkExpiryColumns() {
         assertThat(XyMusicDatabase.VERSION).isEqualTo(1)
         assertThat(database.openHelper.readableDatabase.version).isEqualTo(1)
-        assertThat(tableColumns("lyrics")).containsAtLeast("translation", "romanization")
+        assertThat(tableColumns("lyrics")).containsAtLeast("translation", "romanization", "offset_tenths")
         assertThat(tableColumns("artists")).doesNotContain("artwork_expires_at_epoch_ms")
         assertThat(tableColumns("albums")).doesNotContain("cover_expires_at_epoch_ms")
         assertThat(tableColumns("tracks")).doesNotContain("artwork_expires_at_epoch_ms")
@@ -118,6 +118,7 @@ class XyMusicDatabaseTest {
             lyrics = listOf(
                 lyrics("lyrics-word", track.id, "word lyrics").copy(
                     timing = LyricsTiming.WORD,
+                    offsetTenths = -99_999L,
                     translation = "[00:01.00]逐字翻译",
                     romanization = "[00:01.00]zhu zi yin yi",
                 ),
@@ -126,6 +127,7 @@ class XyMusicDatabaseTest {
 
         val stored = database.catalogDao().observeLyrics(track.id).first().single()
         assertThat(stored.timing).isEqualTo(LyricsTiming.WORD)
+        assertThat(stored.offsetTenths).isEqualTo(-99_999L)
         assertThat(stored.translation).isEqualTo("[00:01.00]逐字翻译")
         assertThat(stored.romanization).isEqualTo("[00:01.00]zhu zi yin yi")
     }
@@ -369,6 +371,7 @@ class XyMusicDatabaseTest {
         language = "zh-CN",
         format = LyricsFormat.LRC,
         timing = LyricsTiming.LINE,
+        offsetTenths = 0L,
         content = content,
         isDefault = true,
         trackVersion = 1,

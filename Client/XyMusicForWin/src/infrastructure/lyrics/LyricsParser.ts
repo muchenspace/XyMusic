@@ -5,6 +5,7 @@ export interface LyricResource {
   language: string;
   format: "LRC" | "PLAIN" | string;
   timing: LyricTiming;
+  offsetTenths: number;
   content: string;
   translation?: string | null;
   romanization?: string | null;
@@ -30,12 +31,8 @@ const RESIDUAL_WORD_MARKER = /<[^>]*(?:>|$)/;
 const WORD_TIMESTAMP_START = /^[\t\v\f\r ]*<\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?>/;
 const METADATA_ONLY_LINE = /^[\t\v\f\r ]*(?:\[[A-Za-z][A-Za-z0-9_-]*:[^\[\]\r\n]*\][\t\v\f\r ]*)+$/;
 const LRC_LINE_TAG = /\[[^\]\r\n]*\]/g;
-const LRC_OFFSET_TAG = /\[offset:([+-]?\d+)\]/i;
 const GO_TRIM_SPACE_START = /^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/;
 const GO_TRIM_SPACE_END = /[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/;
-const SIGNED_LONG_MIN = -9_223_372_036_854_775_808n;
-const SIGNED_LONG_MAX = 9_223_372_036_854_775_807n;
-const SIGNED_LONG_MAX_SECONDS = Number(SIGNED_LONG_MAX) / 1_000;
 const TRANSLATION_PLACEHOLDER = /^\/+$/;
 const TRANSLATION_EXACT_TOLERANCE_SECONDS = 0.025;
 const TRANSLATION_NEAREST_TOLERANCE_SECONDS = 0.35;
@@ -64,6 +61,9 @@ function parsePlainLyrics(content: string): LyricLine[] {
 function parseResource(resource: LyricResource, content: string): ParsedResource {
   const format = resource.format;
   const declaredTiming = parseTiming(resource.timing);
+  if (!Number.isSafeInteger(resource.offsetTenths) || (format === "PLAIN" && resource.offsetTenths !== 0)) {
+    throw new Error("Lyrics offset is invalid");
+  }
   if (format !== "LRC" && format !== "PLAIN") throw new Error("Lyrics format is invalid");
   if (format === "PLAIN") {
     if (declaredTiming !== "LINE") throw new Error("Plain lyrics must use LINE timing");
@@ -79,10 +79,10 @@ function parseResource(resource: LyricResource, content: string): ParsedResource
   }
 
   validateLrcAgainstDeclaredTiming(content, declaredTiming);
-  const primaryOffsetSeconds = lrcOffsetSeconds(content);
-  const baseLines = parseTimedLrc(content, declaredTiming, primaryOffsetSeconds);
-  const withTranslation = attachTimedSecondaryTrack(baseLines, primaryOffsetSeconds, resource.translation, "translation");
-  const lines = attachTimedSecondaryTrack(withTranslation, primaryOffsetSeconds, resource.romanization, "romanization");
+  const baseLines = parseTimedLrc(content, declaredTiming);
+  const withTranslation = attachTimedSecondaryTrack(baseLines, resource.translation, "translation");
+  const aligned = attachTimedSecondaryTrack(withTranslation, resource.romanization, "romanization");
+  const lines = inferFinalWordEnds(shiftLyrics(aligned, resource.offsetTenths));
   return {
     language: resource.language,
     synchronized: true,
@@ -127,7 +127,7 @@ function parseTiming(value: unknown): LyricTiming {
   return value;
 }
 
-function parseTimedLrc(content: string, timing: LyricTiming, offsetSeconds: number): LyricLine[] {
+function parseTimedLrc(content: string, timing: LyricTiming): LyricLine[] {
   const lines: LyricLine[] = [];
   for (const rawLine of content.split("\n")) {
     const prefix = rawLine.match(DISPLAY_LINE_TIMESTAMP_PREFIX)?.[0];
@@ -145,13 +145,13 @@ function parseTimedLrc(content: string, timing: LyricTiming, offsetSeconds: numb
       const lineShift = lineTime - baseLineTime;
       const words = parsedBody.words?.map((word) => ({
         ...word,
-        time: applyLrcTiming(word.time, lineShift, offsetSeconds),
+        time: Math.max(0, word.time + lineShift),
         ...(word.endTime === undefined
           ? {}
-          : { endTime: applyLrcTiming(word.endTime, lineShift, offsetSeconds) }),
+          : { endTime: Math.max(0, word.endTime + lineShift) }),
       }));
       lines.push({
-        time: applyLrcOffset(lineTime, offsetSeconds),
+        time: lineTime,
         text: parsedBody.text,
         ...(words?.length ? { words } : {}),
       });
@@ -161,7 +161,7 @@ function parseTimedLrc(content: string, timing: LyricTiming, offsetSeconds: numb
   if (timing === "WORD" && (!lines.length || lines.some((line) => !line.words?.length))) {
     throw new Error("Word-timed lyrics must contain word timestamps for every line");
   }
-  return inferFinalWordEnds(lines);
+  return lines;
 }
 
 function parseWordBody(body: string): { text: string; words?: LyricWord[] } {
@@ -235,15 +235,13 @@ function attachPlainSecondaryTrack(
 
 function attachTimedSecondaryTrack(
   lines: LyricLine[],
-  primaryOffsetSeconds: number,
   rawSecondary: string | null | undefined,
   field: SecondaryTrackField,
 ): LyricLine[] {
   if (!rawSecondary || !lines.length) return lines;
   const normalized = normalizeContent(rawSecondary);
   if (!goTrimSpace(normalized)) return lines;
-  const offsetSeconds = hasLrcOffsetTag(normalized) ? lrcOffsetSeconds(normalized) : primaryOffsetSeconds;
-  const entries = parseTimedTranslationEntries(normalized, offsetSeconds);
+  const entries = parseTimedTranslationEntries(normalized);
   if (!entries.length) return lines;
 
   const matched: Array<string | undefined> = new Array(lines.length).fill(undefined);
@@ -307,7 +305,7 @@ function attachTimedSecondaryTrack(
   ));
 }
 
-function parseTimedTranslationEntries(content: string, offsetSeconds: number): TimedTranslationEntry[] {
+function parseTimedTranslationEntries(content: string): TimedTranslationEntry[] {
   const entries: TimedTranslationEntry[] = [];
   for (const rawLine of content.split("\n")) {
     const prefix = rawLine.match(DISPLAY_LINE_TIMESTAMP_PREFIX)?.[0];
@@ -318,7 +316,7 @@ function parseTimedTranslationEntries(content: string, offsetSeconds: number): T
     if (!goTrimSpace(text) || TRANSLATION_PLACEHOLDER.test(text)) continue;
     for (const timestamp of timestamps) {
       entries.push({
-        time: applyLrcOffset(secondsOf(timestamp), offsetSeconds),
+        time: secondsOf(timestamp),
         text,
       });
     }
@@ -327,37 +325,19 @@ function parseTimedTranslationEntries(content: string, offsetSeconds: number): T
   return entries;
 }
 
-function hasLrcOffsetTag(content: string): boolean {
-  for (const line of content.split("\n")) {
-    if (METADATA_ONLY_LINE.test(line) && LRC_OFFSET_TAG.test(line)) return true;
-  }
-  return false;
-}
-
-function lrcOffsetSeconds(content: string): number {
-  for (const line of content.split("\n")) {
-    if (!METADATA_ONLY_LINE.test(line)) continue;
-    const match = line.match(LRC_OFFSET_TAG);
-    if (!match?.[1]) continue;
-    try {
-      const milliseconds = BigInt(match[1]);
-      if (milliseconds < SIGNED_LONG_MIN || milliseconds > SIGNED_LONG_MAX) return 0;
-      return Number(milliseconds) / 1_000;
-    } catch {
-      return 0;
-    }
-  }
-  return 0;
-}
-
-function applyLrcOffset(timeSeconds: number, offsetSeconds: number): number {
-  if (offsetSeconds > 0) return Math.min(SIGNED_LONG_MAX_SECONDS, timeSeconds + offsetSeconds);
-  if (offsetSeconds < 0) return Math.max(0, timeSeconds + offsetSeconds);
-  return timeSeconds;
-}
-
-function applyLrcTiming(timeSeconds: number, lineShiftSeconds: number, offsetSeconds: number): number {
-  return applyLrcOffset(Math.max(0, timeSeconds + lineShiftSeconds), offsetSeconds);
+// Match the secondary tracks first. Both playback surfaces consume this same timeline.
+function shiftLyrics(lines: LyricLine[], offsetTenths: number): LyricLine[] {
+  if (offsetTenths === 0) return lines;
+  const shift = (seconds: number) => Math.max(0, seconds + offsetTenths / 10);
+  return lines.map((line) => ({
+    ...line,
+    time: line.time === null ? null : shift(line.time),
+    ...(line.words ? { words: line.words.map((word) => ({
+      ...word,
+      time: shift(word.time),
+      ...(word.endTime === undefined ? {} : { endTime: shift(word.endTime) }),
+    })) } : {}),
+  }));
 }
 
 function stripEnhancedTimestamps(content: string): string {

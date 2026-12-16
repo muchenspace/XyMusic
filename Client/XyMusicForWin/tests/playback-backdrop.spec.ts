@@ -456,8 +456,5 @@ function createUiPreferences(): UserInterfacePreferences {
     writeDesktopLyricsFontScale() {},
     writeDesktopLyricsTextColor() {},
     writeDesktopLyricsHighlightColor() {},
-    readLyricsOffset: () => 0,
-    writeLyricsOffset() {},
-    clearLyricsOffsets() {},
   };
 }

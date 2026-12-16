@@ -274,7 +274,7 @@ func TestGetTrackReturnsLyricsWithTrackVersion(t *testing.T) {
 				t.Fatalf("lyric query track = %q", trackID)
 			}
 			return &LyricRecord{
-				ID: "lyric-1", TrackID: trackID, Language: "zh-CN", Format: "LRC", Timing: "WORD",
+				ID: "lyric-1", TrackID: trackID, Language: "zh-CN", Format: "LRC", Timing: "WORD", OffsetTenths: 5008,
 				Content: "[00:00]<00:00.00>hello", UpdatedAt: updated,
 			}, nil
 		},
@@ -284,7 +284,7 @@ func TestGetTrackReturnsLyricsWithTrackVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTrack() error = %v", err)
 	}
-	if result.Lyric == nil || result.Lyric.TrackVersion != 7 || result.Lyric.Timing != "WORD" ||
+	if result.Lyric == nil || result.Lyric.TrackVersion != 7 || result.Lyric.Timing != "WORD" || result.Lyric.OffsetTenths != 5008 ||
 		result.Lyric.Content != "[00:00]<00:00.00>hello" || result.Lyric.UpdatedAt != "2026-01-02T03:04:05.678Z" {
 		t.Fatalf("GetTrack() = %#v", result)
 	}

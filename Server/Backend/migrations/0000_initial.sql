@@ -310,6 +310,7 @@ CREATE TABLE lyrics (
   romanization text,
   asset_id uuid REFERENCES media_assets(id) ON DELETE SET NULL,
   timing lyrics_timing NOT NULL,
+  offset_tenths bigint NOT NULL DEFAULT 0 CHECK (format = 'LRC' OR offset_tenths = 0),
   origin lyrics_origin NOT NULL DEFAULT 'SCAN',
   is_default boolean NOT NULL DEFAULT false,
   version integer NOT NULL DEFAULT 1 CHECK (version >= 1),

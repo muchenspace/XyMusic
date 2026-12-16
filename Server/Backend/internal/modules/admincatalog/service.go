@@ -426,7 +426,7 @@ func (service *Service) Track(ctx context.Context, id string, input PageInput) (
 			return TrackDetailDTO{}, apperror.Internal("Stored lyrics violate the timing contract", err)
 		}
 		lyrics = append(lyrics, LyricDTO{
-			ID: lyric.ID, Language: lyric.Language, Format: lyric.Format, Timing: lyric.Timing, Content: lyric.Content,
+			ID: lyric.ID, Language: lyric.Language, Format: lyric.Format, Timing: lyric.Timing, OffsetTenths: lyric.OffsetTenths, Content: lyric.Content,
 			Translation: lyric.Translation, Romanization: lyric.Romanization,
 			IsDefault: lyric.IsDefault, Version: lyric.Version, UpdatedAt: formatTimestamp(lyric.UpdatedAt),
 		})

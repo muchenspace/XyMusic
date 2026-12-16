@@ -400,6 +400,7 @@ class CatalogDaoReadModelsTest {
         language = "zh-CN",
         format = LyricsFormat.LRC,
         timing = LyricsTiming.LINE,
+        offsetTenths = 0L,
         content = "[00:00.00]$trackId",
         isDefault = true,
         trackVersion = 1,

@@ -34,7 +34,7 @@ describe("music metadata timing contract", () => {
 });
 
 function metadataResponseWithLyricsTiming(timing: string): TrackMetadataRecord {
-  const lyrics = { content: "[00:01.00]line", format: "LRC", language: "und", timing };
+  const lyrics = { content: "[00:01.00]line", format: "LRC", language: "und", timing, offsetTenths: 0 };
   return {
     raw: { lyrics },
     overrides: {},

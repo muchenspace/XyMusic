@@ -121,6 +121,7 @@ type LyricRecord struct {
 	Language     string
 	Format       string
 	Timing       string
+	OffsetTenths int64
 	Content      *string
 	Translation  *string
 	Romanization *string

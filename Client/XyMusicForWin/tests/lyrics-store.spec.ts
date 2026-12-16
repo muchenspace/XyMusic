@@ -3,6 +3,7 @@ import { createPinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
+import { buildLyrics } from "../src/infrastructure/lyrics/LyricsParser";
 import type { Lyrics } from "../src/domain/music";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
@@ -70,6 +71,20 @@ describe("lyrics store", () => {
 
     expect(catalogLyrics).toHaveBeenCalledTimes(2);
     expect(store.lyrics?.timing).toBe("WORD");
+  });
+
+  it("refreshes cached lines and words when only the server offset changes", async () => {
+    let offsetTenths = 5008;
+    const store = mountStore(async (id) => buildLyrics(id, {
+      content: "[00:01.234]<00:01.234>A<00:01.567>", language: "und", format: "LRC", timing: "WORD", offsetTenths,
+    }));
+    await store.load("track-1");
+    expect(store.lyrics?.lines[0]?.time).toBeCloseTo(502.034, 6);
+    offsetTenths = -1;
+    await store.load("track-1");
+    const line = store.lyrics?.lines[0];
+    expect(line?.time).toBeCloseTo(1.134, 6);
+    expect(line?.words?.[0]?.endTime).toBeCloseTo(1.467, 6);
   });
 
   it("clears cached lyrics and exposes an error when refreshing the same track fails", async () => {
@@ -145,9 +160,6 @@ function createServices(catalogLyrics: (trackId: string, signal?: AbortSignal) =
     writeLyricsSecondaryMode() {},
     writeLyricsTextColor() {},
     writeLyricsHighlightColor() {},
-    readLyricsOffset: () => 0,
-    writeLyricsOffset() {},
-    clearLyricsOffsets() {},
   };
   return {
     catalog: { lyrics: catalogLyrics },

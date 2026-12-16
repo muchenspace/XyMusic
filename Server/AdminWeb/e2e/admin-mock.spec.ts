@@ -112,6 +112,41 @@ test.describe("administrator browser contract", () => {
     await expect(dialog.locator("input.ui-input").first()).toHaveValue("Mock track");
   });
 
+  test("saves and reopens the global lyric offset in tenths of a second", async ({ page }) => {
+    await installMockApi(page, true);
+    const content = "[00:01.234]<00:01.234>Line<00:02.345>";
+    let lyrics = { content, format: "LRC", timing: "WORD", language: "und", offsetTenths: 0 };
+    let version = 1;
+    await page.route("**/api/v1/admin/tracks/track-1/metadata", (route) => {
+      if (route.request().method() === "PATCH") {
+        lyrics = route.request().postDataJSON().patch.lyrics;
+        version++;
+      }
+      return json(route, { ...metadata(), version, effective: { ...tagValues(), lyrics } });
+    });
+    await page.goto("./music/tracks");
+    const edit = page.getByRole("button", { name: "编辑曲目：Mock track" });
+    await edit.click();
+    const editor = page.getByRole("dialog", { name: "编辑音乐 Tag" });
+    const tab = editor.getByRole("button", { name: "歌词", exact: true });
+    await tab.click();
+    const input = editor.getByLabel("歌词时间轴偏移（秒）");
+    await expect(input).toHaveValue("0.0");
+    await editor.getByRole("button", { name: "减少 0.1 秒" }).click();
+    await expect(input).toHaveValue("-0.1");
+    await input.fill("500.8");
+    await editor.getByRole("button", { name: "增加 0.1 秒" }).click();
+    await expect(input).toHaveValue("500.9");
+    await input.fill("-9999.9");
+    await editor.getByRole("button", { name: "保存覆盖值" }).click();
+    await expect(page.getByText("Tag 覆盖值已保存", { exact: true })).toBeVisible();
+    expect(lyrics).toMatchObject({ content, offsetTenths: -99999 });
+    await editor.locator("footer").getByRole("button", { name: "关闭" }).click();
+    await edit.click();
+    await tab.click();
+    await expect(input).toHaveValue("-9999.9");
+  });
+
   test("previews and selects a single-track scraping candidate", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium-desktop", "desktop scraping detail contract");
     await installMockApi(page, true);
@@ -728,7 +763,7 @@ async function installMockApi(page: Page, initiallyAuthenticated: boolean, setup
       const body = request.postDataJSON() as { candidate: ReturnType<typeof scrapingCandidate> };
       return json(route, {
         candidate: body.candidate,
-        lyrics: { content: "[00:01.00]第二候选歌词\n[00:05.00]用于核对弹窗内容", format: "LRC", language: "und" },
+        lyrics: { content: "[00:01.00]第二候选歌词\n[00:05.00]用于核对弹窗内容", format: "LRC", timing: "LINE", offsetTenths: 0, language: "und" },
       });
     }
     if (path === "/api/v1/admin/albums") return json(route, pageResult([]));

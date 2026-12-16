@@ -62,12 +62,12 @@ func TestIncrementalScanReconcilesStoredLyrics(t *testing.T) {
 	ctx, tx, dir, rootID := newScanReconciliationFixture(t)
 	const content = "[00:01.00]embedded"
 	probe := scanReconciliationProbe(&mediafile.MetadataLyrics{
-		Content: content, Format: "LRC", Timing: sharedlyrics.TimingLine, Language: "und",
+		Content: content, Format: "LRC", Timing: sharedlyrics.TimingLine, Language: "und", OffsetTenths: 5008,
 	})
 	scanner, synchronizer := newScanReconciliationScanner(t, tx, probe)
 	writeScanFixtureFile(t, dir, "song.flac", "original audio")
 	const sidecarContent = "[00:01.00]sidecar"
-	writeScanFixtureFile(t, dir, "song.lrc", sidecarContent)
+	writeScanFixtureFile(t, dir, "song.lrc", "[offset:-150]\n"+sidecarContent)
 	scan := func() {
 		t.Helper()
 		result, err := scanner.Scan(ctx, ScanInput{RootID: rootID, Directory: dir, ScanRunID: uuid.NewString()})
@@ -81,29 +81,35 @@ func TestIncrementalScanReconcilesStoredLyrics(t *testing.T) {
 		JOIN local_music_sources source ON source.id=mapping.source_id WHERE source.root_id=$1`, rootID).Scan(&trackID); err != nil {
 		t.Fatal(err)
 	}
-	assertLyric := func(origin, text string) (int, time.Time) {
+	assertLyric := func(origin, text string, offset int64) (int, time.Time) {
 		t.Helper()
 		var gotOrigin, gotText string
+		var gotOffset int64
 		var version int
 		var updatedAt time.Time
-		err := tx.QueryRow(ctx, `SELECT origin,content,version,updated_at FROM lyrics
-			WHERE track_id=$1 AND is_default`, trackID).Scan(&gotOrigin, &gotText, &version, &updatedAt)
-		if err != nil || gotOrigin != origin || gotText != text {
-			t.Fatalf("default lyric = %q/%q, want %q/%q, err = %v", gotOrigin, gotText, origin, text, err)
+		err := tx.QueryRow(ctx, `SELECT origin,content,offset_tenths,version,updated_at FROM lyrics
+			WHERE track_id=$1 AND is_default`, trackID).Scan(&gotOrigin, &gotText, &gotOffset, &version, &updatedAt)
+		if err != nil || gotOrigin != origin || gotText != text || gotOffset != offset {
+			t.Fatalf("default lyric = %q/%q/%d, want %q/%q/%d, err = %v", gotOrigin, gotText, gotOffset, origin, text, offset, err)
 		}
 		return version, updatedAt
 	}
-	originalVersion, originalUpdatedAt := assertLyric("EXTERNAL", sidecarContent)
+	originalVersion, originalUpdatedAt := assertLyric("EXTERNAL", sidecarContent, -2)
 	synchronizer.probe = metadataProbeFailureStub{err: errors.New("unchanged audio must not be re-probed")}
 	scan()
-	if version, updatedAt := assertLyric("EXTERNAL", sidecarContent); version != originalVersion || !updatedAt.Equal(originalUpdatedAt) {
+	if version, updatedAt := assertLyric("EXTERNAL", sidecarContent, -2); version != originalVersion || !updatedAt.Equal(originalUpdatedAt) {
 		t.Fatalf("unchanged sidecar was written again: version %d -> %d, updatedAt %s -> %s", originalVersion, version, originalUpdatedAt, updatedAt)
+	}
+	writeScanFixtureFile(t, dir, "song.lrc", "[offset:320100]\n"+sidecarContent)
+	scan()
+	if version, _ := assertLyric("EXTERNAL", sidecarContent, 3201); version != originalVersion+1 {
+		t.Fatalf("offset-only edit did not advance version: %d", version)
 	}
 	if err := os.Remove(filepath.Join(dir, "song.lrc")); err != nil {
 		t.Fatal(err)
 	}
 	scan()
-	assertLyric("SCAN", content)
+	assertLyric("SCAN", content, 5008)
 
 	// Old releases could have deleted the external and embedded projection
 	// together. Another incremental scan should recover from raw_tags itself.
@@ -111,14 +117,14 @@ func TestIncrementalScanReconcilesStoredLyrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	scan()
-	assertLyric("SCAN", content)
+	assertLyric("SCAN", content, 5008)
 
 	if _, err := tx.Exec(ctx, `UPDATE lyrics SET origin='MANUAL',content='my lyric' WHERE track_id=$1`, trackID); err != nil {
 		t.Fatal(err)
 	}
 	writeScanFixtureFile(t, dir, "song.lrc", sidecarContent)
 	scan()
-	assertLyric("MANUAL", "my lyric")
+	assertLyric("MANUAL", "my lyric", 5008)
 }
 
 func TestScanRecoversSourceAfterFirstProbeFailure(t *testing.T) {

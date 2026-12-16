@@ -137,7 +137,6 @@ func TestParseKRCBuildsWordTimings(t *testing.T) {
 	}
 }
 
-
 func TestParseYRCBuildsWordTimings(t *testing.T) {
 	yrc := "{\"t\":0,\"c\":[{\"tx\":\"制作人\"}]}\n[27630,5520](27630,300,0)我(27930,290,0)的(28220,340,0)青\n[33890,4720](33890,460,0)是(34350,360,0)明"
 	document, err := parseYRC(yrc)
@@ -215,11 +214,11 @@ func TestParseTimedLinesPreservesOffset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.OffsetMS != 500 {
-		t.Fatalf("doc.OffsetMS = %d, want 500", doc.OffsetMS)
+	if doc.OffsetTenths != 5 {
+		t.Fatalf("doc.OffsetTenths = %d, want 5", doc.OffsetTenths)
 	}
 	rendered := renderEnhancedLRC(doc)
-	want := "[offset:500]\n[00:00.270]<00:00.270>first<00:00.770>second<00:00.960>"
+	want := "[00:00.270]<00:00.270>first<00:00.770>second<00:00.960>"
 	if rendered != want {
 		t.Fatalf("rendered = %q, want %q", rendered, want)
 	}
@@ -229,8 +228,8 @@ func TestParseTimedLinesPreservesOffset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if docZero.OffsetMS != 0 {
-		t.Fatalf("docZero.OffsetMS = %d, want 0", docZero.OffsetMS)
+	if docZero.OffsetTenths != 0 {
+		t.Fatalf("docZero.OffsetTenths = %d, want 0", docZero.OffsetTenths)
 	}
 	renderedZero := renderEnhancedLRC(docZero)
 	wantZero := "[00:00.270]<00:00.270>first<00:00.770>second<00:00.960>"
@@ -238,5 +237,3 @@ func TestParseTimedLinesPreservesOffset(t *testing.T) {
 		t.Fatalf("renderedZero = %q, want %q", renderedZero, wantZero)
 	}
 }
-
-

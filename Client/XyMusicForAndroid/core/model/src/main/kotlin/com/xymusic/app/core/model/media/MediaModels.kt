@@ -43,6 +43,7 @@ data class Lyrics(
     val language: String,
     val format: LyricsFormat,
     val timing: LyricsTiming,
+    val offsetTenths: Long,
     val content: String,
     val trackVersion: Long,
     val updatedAtEpochMillis: Long,

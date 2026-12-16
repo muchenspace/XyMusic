@@ -222,7 +222,6 @@ function desktopLyricsState(overrides: Partial<DesktopLyricsStatePayload> = {}):
     isPlaying: false,
     positionSeconds: 0,
     anchoredAtMs: 1,
-    offsetSeconds: 0,
     secondaryLyricsMode: "off",
     locked: false,
     fontScale: 1,

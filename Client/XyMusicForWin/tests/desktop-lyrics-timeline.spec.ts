@@ -132,7 +132,7 @@ describe("desktop lyrics timeline", () => {
       ],
     };
 
-    expect(buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 2 }), 0, 0).activeIndex).toBe(2);
+    expect(buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 2 }), 0).activeIndex).toBe(2);
   });
 
   it("builds current and next ordinary LRC lines without estimating line progress", () => {
@@ -140,7 +140,7 @@ describe("desktop lyrics timeline", () => {
       isPlaying: true,
       positionSeconds: 0.5,
       anchoredAtMs: 1_000,
-    }), 0, 1_000);
+    }), 1_000);
 
     expect(frame.activeIndex).toBe(0);
     expect(frame.current?.line.text).toBe("hello world");
@@ -149,7 +149,7 @@ describe("desktop lyrics timeline", () => {
   });
 
   it("keeps the final line active without a fixed duration fallback", () => {
-    const frame = buildDesktopLyricsFrame(synchronizedLyrics(), clock({ positionSeconds: 6 }), 0, 0);
+    const frame = buildDesktopLyricsFrame(synchronizedLyrics(), clock({ positionSeconds: 6 }), 0);
 
     expect(frame.current?.line.text).toBe("last line");
     expect(frame.current?.started).toBe(true);
@@ -157,7 +157,7 @@ describe("desktop lyrics timeline", () => {
   });
 
   it("keeps the final line active after its start time", () => {
-    const frame = buildDesktopLyricsFrame(synchronizedLyrics(), clock({ positionSeconds: 8 }), 0, 0);
+    const frame = buildDesktopLyricsFrame(synchronizedLyrics(), clock({ positionSeconds: 8 }), 0);
 
     expect(frame.current?.line.text).toBe("last line");
     expect(frame.current?.started).toBe(true);
@@ -178,19 +178,19 @@ describe("desktop lyrics timeline", () => {
         ],
       }],
     };
-    const frame = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 1.75 }), 0, 0);
+    const frame = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 1.75 }), 0);
 
     expect(frame.activeIndex).toBe(0);
     expect(frame.current?.wordIndex).toBe(1);
   });
 
-  it("applies the per-track offset and rejects stale track clocks", () => {
+  it("uses the server-adjusted timeline directly and rejects stale track clocks", () => {
     const lyrics = synchronizedLyrics();
-    const shifted = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 1 }), 1.2, 0);
-    const stale = buildDesktopLyricsFrame(lyrics, clock({ trackId: "other", positionSeconds: 1 }), 0, 0);
+    const frame = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 2.2 }), 0);
+    const stale = buildDesktopLyricsFrame(lyrics, clock({ trackId: "other", positionSeconds: 1 }), 0);
 
-    expect(shifted.activeIndex).toBe(1);
-    expect(shifted.current?.line.text).toBe("next line");
+    expect(frame.activeIndex).toBe(1);
+    expect(frame.current?.line.text).toBe("next line");
     expect(stale.current).toBeNull();
   });
 
@@ -205,7 +205,7 @@ describe("desktop lyrics timeline", () => {
         { time: null, text: "plain second" },
       ],
     };
-    const frame = buildDesktopLyricsFrame(lyrics, clock(), 0, 0);
+    const frame = buildDesktopLyricsFrame(lyrics, clock(), 0);
 
     expect(frame.activeIndex).toBe(-1);
     expect(frame.current?.line.text).toBe("plain first");
@@ -217,7 +217,7 @@ describe("desktop lyrics timeline", () => {
     const lyrics = synchronizedLyrics();
 
     // Line 0 (even index): Top is active, Bottom is next line
-    const frame0 = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 0.5 }), 0, 0);
+    const frame0 = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 0.5 }), 0);
     expect(frame0.activeIndex).toBe(0);
     expect(frame0.activeSlot).toBe("top");
     expect(frame0.top?.line.text).toBe("hello world");
@@ -226,7 +226,7 @@ describe("desktop lyrics timeline", () => {
     expect(frame0.bottom?.started).toBe(false);
 
     // Line 1 (odd index): Bottom is active, Top switches to the line after next
-    const frame1 = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 2.5 }), 0, 0);
+    const frame1 = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 2.5 }), 0);
     expect(frame1.activeIndex).toBe(1);
     expect(frame1.activeSlot).toBe("bottom");
     expect(frame1.bottom?.line.text).toBe("next line");
@@ -235,7 +235,7 @@ describe("desktop lyrics timeline", () => {
     expect(frame1.top?.started).toBe(false);
 
     // Line 2 (even index): Top is active, Bottom is null (end of lyrics)
-    const frame2 = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 4.5 }), 0, 0);
+    const frame2 = buildDesktopLyricsFrame(lyrics, clock({ positionSeconds: 4.5 }), 0);
     expect(frame2.activeIndex).toBe(2);
     expect(frame2.activeSlot).toBe("top");
     expect(frame2.top?.line.text).toBe("last line");

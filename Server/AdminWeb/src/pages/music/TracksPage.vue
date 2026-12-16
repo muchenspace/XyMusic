@@ -15,6 +15,7 @@ import BaseDialog from "@/components/BaseDialog.vue";
 import BatchTagScrapeDialog from "@/components/BatchTagScrapeDialog.vue";
 import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import LyricsOffsetInput from "@/components/LyricsOffsetInput.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -29,7 +30,8 @@ import { TrackWritebackFailedError } from "@/features/music/application/track-me
 import { freshTrackMetadataRecord, resolveMetadataEditorSyncAction } from "@/features/music/application/track-metadata-session";
 import { createPermanentDeleteJobState } from "@/features/music/presentation/permanent-delete-job-state";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
-import { parseLyricsOffset, trackTagCredits, trackTagForm, trackTagFormIsDirty, trackTagGenres, trackTagNames, trackTagPatch, updateLyricsOffset, type TrackTagForm } from "@/features/music/presentation/track-tag-form";
+import { importLrcOffset } from "@/features/music/presentation/lyrics-offset";
+import { trackTagCredits, trackTagForm, trackTagFormIsDirty, trackTagGenres, trackTagNames, trackTagPatch, type TrackTagForm } from "@/features/music/presentation/track-tag-form";
 import { assertWritebackAllowed, sourceWritebackCapability, writebackBlockedMessage } from "@/features/music/presentation/writeback-capability";
 import { DEFAULT_CATALOG_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
@@ -161,30 +163,20 @@ watch([selectedMetadata, savingMetadata, editorDirty], ([record, saving, dirty])
   }
 });
 watch(() => tags.lyricsFormat, (format) => {
-  if (format === "PLAIN") tags.lyricsTiming = "LINE";
-});
-const lyricsOffsetMs = ref(0);
-let updatingLyricsOffset = false;
-
-watch(
-  () => tags.lyrics,
-  (content) => {
-    if (updatingLyricsOffset) return;
-    lyricsOffsetMs.value = parseLyricsOffset(content);
-  },
-  { immediate: true },
-);
-
-function applyLyricsOffset(offsetMs: number): void {
-  const clamped = Math.max(-300_000, Math.min(300_000, Math.round(offsetMs || 0)));
-  lyricsOffsetMs.value = clamped;
-  updatingLyricsOffset = true;
-  try {
-    tags.lyrics = updateLyricsOffset(tags.lyrics, clamped);
-  } finally {
-    updatingLyricsOffset = false;
+  if (format === "PLAIN") {
+    tags.lyricsTiming = "LINE";
+    tags.offsetTenths = 0;
+  } else {
+    importLyrics(tags.lyrics);
   }
+});
+
+function importLyrics(content: string) {
+  const imported = tags.lyricsFormat === "LRC" ? importLrcOffset(content) : null;
+  tags.lyrics = imported?.content ?? content;
+  if (imported) tags.offsetTenths = imported.offsetTenths;
 }
+
 watch(() => editorWritebackCapability.value.canWriteBack, (canWriteBack) => {
   if (!canWriteBack) writeBackAfterSave.value = false;
 }, { immediate: true });
@@ -582,22 +574,10 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
           <label class="ui-label">歌词语言</label>
           <input v-model="tags.lyricsLanguage" class="ui-input" maxlength="35" aria-label="歌词语言" placeholder="例如 zh-CN 或 und" />
         </div>
-        <div>
-          <label class="ui-label">时间轴偏移 (毫秒)</label>
-          <input
-            v-model.number="lyricsOffsetMs"
-            type="number"
-            step="50"
-            class="ui-input font-mono"
-            aria-label="歌词时间轴偏移"
-            placeholder="0"
-            :disabled="tags.lyricsFormat === 'PLAIN'"
-            @change="applyLyricsOffset(lyricsOffsetMs)"
-          />
-        </div>
+        <LyricsOffsetInput v-model="tags.offsetTenths" :disabled="tags.lyricsFormat === 'PLAIN'" />
         <div class="sm:col-span-2">
           <label class="ui-label">歌词内容</label>
-          <textarea v-model="tags.lyrics" class="ui-textarea min-h-[280px] font-mono leading-7" aria-label="歌词内容" />
+          <textarea :value="tags.lyrics" @input="importLyrics(($event.target as HTMLTextAreaElement).value)" class="ui-textarea min-h-[280px] font-mono leading-7" aria-label="歌词内容" />
         </div>
         <div class="sm:col-span-2">
           <label class="ui-label">歌词翻译（可选）</label>

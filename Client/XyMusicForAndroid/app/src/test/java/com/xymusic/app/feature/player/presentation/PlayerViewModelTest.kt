@@ -119,6 +119,27 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun changingOnlyTheServerOffsetRefreshesTheCurrentLyrics() = runTest {
+        val item = queueItem("track-offset")
+        val player = FakePlayerRepository(PlayerState(queue = listOf(item), currentQueueItemId = item.queueItemId))
+        val catalog = RefreshingCatalogRepository(wordLyrics = true, offsetTenths = 5_008L)
+        val viewModel = createPlayerViewModel(player = player, lyricsSource = lyricsSource(catalog))
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
+        advanceUntilIdle()
+
+        val line = viewModel.structuralUiState.value.lyrics.first()
+        assertThat(line.timeMs).isEqualTo(500_800L)
+        assertThat(line.words.last().timeMs).isEqualTo(501_300L)
+
+        catalog.offsetTenths = -1L
+        viewModel.refreshLyrics()
+        advanceUntilIdle()
+        val updated = viewModel.structuralUiState.value.lyrics
+        assertThat(updated.first().words.last().timeMs).isEqualTo(400L)
+        assertThat(updated.last().timeMs).isEqualTo(9_900L)
+    }
+
+    @Test
     fun explicitRefreshReloadsLyricsForTheCurrentTrack() = runTest {
         val item = queueItem("track-refresh")
         val player =
@@ -183,6 +204,7 @@ class PlayerViewModelTest {
                         language = "und",
                         format = LyricsFormat.PLAIN,
                         timing = LyricsTiming.LINE,
+                        offsetTenths = 0L,
                         content = "First track lyric",
                         trackVersion = 1,
                         updatedAtEpochMillis = 1,
@@ -210,6 +232,7 @@ class PlayerViewModelTest {
             language = "und",
             format = LyricsFormat.PLAIN,
             timing = LyricsTiming.LINE,
+            offsetTenths = 0L,
             content = "Second track lyric",
             trackVersion = 1,
             updatedAtEpochMillis = 1,
@@ -650,6 +673,7 @@ private class RefreshingCatalogRepository(
     var wordLyrics: Boolean = false,
     var translation: String? = null,
     var romanization: String? = null,
+    var offsetTenths: Long = 0L,
 ) : CatalogRepository {
     private val details = mutableMapOf<String, MutableStateFlow<TrackDetail?>>()
     val refreshedTrackIds = mutableListOf<String>()
@@ -680,6 +704,7 @@ private class RefreshingCatalogRepository(
                         language = "und",
                         format = LyricsFormat.LRC,
                         timing = if (wordLyrics) LyricsTiming.WORD else LyricsTiming.LINE,
+                        offsetTenths = offsetTenths,
                         content =
                         if (wordLyrics) {
                             "[00:00.00]<00:00.00>First <00:00.50>line\n[00:10.00]<00:10.00>Second <00:10.50>line"
@@ -746,6 +771,7 @@ private class BlockingRefreshCatalogRepository(trackId: String) : CatalogReposit
                         language = "und",
                         format = LyricsFormat.PLAIN,
                         timing = LyricsTiming.LINE,
+                        offsetTenths = 0L,
                         content = "Cached line",
                         trackVersion = 1,
                         updatedAtEpochMillis = 1,

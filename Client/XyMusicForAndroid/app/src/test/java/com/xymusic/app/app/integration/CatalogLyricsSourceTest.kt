@@ -26,6 +26,7 @@ class CatalogLyricsSourceTest {
         language = language,
         format = LyricsFormat.LRC,
         timing = LyricsTiming.LINE,
+        offsetTenths = 0L,
         content = "[00:00]line",
         trackVersion = 1,
         updatedAtEpochMillis = 1,

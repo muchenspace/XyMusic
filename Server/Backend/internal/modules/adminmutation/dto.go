@@ -70,6 +70,7 @@ type LyricDTO struct {
 	Language     string  `json:"language"`
 	Format       string  `json:"format"`
 	Timing       string  `json:"timing"`
+	OffsetTenths int64   `json:"offsetTenths"`
 	Content      string  `json:"content"`
 	Translation  *string `json:"translation,omitempty"`
 	Romanization *string `json:"romanization,omitempty"`

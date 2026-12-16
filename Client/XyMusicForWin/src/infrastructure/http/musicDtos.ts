@@ -20,6 +20,7 @@ export interface LyricDto {
   language: string;
   format: string;
   timing: LyricTiming;
+  offsetTenths: number;
   content: string;
   translation?: string | null;
   romanization?: string | null;

@@ -176,9 +176,6 @@ function services(playbackSession: FakePlaybackSession): ApplicationServices {
     writeLyricsSecondaryMode() {},
     writeLyricsTextColor() {},
     writeLyricsHighlightColor() {},
-    readLyricsOffset: () => 0,
-    writeLyricsOffset() {},
-    clearLyricsOffsets() {},
   };
   return {
     catalog: { lyrics: vi.fn(async () => null) },
