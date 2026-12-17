@@ -293,48 +293,39 @@ private fun SettingsRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     SettingsRowContainer(position = position) {
-        Column {
-            Row(
-                modifier =
-                modifier
-                    .fillMaxWidth()
-                    .heightIn(min = if (summary == null) 50.dp else 62.dp)
-                    .clickable(enabled = enabled, role = role, onClick = onClick)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SettingsIcon(
-                    icon = icon,
-                    tint = if (enabled) iconTint else MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = if (summary == null) 50.dp else 62.dp)
+                .clickable(enabled = enabled, role = role, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingsIcon(
+                icon = icon,
+                tint = if (enabled) iconTint else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.size(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = if (enabled) titleColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.size(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                summary?.let {
                     Text(
-                        text = title,
-                        color = if (enabled) titleColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
+                        text = it,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    summary?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-                trailing?.invoke()
             }
-            if (position == SettingsRowPosition.First || position == SettingsRowPosition.Middle) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 52.dp, end = 16.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                )
-            }
+            trailing?.invoke()
         }
     }
 }
@@ -354,8 +345,18 @@ private fun SettingsRowContainer(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        content = content,
-    )
+    ) {
+        Column {
+            content()
+            if (position == SettingsRowPosition.First || position == SettingsRowPosition.Middle) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 52.dp, end = 16.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                )
+            }
+        }
+    }
 }
 
 @Composable

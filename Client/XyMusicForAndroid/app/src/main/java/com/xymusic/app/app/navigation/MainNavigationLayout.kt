@@ -30,7 +30,11 @@ import androidx.compose.ui.zIndex
 import com.xymusic.app.feature.player.presentation.CompactPlayerMiniBarHeight
 import com.xymusic.app.feature.player.presentation.PlayerMiniBarHeight
 import com.xymusic.app.ui.theme.MainBackdropTheme
+import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMotion
+
+@Immutable
+internal class MainNavigationBackdrop(val palette: SelectedAmbientColors, val draw: DrawScope.() -> Unit)
 
 @Immutable
 internal data class MainNavigationLayoutConfig(
@@ -77,16 +81,16 @@ internal fun MainNavigationLayout(
     bottomNavigation: @Composable () -> Unit,
     miniPlayer: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
-    drawBackdrop: (DrawScope.() -> Unit)? = null,
+    backdrop: MainNavigationBackdrop? = null,
     content: @Composable (MainNavigationChromeInsets) -> Unit,
 ) {
     val chromeMotion = rememberMainNavigationChromeMotion(config, chromeState)
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (drawBackdrop != null) {
-            Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind(drawBackdrop))
+        if (backdrop != null) {
+            Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind(backdrop.draw))
         }
-        MainBackdropTheme(active = drawBackdrop != null) {
+        MainBackdropTheme(palette = backdrop?.palette) {
             content(chromeMotion.insets)
             MainNavigationChrome(
                 motion = chromeMotion,

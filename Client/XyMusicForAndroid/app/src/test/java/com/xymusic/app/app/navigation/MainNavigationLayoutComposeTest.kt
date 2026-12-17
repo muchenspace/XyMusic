@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
@@ -13,7 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
@@ -24,6 +25,7 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.DarkColors
 import com.xymusic.app.ui.theme.LightColors
+import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import com.xymusic.app.ui.theme.screenContainerColor
 import org.junit.Rule
@@ -39,13 +41,16 @@ class MainNavigationLayoutComposeTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun backdropKeepsRouteStateAndOnlyRevealsTheBackgroundWhenArtworkIsAvailable() {
-        var enabled by mutableStateOf(false)
+    fun backdropUpdatesControlsAndSurfacesWithoutRecreatingTheRoute() {
+        fun artwork(color: Color) =
+            MainNavigationBackdrop(SelectedAmbientColors(color, color, color)) { drawRect(color) }
+
+        var backdrop by mutableStateOf<MainNavigationBackdrop?>(null)
         var dark by mutableStateOf(false)
-        val draw: DrawScope.() -> Unit = { drawRect(Color.Blue) }
         var container = Color.Unspecified
         var bar = Color.Unspecified
-        var card = Color.Unspecified
+        var navigationAccent = Color.Unspecified
+        lateinit var colors: ColorScheme
         lateinit var routeState: Any
         composeRule.setContent {
             XyMusicTheme(darkTheme = dark) {
@@ -54,13 +59,16 @@ class MainNavigationLayoutComposeTest {
                     chromeState = homeChrome(),
                     snackbarHostState = remember { SnackbarHostState() },
                     navigationRail = {},
-                    bottomNavigation = { bar = screenContainerColor(MaterialTheme.colorScheme.surface) },
+                    bottomNavigation = {
+                        bar = screenContainerColor(MaterialTheme.colorScheme.surface)
+                        navigationAccent = MaterialTheme.colorScheme.primary
+                    },
                     miniPlayer = {},
-                    drawBackdrop = if (enabled) draw else null,
+                    backdrop = backdrop,
                 ) {
                     routeState = remember { Any() }
                     container = screenContainerColor()
-                    card = MaterialTheme.colorScheme.surfaceContainerLow
+                    colors = MaterialTheme.colorScheme
                 }
             }
         }
@@ -68,22 +76,56 @@ class MainNavigationLayoutComposeTest {
         val original = routeState
         assertThat(container).isEqualTo(LightColors.background)
         assertThat(bar).isEqualTo(LightColors.surface)
+        assertThat(colors.primary).isEqualTo(LightColors.primary)
+        assertThat(colors.surfaceContainerLow).isEqualTo(LightColors.surfaceContainerLow)
 
-        composeRule.runOnIdle { enabled = true }
+        composeRule.runOnIdle { backdrop = artwork(Color(0xFF2459CC)) }
         composeRule.waitForIdle()
         assertThat(container).isEqualTo(Color.Transparent)
         assertThat(bar).isEqualTo(Color.Transparent)
-        assertThat(card).isEqualTo(LightColors.surfaceContainerLow)
+        assertThat(colors.primary.blue).isGreaterThan(colors.primary.red)
+        assertThat(navigationAccent).isEqualTo(colors.primary)
+        assertThat(colors.surfaceContainerLow).isNotEqualTo(LightColors.surfaceContainerLow)
+        assertReadableTones(colors)
 
+        val lightBlue = colors
         composeRule.runOnIdle { dark = true }
         composeRule.waitForIdle()
         assertThat(container).isEqualTo(Color.Transparent)
-        assertThat(card).isEqualTo(DarkColors.surfaceContainerLow)
-        composeRule.runOnIdle { enabled = false }
+        assertThat(colors.primary.luminance()).isGreaterThan(lightBlue.primary.luminance())
+        assertThat(colors.surfaceContainerLow.luminance()).isLessThan(lightBlue.surfaceContainerLow.luminance())
+        assertThat(colors.surfaceContainerLow).isNotEqualTo(DarkColors.surfaceContainerLow)
+        assertReadableTones(colors)
+
+        val darkBlue = colors
+        composeRule.runOnIdle { backdrop = artwork(Color(0xFFC34E29)) }
+        composeRule.waitForIdle()
+        assertThat(colors.primary.red).isGreaterThan(colors.primary.blue)
+        assertThat(navigationAccent).isEqualTo(colors.primary)
+        assertThat(colors.surfaceContainerLow).isNotEqualTo(darkBlue.surfaceContainerLow)
+        assertThat(colors.surfaceContainerHighest).isNotEqualTo(darkBlue.surfaceContainerHighest)
+        assertThat(colors.outlineVariant).isNotEqualTo(darkBlue.outlineVariant)
+        assertReadableTones(colors)
+
+        composeRule.runOnIdle { backdrop = null }
         composeRule.waitForIdle()
         assertThat(container).isEqualTo(DarkColors.background)
         assertThat(bar).isEqualTo(DarkColors.surface)
+        assertThat(colors.primary).isEqualTo(DarkColors.primary)
+        assertThat(colors.surfaceContainerLow).isEqualTo(DarkColors.surfaceContainerLow)
         assertThat(routeState).isSameInstanceAs(original)
+    }
+
+    private fun assertReadableTones(colors: ColorScheme) {
+        fun contrast(first: Color, second: Color): Float {
+            val a = first.luminance()
+            val b = second.luminance()
+            return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+        }
+
+        assertThat(contrast(colors.primary, colors.onPrimary)).isAtLeast(4.5f)
+        assertThat(contrast(colors.onSurfaceVariant, colors.surfaceContainerLow)).isAtLeast(4.5f)
+        assertThat(contrast(colors.onPrimaryContainer, colors.primaryContainer)).isAtLeast(4.5f)
     }
 
     @Test

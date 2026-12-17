@@ -1,5 +1,8 @@
 package com.xymusic.app.feature.settings.presentation
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,11 +14,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -29,15 +43,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
+import com.xymusic.app.domain.settings.PlaybackHandoffMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.ui.theme.spacing
@@ -241,6 +259,127 @@ internal fun ConfirmationDialog(
             },
             modifier = Modifier.widthIn(max = if (wideLandscape) 640.dp else 560.dp),
         )
+    }
+}
+
+internal fun PlaybackHandoffMode.labelRes(): Int = when (this) {
+    PlaybackHandoffMode.CAPSULE -> R.string.settings_handoff_capsule
+    PlaybackHandoffMode.SILENT -> R.string.settings_handoff_silent
+}
+
+@Composable
+internal fun PlaybackHandoffDialog(
+    selected: PlaybackHandoffMode,
+    onDismiss: () -> Unit,
+    onSelect: (PlaybackHandoffMode) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.padding(16.dp).widthIn(max = 420.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainer,
+            border = BorderStroke(0.5.dp, colors.outlineVariant),
+        ) {
+            Column(
+                modifier =
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.settings_playback_handoff),
+                        modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.common_close),
+                            tint = colors.onSurface,
+                            modifier =
+                            Modifier
+                                .size(32.dp)
+                                .background(colors.surfaceContainerHighest, CircleShape)
+                                .padding(7.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.settings_handoff_condition),
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface.copy(alpha = 0.76f),
+                )
+                Column(
+                    modifier = Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PlaybackHandoffMode.entries.forEach { mode ->
+                        PlaybackHandoffOption(mode, selected = mode == selected, onClick = { onSelect(mode) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackHandoffOption(mode: PlaybackHandoffMode, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val foreground = if (selected) colors.onPrimaryContainer else colors.onSurface
+    val border = if (selected) BorderStroke(1.5.dp, colors.primary) else BorderStroke(0.5.dp, colors.outlineVariant)
+    val (icon, summary) = when (mode) {
+        PlaybackHandoffMode.CAPSULE -> Icons.Outlined.Notifications to R.string.settings_handoff_capsule_summary
+        PlaybackHandoffMode.SILENT -> Icons.Outlined.Sync to R.string.settings_handoff_silent_summary
+    }
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
+            .border(border, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(mode.labelRes()),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = foreground,
+                )
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = colors.onPrimary,
+                        modifier = Modifier.size(20.dp).background(colors.primary, CircleShape).padding(3.dp),
+                    )
+                }
+            }
+            Text(
+                text = stringResource(summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = foreground.copy(alpha = 0.76f),
+            )
+        }
     }
 }
 

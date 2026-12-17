@@ -2,6 +2,8 @@ package com.xymusic.app.feature.settings.presentation
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
@@ -111,16 +114,31 @@ class SettingsScreenComposeTest {
         composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
         val capsule = context.getString(R.string.settings_handoff_capsule)
         val silent = context.getString(R.string.settings_handoff_silent)
+        val capsuleOption = hasText(capsule) and hasText(context.getString(R.string.settings_handoff_capsule_summary))
+        val silentOption = hasText(silent) and hasText(context.getString(R.string.settings_handoff_silent_summary))
+        val condition = context.getString(R.string.settings_handoff_condition)
+
         composeRule.onNodeWithText(capsule).assertIsDisplayed()
         composeRule.onNodeWithText(title).performClick()
-        composeRule.onNodeWithText(silent).performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithText(condition).assertIsDisplayed()
+        composeRule.onNode(capsuleOption).assertIsSelected()
+        composeRule.onNode(silentOption).assertIsNotSelected()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.common_close)).performClick()
+        composeRule.onNodeWithText(condition).assertDoesNotExist()
+        assertThat(settings.current.playbackHandoffMode).isEqualTo(PlaybackHandoffMode.CAPSULE)
+
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNode(silentOption).performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(condition).assertDoesNotExist()
         assertThat(settings.current.playbackHandoffMode).isEqualTo(PlaybackHandoffMode.SILENT)
         composeRule.onNodeWithText(silent).assertIsDisplayed()
+
         composeRule.onNodeWithText(title).performClick()
-        composeRule.onNodeWithText(capsule).performClick()
-        composeRule.waitForIdle()
+        composeRule.onNode(silentOption).assertIsSelected()
+        composeRule.onNode(capsuleOption).assertIsNotSelected().performClick()
+        composeRule.onNodeWithText(condition).assertDoesNotExist()
         assertThat(settings.current.playbackHandoffMode).isEqualTo(PlaybackHandoffMode.CAPSULE)
+        composeRule.onNodeWithText(capsule).assertIsDisplayed()
     }
 
     @Test

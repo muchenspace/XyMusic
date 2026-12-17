@@ -113,6 +113,33 @@ fun resolveAmbientBackdropStops(
 }
 
 /**
+ * Use the same hue as the backdrop, with independent lightness for each UI role.
+ * Navigation labels also sit directly on the most saturated end of the gradient.
+ */
+internal class MainBackdropTones(palette: SelectedAmbientColors, private val isLight: Boolean) {
+    private val anchor = resolvePrimaryAnchor(palette.primary, palette.secondary, palette.highlight)
+
+    private fun tone(light: Float, dark: Float, scale: Float, maxChroma: Float): Color =
+        mapOklchStop(anchor, OklchToneStop(if (isLight) light else dark, scale, maxChroma))
+
+    val accent = tone(light = 0.40f, dark = 0.89f, scale = 1.15f, maxChroma = if (isLight) 0.15f else 0.115f)
+    val onAccent = tone(light = 1f, dark = 0.18f, scale = 0.20f, maxChroma = if (isLight) 0f else 0.032f)
+    val accentContainer = tone(light = 0.895f, dark = 0.365f, scale = 0.55f, maxChroma = 0.078f)
+    val onAccentContainer = tone(light = 0.29f, dark = 0.96f, scale = 0.36f, maxChroma = 0.055f)
+
+    val foreground = tone(light = 0.19f, dark = 0.985f, scale = 0.08f, maxChroma = 0.010f)
+    val mutedForeground = tone(light = 0.43f, dark = 0.86f, scale = 0.18f, maxChroma = 0.028f)
+    val surface = tone(light = 0.985f, dark = 0.16f, scale = 0.11f, maxChroma = 0.016f)
+    val lowest = tone(light = 0.995f, dark = 0.12f, scale = 0.08f, maxChroma = 0.010f)
+    val low = tone(light = 0.965f, dark = 0.235f, scale = 0.23f, maxChroma = 0.035f)
+    val medium = tone(light = 0.94f, dark = 0.275f, scale = 0.26f, maxChroma = 0.040f)
+    val high = tone(light = 0.91f, dark = 0.315f, scale = 0.29f, maxChroma = 0.045f)
+    val highest = tone(light = 0.85f, dark = 0.395f, scale = 0.30f, maxChroma = 0.050f)
+    val outline = tone(light = 0.555f, dark = 0.68f, scale = 0.24f, maxChroma = 0.036f)
+    val divider = tone(light = 0.81f, dark = 0.415f, scale = 0.24f, maxChroma = 0.040f)
+}
+
+/**
  * Generates an organic randomized gradient path whose accent orbs stay anchored on the colorful
  * `start` hemisphere while keeping the opposite `end` pole clean and unobstructed. When
  * `previousAngleDeg` is provided, the new axis rotates by 85..275 deg so every track switch

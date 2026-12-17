@@ -53,6 +53,7 @@ import com.xymusic.app.feature.player.presentation.PlayerUiState
 import com.xymusic.app.feature.player.presentation.PlayerViewModel
 import com.xymusic.app.feature.player.presentation.rememberPlaybackArtwork
 import com.xymusic.app.feature.player.presentation.rememberPlaybackPositionState
+import com.xymusic.app.ui.theme.SelectedAmbientColors
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -106,6 +107,17 @@ fun MainNavigation(
     val prepared = remember(offer) { offer?.let(::PlaybackHandoffTransition) }
     val capsule = handoffEntry?.motion ?: prepared
     val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled)
+    val backdrop = remember(artwork) {
+        val palette = artwork.palette
+        val draw = artwork.mainBackdrop
+        if (palette != null && draw != null) {
+            MainNavigationBackdrop(SelectedAmbientColors(palette.primary, palette.secondary, palette.highlight)) {
+                if (handoffEntry != null || !playerMotion.coversContent) draw()
+            }
+        } else {
+            null
+        }
+    }
     // The expanded player and lyrics need VSync; the collapsed mini bar only draws a
     // thin progress line and is served by a coarse tick.
     val playbackPosition =
@@ -234,9 +246,7 @@ fun MainNavigation(
         MainNavigationLayout(
             config = layoutConfig,
             chromeState = chromeState,
-            drawBackdrop = artwork.mainBackdrop?.let { draw ->
-                { if (handoffEntry != null || !playerMotion.coversContent) draw() }
-            },
+            backdrop = backdrop,
             snackbarHostState = snackbarHostState,
             navigationRail = {
                 MainNavigationRail(

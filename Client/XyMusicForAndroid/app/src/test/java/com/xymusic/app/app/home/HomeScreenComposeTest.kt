@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -29,6 +30,7 @@ import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.MainBackdropTheme
+import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import org.junit.Rule
 import org.junit.Test
@@ -207,10 +209,11 @@ class HomeScreenComposeTest {
     fun showingTheBackdropOnFirstPlaybackKeepsTheDiscoverListInPlace() = checkTrackChangeScrollPosition(true)
 
     private fun checkTrackChangeScrollPosition(backdropEnabled: Boolean) {
+        val palette = SelectedAmbientColors(Color.Blue, Color.Cyan, Color.White)
         var activeTrackId by mutableStateOf<String?>(null)
         composeRule.setContent {
             XyMusicTheme {
-                MainBackdropTheme(active = backdropEnabled && activeTrackId != null) {
+                MainBackdropTheme(palette = palette.takeIf { backdropEnabled && activeTrackId != null }) {
                     HomeContent(
                         randomUiState =
                         CatalogRandomUiState(

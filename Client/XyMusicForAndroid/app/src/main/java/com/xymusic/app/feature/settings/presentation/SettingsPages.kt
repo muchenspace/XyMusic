@@ -1,18 +1,9 @@
 package com.xymusic.app.feature.settings.presentation
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Cached
@@ -22,25 +13,18 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.domain.settings.MobileDataPolicy
-import com.xymusic.app.domain.settings.PlaybackHandoffMode
 
 internal data class SettingsActions(
     val onEditProfile: () -> Unit,
@@ -151,7 +135,7 @@ private fun PlaybackSettingsPage(
     var showHandoffChoices by remember { mutableStateOf(false) }
     val handoffMode = uiState.settings.playbackHandoffMode
     if (showHandoffChoices) {
-        PlaybackHandoffChoices(
+        PlaybackHandoffDialog(
             selected = handoffMode,
             onDismiss = { showHandoffChoices = false },
             onSelect = { mode ->
@@ -204,7 +188,7 @@ private fun PlaybackSettingsPage(
             CacheLimitRow(
                 valueMiB = uiState.settings.cacheLimitMiB,
                 onValueChanged = viewModel::setCacheLimitMiB,
-                position = SettingsRowPosition.Last,
+                position = SettingsRowPosition.Middle,
             )
         }
         item(key = "playback-handoff") {
@@ -212,61 +196,11 @@ private fun PlaybackSettingsPage(
                 icon = Icons.Outlined.Devices,
                 title = stringResource(R.string.settings_playback_handoff),
                 summary = stringResource(handoffMode.labelRes()),
+                position = SettingsRowPosition.Last,
                 onClick = { showHandoffChoices = true },
             )
         }
     }
-}
-
-private fun PlaybackHandoffMode.labelRes(): Int = when (this) {
-    PlaybackHandoffMode.CAPSULE -> R.string.settings_handoff_capsule
-    PlaybackHandoffMode.SILENT -> R.string.settings_handoff_silent
-}
-
-@Composable
-private fun PlaybackHandoffChoices(
-    selected: PlaybackHandoffMode,
-    onDismiss: () -> Unit,
-    onSelect: (PlaybackHandoffMode) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_playback_handoff)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                PlaybackHandoffMode.entries.forEach { mode ->
-                    val summary = when (mode) {
-                        PlaybackHandoffMode.CAPSULE -> R.string.settings_handoff_capsule_summary
-                        PlaybackHandoffMode.SILENT -> R.string.settings_handoff_silent_summary
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(mode == selected, role = Role.RadioButton, onClick = { onSelect(mode) })
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = mode == selected, onClick = null)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(mode.labelRes()), style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                text = stringResource(summary),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
-        },
-    )
 }
 
 @Composable
