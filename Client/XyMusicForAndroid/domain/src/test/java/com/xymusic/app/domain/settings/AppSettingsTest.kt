@@ -34,6 +34,21 @@ class AppSettingsTest {
     }
 
     @Test
+    fun lyricsFontScaleDefaultsTo110AndAcceptsEveryFivePercentStep() {
+        assertThat(AppSettings().lyricsFontScalePercent).isEqualTo(110)
+        for (percent in 80..140 step 5) {
+            assertThat(AppSettings(lyricsFontScalePercent = percent).lyricsFontScalePercent).isEqualTo(percent)
+        }
+    }
+
+    @Test
+    fun lyricsFontScaleRejectsValuesOutsideTheRangeOrBetweenSteps() {
+        for (percent in listOf(75, 79, 81, 112, 139, 141, 145)) {
+            assertThrows(IllegalArgumentException::class.java) { AppSettings(lyricsFontScalePercent = percent) }
+        }
+    }
+
+    @Test
     fun secondaryLyricsModeResolvesActiveTrackWithFallback() {
         assertThat(SecondaryLyricsMode.OFF.resolveActiveTrack(hasTranslation = true, hasRomanization = true))
             .isEqualTo(ActiveSecondaryLyricsTrack.NONE)

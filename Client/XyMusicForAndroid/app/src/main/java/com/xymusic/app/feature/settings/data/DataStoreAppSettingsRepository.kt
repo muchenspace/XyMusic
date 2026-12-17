@@ -58,6 +58,7 @@ constructor(@ApplicationContext context: Context) :
             values[Keys.PLAYBACK_HANDOFF_MODE] = settings.playbackHandoffMode.name
             values[Keys.CACHE_LIMIT_MIB] = settings.cacheLimitMiB
             values[Keys.SECONDARY_LYRICS_MODE] = settings.secondaryLyricsMode.name
+            values[Keys.LYRICS_FONT_SCALE_PERCENT] = settings.lyricsFontScalePercent
             values[Keys.SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON] = settings.showPlayerLyricsTranslationButton
             values[Keys.CUSTOM_DNS_ENABLED] = settings.dnsSettings.customDnsEnabled
             values[Keys.DNS_SERVER] = settings.dnsSettings.dnsServer
@@ -86,6 +87,9 @@ constructor(@ApplicationContext context: Context) :
         ),
         secondaryLyricsMode =
         values[Keys.SECONDARY_LYRICS_MODE].enumOrDefault(SecondaryLyricsMode.TRANSLATION),
+        lyricsFontScalePercent = AppSettings.normalizeLyricsFontScalePercent(
+            values[Keys.LYRICS_FONT_SCALE_PERCENT] ?: AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT,
+        ),
         showPlayerLyricsTranslationButton = values[Keys.SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON] ?: true,
         dnsSettings = DnsSettings(
             customDnsEnabled = values[Keys.CUSTOM_DNS_ENABLED] ?: true,
@@ -106,6 +110,7 @@ constructor(@ApplicationContext context: Context) :
         val PLAYBACK_HANDOFF_MODE = stringPreferencesKey("playback_handoff_mode")
         val CACHE_LIMIT_MIB = intPreferencesKey("cache_limit_mib")
         val SECONDARY_LYRICS_MODE = stringPreferencesKey("secondary_lyrics_mode")
+        val LYRICS_FONT_SCALE_PERCENT = intPreferencesKey("lyrics_font_scale_percent")
         val SHOW_PLAYER_LYRICS_TRANSLATION_BUTTON = booleanPreferencesKey("show_player_lyrics_translation_button")
         val CUSTOM_DNS_ENABLED = booleanPreferencesKey("custom_dns_enabled")
         val DNS_SERVER = stringPreferencesKey("dns_server")

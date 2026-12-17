@@ -215,6 +215,10 @@
     <string name="settings_main_backdrop_summary">背景和控件跟随封面变色</string>
     <string name="settings_wifi_only">仅通过 Wi-Fi 播放</string>
     <string name="settings_wifi_only_summary">移动网络下不启动在线播放</string>
+    <string name="settings_lyrics_font_size">歌词字体大小</string>
+    <string name="settings_lyrics_font_size_value">%1$d%%</string>
+    <string name="settings_lyrics_font_size_small">小</string>
+    <string name="settings_lyrics_font_size_large">大</string>
     <string name="settings_lyrics_translation">歌词翻译与音译</string>
     <string name="settings_lyrics_secondary_mode_translation">优先译文</string>
     <string name="settings_lyrics_secondary_mode_translation_summary">没有译文时显示音译</string>

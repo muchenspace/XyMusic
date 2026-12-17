@@ -8,6 +8,7 @@ import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.core.model.media.Lyrics
 import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
+import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.player.domain.LyricsSource
@@ -130,12 +131,13 @@ constructor(
                 previous.isStructurallyEqualTo(current)
             }.map(PlayerState::withoutPlaybackPosition)
 
-    private val lyricsTranslationSettings =
+    private val lyricsDisplaySettings =
         appSettingsUseCases.settings
             .map { settings ->
-                LyricsTranslationSettings(
+                LyricsDisplaySettings(
                     secondaryLyricsMode = settings.secondaryLyricsMode,
                     showPlayerLyricsTranslationButton = settings.showPlayerLyricsTranslationButton,
+                    lyricsFontScalePercent = settings.lyricsFontScalePercent,
                 )
             }.distinctUntilChanged()
 
@@ -148,9 +150,9 @@ constructor(
         combine(
             structuralPlayerState,
             parsedLyrics,
-            lyricsTranslationSettings,
-        ) { player, lyrics, translationSettings ->
-            buildPlayerUiState(player, lyrics, translationSettings, backdropPathTracker)
+            lyricsDisplaySettings,
+        ) { player, lyrics, displaySettings ->
+            buildPlayerUiState(player, lyrics, displaySettings, backdropPathTracker)
         }
             .stateIn(
                 scope = viewModelScope,
@@ -158,7 +160,7 @@ constructor(
                 initialValue = buildPlayerUiState(
                     playerUseCases.state.value.withoutPlaybackPosition(),
                     parsedLyrics.value,
-                    LyricsTranslationSettings(),
+                    LyricsDisplaySettings(),
                     backdropPathTracker,
                 ),
             )
@@ -316,7 +318,7 @@ constructor(
 private fun buildPlayerUiState(
     player: PlayerState,
     parsedLyrics: ParsedLyricsForTrack,
-    translationSettings: LyricsTranslationSettings,
+    displaySettings: LyricsDisplaySettings,
     backdropPathTracker: PlayerBackdropPathTracker,
 ): PlayerUiState {
     val lyrics =
@@ -326,7 +328,7 @@ private fun buildPlayerUiState(
             ?: ParsedPlayerLyrics.Empty
     val trackKey = player.currentItem?.let { item -> item.queueItemId.ifBlank { item.trackId } }
     val activeSecondaryTrack =
-        translationSettings.secondaryLyricsMode.resolveActiveTrack(
+        displaySettings.secondaryLyricsMode.resolveActiveTrack(
             hasTranslation = lyrics.hasTranslation,
             hasRomanization = lyrics.hasRomanization,
         )
@@ -338,9 +340,10 @@ private fun buildPlayerUiState(
         lyricsTiming = lyrics.timing,
         hasLyricsTranslation = lyrics.hasTranslation,
         hasLyricsRomanization = lyrics.hasRomanization,
-        secondaryLyricsMode = translationSettings.secondaryLyricsMode,
+        secondaryLyricsMode = displaySettings.secondaryLyricsMode,
         activeSecondaryLyricsTrack = activeSecondaryTrack,
-        showLyricsTranslationButton = translationSettings.showPlayerLyricsTranslationButton,
+        showLyricsTranslationButton = displaySettings.showPlayerLyricsTranslationButton,
+        lyricsFontScalePercent = displaySettings.lyricsFontScalePercent,
         sleepTimerRemainingMs = player.sleepTimerRemainingMs,
         backdropPath = backdropPathTracker.resolveForTrack(trackKey),
     )
@@ -366,9 +369,10 @@ private data class SelectedLyricsContent(
     val romanization: String? = null,
 )
 
-private data class LyricsTranslationSettings(
+private data class LyricsDisplaySettings(
     val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
     val showPlayerLyricsTranslationButton: Boolean = true,
+    val lyricsFontScalePercent: Int = AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT,
 )
 
 private data class ParsedLyricsForTrack(val trackId: String?, val lyrics: ParsedPlayerLyrics) {

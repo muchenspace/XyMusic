@@ -1,6 +1,9 @@
 package com.xymusic.app.feature.settings.presentation
 
 import android.content.Context
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
@@ -158,6 +162,29 @@ class SettingsScreenComposeTest {
     }
 
     @Test
+    fun lyricsFontSizeSliderShowsItsRangeAndPersistsIndependentlyOfCacheLimit() {
+        val repository = InMemoryAppSettingsRepository()
+        composeRule.setSettingsContent(settingsRepository = repository)
+        val playback = context.getString(R.string.settings_playback)
+        val title = context.getString(R.string.settings_lyrics_font_size)
+        composeRule.onNodeWithText(playback).performClick()
+        composeRule.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        val slider = composeRule.onNodeWithContentDescription(title)
+        val range = slider.performScrollTo().fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertThat(range).isEqualTo(ProgressBarRangeInfo(110f, 80f..140f, 11))
+        composeRule.onNodeWithText(context.getString(R.string.settings_lyrics_font_size_value, 110)).assertIsDisplayed()
+
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(125f) }
+        composeRule.waitForIdle()
+        assertThat(repository.current).isEqualTo(AppSettings(lyricsFontScalePercent = 125))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.common_back)).performClick()
+        composeRule.onNodeWithText(playback).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.settings_lyrics_font_size_value, 125))
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun secondaryLyricsModeDialogAndShortcutTogglePersistIndependently() {
         val settingsRepository = InMemoryAppSettingsRepository()
         composeRule.setSettingsContent(settingsRepository = settingsRepository)
@@ -189,10 +216,9 @@ class SettingsScreenComposeTest {
             .isEqualTo(SecondaryLyricsMode.ROMANIZATION)
         assertThat(settingsRepository.current.showPlayerLyricsTranslationButton).isTrue()
 
-        composeRule
-            .onNodeWithText(context.getString(R.string.settings_player_lyrics_translation_button))
-            .assertIsDisplayed()
-            .performClick()
+        val shortcut = context.getString(R.string.settings_player_lyrics_translation_button)
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(shortcut))
+        composeRule.onNodeWithText(shortcut).assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         assertThat(settingsRepository.current.secondaryLyricsMode)

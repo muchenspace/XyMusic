@@ -39,6 +39,7 @@ class DataStoreAppSettingsRepositoryTest {
 
         assertThat(settings.theme).isEqualTo(ThemePreference.LIGHT)
         assertThat(settings.mainBackdropEnabled).isFalse()
+        assertThat(settings.lyricsFontScalePercent).isEqualTo(110)
     }
 
     @Test
@@ -85,6 +86,7 @@ class DataStoreAppSettingsRepositoryTest {
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 4_096,
                 secondaryLyricsMode = SecondaryLyricsMode.ROMANIZATION,
+                lyricsFontScalePercent = 135,
                 showPlayerLyricsTranslationButton = false,
             )
 
@@ -103,6 +105,7 @@ class DataStoreAppSettingsRepositoryTest {
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 2_048,
                 secondaryLyricsMode = SecondaryLyricsMode.OFF,
+                lyricsFontScalePercent = 80,
                 showPlayerLyricsTranslationButton = false,
             ),
         )
@@ -110,6 +113,16 @@ class DataStoreAppSettingsRepositoryTest {
         repository.reset()
 
         assertThat(repository.settings.first()).isEqualTo(AppSettings())
+    }
+
+    @Test
+    fun storedLyricsFontScaleIsClampedAndRoundedToTheNearestStep() = runTest {
+        val repository = repository().also { it.reset() }
+        val key = intPreferencesKey("lyrics_font_scale_percent")
+        for ((raw, expected) in listOf(Int.MIN_VALUE to 80, 112 to 110, 113 to 115, Int.MAX_VALUE to 140)) {
+            repository.rawDataStore().edit { it[key] = raw }
+            assertThat(repository.settings.first().lyricsFontScalePercent).isEqualTo(expected)
+        }
     }
 
     @Test

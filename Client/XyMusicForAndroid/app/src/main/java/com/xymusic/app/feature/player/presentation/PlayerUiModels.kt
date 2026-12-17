@@ -8,6 +8,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
+import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
@@ -108,6 +109,7 @@ data class PlayerUiState(
     val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
     val activeSecondaryLyricsTrack: ActiveSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.NONE,
     val showLyricsTranslationButton: Boolean = true,
+    val lyricsFontScalePercent: Int = AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT,
     val sleepTimerRemainingMs: Long? = null,
     val backdropPath: AmbientBackdropPath = DefaultAmbientBackdropPath,
 ) {

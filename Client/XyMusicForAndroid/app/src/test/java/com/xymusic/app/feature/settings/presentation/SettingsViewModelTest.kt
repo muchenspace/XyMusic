@@ -161,6 +161,27 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun lyricsFontSizeUsesFivePercentStepsAndPreservesOtherSettings() = runTest {
+        val initial = AppSettings(secondaryLyricsMode = SecondaryLyricsMode.ROMANIZATION, cacheLimitMiB = 1_024)
+        val viewModel = viewModel(
+            repository = FakeProfileRepository(),
+            normalizer = normalizer(),
+            appSettingsRepository = FakeAppSettingsRepository(initial),
+        )
+
+        viewModel.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            for ((requested, expected) in listOf(127 to 125, 133 to 135, 160 to 140, 50 to 80)) {
+                viewModel.setLyricsFontScalePercent(requested)
+                advanceUntilIdle()
+                assertThat(viewModel.uiState.value.settings).isEqualTo(initial.copy(lyricsFontScalePercent = expected))
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun secondaryLyricsModeAndShortcutButtonUpdateAppSettingsIndependently() = runTest {
         val appSettingsRepository = FakeAppSettingsRepository()
         val viewModel =

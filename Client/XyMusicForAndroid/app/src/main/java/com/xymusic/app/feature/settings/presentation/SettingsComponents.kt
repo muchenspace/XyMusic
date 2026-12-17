@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +52,7 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XySlider
 import com.xymusic.app.core.ui.component.glassSwitchColors
+import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.ui.theme.xyColors
 import kotlin.math.roundToInt
@@ -194,12 +201,74 @@ internal fun SettingsActionItem(
 }
 
 @Composable
+internal fun LyricsFontSizeRow(valuePercent: Int, onValueChanged: (Int) -> Unit) {
+    val title = stringResource(R.string.settings_lyrics_font_size)
+    val min = AppSettings.MIN_LYRICS_FONT_SCALE_PERCENT
+    val max = AppSettings.MAX_LYRICS_FONT_SCALE_PERCENT
+    var percent by remember(valuePercent) { mutableIntStateOf(valuePercent) }
+    val valueText = stringResource(R.string.settings_lyrics_font_size_value, percent)
+    SettingsSliderRow(
+        icon = Icons.Outlined.FormatSize,
+        title = title,
+        valueText = valueText,
+        showDivider = true,
+    ) {
+        val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(
+            text = stringResource(R.string.settings_lyrics_font_size_small),
+            style = MaterialTheme.typography.bodySmall,
+            color = labelColor,
+        )
+        XySlider(
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics {
+                contentDescription = title
+                stateDescription = valueText
+            },
+            value = percent.toFloat(),
+            valueRange = min.toFloat()..max.toFloat(),
+            steps = (max - min) / AppSettings.LYRICS_FONT_SCALE_STEP - 1,
+            onValueChange = { percent = AppSettings.normalizeLyricsFontScalePercent(it.roundToInt()) },
+            onValueChangeFinished = { if (percent != valuePercent) onValueChanged(percent) },
+        )
+        Text(
+            text = stringResource(R.string.settings_lyrics_font_size_large),
+            style = MaterialTheme.typography.titleLarge,
+            color = labelColor,
+        )
+    }
+}
+
+@Composable
 internal fun CacheLimitRow(
     valueMiB: Int,
     onValueChanged: (Int) -> Unit,
     showDivider: Boolean = true,
 ) {
     var sliderValue by remember(valueMiB) { mutableFloatStateOf(valueMiB.toFloat()) }
+    SettingsSliderRow(
+        icon = Icons.Outlined.Cached,
+        title = stringResource(R.string.settings_cache_limit),
+        valueText = stringResource(R.string.settings_cache_limit_value, sliderValue.roundToInt()),
+        showDivider = showDivider,
+    ) {
+        XySlider(
+            value = sliderValue,
+            onValueChange = { sliderValue = it },
+            onValueChangeFinished = { onValueChanged(sliderValue.roundToInt()) },
+            valueRange = 128f..4_096f,
+            steps = 30,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSliderRow(
+    icon: ImageVector,
+    title: String,
+    valueText: String,
+    showDivider: Boolean,
+    slider: @Composable RowScope.() -> Unit,
+) {
     SettingsRowContainer(showDivider = showDivider) {
         Column(
             modifier =
@@ -208,26 +277,23 @@ internal fun CacheLimitRow(
                 .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsIcon(Icons.Outlined.Cached, MaterialTheme.colorScheme.primary)
+                SettingsIcon(icon, MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.size(12.dp))
                 Text(
-                    text = stringResource(R.string.settings_cache_limit),
+                    text = title,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
-                    text = stringResource(R.string.settings_cache_limit_value, sliderValue.roundToInt()),
+                    text = valueText,
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 )
             }
-            XySlider(
+            Row(
                 modifier = Modifier.padding(start = SettingsIconSize + 12.dp),
-                value = sliderValue,
-                onValueChange = { sliderValue = it },
-                onValueChangeFinished = { onValueChanged(sliderValue.roundToInt()) },
-                valueRange = 128f..4_096f,
-                steps = 30,
+                verticalAlignment = Alignment.CenterVertically,
+                content = slider,
             )
         }
     }

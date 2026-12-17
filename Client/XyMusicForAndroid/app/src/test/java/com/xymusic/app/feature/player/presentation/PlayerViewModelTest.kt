@@ -577,6 +577,41 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun lyricsSizeChangesReuseParsedLinesAndStayIndependentOfTranslation() = runTest {
+        val item = queueItem("track-1")
+        val player = FakePlayerRepository(PlayerState(queue = listOf(item), currentQueueItemId = item.queueItemId))
+        val catalog = RefreshingCatalogRepository(translation = "[00:00.00]第一行\n[00:10.00]第二行")
+        val settings = FakeAppSettingsRepository(AppSettings(lyricsFontScalePercent = 90))
+        val viewModel = createPlayerViewModel(player, lyricsSource(catalog), settings)
+        backgroundScope.launch { viewModel.structuralUiState.collect() }
+        advanceUntilIdle()
+
+        val initial = viewModel.structuralUiState.value
+        assertThat(initial.lyricsFontScalePercent).isEqualTo(90)
+        assertThat(initial.activeSecondaryLyricsTrack).isEqualTo(ActiveSecondaryLyricsTrack.TRANSLATION)
+
+        settings.mutate { it.copy(lyricsFontScalePercent = 125) }
+        advanceUntilIdle()
+
+        val resized = viewModel.structuralUiState.value
+        assertThat(resized).isEqualTo(initial.copy(lyricsFontScalePercent = 125))
+        assertThat(resized.lyrics).isSameInstanceAs(initial.lyrics)
+        assertThat(catalog.refreshedTrackIds).containsExactly(item.trackId)
+
+        viewModel.toggleLyricsTranslation()
+        advanceUntilIdle()
+        assertThat(viewModel.structuralUiState.value.activeSecondaryLyricsTrack)
+            .isEqualTo(ActiveSecondaryLyricsTrack.NONE)
+        assertThat(viewModel.structuralUiState.value.lyricsFontScalePercent).isEqualTo(125)
+        assertThat(settings.current.lyricsFontScalePercent).isEqualTo(125)
+
+        settings.reset()
+        advanceUntilIdle()
+        assertThat(viewModel.structuralUiState.value.lyricsFontScalePercent)
+            .isEqualTo(AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT)
+    }
+
+    @Test
     fun unrelatedSettingsChangesDoNotEmitRedundantStructuralUiState() = runTest {
         val player = FakePlayerRepository(PlayerState())
         val settingsRepository = FakeAppSettingsRepository()

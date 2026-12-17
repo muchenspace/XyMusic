@@ -165,6 +165,12 @@ private fun PlaybackSettingsPage(
                 onCheckedChange = viewModel::setMainBackdropEnabled,
             )
         }
+        item(key = "lyrics-font-size") {
+            LyricsFontSizeRow(
+                valuePercent = uiState.settings.lyricsFontScalePercent,
+                onValueChanged = viewModel::setLyricsFontScalePercent,
+            )
+        }
         item(key = "lyrics-translation") {
             SettingsActionItem(
                 icon = Icons.Outlined.Translate,

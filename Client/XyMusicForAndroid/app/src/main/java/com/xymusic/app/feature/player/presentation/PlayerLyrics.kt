@@ -70,6 +70,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +79,7 @@ import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
+import com.xymusic.app.domain.settings.AppSettings
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -181,14 +183,10 @@ internal fun LyricsContent(
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val lyricMetrics = playerLyricMetrics(maxWidth, maxHeight)
-        // Leave breathing room at the edges of narrow panes while keeping the same
-        // type proportions for the original line, timed words and translation.
-        val narrowPane = maxWidth < 600.dp
-        val typeScale = if (narrowPane) 0.86f else 1f
+        // The slider's default position uses the pane's native lyric typography.
+        val typeScale = uiState.lyricsFontScalePercent.toFloat() / AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT
         val fontSize = lyricMetrics.fontSizeSp * typeScale
         val lineHeight = lyricMetrics.lineHeightSp * typeScale
-        val sideInset = if (narrowPane) (maxWidth / 14).coerceIn(16.dp, 26.dp) else lyricMetrics.horizontalPadding
-        val lineGap = if (narrowPane) lyricMetrics.lineSpacing + 4.dp else lyricMetrics.lineSpacing
         // Precomputed so item keys stay stable when lines shift and no string is
         // allocated per item per recomposition.
         val lyricKeys = remember(uiState.lyrics) { lyricLineKeys(uiState.lyrics) }
@@ -197,7 +195,8 @@ internal fun LyricsContent(
                 TextStyle(
                     fontSize = fontSize.sp,
                     lineHeight = lineHeight.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
+                    lineBreak = LineBreak.Simple,
                     letterSpacing = 0.sp,
                 ),
             )
@@ -208,7 +207,8 @@ internal fun LyricsContent(
                 TextStyle(
                     fontSize = translationFontSizeSp.sp,
                     lineHeight = translationLineHeightSp.sp,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
+                    lineBreak = LineBreak.Simple,
                     letterSpacing = 0.sp,
                 ),
             )
@@ -218,6 +218,7 @@ internal fun LyricsContent(
             uiState.player.currentQueueItemId,
             uiState.lyrics,
             centerActiveLine,
+            fontSize,
         ) {
             emphasisTransition = LyricEmphasisTransition.settled(currentLyricIndex)
             emphasisPhase.snapTo(0f)
@@ -229,12 +230,16 @@ internal fun LyricsContent(
 
             if (uiState.lyrics.isNotEmpty()) {
                 if (currentLyricIndex >= 0 && autoFollow) {
+                    // A size change can leave the previous line bounds in layoutInfo until the next frame.
+                    if (centerActiveLine && listState.layoutInfo.visibleItemsInfo.isNotEmpty()) {
+                        withFrameNanos {}
+                    }
                     listState.followLyricLine(
                         index = centeredLyricTargetIndex(currentLyricIndex, centerActiveLine),
                         centerActiveLine = centerActiveLine,
                         scrollMode = LyricFollowScrollMode.Snap,
                     )
-                } else if (currentLyricIndex < 0) {
+                } else if (currentLyricIndex < 0 && autoFollow) {
                     listState.scrollToItem(0)
                 }
             }
@@ -508,14 +513,14 @@ internal fun LyricsContent(
                     .testTag(PlayerTestTags.LyricsList),
                 contentPadding =
                 PaddingValues(
-                    horizontal = sideInset,
+                    horizontal = lyricMetrics.horizontalPadding,
                     vertical =
                     when {
                         centerActiveLine -> maxHeight / 2
                         else -> lyricMetrics.verticalPadding
                     },
                 ),
-                verticalArrangement = Arrangement.spacedBy(lineGap),
+                verticalArrangement = Arrangement.spacedBy(lyricMetrics.lineSpacing),
             ) {
                 itemsIndexed(
                     items = uiState.lyrics,
@@ -600,7 +605,7 @@ internal fun LyricsContent(
                                 Text(
                                     text = line.text,
                                     modifier = Modifier.fillMaxWidth(),
-                                    color = PlayerPrimaryContent.copy(alpha = 0.94f),
+                                    color = PlayerPrimaryContent.copy(alpha = 0.88f),
                                     style = lineTextStyle,
                                     softWrap = true,
                                     overflow = TextOverflow.Clip,
@@ -614,14 +619,14 @@ internal fun LyricsContent(
                                     modifier = Modifier.fillMaxWidth(),
                                     lineEmphasis = lineEmphasis,
                                     baseColor = PlayerMutedContent,
-                                    highlightColor = PlayerPrimaryContent.copy(alpha = 0.82f),
+                                    highlightColor = PlayerPrimaryContent,
                                     style = translationTextStyle,
                                 )
                             } else {
                                 Text(
                                     text = secondaryText,
                                     modifier = Modifier.fillMaxWidth(),
-                                    color = PlayerPrimaryContent.copy(alpha = 0.78f),
+                                    color = PlayerPrimaryContent.copy(alpha = 0.88f),
                                     style = translationTextStyle,
                                     softWrap = true,
                                     overflow = TextOverflow.Clip,
@@ -656,7 +661,7 @@ internal fun LyricsContent(
                         Text(
                             text = line.text,
                             modifier = lineModifier,
-                            color = PlayerPrimaryContent.copy(alpha = 0.94f),
+                            color = PlayerPrimaryContent.copy(alpha = 0.88f),
                             style = lineTextStyle,
                             softWrap = true,
                             overflow = TextOverflow.Clip,

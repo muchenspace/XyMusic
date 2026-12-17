@@ -170,6 +170,10 @@ constructor(
         copy(secondaryLyricsMode = mode)
     }
 
+    fun setLyricsFontScalePercent(percent: Int) = updateSettings {
+        copy(lyricsFontScalePercent = AppSettings.normalizeLyricsFontScalePercent(percent))
+    }
+
     fun setShowPlayerLyricsTranslationButton(enabled: Boolean) = updateSettings {
         copy(showPlayerLyricsTranslationButton = enabled)
     }

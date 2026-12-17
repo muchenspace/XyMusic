@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -13,6 +14,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
@@ -36,6 +42,74 @@ import org.robolectric.annotation.Config
 class PlayerLyricsComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    @Config(qualifiers = "w354dp-h792dp-port")
+    fun changingFontSizeResizesTimedWordsAndSecondaryTextWithoutLosingTheActiveLine() {
+        val state = mutableStateOf(
+            PlayerUiState(
+                player = PlayerState(positionMs = 1_200, durationMs = 3_000),
+                lyrics = listOf(
+                    PlayerLyricLineUi(0, "Before"),
+                    PlayerLyricLineUi(
+                        timeMs = 1_000,
+                        text = "AB",
+                        words = listOf(PlayerLyricWordUi(1_000, "A"), PlayerLyricWordUi(1_500, "B")),
+                        translation = "Translation",
+                        romanization = "Reading",
+                    ),
+                    PlayerLyricLineUi(2_000, "After"),
+                ),
+                synchronizedLyrics = true,
+                lyricsTiming = com.xymusic.app.core.model.media.LyricsTiming.WORD,
+                hasLyricsTranslation = true,
+                hasLyricsRomanization = true,
+                activeSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.TRANSLATION,
+            ),
+        )
+        composeRule.setContent {
+            XyMusicTheme {
+                Box(Modifier.size(width = 354.dp, height = 460.dp).testTag(LYRICS_PANE_TAG)) {
+                    LyricsContent(
+                        uiState = state.value,
+                        onSeek = { error("Resizing must not seek") },
+                        centerActiveLine = true,
+                    )
+                }
+            }
+        }
+
+        fun styleOf(text: String): TextStyle {
+            val layouts = mutableListOf<TextLayoutResult>()
+            composeRule.onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().layoutInput.style
+        }
+
+        val active = composeRule.onNodeWithTag(PlayerTestTags.lyricLine(1))
+        assertThat(styleOf("AB").fontSize.value).isWithin(0.01f).of(30f)
+        assertThat(styleOf("AB").fontWeight).isEqualTo(FontWeight.Bold)
+        assertThat(styleOf("Translation").fontWeight).isEqualTo(FontWeight.Medium)
+        assertThat(styleOf("AB").lineBreak).isEqualTo(LineBreak.Simple)
+        assertThat(styleOf("Translation").lineBreak).isEqualTo(LineBreak.Simple)
+        for (percent in listOf(80, 140)) {
+            composeRule.runOnIdle { state.value = state.value.copy(lyricsFontScalePercent = percent) }
+            composeRule.waitForIdle()
+            val main = styleOf("AB")
+            val secondary = styleOf("Translation")
+            val expected = 30f * percent / 110f
+            assertThat(main.fontSize.value).isWithin(0.01f).of(expected)
+            assertThat(main.lineHeight.value).isWithin(0.01f).of(expected * 1.35f)
+            assertThat(secondary.fontSize.value).isWithin(0.01f).of(expected * 0.68f)
+            val center = active.assertIsSelected().fetchSemanticsNode().boundsInRoot.center.y
+            assertThat(center).isWithin(2f).of(paneCenter())
+        }
+        val translationSize = styleOf("Translation").fontSize
+        composeRule.runOnIdle {
+            state.value = state.value.copy(activeSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.ROMANIZATION)
+        }
+        assertThat(styleOf("Reading").fontSize).isEqualTo(translationSize)
+    }
 
     @Test
     fun activeLineTransitionMovesContinuouslyBeforeSettlingAtCenter() {
@@ -428,6 +502,9 @@ class PlayerLyricsComposeTest {
         composeRule.waitForIdle()
 
         val paneCenter = paneCenter()
+        // Larger fonts can put the fourth row outside the composed window at the start.
+        val intermediate = "Dense jump second lyric"
+        val initialCenter = lineCenter(intermediate)
         composeRule.mainClock.autoAdvance = false
         composeRule.runOnIdle {
             uiState.value = uiState.value.copy(
@@ -436,8 +513,11 @@ class PlayerLyricsComposeTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.waitForIdle()
+        assertThat(lineCenter(intermediate)).isGreaterThan(paneCenter + 2f)
 
-        assertThat(abs(lineCenter("Dense jump fourth lyric") - paneCenter)).isGreaterThan(2f)
+        composeRule.mainClock.advanceTimeBy(120)
+        composeRule.waitForIdle()
+        assertThat(lineCenter(intermediate)).isLessThan(initialCenter - 2f)
 
         composeRule.mainClock.advanceTimeBy(600)
         composeRule.mainClock.autoAdvance = true
