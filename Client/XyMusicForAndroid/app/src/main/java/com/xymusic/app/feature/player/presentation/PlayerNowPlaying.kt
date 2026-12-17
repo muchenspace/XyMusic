@@ -3,9 +3,6 @@ package com.xymusic.app.feature.player.presentation
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,21 +15,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.DefaultShadowColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,13 +34,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.core.ui.component.XyMarqueeText
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.ui.theme.XyMotion
-import com.xymusic.app.ui.theme.xyColors
 
 @Composable
 internal fun NowPlayingContent(
@@ -64,7 +58,7 @@ internal fun NowPlayingContent(
 ) {
     BoxWithConstraints(modifier = modifier) {
         if (wideLayout) {
-            val artworkSize = minOf(maxHeight - 24.dp, maxWidth * 0.58f, 520.dp).coerceAtLeast(160.dp)
+            val artworkSize = minOf(maxHeight - 40.dp, maxWidth * 0.50f, 520.dp).coerceAtLeast(160.dp)
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 44.dp, vertical = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(36.dp),
@@ -83,6 +77,7 @@ internal fun NowPlayingContent(
                     onCyclePlaybackMode = onCyclePlaybackMode,
                     onAddToPlaylist = onAddToPlaylist,
                     modifier = Modifier.weight(1f),
+                    stackActions = true,
                 )
             }
         } else {
@@ -90,18 +85,18 @@ internal fun NowPlayingContent(
             val artworkSize =
                 if (compactLayout) {
                     minOf(
-                        maxWidth - 48.dp,
-                        (maxHeight - 116.dp).coerceAtLeast(72.dp),
+                        maxWidth - 44.dp,
+                        (maxHeight - 90.dp).coerceAtLeast(56.dp),
                         260.dp,
                     )
                 } else {
-                    minOf(maxWidth - 32.dp, maxHeight * 0.66f, 560.dp).coerceAtLeast(140.dp)
+                    minOf(maxWidth - 44.dp, maxHeight * 0.68f, 560.dp).coerceAtLeast(140.dp)
                 }
             Column(
                 modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = if (compactLayout) 4.dp else 8.dp),
+                    .padding(horizontal = 22.dp, vertical = if (compactLayout) 4.dp else 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(modifier = Modifier.weight(1f))
@@ -111,15 +106,15 @@ internal fun NowPlayingContent(
                     shadowTint = artworkShadowTint,
                     modifier = Modifier.size(artworkSize),
                 )
-                Spacer(modifier = Modifier.height(if (compactLayout) 8.dp else 18.dp))
+                Spacer(modifier = Modifier.height(if (compactLayout) 12.dp else 28.dp))
                 ArtworkDetails(
                     item = item,
                     shuffleEnabled = shuffleEnabled,
                     repeatMode = repeatMode,
                     onCyclePlaybackMode = onCyclePlaybackMode,
                     onAddToPlaylist = onAddToPlaylist,
-                    modifier = Modifier.fillMaxWidth(),
-                    centered = true,
+                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
+                    compact = compactLayout,
                 )
                 Spacer(modifier = Modifier.weight(0.9f))
             }
@@ -135,74 +130,64 @@ private fun ArtworkDetails(
     onCyclePlaybackMode: () -> Unit,
     onAddToPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
-    centered: Boolean = false,
+    stackActions: Boolean = false,
+    compact: Boolean = false,
 ) {
     val detailsMotion = LocalHandoffTransition.current?.details ?: Modifier
-    Column(
-        modifier = modifier.then(detailsMotion),
-        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-    ) {
-        Text(
-            text = item.artistLine.ifBlank {
-                stringResource(R.string.catalog_unknown_artist)
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = PlayerSecondaryContent,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-        )
-        item.albumTitle?.takeIf(String::isNotBlank)?.let { album ->
-            Text(
-                text = album,
-                modifier = Modifier.padding(top = 3.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = PlayerMutedContent,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-            )
-        }
-        Row(
-            modifier = Modifier.padding(top = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    val actions: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             PlayerPlaybackModeButton(
                 shuffleEnabled = shuffleEnabled,
                 repeatMode = repeatMode,
                 onClick = onCyclePlaybackMode,
                 showLabel = false,
             )
-            val xyColors = MaterialTheme.xyColors
-            val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
-            val addPlaylistInteraction = remember { MutableInteractionSource() }
-            IconButton(
+            PlayerControlButton(
+                icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                description = stringResource(R.string.playlist_add_track),
                 onClick = onAddToPlaylist,
-                interactionSource = addPlaylistInteraction,
-                modifier =
-                Modifier
-                    .size(48.dp)
-                    .pressScale(addPlaylistInteraction, pressedScale = 0.9f),
-            ) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(xyColors.playerGlassAction)
-                        .border(0.5.dp, rimColor, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                        contentDescription = stringResource(R.string.playlist_add_track),
-                        tint = PlayerPrimaryContent,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-            }
+                iconSize = 26.dp,
+            )
         }
+    }
+    if (stackActions) {
+        Column(modifier.then(detailsMotion), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            PlayerTrackDetails(item, compact = false)
+            actions()
+        }
+    } else {
+        Row(
+            modifier = modifier.then(detailsMotion),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PlayerTrackDetails(item, compact, modifier = Modifier.weight(1f))
+            actions()
+        }
+    }
+}
+
+@Composable
+private fun PlayerTrackDetails(item: PlayerQueueItem, compact: Boolean, modifier: Modifier = Modifier) {
+    val artist = item.artistLine.ifBlank { stringResource(R.string.catalog_unknown_artist) }
+    val album = item.albumTitle?.takeIf { it.isNotBlank() && it != artist }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        XyMarqueeText(
+            text = item.title,
+            color = PlayerPrimaryContent,
+            style = if (compact) {
+                MaterialTheme.typography.headlineSmall
+            } else {
+                MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp, lineHeight = 30.sp)
+            },
+        )
+        Text(
+            text = if (album == null) artist else "$artist · $album",
+            color = PlayerSecondaryContent,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -215,7 +200,7 @@ internal fun PlayerArtwork(
 ) {
     val handoff = LocalHandoffTransition.current
     val handoffTarget = handoff?.takeIf { it.offer.trackId == item.trackId }?.playerCover ?: Modifier
-    val artworkShape = remember { RoundedCornerShape(22.dp) }
+    val artworkShape = MaterialTheme.shapes.large
     val artworkScale =
         animateFloatAsState(
             targetValue = if (isPlaying) 1f else PAUSED_ARTWORK_SCALE,
@@ -223,7 +208,7 @@ internal fun PlayerArtwork(
             label = "playerArtworkScale",
         )
     val artworkElevation = animateDpAsState(
-        targetValue = if (isPlaying) 26.dp else 10.dp,
+        targetValue = if (isPlaying) 16.dp else 8.dp,
         animationSpec = tween(durationMillis = XyMotion.Emphasized, easing = XyMotion.EaseOutQuart),
         label = "playerArtworkElevation",
     )
@@ -261,7 +246,7 @@ internal val UnspecifiedColorState: State<Color> = object : State<Color> {
     override val value: Color = Color.Unspecified
 }
 
-private const val PAUSED_ARTWORK_SCALE = 0.94f
+private const val PAUSED_ARTWORK_SCALE = 0.96f
 
 @Composable
 internal fun EmptyPlayer(modifier: Modifier = Modifier) {
@@ -274,8 +259,7 @@ internal fun EmptyPlayer(modifier: Modifier = Modifier) {
             modifier =
             Modifier
                 .size(84.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(PlayerSubtleContent),
+                .glassSurface(GlassKind.Group),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

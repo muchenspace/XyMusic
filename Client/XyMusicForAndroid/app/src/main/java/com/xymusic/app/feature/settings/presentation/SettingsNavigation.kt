@@ -2,11 +2,17 @@ package com.xymusic.app.feature.settings.presentation
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -14,16 +20,22 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassSelectionTrack
+import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.ui.theme.spacing
 
 internal enum class SettingsPage(@StringRes val titleRes: Int, @StringRes val summaryRes: Int, val icon: ImageVector) {
     Profile(
@@ -58,22 +70,14 @@ internal object SettingsTestTags {
 
 @Composable
 internal fun SettingsRootContent(onPageSelected: (SettingsPage) -> Unit, modifier: Modifier = Modifier) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize().testTag(SettingsTestTags.Root),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp),
-    ) {
+    SettingsGroup(modifier = modifier.testTag(SettingsTestTags.Root)) {
         SettingsPage.entries.forEachIndexed { index, page ->
             item(key = page.name) {
                 SettingsActionItem(
                     icon = page.icon,
                     title = stringResource(page.titleRes),
                     summary = stringResource(page.summaryRes),
-                    position =
-                    when (index) {
-                        0 -> SettingsRowPosition.First
-                        SettingsPage.entries.lastIndex -> SettingsRowPosition.Last
-                        else -> SettingsRowPosition.Middle
-                    },
+                    showDivider = index != SettingsPage.entries.lastIndex,
                     onClick = { onPageSelected(page) },
                     modifier = Modifier.testTag(SettingsTestTags.page(page)),
                 )
@@ -89,49 +93,55 @@ internal fun SettingsLandscapeNavigation(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    LazyColumn(
-        modifier = modifier.testTag(SettingsTestTags.LandscapeLeft),
-        contentPadding =
-        PaddingValues(
-            start = if (compact) 4.dp else 8.dp,
-            top = 8.dp,
-            end = if (compact) 4.dp else 8.dp,
-            bottom = 16.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val spacing = MaterialTheme.spacing
+    Box(
+        modifier = modifier
+            .padding(vertical = if (compact) spacing.extraSmall else spacing.small)
+            .testTag(SettingsTestTags.LandscapeLeft)
+            .glassSurface()
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.groupInset),
     ) {
-        items(
-            items = SettingsPage.entries,
-            key = SettingsPage::name,
-            contentType = { "settings-page" },
-        ) { page ->
-            NavigationDrawerItem(
-                label = {
-                    Text(
-                        text = stringResource(page.titleRes),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                },
-                selected = page == selectedPage,
-                onClick = { onPageSelected(page) },
-                icon = {
+        GlassSelectionTrack(
+            selectedIndex = selectedPage.ordinal,
+            count = SettingsPage.entries.size,
+            modifier = Modifier.matchParentSize(),
+            vertical = true,
+        )
+        Column(Modifier.fillMaxWidth().selectableGroup()) {
+            SettingsPage.entries.forEach { page ->
+                val selected = page == selectedPage
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compact) 48.dp else 56.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .testTag(SettingsTestTags.page(page))
+                        .selectable(
+                            selected = selected,
+                            onClick = { onPageSelected(page) },
+                            role = Role.Tab,
+                        )
+                        .padding(horizontal = spacing.compact),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.controlGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
                         imageVector = page.icon,
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
                     )
-                },
-                modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .testTag(SettingsTestTags.page(page)),
-                colors =
-                NavigationDrawerItemDefaults.colors(
-                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-            )
+                    Text(
+                        text = stringResource(page.titleRes),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

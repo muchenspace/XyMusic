@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -25,16 +24,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -50,6 +46,7 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
 import com.xymusic.app.core.ui.media.CatalogAlbumRow
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
@@ -108,7 +105,6 @@ internal fun AlbumLandscapeDetail(
                     .fillMaxHeight()
                     .testTag(CatalogDetailTestTags.AlbumLandscapeInfo),
             )
-            VerticalDivider(modifier = Modifier.fillMaxHeight())
             CatalogPagedList(
                 items = tracks,
                 emptyTitle = stringResource(R.string.catalog_tracks_empty_title),
@@ -181,7 +177,6 @@ internal fun ArtistLandscapeDetail(
                     .fillMaxHeight()
                     .testTag(CatalogDetailTestTags.ArtistLandscapeInfo),
             )
-            VerticalDivider(modifier = Modifier.fillMaxHeight())
             Column(
                 modifier =
                 Modifier
@@ -189,7 +184,8 @@ internal fun ArtistLandscapeDetail(
                     .fillMaxHeight()
                     .testTag(CatalogDetailTestTags.LandscapeContent),
             ) {
-                ArtistLandscapeTabs(
+                ArtistDetailTabs(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                     selectedTab = selectedTab,
                     onTabSelected = onTabSelected,
                 )
@@ -322,6 +318,8 @@ private fun AlbumLandscapeInfoPane(
     Column(
         modifier =
         modifier
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+            .glassSurface()
             .verticalScroll(rememberScrollState())
             .padding(if (shortViewport) 10.dp else 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -332,6 +330,7 @@ private fun AlbumLandscapeInfoPane(
             cacheKey = album.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Album,
+            shape = MaterialTheme.shapes.large,
             modifier = Modifier.size(artworkSize),
             elevation = 6.dp,
         )
@@ -382,6 +381,8 @@ private fun ArtistLandscapeInfoPane(detail: CatalogArtistDetailUi, viewportHeigh
     Column(
         modifier =
         modifier
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+            .glassSurface()
             .verticalScroll(rememberScrollState())
             .padding(if (shortViewport) 10.dp else 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -420,36 +421,6 @@ private fun ArtistLandscapeInfoPane(detail: CatalogArtistDetailUi, viewportHeigh
 }
 
 @Composable
-private fun ArtistLandscapeTabs(selectedTab: ArtistDetailTab, onTabSelected: (ArtistDetailTab) -> Unit) {
-    PrimaryTabRow(
-        selectedTabIndex = selectedTab.ordinal,
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-    ) {
-        ArtistDetailTab.entries.forEach { tab ->
-            Tab(
-                selected = selectedTab == tab,
-                onClick = { onTabSelected(tab) },
-                modifier = Modifier.testTag(CatalogDetailTestTags.artistTab(tab)),
-                text = {
-                    Text(
-                        stringResource(
-                            if (tab == ArtistDetailTab.Albums) {
-                                R.string.catalog_artist_albums
-                            } else {
-                                R.string.catalog_artist_tracks
-                            },
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                },
-            )
-        }
-    }
-}
-
-@Composable
 internal fun LandscapeCatalogTrackRow(
     track: CatalogTrackUi,
     onClick: () -> Unit,
@@ -471,11 +442,12 @@ internal fun LandscapeCatalogTrackRow(
             modifier =
             rowModifier
                 .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
                 .clickable(
                     role = Role.Button,
                     onClick = onPlayClick ?: onClick,
                 )
-                .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showArtwork) {
@@ -483,7 +455,7 @@ internal fun LandscapeCatalogTrackRow(
                     artwork = track.artwork,
                     fallbackIcon = Icons.Outlined.MusicNote,
                     size = 40.dp,
-                    shape = RoundedCornerShape(5.dp),
+                    shape = MaterialTheme.shapes.small,
                 )
                 Spacer(modifier = Modifier.width(10.dp))
             }
@@ -522,7 +494,7 @@ internal fun LandscapeCatalogTrackRow(
             }
         }
         HorizontalDivider(
-            modifier = Modifier.padding(start = if (showArtwork) 64.dp else 14.dp),
+            modifier = Modifier.padding(start = if (showArtwork) 60.dp else 10.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
         )
@@ -536,18 +508,19 @@ internal fun LandscapeCatalogAlbumRow(album: CatalogAlbumUi, onClick: () -> Unit
             modifier =
             modifier
                 .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
                 .clickable(
                     role = Role.Button,
                     onClick = onClick,
                 )
-                .padding(horizontal = 14.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CatalogArtwork(
                 artwork = album.cover,
                 fallbackIcon = Icons.Outlined.Album,
                 size = 46.dp,
-                shape = RoundedCornerShape(6.dp),
+                shape = MaterialTheme.shapes.small,
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -579,7 +552,7 @@ internal fun LandscapeCatalogAlbumRow(album: CatalogAlbumUi, onClick: () -> Unit
             }
         }
         HorizontalDivider(
-            modifier = Modifier.padding(start = 70.dp),
+            modifier = Modifier.padding(start = 66.dp),
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
         )

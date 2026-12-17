@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.rounded.Pause
@@ -38,34 +36,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
-import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
 import com.xymusic.app.core.ui.media.artistNames
 import com.xymusic.app.ui.theme.XyMotion
-import com.xymusic.app.ui.theme.resolveEditorialOverlayTone
-import com.xymusic.app.ui.theme.xyColors
 import java.util.Calendar
 
 @Composable
 internal fun HomeSearchCapsule(onClick: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(if (compact) 18.dp else 20.dp)
+    val shape = MaterialTheme.shapes.medium
     val searchDescription = stringResource(R.string.navigation_search)
 
     Row(
@@ -74,8 +68,7 @@ internal fun HomeSearchCapsule(onClick: () -> Unit, modifier: Modifier = Modifie
             .fillMaxWidth()
             .height(if (compact) 36.dp else 40.dp)
             .pressScale(interactionSource, pressedScale = 0.985f)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .glassSurface(GlassKind.Field, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -90,7 +83,7 @@ internal fun HomeSearchCapsule(onClick: () -> Unit, modifier: Modifier = Modifie
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(if (compact) 17.dp else 19.dp),
         )
         Spacer(modifier = Modifier.width(9.dp))
@@ -104,188 +97,106 @@ internal fun HomeSearchCapsule(onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/**
- * Full-bleed cinematic editorial album card inspired by modern streaming showcases: edge-to-edge
- * cover art paired with an OKLCH cover-harmonized bottom veil and crisp white editorial typography.
- */
 @Composable
 internal fun HomeEditorialAlbumCard(
     album: CatalogAlbumUi,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 176.dp,
+    width: Dp = 160.dp,
     onPlayClick: () -> Unit = {},
     isPlayLoading: Boolean = false,
     isPlaying: Boolean = false,
     playButtonTag: String? = null,
 ) {
-    val isLight = MaterialTheme.xyColors.isLight
-    val palette = rememberArtworkAmbientPalette(album.cover?.url, album.cover?.cacheKey)
-    val targetTone =
-        remember(palette) {
-            resolveEditorialOverlayTone(
-                primary = palette?.primary,
-                secondary = palette?.secondary,
-            )
-        }
-    val scrimMid by animateColorAsState(
-        targetValue = targetTone.scrimMid,
-        animationSpec = EditorialColorAnimSpec,
-        label = "editorialScrimMid",
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val playInteraction = remember { MutableInteractionSource() }
+    val playDescription = stringResource(
+        if (isPlaying) R.string.catalog_pause_album else R.string.catalog_play_album,
+        album.title,
     )
-    val scrimBottom by animateColorAsState(
-        targetValue = targetTone.scrimBottom,
-        animationSpec = EditorialColorAnimSpec,
-        label = "editorialScrimBottom",
-    )
-    val cardShape = RoundedCornerShape(20.dp)
-    val interactionSource = remember { MutableInteractionSource() }
-    val playInteractionSource = remember { MutableInteractionSource() }
     val artistLine = album.artistNames().ifBlank { stringResource(R.string.catalog_unknown_artist) }
-    val playDescription =
-        stringResource(
-            if (isPlaying) R.string.catalog_pause_album else R.string.catalog_play_album,
-            album.title,
-        )
-    val playButtonBackground by animateColorAsState(
-        targetValue = if (isPlaying) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.24f),
-        animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
-        label = "editorialPlayButtonBackground",
+    val buttonFill by animateColorAsState(
+        targetValue = if (isPlaying) colors.primary else Color.White.copy(alpha = 0.92f),
+        animationSpec = tween(XyMotion.Quick, easing = XyMotion.EaseOutQuart),
+        label = "albumPlayButtonFill",
     )
-    val playButtonBorder by animateColorAsState(
-        targetValue = if (isPlaying) Color.White else Color.White.copy(alpha = 0.36f),
-        animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
-        label = "editorialPlayButtonBorder",
-    )
-    val playIconTint by animateColorAsState(
-        targetValue = if (isPlaying) MaterialTheme.colorScheme.primary else Color.White,
-        animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
-        label = "editorialPlayIconTint",
-    )
-
-    Box(
+    val buttonContent = if (isPlaying) colors.onPrimary else Color(0xFF17181B)
+    Column(
         modifier =
         modifier
             .then(if (width.isSpecified) Modifier.width(width) else Modifier)
-            .aspectRatio(EDITORIAL_CARD_ASPECT_RATIO)
-            .pressScale(interactionSource, pressedScale = 0.965f)
-            .shadow(
-                elevation = if (isLight) 10.dp else 12.dp,
-                shape = cardShape,
-                ambientColor = if (isLight) EDITORIAL_AMBIENT_SHADOW else Color(0x66000000),
-                spotColor = if (isLight) EDITORIAL_SPOT_SHADOW else Color(0x88000000),
-            )
-            .clip(cardShape)
-            .border(width = 0.5.dp, color = MaterialTheme.xyColors.artworkEdge, shape = cardShape)
+            .pressScale(interaction)
             .clickable(
-                interactionSource = interactionSource,
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
             ),
     ) {
-        MediaArtwork(
-            url = album.cover?.url,
-            cacheKey = album.cover?.cacheKey,
-            contentDescription = null,
-            fallbackIcon = Icons.Outlined.Album,
-            shape = RectangleShape,
-            showEdgeBorder = false,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.52f to Color.Transparent,
-                        0.78f to scrimMid.copy(alpha = 0.72f),
-                        1f to scrimBottom.copy(alpha = 0.94f),
-                    ),
-                ),
-        )
-        Row(
-            modifier =
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 8.dp, bottom = 9.dp, top = 12.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f).padding(bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = album.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-                Text(
-                    text = artistLine,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.80f),
-                )
-            }
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+            MediaArtwork(
+                url = album.cover?.url,
+                cacheKey = album.cover?.cacheKey,
+                contentDescription = null,
+                fallbackIcon = Icons.Outlined.Album,
+                shape = MaterialTheme.shapes.medium,
+                elevation = 6.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
             Box(
                 modifier =
                 Modifier
-                    .size(40.dp)
-                    .pressScale(playInteractionSource, pressedScale = 0.88f)
-                    .clip(CircleShape)
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .size(48.dp)
+                    .pressScale(playInteraction, pressedScale = 0.9f)
                     .clickable(
                         enabled = !isPlayLoading,
-                        interactionSource = playInteractionSource,
+                        interactionSource = playInteraction,
                         indication = null,
                         role = Role.Button,
                         onClick = onPlayClick,
                     )
                     .semantics { contentDescription = playDescription }
-                    .let { base -> if (playButtonTag != null) base.testTag(playButtonTag) else base },
+                    .let { base -> if (playButtonTag != null) base.testTag(playButtonTag) else base }
+                    .padding(8.dp)
+                    .shadow(5.dp, CircleShape)
+                    .background(buttonFill, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(playButtonBackground)
-                        .border(0.5.dp, playButtonBorder, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        isPlayLoading ->
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White,
-                            )
-                        isPlaying ->
-                            Icon(
-                                imageVector = Icons.Rounded.Pause,
-                                contentDescription = null,
-                                tint = playIconTint,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        else ->
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = playIconTint,
-                                modifier = Modifier.size(19.dp),
-                            )
-                    }
+                if (isPlayLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = buttonContent,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = buttonContent,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
         }
+        Text(
+            text = album.title,
+            modifier = Modifier.padding(top = 7.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (isPlaying) colors.primary else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = artistLine,
+            modifier = Modifier.padding(top = 1.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -344,13 +255,3 @@ internal fun extractGreetingHeadline(raw: String): String {
     val separatorIndex = raw.indexOfAny(charArrayOf('，', ','))
     return if (separatorIndex > 0) raw.substring(0, separatorIndex).trim() else raw
 }
-
-private const val EDITORIAL_CARD_ASPECT_RATIO = 1f
-private val EDITORIAL_AMBIENT_SHADOW = Color(0x360E172A)
-private val EDITORIAL_SPOT_SHADOW = Color(0x520E172A)
-
-private val EditorialColorAnimSpec =
-    tween<Color>(
-        durationMillis = XyMotion.Emphasized,
-        easing = XyMotion.EaseOutQuart,
-    )

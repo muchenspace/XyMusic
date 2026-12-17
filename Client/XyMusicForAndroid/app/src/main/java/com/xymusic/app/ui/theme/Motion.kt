@@ -12,9 +12,10 @@ import androidx.compose.ui.unit.Dp
 
 object XyMotion {
     const val Instant = 0
-    const val Fast = 100
-    const val Quick = 180
-    const val Standard = 260
+    const val Fast = 150
+    const val Quick = 210
+    const val Standard = 300
+    const val Selection = 340
     const val Emphasized = 380
     const val Slow = 460
 
@@ -24,7 +25,7 @@ object XyMotion {
     val EaseOutExp: Easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
     val EmphasizedEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val EmphasizedDecel: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-    val NavigationEasing: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+    val NavigationEasing: Easing = CubicBezierEasing(0.22f, 0.78f, 0.2f, 1f)
 
     val InteractiveSpring =
         spring<Float>(
@@ -52,8 +53,8 @@ object XyMotion {
 
     val PressSpring =
         spring<Float>(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
+            dampingRatio = 0.82f,
+            stiffness = 650f,
         )
 
     fun snapTo() = tween<Float>(durationMillis = Emphasized, easing = EaseOutExp)

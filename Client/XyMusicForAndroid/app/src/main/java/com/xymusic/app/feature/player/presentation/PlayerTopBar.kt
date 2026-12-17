@@ -2,9 +2,6 @@
 
 package com.xymusic.app.feature.player.presentation
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
@@ -28,7 +23,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,8 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.ui.theme.xyColors
 
@@ -75,12 +70,15 @@ internal fun PlayerTopBar(
         Modifier
             .fillMaxWidth()
             .height(layoutSpec.topBarHeight)
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 12.dp)
             .testTag(PlayerTestTags.TopBar),
         contentAlignment = Alignment.Center,
     ) {
-        PlayerDismissButton(
+        PlayerControlButton(
+            icon = Icons.Default.KeyboardArrowDown,
+            description = stringResource(R.string.common_back),
             onClick = onDismiss,
+            iconSize = 30.dp,
             modifier = Modifier.align(Alignment.CenterStart),
         )
         PlayerTopBarTrackInfo(item = item, visible = showTrackInfo, artworkSize = layoutSpec.topBarArtworkSize)
@@ -93,38 +91,9 @@ internal fun PlayerTopBar(
             sleepTimerRemainingMs = sleepTimerRemainingMs,
             onShowSpeed = onShowSpeed,
             onShowSleepTimer = onShowSleepTimer,
-            spacing = layoutSpec.topBarActionSpacing,
+            spacing = layoutSpec.topBarActionSpacing / 2,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
-    }
-}
-
-@Composable
-private fun PlayerDismissButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val xyColors = MaterialTheme.xyColors
-    val interactionSource = remember { MutableInteractionSource() }
-    val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
-    IconButton(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier = modifier.size(48.dp).pressScale(interactionSource, pressedScale = 0.88f),
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(xyColors.playerGlassAction)
-                .border(0.5.dp, rimColor, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.common_back),
-                tint = PlayerPrimaryContent,
-                modifier = Modifier.size(26.dp),
-            )
-        }
     }
 }
 
@@ -145,7 +114,7 @@ private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: Boolean, artw
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(start = 58.dp, end = 116.dp),
+            .padding(start = 52.dp, end = 108.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MediaArtwork(
@@ -154,7 +123,7 @@ private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: Boolean, artw
             contentDescription = null,
             fallbackImageRes = R.drawable.xymusic_compact,
             modifier = Modifier.size(artworkSize),
-            shape = PlayerTopBarArtworkShape,
+            shape = MaterialTheme.shapes.small,
         )
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -163,13 +132,14 @@ private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: Boolean, artw
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = PlayerPrimaryContent,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall,
             )
             Text(
                 text = artistLine,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = PlayerSecondaryContent,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }
@@ -190,13 +160,25 @@ private fun PlayerTopBarActions(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Row(
-        modifier = modifier.padding(end = 8.dp),
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlayerFavoriteButton(isFavorite = isFavorite, onClick = onToggleFavorite)
+        PlayerControlButton(
+            icon = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+            description = stringResource(
+                if (isFavorite) R.string.library_remove_favorite else R.string.library_add_favorite,
+            ),
+            onClick = onToggleFavorite,
+            tint = if (isFavorite) MaterialTheme.xyColors.favoriteAccent else PlayerPrimaryContent,
+            modifier = Modifier.testTag(PlayerTestTags.Favorite),
+        )
         Box {
-            PlayerOverflowButton(onClick = { menuExpanded = true })
+            PlayerControlButton(
+                icon = Icons.Default.MoreVert,
+                description = stringResource(R.string.common_more_actions),
+                onClick = { menuExpanded = true },
+            )
             PlayerOptionsMenu(
                 expanded = menuExpanded,
                 drawBackdrop = drawBackdrop,
@@ -220,74 +202,6 @@ private fun PlayerTopBarActions(
                     menuExpanded = false
                     onShowSleepTimer()
                 },
-            )
-        }
-    }
-}
-
-@Composable
-private fun PlayerFavoriteButton(isFavorite: Boolean, onClick: () -> Unit) {
-    val xyColors = MaterialTheme.xyColors
-    val interactionSource = remember { MutableInteractionSource() }
-    val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
-    IconButton(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier =
-        Modifier
-            .size(48.dp)
-            .pressScale(interactionSource, pressedScale = 0.88f)
-            .testTag(PlayerTestTags.Favorite),
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(xyColors.playerGlassAction)
-                .border(0.5.dp, rimColor, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                contentDescription =
-                stringResource(
-                    if (isFavorite) R.string.library_remove_favorite else R.string.library_add_favorite,
-                ),
-                tint = if (isFavorite) xyColors.favoriteAccent else PlayerPrimaryContent,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PlayerOverflowButton(onClick: () -> Unit) {
-    val xyColors = MaterialTheme.xyColors
-    val interactionSource = remember { MutableInteractionSource() }
-    val rimColor = Color.White.copy(alpha = if (xyColors.isLight) 0.55f else 0.14f)
-    IconButton(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier =
-        Modifier
-            .size(48.dp)
-            .pressScale(interactionSource, pressedScale = 0.88f),
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(xyColors.playerGlassAction)
-                .border(0.5.dp, rimColor, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = stringResource(R.string.common_more_actions),
-                tint = PlayerPrimaryContent,
-                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -322,10 +236,10 @@ private fun PlayerOptionsMenu(
         onDismissRequest = onDismiss,
         modifier =
         Modifier
-            .clip(PlayerOptionsMenuShape)
+            .clip(MaterialTheme.shapes.large)
             .drawBehind(drawBackdrop)
-            .border(0.5.dp, MaterialTheme.xyColors.floatingBorder, PlayerOptionsMenuShape),
-        shape = PlayerOptionsMenuShape,
+            .glassSurface(GlassKind.Group, MaterialTheme.shapes.large),
+        shape = MaterialTheme.shapes.large,
         containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
@@ -356,7 +270,7 @@ private fun PlayerOptionsMenu(
 @Composable
 private fun PlayerDropdownMenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { Text(text = text, color = PlayerPrimaryContent) },
+        text = { Text(text = text, style = MaterialTheme.typography.bodyLarge, color = PlayerPrimaryContent) },
         leadingIcon = {
             Icon(
                 imageVector = icon,
@@ -367,6 +281,3 @@ private fun PlayerDropdownMenuItem(text: String, icon: ImageVector, onClick: () 
         onClick = onClick,
     )
 }
-
-private val PlayerTopBarArtworkShape = RoundedCornerShape(14.dp)
-private val PlayerOptionsMenuShape = RoundedCornerShape(18.dp)

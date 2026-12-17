@@ -1,10 +1,14 @@
 package com.xymusic.app.core.ui.component
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -19,8 +23,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.xymusic.app.ui.theme.xyColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,14 +44,9 @@ fun XySlider(
     visualValue: State<Float>? = null,
 ) {
     val resolvedActive = if (activeColor == Color.Unspecified) MaterialTheme.colorScheme.primary else activeColor
-    val resolvedInactive =
-        if (inactiveColor ==
-            Color.Unspecified
-        ) {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        } else {
-            inactiveColor
-        }
+    val glass = MaterialTheme.xyColors.glass
+    val resolvedInactive = if (inactiveColor == Color.Unspecified) glass.track else inactiveColor
+    val thumbColor = if (enabled) resolvedActive else resolvedActive.copy(alpha = 0.38f)
     val range = valueRange.endInclusive - valueRange.start
     val interactionSource = remember(compact) { MutableInteractionSource() }
     Slider(
@@ -68,12 +67,11 @@ fun XySlider(
             inactiveTickColor = resolvedInactive,
         ),
         thumb = {
-            SliderDefaults.Thumb(
-                interactionSource = interactionSource,
-                modifier = Modifier.height(thumbSize.dp),
-                colors = SliderDefaults.colors(thumbColor = resolvedActive),
-                enabled = enabled,
-                thumbSize = DpSize(thumbSize.dp, thumbSize.dp),
+            Box(
+                Modifier
+                    .size(thumbSize.dp)
+                    .background(thumbColor, CircleShape)
+                    .border(0.75.dp, glass.highlight, CircleShape),
             )
         },
         track = {
@@ -105,7 +103,7 @@ fun XySlider(
                     val progressWidth = trackWidth * fraction
                     if (progressWidth > 0f) {
                         drawRoundRect(
-                            color = resolvedActive,
+                            color = thumbColor,
                             topLeft = Offset.Zero,
                             size = Size(progressWidth, resolvedTrackHeight),
                             cornerRadius = CornerRadius(cornerRadius, cornerRadius),

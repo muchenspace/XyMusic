@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Settings
@@ -30,7 +33,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -40,6 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassKind
+import com.xymusic.app.core.ui.component.glassButtonColors
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.ui.theme.spacing
@@ -83,6 +88,7 @@ fun AuthEntryScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(MaterialTheme.spacing.small)
+                    .glassSurface(GlassKind.Control, CircleShape)
                     .testTag(AuthTestTags.Settings),
             ) {
                 Icon(
@@ -140,7 +146,7 @@ fun AuthEntryScreen(
                 modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(MaterialTheme.spacing.large),
+                    .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = MaterialTheme.spacing.large),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
@@ -150,7 +156,7 @@ fun AuthEntryScreen(
                         .fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(modifier = Modifier.height(60.dp))
+                    Spacer(modifier = Modifier.height(MaterialTheme.spacing.large))
                     AuthEntryBrand(compact = false, brandPainter = brandPainter)
                     Spacer(modifier = Modifier.weight(1f))
                     AuthEntryActions(
@@ -159,7 +165,7 @@ fun AuthEntryScreen(
                         serverAddress = serverAddress,
                         onEditServer = onEditServer,
                     )
-                    Spacer(modifier = Modifier.height(32.dp))
+                    Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
                 }
             }
         }
@@ -178,7 +184,7 @@ private fun AuthEntryBrand(compact: Boolean, brandPainter: Painter, modifier: Mo
             modifier =
             Modifier
                 .size(if (compact) 72.dp else 100.dp)
-                .clip(MaterialTheme.shapes.extraLarge),
+                .glassSurface(GlassKind.Control, MaterialTheme.shapes.extraLarge),
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -220,7 +226,11 @@ private fun AuthEntryActions(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .glassSurface()
+            .verticalScroll(rememberScrollState())
+            .padding(MaterialTheme.spacing.cardPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -231,12 +241,8 @@ private fun AuthEntryActions(
                 .fillMaxWidth()
                 .height(52.dp)
                 .testTag(AuthTestTags.EntrySignIn),
-            colors =
-            ButtonDefaults.buttonColors(
-                containerColor = colorScheme.surfaceContainerHighest,
-                contentColor = colorScheme.onSurface,
-            ),
-            shape = MaterialTheme.shapes.extraLarge,
+            colors = glassButtonColors(),
+            shape = CircleShape,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Login,
@@ -256,12 +262,14 @@ private fun AuthEntryActions(
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
+                .glassSurface(GlassKind.Control, CircleShape)
                 .testTag(AuthTestTags.EntryRegister),
+            border = null,
             colors =
             ButtonDefaults.outlinedButtonColors(
                 contentColor = colorScheme.primary,
             ),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = CircleShape,
         ) {
             Text(
                 text = stringResource(R.string.auth_create_account),

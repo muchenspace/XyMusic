@@ -33,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -44,14 +45,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
+import com.xymusic.app.ui.theme.spacing
+import com.xymusic.app.ui.theme.xyColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +90,10 @@ fun TrackActionsSheet(
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            containerColor = MaterialTheme.xyColors.glass.panel,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
         ) {
             if (compactLandscape) {
                 Box(
@@ -132,6 +142,9 @@ private fun PortraitTrackActionsContent(uiState: TrackActionsUiState, actions: T
         modifier =
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.contentPadding)
+            .padding(bottom = MaterialTheme.spacing.medium)
+            .glassSurface()
             .testTag(TrackActionsTestTags.PortraitContent),
     ) {
         TrackActionsProgress(uiState)
@@ -141,7 +154,7 @@ private fun PortraitTrackActionsContent(uiState: TrackActionsUiState, actions: T
             onDownload = actions.onDownload,
             onRemoveDownload = actions.onRemoveDownload,
         )
-        HorizontalDivider()
+        TrackActionsDivider()
         PlaylistSectionHeader()
         CreatePlaylistAction(uiState = uiState, onClick = actions.onShowCreatePlaylist)
         if (uiState.playlists.isEmpty()) {
@@ -171,7 +184,10 @@ private fun CompactLandscapeTrackActionsContent(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
-        modifier = modifier.testTag(TrackActionsTestTags.CompactList),
+        modifier = modifier
+            .padding(horizontal = MaterialTheme.spacing.contentPadding)
+            .glassSurface()
+            .testTag(TrackActionsTestTags.CompactList),
         contentPadding = PaddingValues(bottom = 12.dp),
     ) {
         if (uiState.isMutating || uiState.isDownloading) {
@@ -189,7 +205,7 @@ private fun CompactLandscapeTrackActionsContent(
                 onRemoveDownload = actions.onRemoveDownload,
             )
         }
-        item(key = "track-actions-divider", contentType = "divider") { HorizontalDivider() }
+        item(key = "track-actions-divider", contentType = "divider") { TrackActionsDivider() }
         item(key = "track-actions-playlist-header", contentType = "header") { PlaylistSectionHeader() }
         item(key = "track-actions-create-playlist", contentType = "action") {
             CreatePlaylistAction(uiState = uiState, onClick = actions.onShowCreatePlaylist)
@@ -213,6 +229,29 @@ private fun CompactLandscapeTrackActionsContent(
 }
 
 @Composable
+private fun TrackActionsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.cardPadding),
+        color = MaterialTheme.xyColors.glass.edge,
+        thickness = 0.75.dp,
+    )
+}
+
+@Composable
+private fun actionRowColors() = ListItemDefaults.colors(
+    containerColor = Color.Transparent,
+    headlineColor = MaterialTheme.colorScheme.onSurface,
+    supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    leadingIconColor = MaterialTheme.colorScheme.primary,
+)
+
+@Composable
+private fun actionIconModifier() = Modifier
+    .size(34.dp)
+    .glassSurface(GlassKind.Control, MaterialTheme.shapes.small)
+    .padding(7.dp)
+
+@Composable
 private fun TrackActionsProgress(uiState: TrackActionsUiState) {
     if (uiState.isMutating || uiState.isFavoriteMutating || uiState.isDownloading) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -222,6 +261,7 @@ private fun TrackActionsProgress(uiState: TrackActionsUiState) {
 @Composable
 private fun FavoriteAction(uiState: TrackActionsUiState, onClick: () -> Unit) {
     ListItem(
+        colors = actionRowColors(),
         headlineContent = {
             Text(
                 stringResource(
@@ -242,21 +282,25 @@ private fun FavoriteAction(uiState: TrackActionsUiState, onClick: () -> Unit) {
                     Icons.Outlined.FavoriteBorder
                 },
                 contentDescription = null,
+                modifier = actionIconModifier(),
                 tint =
                 if (uiState.selectedIsFavorite) {
-                    MaterialTheme.colorScheme.tertiary
+                    MaterialTheme.xyColors.favoriteAccent
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
         },
-        modifier = Modifier.clickable(enabled = !uiState.isMutating, onClick = onClick),
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = !uiState.isMutating, onClick = onClick),
     )
 }
 
 @Composable
 private fun DownloadAction(uiState: TrackActionsUiState, onDownload: () -> Unit, onRemoveDownload: () -> Unit) {
     ListItem(
+        colors = actionRowColors(),
         headlineContent = {
             Text(
                 stringResource(
@@ -277,10 +321,16 @@ private fun DownloadAction(uiState: TrackActionsUiState, onDownload: () -> Unit,
                     else -> Icons.Outlined.DownloadDone
                 },
                 contentDescription = null,
+                modifier = actionIconModifier(),
+                tint = if (uiState.selectedIsDownloaded) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
             )
         },
         modifier =
-        Modifier.clickable(
+        Modifier.clip(MaterialTheme.shapes.medium).clickable(
             enabled = !uiState.isMutating && !uiState.isDownloading,
             onClick = if (uiState.selectedIsDownloaded) onRemoveDownload else onDownload,
         ),
@@ -294,7 +344,7 @@ private fun PlaylistSectionHeader() {
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = MaterialTheme.spacing.cardPadding, vertical = MaterialTheme.spacing.compact),
         style = MaterialTheme.typography.titleMedium,
     )
 }
@@ -302,24 +352,31 @@ private fun PlaylistSectionHeader() {
 @Composable
 private fun CreatePlaylistAction(uiState: TrackActionsUiState, onClick: () -> Unit) {
     ListItem(
+        colors = actionRowColors(),
         headlineContent = { Text(stringResource(R.string.playlist_create_and_add)) },
-        leadingContent = { Icon(Icons.Default.Add, contentDescription = null) },
-        modifier = Modifier.clickable(enabled = !uiState.isMutating, onClick = onClick),
+        leadingContent = { Icon(Icons.Default.Add, contentDescription = null, modifier = actionIconModifier()) },
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = !uiState.isMutating, onClick = onClick),
     )
 }
 
 @Composable
 private fun EmptyPlaylistsAction() {
     ListItem(
+        colors = actionRowColors(),
         headlineContent = { Text(stringResource(R.string.playlist_empty_title)) },
         supportingContent = { Text(stringResource(R.string.playlist_empty_message)) },
-        leadingContent = { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null) },
+        leadingContent = {
+            Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, modifier = actionIconModifier())
+        },
     )
 }
 
 @Composable
 private fun PlaylistAction(playlist: PlaylistSummary, enabled: Boolean, onClick: () -> Unit) {
     ListItem(
+        colors = actionRowColors(),
         headlineContent = { Text(playlist.name, maxLines = 1) },
         supportingContent = { Text(stringResource(R.string.playlist_track_count, playlist.trackCount)) },
         leadingContent = {
@@ -327,12 +384,13 @@ private fun PlaylistAction(playlist: PlaylistSummary, enabled: Boolean, onClick:
                 url = playlist.cover?.url,
                 cacheKey = playlist.cover?.cacheKey,
                 contentDescription = null,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(MaterialTheme.spacing.artworkList),
                 fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
             )
         },
         modifier =
         Modifier
+            .clip(MaterialTheme.shapes.medium)
             .testTag(TrackActionsTestTags.playlist(playlist.id))
             .clickable(enabled = enabled, onClick = onClick),
     )

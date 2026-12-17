@@ -21,7 +21,7 @@ import com.xymusic.app.ui.theme.LocalMainBackdropActive
  * status icons instead of clipping along a hard line.
  */
 @Composable
-fun TopStatusBarScrim(modifier: Modifier = Modifier, containerColor: Color = MaterialTheme.colorScheme.surface) {
+fun TopStatusBarScrim(modifier: Modifier = Modifier, containerColor: Color = MaterialTheme.colorScheme.background) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     if (statusTop <= 0.dp) return
     val opacity = if (LocalMainBackdropActive.current) 0.58f else 1f

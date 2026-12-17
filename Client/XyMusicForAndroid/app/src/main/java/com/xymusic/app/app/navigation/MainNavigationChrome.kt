@@ -3,7 +3,6 @@ package com.xymusic.app.app.navigation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -21,43 +21,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
+import com.xymusic.app.core.ui.component.GlassKind
+import com.xymusic.app.core.ui.component.GlassSelectionTrack
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.presentation.PlayerMiniBar
 import com.xymusic.app.feature.player.presentation.PlayerUiState
-import com.xymusic.app.ui.theme.LocalMainBackdropActive
 import com.xymusic.app.ui.theme.XyMotion
-import com.xymusic.app.ui.theme.screenContainerColor
-import com.xymusic.app.ui.theme.spacing
 
-internal val MainNavigationBarHeight = 56.5.dp
+internal val MainNavigationBarHeight = 50.dp
 internal val MainNavigationRailWidth = 72.dp
 
 internal object MainNavigationTestTags {
@@ -105,83 +100,126 @@ internal fun GlassNavigationBar(
     currentDestination: MainDestination?,
     onDestinationSelected: (MainDestination) -> Unit,
 ) {
-    val surface = MaterialTheme.colorScheme.surface
-    val fadeBackdrop =
-        remember(surface) {
-            Brush.verticalGradient(
-                0f to surface.copy(alpha = 0f),
-                0.18f to surface.copy(alpha = 0.94f),
-                1f to surface,
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .height(MainNavigationBarHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        NavigationStrip(
+            currentDestination = currentDestination,
+            onDestinationSelected = onDestinationSelected,
+            vertical = false,
+            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().fillMaxHeight(),
+        )
+    }
+}
+
+@Composable
+internal fun MainNavigationRail(
+    currentDestination: MainDestination?,
+    onDestinationSelected: (MainDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+        modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+            .width(MainNavigationRailWidth)
+            .fillMaxHeight()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+            .padding(horizontal = 5.dp, vertical = 8.dp)
+            .glassSurface(GlassKind.Floating)
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        NavigationStrip(
+            currentDestination = currentDestination,
+            onDestinationSelected = onDestinationSelected,
+            vertical = true,
+            modifier = Modifier.fillMaxWidth().height(64.dp * PRIMARY_DESTINATIONS.size),
+        )
+    }
+}
+
+@Composable
+private fun NavigationStrip(
+    currentDestination: MainDestination?,
+    onDestinationSelected: (MainDestination) -> Unit,
+    vertical: Boolean,
+    modifier: Modifier,
+) {
+    Box(modifier = modifier.selectableGroup()) {
+        if (currentDestination != null) {
+            GlassSelectionTrack(
+                selectedIndex = PRIMARY_DESTINATIONS.indexOf(currentDestination),
+                count = PRIMARY_DESTINATIONS.size,
+                vertical = vertical,
+                modifier = if (vertical) Modifier.matchParentSize() else Modifier.matchParentSize().padding(vertical = 7.dp),
+                shape = if (vertical) MaterialTheme.shapes.medium else CircleShape,
+                maxIndicatorWidth = if (vertical) null else 94.dp,
             )
         }
-
-    Column(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .then(if (LocalMainBackdropActive.current) Modifier else Modifier.background(fadeBackdrop))
-            .windowInsetsPadding(WindowInsets.navigationBars),
-    ) {
-        Row(
-            modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(MainNavigationBarHeight)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PRIMARY_DESTINATIONS.forEach { destination ->
-                val selected = destination == currentDestination
-                val label =
-                    androidx.compose.ui.res
-                        .stringResource(destination.labelRes)
-                BottomNavItem(
-                    selected = selected,
-                    onClick = { onDestinationSelected(destination) },
-                    icon = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                    label = label,
-                    modifier =
-                    Modifier
-                        .weight(1f)
-                        .testTag(MainNavigationTestTags.forDestination(destination)),
-                )
+        if (vertical) {
+            Column(Modifier.fillMaxSize()) {
+                PRIMARY_DESTINATIONS.forEach { destination ->
+                    NavigationItem(
+                        destination = destination,
+                        selected = currentDestination == destination,
+                        onClick = { onDestinationSelected(destination) },
+                        vertical = true,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                PRIMARY_DESTINATIONS.forEach { destination ->
+                    NavigationItem(
+                        destination = destination,
+                        selected = currentDestination == destination,
+                        onClick = { onDestinationSelected(destination) },
+                        vertical = false,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BottomNavItem(
+private fun NavigationItem(
+    destination: MainDestination,
     selected: Boolean,
+    vertical: Boolean,
     onClick: () -> Unit,
-    icon: ImageVector,
-    label: String,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
+    val label = stringResource(destination.labelRes)
+    val icon = if (selected) destination.selectedIcon else destination.unselectedIcon
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val contentColor = animateColorAsState(
         targetValue = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
         animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
-        label = "bottomNavContentColor",
+        label = "navigationContentColor",
     )
     val iconScale =
         animateFloatAsState(
             targetValue = if (selected) 1.07f else 1f,
             animationSpec = XyMotion.PressSpring,
-            label = "bottomNavIconScale",
+            label = "navigationIconScale",
         )
     val iconPainter = rememberVectorPainter(icon)
     val labelStyle =
-        MaterialTheme.typography.labelSmall.copy(
+        (if (vertical) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge).copy(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
 
-    Column(
-        modifier =
-        modifier
-            .fillMaxHeight()
+    val target = modifier
+            .testTag(MainNavigationTestTags.forDestination(destination))
             .pressScale(interactionSource, pressedScale = 0.92f)
             .selectable(
                 selected = selected,
@@ -189,14 +227,13 @@ private fun BottomNavItem(
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick,
-            ).semantics(mergeDescendants = true) {},
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
+            ).semantics(mergeDescendants = true) {}
+
+    val content: @Composable () -> Unit = {
         Box(
             modifier =
             Modifier
-                .size(24.dp)
+                .size(if (vertical) 24.dp else 20.dp)
                 .graphicsLayer {
                     val scale = iconScale.value
                     scaleX = scale
@@ -208,75 +245,17 @@ private fun BottomNavItem(
                     }
                 },
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = if (vertical) Modifier.height(3.dp) else Modifier.width(7.dp))
         BasicText(
             text = label,
             style = labelStyle,
             color = { contentColor.value },
         )
     }
-}
-
-@Composable
-internal fun MainNavigationRail(
-    currentDestination: MainDestination?,
-    onDestinationSelected: (MainDestination) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier =
-        modifier
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
-            )
-            .width(MainNavigationRailWidth)
-            .fillMaxHeight(),
-        color = screenContainerColor(colorScheme.surface),
-    ) {
-        Column(
-            modifier =
-            Modifier
-                .fillMaxHeight()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
-                )
-                .padding(vertical = MaterialTheme.spacing.large),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(modifier = Modifier.weight(1f))
-            PRIMARY_DESTINATIONS.forEach { destination ->
-                val selected = currentDestination == destination
-                val label =
-                    androidx.compose.ui.res
-                        .stringResource(destination.labelRes)
-                NavigationRailItem(
-                    selected = selected,
-                    onClick = { onDestinationSelected(destination) },
-                    icon = {
-                        Icon(
-                            imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    },
-                    label = { Text(label) },
-                    colors =
-                    NavigationRailItemDefaults.colors(
-                        indicatorColor = Color.Transparent,
-                        selectedIconColor = colorScheme.primary,
-                        selectedTextColor = colorScheme.primary,
-                        unselectedIconColor = colorScheme.onSurfaceVariant,
-                        unselectedTextColor = colorScheme.onSurfaceVariant,
-                    ),
-                    modifier =
-                    Modifier
-                        .padding(vertical = MaterialTheme.spacing.extraSmall)
-                        .testTag(MainNavigationTestTags.forDestination(destination)),
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-        }
+    if (vertical) {
+        Column(target, Arrangement.Center, Alignment.CenterHorizontally) { content() }
+    } else {
+        Row(target, Arrangement.Center, Alignment.CenterVertically) { content() }
     }
 }
 

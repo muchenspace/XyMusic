@@ -18,18 +18,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,7 +56,9 @@ fun LoadingState(modifier: Modifier = Modifier, label: String = stringResource(R
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
         ) {
-            LoadingIndicator(modifier = Modifier.size(32.dp))
+            LoadingIndicator(
+                modifier = Modifier.size(52.dp).glassSurface(GlassKind.Control, CircleShape).padding(12.dp),
+            )
             if (label.isNotEmpty()) {
                 Text(
                     text = label,
@@ -87,7 +90,7 @@ private fun LoadingIndicator(modifier: Modifier = Modifier) {
                 startAngle = -90f,
                 sweepAngle = 270f,
                 useCenter = false,
-                style = Stroke(width = 2.5.dp.toPx()),
+                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
             )
         }
     }
@@ -112,22 +115,19 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
     ) {
-        Surface(
-            modifier = Modifier.size(72.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.padding(18.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .size(64.dp)
+                .glassSurface(GlassKind.Group)
+                .padding(16.dp),
+        )
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
@@ -139,7 +139,10 @@ fun EmptyState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
-            TextButton(onClick = onAction) {
+            TextButton(
+                onClick = onAction,
+                modifier = Modifier.glassSurface(GlassKind.Control, CircleShape),
+            ) {
                 Text(text = actionLabel)
             }
         }
@@ -163,22 +166,19 @@ fun ErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
     ) {
-        Surface(
-            modifier = Modifier.size(72.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
-            contentColor = MaterialTheme.colorScheme.error,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
-                contentDescription = null,
-                modifier = Modifier.padding(18.dp),
-            )
-        }
+        Icon(
+            imageVector = Icons.Outlined.ErrorOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier
+                .size(64.dp)
+                .glassSurface(tint = MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
+                .padding(16.dp),
+        )
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
@@ -190,7 +190,8 @@ fun ErrorState(
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Button(
             onClick = onRetry,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 44.dp),
+            colors = glassButtonColors(),
         ) {
             Icon(
                 imageVector = Icons.Default.Refresh,

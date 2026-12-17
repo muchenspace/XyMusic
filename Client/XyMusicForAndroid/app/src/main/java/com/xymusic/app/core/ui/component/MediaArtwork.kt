@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Icon
@@ -40,7 +39,7 @@ fun MediaArtwork(
     modifier: Modifier = Modifier,
     @DrawableRes fallbackImageRes: Int? = null,
     fallbackIcon: ImageVector = Icons.Outlined.MusicNote,
-    shape: Shape = RoundedCornerShape(8.dp),
+    shape: Shape = MaterialTheme.shapes.small,
     contentScale: ContentScale = ContentScale.Crop,
     fallbackModifier: Modifier = Modifier,
     fallbackIconFraction: Float = 0.32f,
@@ -55,7 +54,14 @@ fun MediaArtwork(
     val request = rememberArtworkImageRequest(url, cacheKey)
     val surface = MaterialTheme.colorScheme.surfaceContainer
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-    val edgeColor = MaterialTheme.xyColors.artworkEdge
+    val xy = MaterialTheme.xyColors
+    val edge = remember(xy.artworkEdge, xy.glass.highlight) {
+        Brush.linearGradient(
+            0f to xy.glass.highlight,
+            0.25f to xy.artworkEdge,
+            1f to xy.artworkEdge,
+        )
+    }
     val gradientBg =
         remember(surface, surfaceHigh) {
             Brush.verticalGradient(colors = listOf(surface, surfaceHigh))
@@ -116,7 +122,7 @@ fun MediaArtwork(
                 modifier =
                 Modifier
                     .matchParentSize()
-                    .border(width = 0.5.dp, color = edgeColor, shape = shape),
+                    .border(width = 0.75.dp, brush = edge, shape = shape),
             )
         }
     }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -21,17 +20,15 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,6 +48,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassDialog
+import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.CatalogAlbumRow
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
@@ -108,6 +106,7 @@ private fun SearchHeader(
     onSubmit: () -> Unit,
     onClearQuery: () -> Unit,
 ) {
+    val backButton = Modifier.size(MaterialTheme.spacing.touchTarget)
     if (wideLandscape) {
         Row(
             modifier =
@@ -118,7 +117,7 @@ private fun SearchHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = backButton) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.common_back),
@@ -128,7 +127,7 @@ private fun SearchHeader(
             }
             Text(
                 text = stringResource(R.string.navigation_search),
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
@@ -152,31 +151,26 @@ private fun SearchHeader(
                 Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = if (onBack == null) 20.dp else 8.dp,
-                        top = 16.dp,
-                        end = 20.dp,
+                        start = if (onBack == null) MaterialTheme.spacing.contentPadding else 8.dp,
+                        top = 8.dp,
+                        end = MaterialTheme.spacing.contentPadding,
                         bottom = 8.dp,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = backButton) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.common_back),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    Spacer(modifier = Modifier.width(MaterialTheme.spacing.small))
+                    Spacer(modifier = Modifier.width(MaterialTheme.spacing.compact))
                 }
                 Text(
                     text = stringResource(R.string.navigation_search),
-                    style =
-                    if (onBack == null) {
-                        MaterialTheme.typography.displaySmall
-                    } else {
-                        MaterialTheme.typography.headlineLarge
-                    },
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
@@ -186,7 +180,7 @@ private fun SearchHeader(
                 onQueryChanged = onQueryChanged,
                 onSubmit = onSubmit,
                 onClearQuery = onClearQuery,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MaterialTheme.spacing.contentPadding),
             )
         }
     }
@@ -201,7 +195,7 @@ private fun SearchQueryField(
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
-    TextField(
+    OutlinedTextField(
         value = uiState.input,
         onValueChange = onQueryChanged,
         modifier = modifier.testTag(SearchTestTags.Input),
@@ -215,8 +209,8 @@ private fun SearchQueryField(
             Icon(
                 Icons.Outlined.Search,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
             )
         },
         trailingIcon =
@@ -250,17 +244,8 @@ private fun SearchQueryField(
             },
         ),
         singleLine = true,
-        shape = RoundedCornerShape(11.dp),
-        colors =
-        TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            cursorColor = MaterialTheme.colorScheme.primary,
-            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-        ),
+        shape = MaterialTheme.shapes.medium,
+        colors = glassFieldColors(),
     )
 }
 
@@ -342,31 +327,33 @@ fun SearchContent(
 ) {
     var confirmClearHistory by remember { mutableStateOf(false) }
     if (confirmClearHistory) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirmClearHistory = false },
-            title = { Text(stringResource(R.string.search_clear_history_title)) },
-            text = { Text(stringResource(R.string.search_clear_history_message)) },
-            confirmButton = {
+            title = stringResource(R.string.search_clear_history_title),
+            actions = {
+                TextButton(onClick = { confirmClearHistory = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
                 TextButton(
                     onClick = {
                         confirmClearHistory = false
                         onClearHistory()
                     },
                 ) {
-                    Text(stringResource(R.string.common_confirm))
+                    Text(stringResource(R.string.common_confirm), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClearHistory = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
+        ) {
+            Text(
+                text = stringResource(R.string.search_clear_history_message),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     Scaffold(
         modifier = modifier,
-        containerColor = screenContainerColor(MaterialTheme.colorScheme.surface),
+        containerColor = screenContainerColor(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { contentPadding ->
         BoxWithConstraints(
@@ -410,7 +397,7 @@ fun SearchContent(
                                     onSelect = onHistorySelected,
                                     onDelete = onDeleteHistory,
                                     onClear = { confirmClearHistory = true },
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
 
                             SearchResultMode.All ->
@@ -423,7 +410,7 @@ fun SearchContent(
                                     onArtistClick = onArtistClick,
                                     onTrackPlay = onTrackPlay,
                                     onTrackMore = onTrackMore,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
 
                             SearchResultMode.Tracks -> {
@@ -445,7 +432,7 @@ fun SearchContent(
                                     },
                                     modifier =
                                     Modifier
-                                        .fillMaxSize()
+                                        .fillMaxWidth()
                                         .testTag(SearchTestTags.resultList(SearchScope.TRACKS)),
                                 )
                             }
@@ -466,7 +453,7 @@ fun SearchContent(
                                     },
                                     modifier =
                                     Modifier
-                                        .fillMaxSize()
+                                        .fillMaxWidth()
                                         .testTag(SearchTestTags.resultList(SearchScope.ARTISTS)),
                                 )
                             }
@@ -487,7 +474,7 @@ fun SearchContent(
                                     },
                                     modifier =
                                     Modifier
-                                        .fillMaxSize()
+                                        .fillMaxWidth()
                                         .testTag(SearchTestTags.resultList(SearchScope.ALBUMS)),
                                 )
                             }

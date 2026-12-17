@@ -30,9 +30,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -68,8 +67,6 @@ internal fun PlaybackControls(
         }
     val availability = rememberPlaybackControlAvailability(uiState.player, interactionPosition)
     val horizontalPadding = layoutSpec.controlsHorizontalPadding
-    val skipSize = layoutSpec.skipButtonSize
-    val playSize = layoutSpec.playButtonSize
 
     Column(
         modifier =
@@ -88,85 +85,118 @@ internal fun PlaybackControls(
             interactionPosition = interactionPosition,
         )
         Spacer(modifier = Modifier.height(layoutSpec.controlsSectionSpacing))
-        Row(
+        PlayerTransport(
+            player = uiState.player,
+            availability = availability,
+            onTogglePlayback = onTogglePlayback,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            layoutSpec = layoutSpec,
+            landscape = false,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
+        )
+    }
+}
+
+@Composable
+internal fun PlayerTransport(
+    player: PlayerState,
+    availability: PlaybackControlAvailability,
+    onTogglePlayback: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    layoutSpec: PlayerLayoutSpec,
+    landscape: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val skipSize = if (landscape) 48.dp else layoutSpec.skipButtonSize
+    val playSize = if (landscape) layoutSpec.landscapePlayButtonSize else layoutSpec.playButtonSize
+    val skipIcon = if (landscape) layoutSpec.landscapeSecondaryIconSize else layoutSpec.skipIconSize * 0.88f
+    val skipColors = IconButtonDefaults.iconButtonColors(
+        contentColor = PlayerPrimaryContent,
+        disabledContentColor = PlayerMutedContent,
+    )
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val previousInteraction = remember { MutableInteractionSource() }
+        IconButton(
+            onClick = onPrevious,
+            enabled = availability.canPrevious,
+            interactionSource = previousInteraction,
+            modifier = Modifier.size(skipSize).pressScale(previousInteraction).testTag(PlayerTestTags.Previous),
+            colors = skipColors,
         ) {
-            val previousInteraction = remember { MutableInteractionSource() }
-            IconButton(
-                onClick = onPrevious,
-                enabled = availability.canPrevious,
-                interactionSource = previousInteraction,
-                modifier = Modifier.size(skipSize).pressScale(previousInteraction, pressedScale = 0.88f),
-                colors =
-                IconButtonDefaults.iconButtonColors(
-                    contentColor = PlayerPrimaryContent,
-                    disabledContentColor = PlayerMutedContent,
-                ),
+            Icon(
+                imageVector = Icons.Default.SkipPrevious,
+                contentDescription = stringResource(R.string.player_previous),
+                modifier = Modifier.size(skipIcon),
+            )
+        }
+        val toggleInteraction = remember { MutableInteractionSource() }
+        IconButton(
+            onClick = onTogglePlayback,
+            interactionSource = toggleInteraction,
+            modifier = Modifier
+                .size(playSize)
+                .pressScale(toggleInteraction, pressedScale = 0.9f)
+                .testTag(PlayerTestTags.TogglePlayback),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (landscape) playSize - 8.dp else playSize - 14.dp)
+                    .background(PlayerPrimaryContent, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Default.SkipPrevious,
-                    contentDescription = stringResource(R.string.player_previous),
-                    modifier = Modifier.size(layoutSpec.skipIconSize),
-                )
-            }
-            val toggleInteraction = remember { MutableInteractionSource() }
-            val heroSize = if (layoutSpec.compactControls) 56.dp else 66.dp
-            val discColor = PlayerPrimaryContent
-            val discShadow = discColor.copy(alpha = 0.30f)
-            IconButton(
-                onClick = onTogglePlayback,
-                interactionSource = toggleInteraction,
-                modifier =
-                Modifier
-                    .size(playSize.coerceAtLeast(heroSize))
-                    .pressScale(toggleInteraction, pressedScale = 0.90f)
-                    .testTag(PlayerTestTags.TogglePlayback),
-                colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerInverseContent),
-            ) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(heroSize)
-                        .shadow(
-                            elevation = 10.dp,
-                            shape = CircleShape,
-                            ambientColor = discShadow,
-                            spotColor = discShadow,
-                        )
-                        .clip(CircleShape)
-                        .background(discColor),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PlaybackToggleContent(
-                        shouldPause = uiState.player.shouldPauseOnToggle,
-                        isBuffering = uiState.player.playbackState == PlaybackState.BUFFERING,
-                        iconSize = if (layoutSpec.compactControls) 30.dp else 34.dp,
-                        bufferingSize = layoutSpec.bufferingSize,
-                        color = PlayerInverseContent,
-                    )
-                }
-            }
-            val nextInteraction = remember { MutableInteractionSource() }
-            IconButton(
-                onClick = onNext,
-                enabled = availability.canNext,
-                interactionSource = nextInteraction,
-                modifier = Modifier.size(skipSize).pressScale(nextInteraction, pressedScale = 0.88f),
-                colors =
-                IconButtonDefaults.iconButtonColors(
-                    contentColor = PlayerPrimaryContent,
-                    disabledContentColor = PlayerMutedContent,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SkipNext,
-                    contentDescription = stringResource(R.string.player_next),
-                    modifier = Modifier.size(layoutSpec.skipIconSize),
+                PlaybackToggleContent(
+                    shouldPause = player.shouldPauseOnToggle,
+                    isBuffering = player.playbackState == PlaybackState.BUFFERING,
+                    iconSize = if (landscape) layoutSpec.landscapePlayIconSize * 0.74f else playSize * 0.46f,
+                    bufferingSize = if (landscape) layoutSpec.landscapeBufferingSize else layoutSpec.bufferingSize,
+                    color = PlayerInverseContent,
                 )
             }
         }
+        val nextInteraction = remember { MutableInteractionSource() }
+        IconButton(
+            onClick = onNext,
+            enabled = availability.canNext,
+            interactionSource = nextInteraction,
+            modifier = Modifier.size(skipSize).pressScale(nextInteraction).testTag(PlayerTestTags.Next),
+            colors = skipColors,
+        ) {
+            Icon(
+                imageVector = Icons.Default.SkipNext,
+                contentDescription = stringResource(R.string.player_next),
+                modifier = Modifier.size(skipIcon),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PlayerControlButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = PlayerPrimaryContent,
+    iconSize: Dp = 23.dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.size(48.dp).pressScale(interaction, pressedScale = 0.9f),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
     }
 }
 

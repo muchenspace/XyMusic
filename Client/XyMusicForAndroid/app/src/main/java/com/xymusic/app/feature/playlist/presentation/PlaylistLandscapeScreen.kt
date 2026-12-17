@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,8 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -33,6 +34,7 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
@@ -78,7 +80,6 @@ internal fun PlaylistLandscapeScreen(
             PlaylistTopBar(
                 title = detail?.name ?: stringResource(R.string.playlist_title),
                 collapsed = true,
-                overlaysContent = false,
                 refreshing = uiState.isRefreshing,
                 menuExpanded = menuExpanded,
                 menuEnabled = detail != null && !uiState.isMutating,
@@ -104,7 +105,8 @@ internal fun PlaylistLandscapeScreen(
 
             else ->
                 Row(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
-                    PlaylistLandscapeHeader(
+                    PlaylistHeader(
+                        landscape = true,
                         detail = detail,
                         onPlayAll = { actions.onPlay(null) },
                         onEdit = actions.onEdit,
@@ -114,15 +116,20 @@ internal fun PlaylistLandscapeScreen(
                         Modifier
                             .weight(0.42f)
                             .fillMaxHeight()
+                            .padding(start = MaterialTheme.spacing.contentPadding, bottom = MaterialTheme.spacing.small)
+                            .glassSurface()
                             .testTag(PlaylistDetailTestTags.LandscapeHeader),
                     )
-                    VerticalDivider(modifier = Modifier.fillMaxHeight())
                     LazyColumn(
                         state = listState,
                         modifier =
                         Modifier
                             .weight(0.58f)
                             .fillMaxHeight()
+                            .wrapContentHeight(Alignment.Top)
+                            .padding(horizontal = MaterialTheme.spacing.contentPadding)
+                            .padding(bottom = MaterialTheme.spacing.small)
+                            .glassSurface()
                             .testTag(PlaylistDetailTestTags.LandscapeTracks),
                         contentPadding =
                         PaddingValues(
@@ -142,18 +149,8 @@ internal fun PlaylistLandscapeScreen(
                                 )
                             }
                         }
-                        item(key = "playlist-track-toolbar") {
-                            PlaylistTrackToolbar(
-                                trackCount = detail.trackCount,
-                                refreshing = uiState.isRefreshing,
-                                onPlayAll = { actions.onPlay(null) },
-                                onRefresh = actions.onRefresh,
-                                onEdit = actions.onEdit,
-                                onMore = { actions.onMenuExpandedChange(true) },
-                                playAllEnabled =
-                                uiState.entriesComplete && detail.entries.isNotEmpty() && !uiState.isMutating,
-                                compact = compactLandscape,
-                            )
+                        item(key = "playlist-track-heading") {
+                            PlaylistTrackHeading(detail.trackCount)
                         }
                         if (detail.entries.isEmpty()) {
                             item(key = "playlist-empty") {

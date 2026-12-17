@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.library.presentation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +16,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -50,13 +51,14 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
 import com.xymusic.app.core.ui.media.CatalogPagedList
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
-import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
+import com.xymusic.app.ui.theme.xyColors
 import kotlinx.coroutines.flow.Flow
 
 @Composable
@@ -136,15 +138,11 @@ internal fun Playlists(
     val columns = if (wideLandscape) 2 else 1
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding =
-        PaddingValues(
-            start = MaterialTheme.spacing.contentPadding,
-            end = MaterialTheme.spacing.contentPadding,
-            top = MaterialTheme.spacing.small,
-            bottom = 32.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = MaterialTheme.spacing.small)
+            .glassSurface(),
+        contentPadding = PaddingValues(MaterialTheme.spacing.groupInset),
     ) {
         if (refreshFailed) {
             item(key = "playlist-refresh-failed") {
@@ -192,11 +190,12 @@ internal fun PlaylistRow(
         Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(0.dp),
-        color = screenContainerColor(MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.medium,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MediaArtwork(
@@ -204,8 +203,8 @@ internal fun PlaylistRow(
                 cacheKey = playlist.cover?.cacheKey,
                 contentDescription = null,
                 fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                modifier = Modifier.size(62.dp),
-                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.size(MaterialTheme.spacing.artworkMedium),
+                shape = MaterialTheme.shapes.medium,
             )
             Spacer(modifier = Modifier.width(MaterialTheme.spacing.medium))
             Column(
@@ -216,7 +215,7 @@ internal fun PlaylistRow(
                     text = playlist.name,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
@@ -224,14 +223,20 @@ internal fun PlaylistRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }, enabled = enabled) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.common_more_actions))
                 }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    shape = MaterialTheme.shapes.large,
+                    containerColor = MaterialTheme.xyColors.glass.panel,
+                    border = BorderStroke(0.75.dp, MaterialTheme.xyColors.glass.edge),
+                ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.playlist_edit)) },
                         onClick = {
@@ -241,7 +246,9 @@ internal fun PlaylistRow(
                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.playlist_delete)) },
+                        text = {
+                            Text(stringResource(R.string.playlist_delete), color = MaterialTheme.colorScheme.error)
+                        },
                         onClick = {
                             menuExpanded = false
                             onDelete()
@@ -304,22 +311,18 @@ internal fun DownloadedTracks(
             EmptyState(
                 title = stringResource(R.string.offline_empty_title),
                 message = stringResource(R.string.offline_empty_message),
-                icon = Icons.Outlined.DownloadDone,
+                icon = Icons.Outlined.Download,
             )
         }
         return
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding =
-        PaddingValues(
-            start = MaterialTheme.spacing.contentPadding,
-            end = MaterialTheme.spacing.contentPadding,
-            top = MaterialTheme.spacing.small,
-            bottom = 32.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = MaterialTheme.spacing.small)
+            .glassSurface(),
+        contentPadding = PaddingValues(MaterialTheme.spacing.groupInset),
     ) {
         items(
             items = tracks,

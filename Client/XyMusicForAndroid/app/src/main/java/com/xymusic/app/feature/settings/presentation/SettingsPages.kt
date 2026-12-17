@@ -1,7 +1,8 @@
 package com.xymusic.app.feature.settings.presentation
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
@@ -23,8 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.domain.settings.MobileDataPolicy
+import com.xymusic.app.ui.theme.spacing
 
 internal data class SettingsActions(
     val onEditProfile: () -> Unit,
@@ -97,7 +100,6 @@ private fun ServerSettingsPage(
                 icon = Icons.Outlined.Wifi,
                 title = stringResource(R.string.settings_server_endpoint),
                 summary = serverEndpoint.displayValue,
-                position = SettingsRowPosition.First,
                 onClick = actions.onEditServer,
             )
         }
@@ -116,7 +118,7 @@ private fun ServerSettingsPage(
                 icon = Icons.Outlined.Dns,
                 title = stringResource(R.string.dns_settings_title),
                 summary = summaryText,
-                position = SettingsRowPosition.Last,
+                showDivider = false,
                 onClick = actions.onEditDns,
             )
         }
@@ -152,7 +154,6 @@ private fun PlaybackSettingsPage(
                 summary = stringResource(R.string.settings_wifi_only_summary),
                 checked = uiState.settings.mobileDataPolicy == MobileDataPolicy.WIFI_ONLY,
                 onCheckedChange = viewModel::setWifiOnly,
-                position = SettingsRowPosition.First,
             )
         }
         item(key = "main-backdrop") {
@@ -162,7 +163,6 @@ private fun PlaybackSettingsPage(
                 summary = stringResource(R.string.settings_main_backdrop_summary),
                 checked = uiState.settings.mainBackdropEnabled,
                 onCheckedChange = viewModel::setMainBackdropEnabled,
-                position = SettingsRowPosition.Middle,
             )
         }
         item(key = "lyrics-translation") {
@@ -170,7 +170,6 @@ private fun PlaybackSettingsPage(
                 icon = Icons.Outlined.Translate,
                 title = stringResource(R.string.settings_lyrics_translation),
                 summary = stringResource(uiState.settings.secondaryLyricsMode.labelRes()),
-                position = SettingsRowPosition.Middle,
                 onClick = actions.onEditSecondaryLyricsMode,
             )
         }
@@ -181,14 +180,12 @@ private fun PlaybackSettingsPage(
                 summary = stringResource(R.string.settings_player_lyrics_translation_button_summary),
                 checked = uiState.settings.showPlayerLyricsTranslationButton,
                 onCheckedChange = viewModel::setShowPlayerLyricsTranslationButton,
-                position = SettingsRowPosition.Middle,
             )
         }
         item(key = "cache") {
             CacheLimitRow(
                 valueMiB = uiState.settings.cacheLimitMiB,
                 onValueChanged = viewModel::setCacheLimitMiB,
-                position = SettingsRowPosition.Middle,
             )
         }
         item(key = "playback-handoff") {
@@ -196,7 +193,7 @@ private fun PlaybackSettingsPage(
                 icon = Icons.Outlined.Devices,
                 title = stringResource(R.string.settings_playback_handoff),
                 summary = stringResource(handoffMode.labelRes()),
-                position = SettingsRowPosition.Last,
+                showDivider = false,
                 onClick = { showHandoffChoices = true },
             )
         }
@@ -211,7 +208,6 @@ private fun AccountSettingsPage(actions: SettingsActions, modifier: Modifier, sh
                 icon = Icons.Outlined.Cached,
                 title = stringResource(R.string.settings_reset),
                 summary = stringResource(R.string.settings_reset_summary),
-                position = SettingsRowPosition.First,
                 onClick = actions.onReset,
             )
         }
@@ -220,7 +216,6 @@ private fun AccountSettingsPage(actions: SettingsActions, modifier: Modifier, sh
                 icon = Icons.AutoMirrored.Outlined.Logout,
                 title = stringResource(R.string.settings_logout_all),
                 summary = stringResource(R.string.settings_logout_all_summary),
-                position = SettingsRowPosition.Middle,
                 onClick = actions.onLogoutAll,
             )
         }
@@ -230,7 +225,7 @@ private fun AccountSettingsPage(actions: SettingsActions, modifier: Modifier, sh
                 title = stringResource(R.string.settings_logout),
                 titleColor = MaterialTheme.colorScheme.error,
                 iconTint = MaterialTheme.colorScheme.error,
-                position = SettingsRowPosition.Last,
+                showDivider = false,
                 showChevron = false,
                 onClick = actions.onLogout,
             )
@@ -246,14 +241,7 @@ private fun SettingsPageList(
     compact: Boolean,
     content: LazyListScope.() -> Unit,
 ) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding =
-        PaddingValues(
-            top = if (showHeading) 0.dp else 8.dp,
-            bottom = if (compact) 16.dp else 48.dp,
-        ),
-    ) {
+    SettingsGroup(modifier, landscape = showHeading, compact = compact) {
         if (showHeading) {
             item(key = "${page.name}-heading") {
                 SettingsHeading(stringResource(page.titleRes))
@@ -261,4 +249,25 @@ private fun SettingsPageList(
         }
         content()
     }
+}
+
+@Composable
+internal fun SettingsGroup(
+    modifier: Modifier = Modifier,
+    landscape: Boolean = false,
+    compact: Boolean = false,
+    content: LazyListScope.() -> Unit,
+) {
+    val spacing = MaterialTheme.spacing
+    LazyColumn(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = if (landscape) 0.dp else spacing.contentPadding,
+                vertical = if (compact) spacing.extraSmall else spacing.small,
+            )
+            .glassSurface(shape = MaterialTheme.shapes.large),
+        contentPadding = PaddingValues(vertical = spacing.extraSmall),
+        content = content,
+    )
 }

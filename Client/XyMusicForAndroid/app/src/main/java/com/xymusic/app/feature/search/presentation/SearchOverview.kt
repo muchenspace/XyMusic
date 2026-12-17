@@ -29,12 +29,14 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.LoadingState
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
 import com.xymusic.app.core.ui.media.CatalogAlbumShelfCard
 import com.xymusic.app.core.ui.media.CatalogArtistShelfCard
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.search.domain.model.SearchScope
+import com.xymusic.app.ui.theme.spacing
 
 @Composable
 internal fun SearchOverview(
@@ -109,8 +111,11 @@ private fun MobileSearchOverview(
     val visibleArtists = remember(artists) { artists.take(8) }
     val visibleAlbums = remember(albums) { albums.take(8) }
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = 8.dp)
+            .glassSurface(),
+        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 8.dp),
     ) {
         if (refreshFailed) {
             item(key = "overview-refresh-failed") {
@@ -147,7 +152,7 @@ private fun MobileSearchOverview(
             }
             item(key = "overview-artists-row") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(
@@ -172,7 +177,7 @@ private fun MobileSearchOverview(
             }
             item(key = "overview-albums-row") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(
@@ -227,14 +232,21 @@ private fun LandscapeSearchOverview(
         return
     }
     Row(
-        modifier = modifier.fillMaxSize().padding(horizontal = 8.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val tracksPane = if (tracks.isNotEmpty() || refreshFailed) Modifier.glassSurface() else Modifier.fillMaxHeight()
+        val mediaPane = if (artists.isNotEmpty() || albums.isNotEmpty()) {
+            Modifier.glassSurface()
+        } else {
+            Modifier.fillMaxHeight()
+        }
         LazyColumn(
             modifier =
             Modifier
                 .weight(1f)
-                .fillMaxHeight()
+                .then(tracksPane)
+                .padding(horizontal = MaterialTheme.spacing.groupInset)
                 .testTag(SearchTestTags.LandscapeOverviewTracks),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
@@ -270,7 +282,8 @@ private fun LandscapeSearchOverview(
             modifier =
             Modifier
                 .weight(1f)
-                .fillMaxHeight()
+                .then(mediaPane)
+                .padding(horizontal = MaterialTheme.spacing.groupInset)
                 .testTag(SearchTestTags.LandscapeOverviewMedia),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
@@ -337,17 +350,17 @@ private fun SearchSectionHeader(title: String, onViewAll: () -> Unit, compact: B
         Modifier
             .fillMaxWidth()
             .padding(
-                start = if (compact) 8.dp else 20.dp,
-                end = if (compact) 4.dp else 12.dp,
-                top = if (compact) 8.dp else 22.dp,
-                bottom = if (compact) 4.dp else 8.dp,
+                start = if (compact) 8.dp else 10.dp,
+                end = if (compact) 4.dp else 6.dp,
+                top = if (compact) 2.dp else 4.dp,
+                bottom = 2.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             modifier = Modifier.weight(1f),
-            style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
         TextButton(onClick = onViewAll) {

@@ -2,6 +2,8 @@ package com.xymusic.app.app.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,10 +26,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Refresh
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +50,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,6 +68,7 @@ import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.TopStatusBarScrim
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isMediumOrExpandedWidth
@@ -79,6 +80,7 @@ import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiEffect
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.feature.catalog.presentation.CatalogViewModel
 import com.xymusic.app.ui.theme.screenContainerColor
+import com.xymusic.app.ui.theme.spacing
 
 internal object HomeTestTags {
     const val ThemeToggle = "home_theme_toggle"
@@ -186,7 +188,7 @@ internal fun HomeContent(
         modifier =
         modifier
             .fillMaxSize()
-            .background(screenContainerColor(MaterialTheme.colorScheme.surface)),
+            .background(screenContainerColor()),
     ) {
         DiscoverContent(
             randomUiState = randomUiState,
@@ -313,6 +315,7 @@ private fun DiscoverContent(
                 playingAlbumId = playingAlbumId,
                 isTablet = isTablet,
                 compactHeight = compactPortraitHeight,
+                viewportWidth = maxWidth,
                 actions = actions,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -331,12 +334,16 @@ private fun PortraitDiscoverContent(
     activeTrackId: String?,
     isTablet: Boolean,
     compactHeight: Boolean,
+    viewportWidth: Dp,
     actions: HomeActions,
     modifier: Modifier = Modifier,
     loadingAlbumId: String? = null,
     playingAlbumId: String? = null,
 ) {
-    val horizontalPadding = if (isTablet) 24.dp else 20.dp
+    val horizontalPadding = if (isTablet) 24.dp else MaterialTheme.spacing.contentPadding
+    val albumGap = if (isTablet) 16.dp else 14.dp
+    val albumColumns = (viewportWidth / 180.dp).toInt().coerceAtLeast(2)
+    val albumWidth = (viewportWidth - horizontalPadding * 2 - albumGap * (albumColumns - 1)) / albumColumns
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val trackPairs =
         remember(recommendedTracks, isTablet) {
@@ -361,8 +368,8 @@ private fun PortraitDiscoverContent(
             HomeSectionHeader(
                 title = stringResource(R.string.home_featured),
                 horizontalPadding = horizontalPadding,
-                topPadding = if (compactHeight) 6.dp else 12.dp,
-                bottomPadding = if (compactHeight) 2.dp else 4.dp,
+                topPadding = if (compactHeight) 4.dp else 8.dp,
+                bottomPadding = 0.dp,
                 refreshButtonVisible = featuredAlbums.isNotEmpty(),
                 refreshing = randomUiState.featuredLoading,
                 onRefresh = actions.onRefreshFeatured,
@@ -373,13 +380,13 @@ private fun PortraitDiscoverContent(
         when {
             featuredAlbums.isNotEmpty() ->
                 item(key = "featured-albums") {
+                    val albumsState = rememberLazyListState()
                     LazyRow(
-                        contentPadding =
-                        PaddingValues(
-                            horizontal = horizontalPadding,
-                            vertical = if (compactHeight) 4.dp else 10.dp,
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(if (isTablet) 16.dp else 14.dp),
+                        state = albumsState,
+                        flingBehavior = rememberSnapFlingBehavior(albumsState, snapPosition = SnapPosition.Start),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+                        contentPadding = PaddingValues(vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(albumGap),
                     ) {
                         items(
                             items = featuredAlbums,
@@ -394,12 +401,7 @@ private fun PortraitDiscoverContent(
                                 isPlaying = playingAlbumId == album.id,
                                 playButtonTag = HomeTestTags.featuredAlbumPlay(album.id),
                                 modifier = Modifier.testTag(HomeTestTags.featuredAlbum(album.id)),
-                                width =
-                                when {
-                                    isTablet -> 196.dp
-                                    compactHeight -> 142.dp
-                                    else -> 176.dp
-                                },
+                                width = albumWidth,
                             )
                         }
                     }
@@ -421,8 +423,8 @@ private fun PortraitDiscoverContent(
             HomeSectionHeader(
                 title = stringResource(R.string.home_new_tracks),
                 horizontalPadding = horizontalPadding,
-                topPadding = if (compactHeight) 6.dp else 14.dp,
-                bottomPadding = 4.dp,
+                topPadding = if (compactHeight) 2.dp else 6.dp,
+                bottomPadding = 0.dp,
                 refreshButtonVisible = recommendedTracks.isNotEmpty(),
                 refreshing = randomUiState.recommendedLoading,
                 onRefresh = actions.onRefreshRecommended,
@@ -433,31 +435,28 @@ private fun PortraitDiscoverContent(
         when {
             recommendedTracks.isNotEmpty() -> {
                 if (isTablet) {
-                    items(
-                        items = trackPairs,
-                        key = { pair -> "track-pair-" + pair.first().id },
-                        contentType = { "tablet-track-pair" },
-                    ) { pair ->
-                        Row(
-                            modifier =
+                    item(key = "recommended-grid") {
+                        Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = horizontalPadding, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                .padding(horizontal = horizontalPadding, vertical = 6.dp)
+                                .glassSurface()
+                                .padding(MaterialTheme.spacing.groupInset),
                         ) {
-                            pair.forEach { track ->
-                                Box(modifier = Modifier.weight(1f)) {
-                                    CatalogTrackRow(
-                                        track = track,
-                                        isActive = track.id == activeTrackId,
-                                        onClick = { actions.onTrackPlay(track) },
-                                        onPlayClick = { actions.onTrackPlay(track) },
-                                        onMoreClick = { actions.onTrackMore(track.id) },
-                                    )
+                            trackPairs.forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    pair.forEach { track ->
+                                        CatalogTrackRow(
+                                            track = track,
+                                            modifier = Modifier.weight(1f),
+                                            isActive = track.id == activeTrackId,
+                                            onClick = { actions.onTrackPlay(track) },
+                                            onPlayClick = { actions.onTrackPlay(track) },
+                                            onMoreClick = { actions.onTrackMore(track.id) },
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                            }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -498,7 +497,6 @@ private fun RecommendedTracksPagerDeck(
     onTrackMore: (String) -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { recommendedPages.size })
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -509,36 +507,23 @@ private fun RecommendedTracksPagerDeck(
             modifier =
             Modifier
                 .fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = 4.dp)
                 .testTag(HomeTestTags.RecommendationsPager),
             key = { page -> recommendedPages[page].first().id },
         ) { page ->
             val pageTracks = recommendedPages[page]
-            val trackEndPadding = (horizontalPadding - 14.dp).coerceAtLeast(0.dp)
             Column(
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                pageTracks.forEachIndexed { index, track ->
+                pageTracks.forEach { track ->
                     CatalogTrackRow(
                         track = track,
+                        contentPadding = PaddingValues(vertical = 5.dp),
                         isActive = track.id == activeTrackId,
-                        contentPadding =
-                        PaddingValues(
-                            start = horizontalPadding,
-                            end = trackEndPadding,
-                            top = 7.dp,
-                            bottom = 7.dp,
-                        ),
                         onClick = { onTrackPlay(track) },
                         onPlayClick = { onTrackPlay(track) },
                         onMoreClick = { onTrackMore(track.id) },
                     )
-                    if (index < pageTracks.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = horizontalPadding + 60.dp, end = horizontalPadding),
-                            thickness = 0.5.dp,
-                            color = dividerColor,
-                        )
-                    }
                 }
             }
         }
@@ -640,7 +625,7 @@ private fun LandscapeDiscoverContent(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 pair.forEach { album ->
@@ -682,8 +667,10 @@ private fun LandscapeDiscoverContent(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .padding(top = statusTop + 8.dp, bottom = 8.dp)
+                .glassSurface()
                 .testTag(HomeTestTags.LandscapeRecommendedPane),
-            contentPadding = PaddingValues(top = statusTop, bottom = 16.dp),
+            contentPadding = PaddingValues(MaterialTheme.spacing.groupInset),
         ) {
             item(key = "tracks-heading") {
                 HomeSectionHeader(
@@ -743,13 +730,13 @@ private fun HomeHeader(
         when {
             compact -> 8.dp
             isTablet -> 24.dp
-            else -> 20.dp
+            else -> MaterialTheme.spacing.contentPadding
         }
     val horizontalEnd =
         when {
             compact -> 4.dp
             isTablet -> 18.dp
-            else -> 12.dp
+            else -> 9.dp
         }
     val greetingTitle = rememberHomeGreetingTitle()
     Column(
@@ -760,9 +747,9 @@ private fun HomeHeader(
                 top = when {
                     compact -> 4.dp
                     isTablet -> 16.dp
-                    else -> 10.dp
+                    else -> 5.dp
                 },
-                bottom = 4.dp,
+                bottom = 0.dp,
             ),
     ) {
         Row(
@@ -797,9 +784,7 @@ private fun HomeHeader(
                 Box(
                     modifier =
                     Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        .size(34.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -813,7 +798,7 @@ private fun HomeHeader(
                             },
                         ),
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -856,7 +841,7 @@ private fun HomeHeader(
 private fun HomeSectionHeader(
     title: String,
     compact: Boolean = false,
-    horizontalPadding: Dp = if (compact) 8.dp else 20.dp,
+    horizontalPadding: Dp = if (compact) 8.dp else MaterialTheme.spacing.contentPadding,
     topPadding: Dp = if (compact) 8.dp else 16.dp,
     bottomPadding: Dp = if (compact) 6.dp else 8.dp,
     refreshButtonVisible: Boolean = false,
@@ -865,19 +850,13 @@ private fun HomeSectionHeader(
     refreshContentDescription: String? = null,
     refreshTestTag: String? = null,
 ) {
-    val trailingPadding =
-        if (refreshButtonVisible && onRefresh != null) {
-            (horizontalPadding - 6.dp).coerceAtLeast(0.dp)
-        } else {
-            horizontalPadding
-        }
     Row(
         modifier =
         Modifier
             .fillMaxWidth()
             .padding(
                 start = horizontalPadding,
-                end = trailingPadding,
+                end = horizontalPadding,
                 top = topPadding,
                 bottom = bottomPadding,
             ),
@@ -886,7 +865,7 @@ private fun HomeSectionHeader(
         Text(
             text = title,
             modifier = Modifier.weight(1f),
-            style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
         if (refreshButtonVisible && onRefresh != null) {
@@ -913,14 +892,13 @@ private fun HomeRefreshAction(
         if (refreshing) {
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.primary
         }
     Row(
         modifier =
         modifier
-            .heightIn(min = 32.dp)
+            .heightIn(min = 40.dp)
             .pressScale(interactionSource, pressedScale = 0.94f)
-            .clip(RoundedCornerShape(10.dp))
             .clickable(
                 enabled = !refreshing,
                 interactionSource = interactionSource,
@@ -936,7 +914,7 @@ private fun HomeRefreshAction(
                     base
                 }
             }
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (refreshing) {
@@ -950,7 +928,7 @@ private fun HomeRefreshAction(
                 imageVector = Icons.Default.Refresh,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
         Spacer(modifier = Modifier.width(4.dp))

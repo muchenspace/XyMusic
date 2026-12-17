@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Color
 
 internal val LocalMainBackdropActive = compositionLocalOf { false }
 
-/** Only page backgrounds reveal the gradient. Cards, dialogs and menus keep opaque tonal surfaces. */
+/** Let pages reveal the gradient. Floating and grouped surfaces control their own opacity. */
 @Composable
 @ReadOnlyComposable
 internal fun screenContainerColor(default: Color = MaterialTheme.colorScheme.background): Color =
@@ -20,11 +20,37 @@ internal fun screenContainerColor(default: Color = MaterialTheme.colorScheme.bac
 @Composable
 internal fun MainBackdropTheme(palette: SelectedAmbientColors?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
-    val isLight = MaterialTheme.xyColors.isLight
+    val xy = MaterialTheme.xyColors
+    val isLight = xy.isLight
     val colors = remember(base, palette, isLight) {
         if (palette == null) base else base.withBackdropTones(MainBackdropTones(palette, isLight))
     }
-    CompositionLocalProvider(LocalMainBackdropActive provides (palette != null)) {
+    val themedXy = remember(xy, colors, palette) {
+        if (palette == null) {
+            xy
+        } else {
+            xy.copy(
+                glass = xy.glass.copy(
+                    group = colors.surfaceContainerLow.copy(alpha = if (isLight) 0.66f else 0.64f),
+                    panel = colors.surfaceContainer.copy(alpha = 0.97f),
+                    control = colors.onSurface.copy(alpha = if (isLight) 0.07f else 0.10f),
+                    selection = colors.primary.copy(alpha = if (isLight) 0.14f else 0.18f),
+                    field = colors.surfaceContainerLowest.copy(alpha = 0.60f),
+                    edge = colors.onSurface.copy(alpha = 0.12f),
+                    track = colors.onSurface.copy(alpha = 0.20f),
+                ),
+                onSurfaceDim = colors.onSurfaceVariant,
+                artworkEdge = colors.onSurface.copy(alpha = 0.10f),
+                floatingSurface = colors.surfaceContainer.copy(alpha = 0.90f),
+                floatingBorder = colors.onSurface.copy(alpha = 0.17f),
+                playerGlassAction = colors.onSurface.copy(alpha = 0.12f),
+            )
+        }
+    }
+    CompositionLocalProvider(
+        LocalMainBackdropActive provides (palette != null),
+        LocalXyColors provides themedXy,
+    ) {
         MaterialTheme(colorScheme = colors, content = content)
     }
 }

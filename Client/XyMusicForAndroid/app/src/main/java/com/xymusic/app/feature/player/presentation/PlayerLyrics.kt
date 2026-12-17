@@ -75,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
 import com.xymusic.app.core.model.media.LyricsTiming
+import com.xymusic.app.core.ui.component.GlassKind
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -179,26 +181,34 @@ internal fun LyricsContent(
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val lyricMetrics = playerLyricMetrics(maxWidth, maxHeight)
+        // Leave breathing room at the edges of narrow panes while keeping the same
+        // type proportions for the original line, timed words and translation.
+        val narrowPane = maxWidth < 600.dp
+        val typeScale = if (narrowPane) 0.86f else 1f
+        val fontSize = lyricMetrics.fontSizeSp * typeScale
+        val lineHeight = lyricMetrics.lineHeightSp * typeScale
+        val sideInset = if (narrowPane) (maxWidth / 14).coerceIn(16.dp, 26.dp) else lyricMetrics.horizontalPadding
+        val lineGap = if (narrowPane) lyricMetrics.lineSpacing + 4.dp else lyricMetrics.lineSpacing
         // Precomputed so item keys stay stable when lines shift and no string is
         // allocated per item per recomposition.
         val lyricKeys = remember(uiState.lyrics) { lyricLineKeys(uiState.lyrics) }
         val lineTextStyle =
             LocalTextStyle.current.merge(
                 TextStyle(
-                    fontSize = lyricMetrics.fontSizeSp.sp,
-                    lineHeight = lyricMetrics.lineHeightSp.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = fontSize.sp,
+                    lineHeight = lineHeight.sp,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.sp,
                 ),
             )
-        val translationFontSizeSp = (lyricMetrics.fontSizeSp * 0.68f).coerceAtLeast(14f)
-        val translationLineHeightSp = (lyricMetrics.lineHeightSp * 0.68f).coerceAtLeast(20f)
+        val translationFontSizeSp = (fontSize * 0.68f).coerceAtLeast(14f)
+        val translationLineHeightSp = (lineHeight * 0.68f).coerceAtLeast(20f)
         val translationTextStyle =
             LocalTextStyle.current.merge(
                 TextStyle(
                     fontSize = translationFontSizeSp.sp,
                     lineHeight = translationLineHeightSp.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Normal,
                     letterSpacing = 0.sp,
                 ),
             )
@@ -498,14 +508,14 @@ internal fun LyricsContent(
                     .testTag(PlayerTestTags.LyricsList),
                 contentPadding =
                 PaddingValues(
-                    horizontal = lyricMetrics.horizontalPadding,
+                    horizontal = sideInset,
                     vertical =
                     when {
                         centerActiveLine -> maxHeight / 2
                         else -> lyricMetrics.verticalPadding
                     },
                 ),
-                verticalArrangement = Arrangement.spacedBy(lyricMetrics.lineSpacing),
+                verticalArrangement = Arrangement.spacedBy(lineGap),
             ) {
                 itemsIndexed(
                     items = uiState.lyrics,
@@ -590,7 +600,7 @@ internal fun LyricsContent(
                                 Text(
                                     text = line.text,
                                     modifier = Modifier.fillMaxWidth(),
-                                    color = PlayerPrimaryContent.copy(alpha = 0.88f),
+                                    color = PlayerPrimaryContent.copy(alpha = 0.94f),
                                     style = lineTextStyle,
                                     softWrap = true,
                                     overflow = TextOverflow.Clip,
@@ -604,14 +614,14 @@ internal fun LyricsContent(
                                     modifier = Modifier.fillMaxWidth(),
                                     lineEmphasis = lineEmphasis,
                                     baseColor = PlayerMutedContent,
-                                    highlightColor = PlayerPrimaryContent,
+                                    highlightColor = PlayerPrimaryContent.copy(alpha = 0.82f),
                                     style = translationTextStyle,
                                 )
                             } else {
                                 Text(
                                     text = secondaryText,
                                     modifier = Modifier.fillMaxWidth(),
-                                    color = PlayerPrimaryContent.copy(alpha = 0.88f),
+                                    color = PlayerPrimaryContent.copy(alpha = 0.78f),
                                     style = translationTextStyle,
                                     softWrap = true,
                                     overflow = TextOverflow.Clip,
@@ -646,7 +656,7 @@ internal fun LyricsContent(
                         Text(
                             text = line.text,
                             modifier = lineModifier,
-                            color = PlayerPrimaryContent.copy(alpha = 0.88f),
+                            color = PlayerPrimaryContent.copy(alpha = 0.94f),
                             style = lineTextStyle,
                             softWrap = true,
                             overflow = TextOverflow.Clip,
@@ -704,6 +714,10 @@ internal fun LyricsContent(
                         bottom = lyricMetrics.resumeFollowButtonPadding,
                     )
                     .size(40.dp)
+                    .glassSurface(
+                        kind = if (isSecondaryActive) GlassKind.Selection else GlassKind.Control,
+                        shape = CircleShape,
+                    )
                     .testTag(PlayerTestTags.ToggleLyricsTranslation)
                     .semantics {
                         contentDescription = toggleDescription
@@ -711,9 +725,7 @@ internal fun LyricsContent(
                     },
                 colors =
                 ButtonDefaults.filledTonalButtonColors(
-                    containerColor = PlayerPrimaryContent.copy(
-                        alpha = if (isSecondaryActive) 0.24f else 0.12f,
-                    ),
+                    containerColor = Color.Transparent,
                     contentColor = if (isSecondaryActive) {
                         PlayerPrimaryContent
                     } else {
@@ -738,10 +750,11 @@ internal fun LyricsContent(
                 modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(lyricMetrics.resumeFollowButtonPadding),
+                    .padding(lyricMetrics.resumeFollowButtonPadding)
+                    .glassSurface(GlassKind.Floating, CircleShape),
                 colors =
                 ButtonDefaults.filledTonalButtonColors(
-                    containerColor = PlayerPrimaryContent.copy(alpha = 0.16f),
+                    containerColor = Color.Transparent,
                     contentColor = PlayerPrimaryContent,
                 ),
             ) {

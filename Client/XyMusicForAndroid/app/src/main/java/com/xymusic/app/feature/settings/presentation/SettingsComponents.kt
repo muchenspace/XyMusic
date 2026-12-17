@@ -12,8 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -23,9 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,8 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,99 +45,83 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XySlider
+import com.xymusic.app.core.ui.component.glassSwitchColors
 import com.xymusic.app.feature.settings.domain.model.UserProfile
+import com.xymusic.app.ui.theme.xyColors
 import kotlin.math.roundToInt
-
-internal enum class SettingsRowPosition {
-    Single,
-    First,
-    Middle,
-    Last,
-}
 
 @Composable
 internal fun ProfileSection(profile: UserProfile?, onEdit: () -> Unit, onAvatarClick: () -> Unit) {
-    Surface(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier =
+            Modifier
+                .size(60.dp)
+                .clickable(
+                    enabled = profile != null,
+                    role = Role.Button,
+                    onClick = onAvatarClick,
+                ),
         ) {
+            MediaArtwork(
+                url = profile?.avatar?.url,
+                cacheKey = profile?.avatar?.cacheKey,
+                contentDescription = stringResource(R.string.settings_change_avatar),
+                fallbackIcon = Icons.Outlined.AccountCircle,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxSize(),
+            )
             Box(
                 modifier =
                 Modifier
-                    .size(60.dp)
-                    .clickable(
-                        enabled = profile != null,
-                        role = Role.Button,
-                        onClick = onAvatarClick,
-                    ),
+                    .align(Alignment.BottomEnd)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
             ) {
-                MediaArtwork(
-                    url = profile?.avatar?.url,
-                    cacheKey = profile?.avatar?.cacheKey,
-                    contentDescription = stringResource(R.string.settings_change_avatar),
-                    fallbackIcon = Icons.Outlined.AccountCircle,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxSize(),
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(12.dp),
                 )
-                Box(
-                    modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(12.dp),
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = profile?.displayName ?: stringResource(R.string.settings_profile_loading),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            profile?.let {
+                it.bio?.takeIf(String::isNotBlank)?.let { bio ->
+                    Text(
+                        text = bio,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = profile?.displayName ?: stringResource(R.string.settings_profile_loading),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                profile?.let {
-                    it.bio?.takeIf(String::isNotBlank)?.let { bio ->
-                        Text(
-                            text = bio,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-            IconButton(
-                onClick = onEdit,
-                enabled = profile != null,
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = stringResource(R.string.settings_edit_profile),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+        IconButton(
+            onClick = onEdit,
+            enabled = profile != null,
+            modifier = Modifier.size(44.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = stringResource(R.string.settings_edit_profile),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -151,13 +134,13 @@ internal fun SettingsToggleItem(
     checked: Boolean,
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
-    position: SettingsRowPosition = SettingsRowPosition.Single,
+    showDivider: Boolean = true,
 ) {
     SettingsRow(
         icon = icon,
         title = title,
         summary = summary,
-        position = position,
+        showDivider = showDivider,
         enabled = enabled,
         role = Role.Switch,
         onClick = { onCheckedChange(!checked) },
@@ -165,16 +148,9 @@ internal fun SettingsToggleItem(
             Switch(
                 checked = checked,
                 onCheckedChange = null,
+                modifier = Modifier.width(44.dp).wrapContentWidth(unbounded = true).scale(0.84f),
                 enabled = enabled,
-                colors =
-                SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    uncheckedBorderColor = Color.Transparent,
-                ),
+                colors = glassSwitchColors(),
             )
         },
     )
@@ -188,8 +164,8 @@ internal fun SettingsActionItem(
     modifier: Modifier = Modifier,
     summary: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    iconTint: Color = MaterialTheme.colorScheme.onSurface,
-    position: SettingsRowPosition = SettingsRowPosition.Single,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    showDivider: Boolean = true,
     showChevron: Boolean = true,
 ) {
     SettingsRow(
@@ -198,7 +174,7 @@ internal fun SettingsActionItem(
         summary = summary,
         titleColor = titleColor,
         iconTint = iconTint,
-        position = position,
+        showDivider = showDivider,
         onClick = onClick,
         modifier = modifier,
         trailing =
@@ -221,36 +197,32 @@ internal fun SettingsActionItem(
 internal fun CacheLimitRow(
     valueMiB: Int,
     onValueChanged: (Int) -> Unit,
-    position: SettingsRowPosition = SettingsRowPosition.Single,
+    showDivider: Boolean = true,
 ) {
     var sliderValue by remember(valueMiB) { mutableFloatStateOf(valueMiB.toFloat()) }
-    SettingsRowContainer(position = position) {
+    SettingsRowContainer(showDivider = showDivider) {
         Column(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsIcon(Icons.Outlined.Cached, MaterialTheme.colorScheme.onSurface)
+                SettingsIcon(Icons.Outlined.Cached, MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.size(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_cache_limit),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text =
-                        stringResource(
-                            R.string.settings_cache_limit_value,
-                            sliderValue.roundToInt(),
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.settings_cache_limit),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.settings_cache_limit_value, sliderValue.roundToInt()),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                )
             }
             XySlider(
+                modifier = Modifier.padding(start = SettingsIconSize + 12.dp),
                 value = sliderValue,
                 onValueChange = { sliderValue = it },
                 onValueChangeFinished = { onValueChanged(sliderValue.roundToInt()) },
@@ -267,13 +239,13 @@ internal fun SettingsHeading(text: String) {
         text = text,
         modifier =
         Modifier.padding(
-            start = 32.dp,
-            end = 24.dp,
-            top = 16.dp,
-            bottom = 6.dp,
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = 8.dp,
         ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.SemiBold,
     )
 }
@@ -282,24 +254,24 @@ internal fun SettingsHeading(text: String) {
 private fun SettingsRow(
     icon: ImageVector,
     title: String,
-    position: SettingsRowPosition,
+    showDivider: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     enabled: Boolean = true,
     role: Role = Role.Button,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    SettingsRowContainer(position = position) {
+    SettingsRowContainer(showDivider = showDivider) {
         Row(
             modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = if (summary == null) 50.dp else 62.dp)
+                .heightIn(min = if (summary == null) 52.dp else 64.dp)
                 .clickable(enabled = enabled, role = role, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SettingsIcon(
@@ -307,21 +279,20 @@ private fun SettingsRow(
                 tint = if (enabled) iconTint else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.size(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 Text(
                     text = title,
                     color = if (enabled) titleColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 summary?.let {
                     Text(
                         text = it,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -331,52 +302,27 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun SettingsRowContainer(
-    position: SettingsRowPosition,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Surface(
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = settingsRowShape(position),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-        Column {
-            content()
-            if (position == SettingsRowPosition.First || position == SettingsRowPosition.Middle) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 52.dp, end = 16.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                )
-            }
+private fun SettingsRowContainer(showDivider: Boolean, content: @Composable () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        content()
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 16.dp + SettingsIconSize + 12.dp, end = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.xyColors.glass.edge,
+            )
         }
     }
 }
 
+private val SettingsIconSize = 22.dp
+
 @Composable
 private fun SettingsIcon(icon: ImageVector, tint: Color) {
-    Box(
-        modifier = Modifier.size(26.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(21.dp),
-        )
-    }
-}
-
-private fun settingsRowShape(position: SettingsRowPosition): Shape = when (position) {
-    SettingsRowPosition.Single -> RoundedCornerShape(18.dp)
-    SettingsRowPosition.First -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    SettingsRowPosition.Middle -> RoundedCornerShape(0.dp)
-    SettingsRowPosition.Last -> RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(SettingsIconSize),
+    )
 }

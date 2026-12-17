@@ -158,6 +158,32 @@ class HomeScreenComposeTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h740dp-port")
+    fun featuredAlbumTitleIsBelowTheCoverAndPlayTargetStaysInsideTheCover() {
+        composeRule.setHomeContent()
+        val card = composeRule.onNodeWithTag(HomeTestTags.featuredAlbum("album-1"))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val play = composeRule.onNodeWithTag(HomeTestTags.featuredAlbumPlay("album-1"), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = composeRule.onNodeWithText("Album One", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val coverBottom = card.top + card.width
+        assertThat(play.bottom).isAtMost(coverBottom + 1f)
+        assertThat(play.left).isGreaterThan(card.center.x)
+        assertThat(title.top).isAtLeast(coverBottom - 1f)
+    }
+
+    @Test
+    fun loadingAlbumDisablesOnlyItsPlayButton() {
+        var openedAlbum: String? = null
+        composeRule.setHomeContent(loadingAlbumId = "album-1", onAlbumClick = { openedAlbum = it })
+        composeRule.onNodeWithTag(HomeTestTags.featuredAlbumPlay("album-1"), useUnmergedTree = true)
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag(HomeTestTags.featuredAlbum("album-1")).performClick()
+        assertThat(openedAlbum).isEqualTo("album-1")
+    }
+
+    @Test
     fun featuredAlbumPlayButtonPlaysAlbumWithoutOpeningDetail() {
         var openedAlbum: String? = null
         var playedAlbum: String? = null

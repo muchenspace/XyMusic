@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,7 @@ import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.settings.domain.AvatarImageSource
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.ui.theme.screenContainerColor
+import com.xymusic.app.ui.theme.spacing
 
 @Immutable
 private data class SettingsDialogState(
@@ -219,7 +221,9 @@ fun SettingsScreen(
             containerColor = screenContainerColor(),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
+                val topAction = Modifier.size(MaterialTheme.spacing.touchTarget)
                 TopAppBar(
+                    modifier = Modifier.padding(horizontal = MaterialTheme.spacing.extraSmall),
                     title = {
                         Text(
                             text =
@@ -230,13 +234,14 @@ fun SettingsScreen(
                                     R.string.settings_title
                                 },
                             ),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 8.dp),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
                         )
                     },
                     navigationIcon = {
                         if (navigateBack != null) {
-                            IconButton(onClick = navigateBack) {
+                            IconButton(onClick = navigateBack, modifier = topAction) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(R.string.common_back),
@@ -248,6 +253,7 @@ fun SettingsScreen(
                         if (activePage == SettingsPage.Profile) {
                             IconButton(
                                 onClick = viewModel::refreshProfile,
+                                modifier = topAction,
                                 enabled = !uiState.isRefreshingProfile,
                             ) {
                                 Icon(
@@ -351,8 +357,8 @@ private fun SettingsLandscapeContent(
             Modifier
                 .widthIn(max = 1_120.dp)
                 .fillMaxSize()
-                .padding(horizontal = if (compact) 4.dp else 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp),
+                .padding(horizontal = if (compact) 12.dp else 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
         ) {
             SettingsLandscapeNavigation(
                 selectedPage = selectedPage,
@@ -360,8 +366,7 @@ private fun SettingsLandscapeContent(
                 compact = compact,
                 modifier =
                 Modifier
-                    .width(if (compact) 208.dp else 232.dp)
-                    .fillMaxHeight(),
+                    .width(if (compact) 188.dp else 220.dp),
             )
             Box(
                 modifier =
@@ -380,7 +385,6 @@ private fun SettingsLandscapeContent(
                     compact = compact,
                     modifier =
                     Modifier
-                        .fillMaxHeight()
                         .widthIn(max = 760.dp)
                         .testTag(SettingsTestTags.LandscapeRight),
                 )

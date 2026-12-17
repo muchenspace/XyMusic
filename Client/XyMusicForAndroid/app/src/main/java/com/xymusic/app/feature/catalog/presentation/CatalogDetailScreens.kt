@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -42,7 +42,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,8 +53,11 @@ import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.ErrorState
+import com.xymusic.app.core.ui.component.GlassKind
+import com.xymusic.app.core.ui.component.GlassSelectionTrack
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
@@ -394,14 +396,15 @@ private fun AlbumDetailHeader(detail: CatalogAlbumDetailUi, onArtistClick: (Stri
             cacheKey = album.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Album,
-            modifier = Modifier.size(260.dp),
-            elevation = 8.dp,
+            modifier = Modifier.size(206.dp),
+            shape = MaterialTheme.shapes.large,
+            elevation = 6.dp,
         )
         Text(
             text = album.title,
             modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Start,
-            style = MaterialTheme.typography.headlineLarge,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
         )
         CatalogArtistLinks(
@@ -425,15 +428,15 @@ private fun AlbumDetailHeader(detail: CatalogAlbumDetailUi, onArtistClick: (Stri
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Text(
-            text =
-            detail.description?.takeIf(String::isNotBlank)
-                ?: stringResource(R.string.catalog_no_description),
-            modifier = Modifier.fillMaxWidth(),
-            color = colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Start,
-        )
+        detail.description?.takeIf(String::isNotBlank)?.let { description ->
+            Text(
+                text = description,
+                modifier = Modifier.fillMaxWidth(),
+                color = colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Start,
+            )
+        }
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraSmall))
         Text(
             text = stringResource(R.string.catalog_album_tracks),
@@ -444,7 +447,7 @@ private fun AlbumDetailHeader(detail: CatalogAlbumDetailUi, onArtistClick: (Stri
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
-        HorizontalDivider(color = colorScheme.outlineVariant)
+        HorizontalDivider(color = colorScheme.onSurface.copy(alpha = 0.09f), thickness = 0.5.dp)
     }
 }
 
@@ -476,8 +479,8 @@ private fun ArtistDetailHeader(
                 contentDescription = null,
                 fallbackIcon = Icons.Outlined.Person,
                 shape = CircleShape,
-                modifier = Modifier.size(200.dp),
-                elevation = 8.dp,
+                modifier = Modifier.size(168.dp),
+                elevation = 6.dp,
             )
             Text(
                 text = detail.artist.name,
@@ -496,29 +499,48 @@ private fun ArtistDetailHeader(
                 textAlign = TextAlign.Center,
             )
         }
-        PrimaryTabRow(
-            selectedTabIndex = selectedTab.ordinal,
-            containerColor = Color.Transparent,
-            contentColor = colorScheme.onSurface,
-            divider = {
-                HorizontalDivider(color = colorScheme.outlineVariant)
-            },
-        ) {
+        ArtistDetailTabs(
+            selectedTab = selectedTab,
+            onTabSelected = onTabSelected,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+internal fun ArtistDetailTabs(
+    selectedTab: ArtistDetailTab,
+    onTabSelected: (ArtistDetailTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier.fillMaxWidth()
+            .glassSurface(GlassKind.Field, MaterialTheme.shapes.large)
+            .padding(4.dp),
+    ) {
+        GlassSelectionTrack(
+            selectedIndex = selectedTab.ordinal,
+            count = ArtistDetailTab.entries.size,
+            modifier = Modifier.matchParentSize(),
+        )
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
             ArtistDetailTab.entries.forEach { tab ->
+                val selected = tab == selectedTab
+                val label = when (tab) {
+                    ArtistDetailTab.Albums -> R.string.catalog_artist_albums
+                    ArtistDetailTab.Tracks -> R.string.catalog_artist_tracks
+                }
                 Tab(
-                    selected = selectedTab == tab,
+                    selected = selected,
                     onClick = { onTabSelected(tab) },
-                    modifier = Modifier.testTag(CatalogDetailTestTags.artistTab(tab)),
+                    modifier = Modifier.weight(1f).testTag(CatalogDetailTestTags.artistTab(tab)),
+                    selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     text = {
                         Text(
-                            stringResource(
-                                if (tab == ArtistDetailTab.Albums) {
-                                    R.string.catalog_artist_albums
-                                } else {
-                                    R.string.catalog_artist_tracks
-                                },
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
+                            stringResource(label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         )
                     },
                 )
@@ -550,10 +572,14 @@ private fun CatalogDetailScaffold(
                 modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(MaterialTheme.spacing.extraSmall),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(44.dp),
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.common_back),
@@ -562,14 +588,14 @@ private fun CatalogDetailScaffold(
                 }
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
                     onClick = onRefresh,
                     enabled = !isRefreshing,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(44.dp),
                 ) {
                     if (isRefreshing) {
                         CircularProgressIndicator(

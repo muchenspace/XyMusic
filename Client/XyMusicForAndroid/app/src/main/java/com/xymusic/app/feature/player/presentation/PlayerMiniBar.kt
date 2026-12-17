@@ -3,8 +3,6 @@ package com.xymusic.app.feature.player.presentation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
@@ -28,24 +25,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
+import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XyMarqueeText
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.ui.theme.XyMotion
@@ -66,7 +67,6 @@ fun PlayerMiniBar(
     compact: Boolean = false,
 ) {
     val current = uiState.player.currentItem ?: return
-    val xyColors = MaterialTheme.xyColors
     val displayedPlaybackPosition =
         playbackPosition ?: rememberPlaybackPositionSnapshotState(uiState.player)
     val metrics = playerMiniBarMetrics(compact)
@@ -74,13 +74,6 @@ fun PlayerMiniBar(
         current.artistLine.ifBlank {
             stringResource(R.string.catalog_unknown_artist)
         }
-    val capsuleColor by animateColorAsState(
-        targetValue = resolveMiniBarCapsuleSurface(xyColors, ambientPalette),
-        animationSpec = MiniBarColorAnimationSpec,
-        label = "miniBarCapsuleColor",
-    )
-    val shadowColor = if (xyColors.isLight) LIGHT_CAPSULE_SHADOW else DARK_CAPSULE_SHADOW
-    val capsuleShape = RoundedCornerShape(metrics.capsuleCornerRadius)
     val capsuleInteraction = remember { MutableInteractionSource() }
 
     Box(
@@ -107,15 +100,7 @@ fun PlayerMiniBar(
             Modifier
                 .fillMaxSize()
                 .pressScale(capsuleInteraction, pressedScale = 0.985f)
-                .shadow(
-                    elevation = metrics.capsuleElevation,
-                    shape = capsuleShape,
-                    ambientColor = shadowColor,
-                    spotColor = shadowColor,
-                )
-                .clip(capsuleShape)
-                .background(capsuleColor)
-                .border(width = 0.5.dp, color = xyColors.floatingBorder, shape = capsuleShape),
+                .playbackCapsuleGlass(ambientPalette),
         ) {
             PlayerMiniBarContent(
                 title = current.title,
@@ -132,10 +117,60 @@ fun PlayerMiniBar(
             MiniBarProgress(
                 positionMs = displayedPlaybackPosition,
                 durationMs = uiState.player.durationMs,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 1.dp),
             )
         }
     }
+}
+
+@Composable
+internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Modifier {
+    val xy = MaterialTheme.xyColors
+    val surface = animateColorAsState(
+        targetValue = resolveMiniBarCapsuleSurface(xy, palette),
+        animationSpec = MiniBarColorAnimationSpec,
+        label = "capsuleSurface",
+    )
+    val start = animateColorAsState(
+        targetValue = palette?.primary ?: Color.Transparent,
+        animationSpec = MiniBarColorAnimationSpec,
+        label = "capsuleGlowStart",
+    )
+    val end = animateColorAsState(
+        targetValue = palette?.secondary ?: Color.Transparent,
+        animationSpec = MiniBarColorAnimationSpec,
+        label = "capsuleGlowEnd",
+    )
+    return glassSurface(GlassKind.Floating, MaterialTheme.shapes.large, tint = Color.Transparent)
+        .drawWithCache {
+            // Use a fixed aspect ratio for the two pools of light, even in landscape.
+            val width = size.height * 3f
+            val layer = Size(width, size.height)
+            val startColor = start.value
+            val endColor = end.value
+            val left = Brush.radialGradient(
+                listOf(startColor.copy(alpha = startColor.alpha * 0.23f), startColor.copy(alpha = 0f)),
+                center = Offset(width * 0.14f, size.height * 1.1f),
+                radius = (size.height * 1.35f).coerceAtLeast(1f),
+            )
+            val right = Brush.radialGradient(
+                listOf(endColor.copy(alpha = endColor.alpha * 0.18f), endColor.copy(alpha = 0f)),
+                center = Offset(width * 0.88f, -size.height * 0.15f),
+                radius = (size.height * 1.5f).coerceAtLeast(1f),
+            )
+            onDrawBehind {
+                drawRect(surface.value)
+                if (width > 0f) {
+                    scale(scaleX = size.width / width, scaleY = 1f, pivot = Offset.Zero) {
+                        drawRect(left, size = layer)
+                        drawRect(right, size = layer)
+                    }
+                }
+            }
+        }
 }
 
 @Composable
@@ -163,7 +198,7 @@ private fun PlayerMiniBarContent(
             cacheKey = artworkCacheKey,
             contentDescription = null,
             fallbackImageRes = R.drawable.xymusic_compact,
-            shape = RoundedCornerShape(metrics.artworkCornerRadius),
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.size(metrics.artworkSize),
             imageModifier = Modifier.testTag(PlayerTestTags.ArtworkImage),
             fallbackModifier = Modifier.testTag(PlayerTestTags.ArtworkPlaceholder),
@@ -201,7 +236,7 @@ private fun MiniBarTrackInfo(
     ) {
         XyMarqueeText(
             text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
@@ -236,8 +271,7 @@ private fun MiniBarPlaybackButton(
             modifier =
             Modifier
                 .size(metrics.playBackingSize)
-                .clip(CircleShape)
-                .background(MaterialTheme.xyColors.playerGlassAction),
+                .glassSurface(GlassKind.Control, CircleShape, tint = MaterialTheme.colorScheme.onSurface),
             contentAlignment = Alignment.Center,
         ) {
             PlaybackToggleContent(
@@ -245,7 +279,7 @@ private fun MiniBarPlaybackButton(
                 isBuffering = isBuffering,
                 iconSize = metrics.toggleIconSize,
                 bufferingSize = 18.dp,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.surface,
                 bufferingStrokeWidth = 2.dp,
             )
         }
@@ -278,17 +312,21 @@ private fun MiniBarNextButton(metrics: PlayerMiniBarMetrics, onClick: () -> Unit
 
 @Composable
 private fun MiniBarProgress(positionMs: State<Float>, durationMs: Long, modifier: Modifier = Modifier) {
-    val progressColor = MaterialTheme.colorScheme.primary
+    val progressColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+    val trackColor = MaterialTheme.xyColors.glass.track
     Canvas(
         modifier =
         modifier
             .fillMaxWidth()
             .height(2.dp),
     ) {
+        val radius = CornerRadius(size.height / 2)
+        drawRoundRect(trackColor, cornerRadius = radius)
         val progress = normalizedPlaybackProgress(positionMs = positionMs.value, durationMs = durationMs)
         if (progress > 0f) {
-            drawRect(
+            drawRoundRect(
                 color = progressColor,
+                cornerRadius = radius,
                 size = size.copy(width = size.width * progress),
             )
         }
@@ -301,10 +339,7 @@ private fun playerMiniBarMetrics(compact: Boolean): PlayerMiniBarMetrics = if (c
         horizontalInset = 10.dp,
         topInset = 1.dp,
         bottomInset = 3.dp,
-        capsuleCornerRadius = 14.dp,
-        capsuleElevation = 6.dp,
         artworkSize = 40.dp,
-        artworkCornerRadius = 9.dp,
         artworkGap = 8.dp,
         controlSize = 40.dp,
         playBackingSize = 32.dp,
@@ -314,23 +349,17 @@ private fun playerMiniBarMetrics(compact: Boolean): PlayerMiniBarMetrics = if (c
 } else {
     PlayerMiniBarMetrics(
         barHeight = PlayerMiniBarHeight,
-        horizontalInset = 12.dp,
-        topInset = 2.dp,
-        bottomInset = 6.dp,
-        capsuleCornerRadius = 16.dp,
-        capsuleElevation = 8.dp,
+        horizontalInset = 16.dp,
+        topInset = 5.dp,
+        bottomInset = 3.dp,
         artworkSize = 40.dp,
-        artworkCornerRadius = 10.dp,
         artworkGap = 11.dp,
-        controlSize = 42.dp,
-        playBackingSize = 34.dp,
+        controlSize = 46.dp,
+        playBackingSize = 32.dp,
         toggleIconSize = 22.dp,
         nextIconSize = 21.dp,
     )
 }
-
-private val LIGHT_CAPSULE_SHADOW = Color(0x380E172A)
-private val DARK_CAPSULE_SHADOW = Color(0x66000000)
 
 private val MiniBarColorAnimationSpec =
     tween<Color>(
@@ -343,10 +372,7 @@ private data class PlayerMiniBarMetrics(
     val horizontalInset: Dp,
     val topInset: Dp,
     val bottomInset: Dp,
-    val capsuleCornerRadius: Dp,
-    val capsuleElevation: Dp,
     val artworkSize: Dp,
-    val artworkCornerRadius: Dp,
     val artworkGap: Dp,
     val controlSize: Dp,
     val playBackingSize: Dp,

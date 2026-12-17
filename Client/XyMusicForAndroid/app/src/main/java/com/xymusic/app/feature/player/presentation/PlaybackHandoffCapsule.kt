@@ -2,14 +2,11 @@ package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -42,10 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,12 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
 import com.xymusic.app.feature.player.domain.PlaybackHandoffOffer
 import com.xymusic.app.ui.theme.XyMotion
-import com.xymusic.app.ui.theme.xyColors
 
 private val Arrival = CubicBezierEasing(0.2f, 0.88f, 0.28f, 1.09f)
 private val Retreat = CubicBezierEasing(0.4f, 0f, 0.65f, 1f)
@@ -169,13 +163,13 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                     modifier = actionMotion
                         .size(36.dp)
                         .pressScale(interaction, pressedScale = 0.9f)
-                        .background(foreground, CircleShape),
+                        .glassSurface(GlassKind.Control, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.surface,
+                        tint = foreground,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -189,8 +183,8 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                 Icon(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.common_close),
-                    tint = foreground.copy(alpha = 0.58f),
-                    modifier = Modifier.size(18.dp),
+                    tint = foreground.copy(alpha = 0.76f),
+                    modifier = Modifier.size(30.dp).glassSurface(GlassKind.Control, CircleShape).padding(7.dp),
                 )
             }
         }
@@ -199,25 +193,8 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
 
 @Composable
 private fun CapsuleGlass(offer: PlaybackHandoffOffer, modifier: Modifier) {
-    val colors = MaterialTheme.xyColors
     val palette = rememberArtworkAmbientPalette(offer.artworkUrl, offer.artworkCacheKey)
-    val surface = animateColorAsState(
-        targetValue = resolveMiniBarCapsuleSurface(colors, palette),
-        animationSpec = tween(XyMotion.Standard, easing = XyMotion.EaseOutQuart),
-        label = "handoffSurface",
-    )
-    val sheen = remember(colors.isLight) {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = if (colors.isLight) 0.34f else 0.085f), Color.Transparent))
-    }
-    Spacer(
-        modifier = modifier
-            .shadow(8.dp, CircleShape, clip = true)
-            .drawBehind {
-                drawRect(surface.value)
-                drawRect(sheen)
-            }
-            .border(0.5.dp, colors.floatingBorder, CircleShape),
-    )
+    Spacer(modifier = modifier.playbackCapsuleGlass(palette))
 }
 
 @Composable

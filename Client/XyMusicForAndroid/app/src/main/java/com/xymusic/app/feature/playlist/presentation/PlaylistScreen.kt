@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -40,7 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
+import com.xymusic.app.core.ui.component.GlassDialog
 import com.xymusic.app.core.ui.component.LoadingState
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
@@ -129,24 +132,25 @@ fun PlaylistScreen(
         )
     }
     if (showDeleteDialog) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text(stringResource(R.string.playlist_delete_title)) },
-            text = { Text(stringResource(R.string.playlist_delete_message)) },
-            confirmButton = {
+            title = stringResource(R.string.playlist_delete_title),
+            actions = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
                         onDelete()
                     },
-                ) { Text(stringResource(R.string.playlist_delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
+                ) {
+                    Text(stringResource(R.string.playlist_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-        )
+        ) {
+            Text(stringResource(R.string.playlist_delete_message), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -176,6 +180,20 @@ fun PlaylistScreen(
         } else {
             Scaffold(
                 containerColor = screenContainerColor(),
+                topBar = {
+                    PlaylistTopBar(
+                        title = detail?.name ?: stringResource(R.string.playlist_title),
+                        collapsed = collapsedTopBar || detail == null,
+                        refreshing = uiState.isRefreshing,
+                        menuExpanded = menuExpanded,
+                        menuEnabled = detail != null && !uiState.isMutating,
+                        onBack = onBack,
+                        onRefresh = onRefresh,
+                        onMenuExpandedChange = { menuExpanded = it },
+                        onEdit = { showEditDialog = true },
+                        onDelete = { showDeleteDialog = true },
+                    )
+                },
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
             ) { contentPadding ->
@@ -189,25 +207,25 @@ fun PlaylistScreen(
                         detail == null && uiState.refreshFailed ->
                             ErrorState(
                                 onRetry = onRefresh,
-                                modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(contentPadding),
+                                modifier = Modifier.fillMaxSize(),
                             )
 
                         detail == null ->
                             LoadingState(
-                                modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(contentPadding),
+                                modifier = Modifier.fillMaxSize(),
                             )
 
                         else -> {
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.fillMaxSize().testTag(PlaylistDetailTestTags.TracksList),
-                                contentPadding = PaddingValues(bottom = MaterialTheme.spacing.extraLarge),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .wrapContentHeight(Alignment.Top)
+                                    .padding(horizontal = MaterialTheme.spacing.contentPadding)
+                                    .padding(bottom = MaterialTheme.spacing.small)
+                                    .glassSurface()
+                                    .testTag(PlaylistDetailTestTags.TracksList),
+                                contentPadding = PaddingValues(bottom = MaterialTheme.spacing.groupInset),
                             ) {
                                 if (uiState.isRefreshing || uiState.isMutating) {
                                     item(key = "playlist-progress") {
@@ -226,17 +244,8 @@ fun PlaylistScreen(
                                         uiState.entriesComplete && detail.entries.isNotEmpty() && !uiState.isMutating,
                                     )
                                 }
-                                item(key = "playlist-track-toolbar") {
-                                    PlaylistTrackToolbar(
-                                        trackCount = detail.trackCount,
-                                        refreshing = uiState.isRefreshing,
-                                        onPlayAll = { onPlay(null) },
-                                        onRefresh = onRefresh,
-                                        onEdit = { showEditDialog = true },
-                                        onMore = { menuExpanded = true },
-                                        playAllEnabled =
-                                        uiState.entriesComplete && detail.entries.isNotEmpty() && !uiState.isMutating,
-                                    )
+                                item(key = "playlist-track-heading") {
+                                    PlaylistTrackHeading(detail.trackCount)
                                 }
                                 if (detail.entries.isEmpty()) {
                                     item(key = "playlist-empty") {
@@ -300,19 +309,6 @@ fun PlaylistScreen(
                             }
                         }
                     }
-                    PlaylistTopBar(
-                        title = detail?.name ?: stringResource(R.string.playlist_title),
-                        collapsed = collapsedTopBar || detail == null,
-                        overlaysContent = true,
-                        refreshing = uiState.isRefreshing,
-                        menuExpanded = menuExpanded,
-                        menuEnabled = detail != null && !uiState.isMutating,
-                        onBack = onBack,
-                        onRefresh = onRefresh,
-                        onMenuExpandedChange = { menuExpanded = it },
-                        onEdit = { showEditDialog = true },
-                        onDelete = { showDeleteDialog = true },
-                    )
                 }
             }
         }

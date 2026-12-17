@@ -7,8 +7,8 @@ import androidx.compose.ui.unit.dp
 val XyShapes =
     Shapes(
         extraSmall = RoundedCornerShape(6.dp),
-        small = RoundedCornerShape(8.dp),
-        medium = RoundedCornerShape(12.dp),
-        large = RoundedCornerShape(16.dp),
-        extraLarge = RoundedCornerShape(20.dp),
+        small = RoundedCornerShape(10.dp),
+        medium = RoundedCornerShape(13.dp),
+        large = RoundedCornerShape(18.dp),
+        extraLarge = RoundedCornerShape(24.dp),
     )

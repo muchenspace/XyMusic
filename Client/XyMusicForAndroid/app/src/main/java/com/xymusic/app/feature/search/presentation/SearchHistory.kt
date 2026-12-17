@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -29,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.ui.theme.spacing
+import com.xymusic.app.ui.theme.xyColors
 
 @Composable
 internal fun SearchHistory(
@@ -41,20 +45,33 @@ internal fun SearchHistory(
 ) {
     if (history.isEmpty()) return
 
-    val horizontalPadding = if (wideLandscape) 8.dp else 20.dp
+    val spacing = MaterialTheme.spacing
     LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(start = horizontalPadding, end = horizontalPadding, bottom = 32.dp),
+        modifier = modifier
+            .padding(horizontal = spacing.contentPadding, vertical = spacing.small)
+            .glassSurface(),
+        contentPadding = PaddingValues(
+            start = spacing.groupInset,
+            end = spacing.groupInset,
+            bottom = if (wideLandscape) spacing.extraSmall else spacing.groupInset,
+        ),
     ) {
         item(key = "history-header") {
             SearchHistoryHeader(onClear = onClear)
         }
-        items(
+        itemsIndexed(
             items = history,
-            key = { "${it.scope.name}:${it.query}" },
-            contentType = { "search-history" },
-        ) { item ->
+            key = { _, item -> "${item.scope.name}:${item.query}" },
+            contentType = { _, _ -> "search-history" },
+        ) { index, item ->
             SearchHistoryRow(item = item, onSelect = onSelect, onDelete = onDelete)
+            if (index < history.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 42.dp, end = 10.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.xyColors.glass.edge,
+                )
+            }
         }
     }
 }
@@ -62,13 +79,13 @@ internal fun SearchHistory(
 @Composable
 private fun SearchHistoryHeader(onClear: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(R.string.search_recent),
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
         TextButton(
@@ -93,9 +110,10 @@ private fun SearchHistoryRow(
         modifier =
         Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button) { onSelect(item) }
             .testTag(SearchTestTags.historyItem(item))
-            .padding(start = 2.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -115,11 +133,6 @@ private fun SearchHistoryRow(
             )
         }
     }
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 34.dp),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
 }
 
 @Composable

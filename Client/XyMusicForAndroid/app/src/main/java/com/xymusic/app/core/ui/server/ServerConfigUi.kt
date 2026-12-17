@@ -2,7 +2,6 @@ package com.xymusic.app.core.ui.server
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -39,9 +37,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassDialog
+import com.xymusic.app.core.ui.component.glassButtonColors
+import com.xymusic.app.core.ui.component.glassFieldColors
+import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.core.ui.component.glassSwitchColors
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.domain.server.ServerEndpoint
@@ -210,7 +211,7 @@ private fun LandscapeServerSetupContent(
             Modifier
                 .weight(1f)
                 .widthIn(max = 440.dp)
-                .fillMaxHeight()
+                .glassSurface()
                 .verticalScroll(rememberScrollState())
                 .testTag(ServerConfigTestTags.LandscapeForm),
         )
@@ -234,7 +235,7 @@ private fun PortraitServerSetupContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(
-                horizontal = MaterialTheme.spacing.large,
+                horizontal = MaterialTheme.spacing.contentPadding,
                 vertical = MaterialTheme.spacing.extraLarge,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -254,6 +255,7 @@ private fun PortraitServerSetupContent(
                 useHttps = useHttps,
                 showError = showError,
                 compact = false,
+                modifier = Modifier.glassSurface(),
                 onHostChanged = onHostChanged,
                 onPortChanged = onPortChanged,
                 onHttpsChanged = onHttpsChanged,
@@ -268,7 +270,7 @@ private fun ServerSetupIntro(modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.Center) {
         Text(
             text = stringResource(R.string.server_setup_title),
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineMedium,
         )
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Text(
@@ -293,7 +295,7 @@ private fun ServerSetupForm(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.padding(if (compact) MaterialTheme.spacing.compact else MaterialTheme.spacing.medium),
         verticalArrangement = Arrangement.Center,
     ) {
         ServerEndpointFields(
@@ -313,6 +315,7 @@ private fun ServerSetupForm(
         )
         Button(
             onClick = onSave,
+            colors = glassButtonColors(),
             modifier =
             Modifier
                 .fillMaxWidth()
@@ -375,144 +378,32 @@ fun ServerEndpointDialog(currentEndpoint: ServerEndpoint, onDismiss: () -> Unit,
                 onHttps = onSave,
             )
         }
-        if (compactLandscape) {
-            CompactServerEndpointDialog(
+        GlassDialog(
+            onDismissRequest = onDismiss,
+            title = stringResource(R.string.server_edit_title),
+            subtitle = stringResource(R.string.server_change_warning),
+            maxWidth = if (wideLandscape || compactLandscape) 680.dp else 480.dp,
+            actions = {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+                Button(
+                    onClick = onConfirm,
+                    modifier = Modifier.testTag(ServerConfigTestTags.Save),
+                    colors = glassButtonColors(),
+                ) {
+                    Text(stringResource(R.string.common_confirm))
+                }
+            },
+        ) {
+            ServerEndpointFields(
                 host = host,
                 port = port,
                 useHttps = useHttps,
                 showError = showError,
+                horizontal = wideLandscape || compactLandscape,
                 onHostChanged = onHostChanged,
                 onPortChanged = onPortChanged,
                 onHttpsChanged = onHttpsChanged,
-                onDismiss = onDismiss,
-                onConfirm = onConfirm,
             )
-        } else {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                title = { Text(stringResource(R.string.server_edit_title)) },
-                text = {
-                    Column(
-                        modifier =
-                        Modifier
-                            .verticalScroll(rememberScrollState())
-                            .imePadding(),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.server_change_warning),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
-                        ServerEndpointFields(
-                            host = host,
-                            port = port,
-                            useHttps = useHttps,
-                            showError = showError,
-                            horizontal = wideLandscape,
-                            onHostChanged = onHostChanged,
-                            onPortChanged = onPortChanged,
-                            onHttpsChanged = onHttpsChanged,
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = onConfirm,
-                        modifier = Modifier.testTag(ServerConfigTestTags.Save),
-                    ) {
-                        Text(stringResource(R.string.common_confirm))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.common_cancel))
-                    }
-                },
-                modifier = Modifier.widthIn(max = if (wideLandscape) 680.dp else 560.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactServerEndpointDialog(
-    host: String,
-    port: String,
-    useHttps: Boolean,
-    showError: Boolean,
-    onHostChanged: (String) -> Unit,
-    onPortChanged: (String) -> Unit,
-    onHttpsChanged: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties =
-        DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .imePadding()
-                .padding(horizontal = 48.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(),
-                shape = MaterialTheme.shapes.extraLarge,
-                tonalElevation = 6.dp,
-            ) {
-                Column(
-                    modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
-                ) {
-                    Text(
-                        text = stringResource(R.string.server_edit_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    Text(
-                        text = stringResource(R.string.server_change_warning),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    ServerEndpointFields(
-                        host = host,
-                        port = port,
-                        useHttps = useHttps,
-                        showError = showError,
-                        horizontal = true,
-                        onHostChanged = onHostChanged,
-                        onPortChanged = onPortChanged,
-                        onHttpsChanged = onHttpsChanged,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.common_cancel))
-                        }
-                        TextButton(
-                            onClick = onConfirm,
-                            modifier = Modifier.testTag(ServerConfigTestTags.Save),
-                        ) {
-                            Text(stringResource(R.string.common_confirm))
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -540,30 +431,22 @@ private fun handleEndpointSave(
 
 @Composable
 private fun HttpWarningDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val wideLandscape = isWideLandscape(maxWidth, maxHeight)
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.server_http_warning_title)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.server_http_warning_message))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = onConfirm,
-                    modifier = Modifier.testTag(ServerConfigTestTags.ConfirmHttp),
-                ) {
-                    Text(stringResource(R.string.server_http_warning_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-            modifier = Modifier.widthIn(max = if (wideLandscape) 640.dp else 560.dp),
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.server_http_warning_title),
+        actions = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag(ServerConfigTestTags.ConfirmHttp),
+            ) {
+                Text(stringResource(R.string.server_http_warning_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+    ) {
+        Text(
+            text = stringResource(R.string.server_http_warning_message),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -616,7 +499,7 @@ private fun ServerEndpointFields(
                 .clickable(
                     enabled = true,
                     onClick = { onHttpsChanged(!useHttps) },
-                ).padding(vertical = MaterialTheme.spacing.small),
+                ).padding(vertical = MaterialTheme.spacing.extraSmall),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -626,6 +509,7 @@ private fun ServerEndpointFields(
                 style = MaterialTheme.typography.titleMedium,
             )
             Switch(
+                colors = glassSwitchColors(),
                 checked = useHttps,
                 onCheckedChange = onHttpsChanged,
                 enabled = true,
@@ -643,6 +527,8 @@ private fun ServerHostField(
     modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
+        colors = glassFieldColors(),
+        shape = MaterialTheme.shapes.medium,
         value = host,
         onValueChange = onHostChanged,
         modifier = modifier.fillMaxWidth().testTag(ServerConfigTestTags.Host),
@@ -666,6 +552,8 @@ private fun ServerPortField(
     modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
+        colors = glassFieldColors(),
+        shape = MaterialTheme.shapes.medium,
         value = port,
         onValueChange = onPortChanged,
         modifier = modifier.fillMaxWidth().testTag(ServerConfigTestTags.Port),

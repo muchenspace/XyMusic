@@ -3,6 +3,7 @@ package com.xymusic.app.feature.library.presentation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,36 +20,34 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
+import com.xymusic.app.ui.theme.spacing
+import com.xymusic.app.ui.theme.xyColors
 
 @Composable
 internal fun LibraryOverview(
@@ -73,49 +72,20 @@ internal fun LibraryOverview(
         modifier = modifier.fillMaxSize(),
         contentPadding =
         PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
+            start = MaterialTheme.spacing.contentPadding,
+            end = MaterialTheme.spacing.contentPadding,
             top = 8.dp,
             bottom = 32.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item(key = "library-categories") {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                Column {
-                    LibraryCategoryRow(
-                        icon = Icons.Rounded.FavoriteBorder,
-                        title = stringResource(R.string.library_favorites),
-                        onClick = { onTabSelected(LibraryTab.Favorites) },
-                    )
-                    LibraryCategoryDivider()
-                    LibraryCategoryRow(
-                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                        title = stringResource(R.string.library_playlists),
-                        onClick = { onTabSelected(LibraryTab.Playlists) },
-                    )
-                    LibraryCategoryDivider()
-                    LibraryCategoryRow(
-                        icon = Icons.Rounded.History,
-                        title = stringResource(R.string.library_history),
-                        onClick = { onTabSelected(LibraryTab.History) },
-                    )
-                    LibraryCategoryDivider()
-                    LibraryCategoryRow(
-                        icon = Icons.Rounded.DownloadDone,
-                        title = stringResource(R.string.offline_downloads),
-                        onClick = { onTabSelected(LibraryTab.Downloads) },
-                    )
-                }
-            }
+            LibraryCategories(onTabSelected = onTabSelected)
         }
         item(key = "recent-title") {
             Text(
                 text = stringResource(R.string.library_recently_added),
-                modifier = Modifier.padding(top = 28.dp, bottom = 12.dp),
+                modifier = Modifier.padding(top = 22.dp, bottom = 12.dp),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
@@ -170,48 +140,15 @@ private fun LandscapeLibraryOverview(
     onCreatePlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val categories =
-        listOf(
-            Triple(Icons.Rounded.FavoriteBorder, R.string.library_favorites, LibraryTab.Favorites),
-            Triple(Icons.AutoMirrored.Rounded.QueueMusic, R.string.library_playlists, LibraryTab.Playlists),
-            Triple(Icons.Rounded.History, R.string.library_history, LibraryTab.History),
-            Triple(Icons.Rounded.DownloadDone, R.string.offline_downloads, LibraryTab.Downloads),
-        )
     LazyVerticalGrid(
         columns = GridCells.Adaptive(160.dp),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "library-categories", span = { GridItemSpan(maxLineSpan) }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.forEach { (icon, labelRes, tab) ->
-                    Surface(
-                        modifier =
-                        Modifier
-                            .weight(1f)
-                            .clickable(role = Role.Button) { onTabSelected(tab) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
+            LibraryCategories(onTabSelected = onTabSelected, columns = 4)
         }
         item(key = "recent-title", span = { GridItemSpan(maxLineSpan) }) {
             Text(
@@ -248,44 +185,95 @@ private fun LandscapeLibraryOverview(
 }
 
 @Composable
-internal fun LibraryCategoryRow(icon: ImageVector, title: String, onClick: () -> Unit) {
-    Row(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+internal fun LibraryCategories(
+    onTabSelected: (LibraryTab) -> Unit,
+    modifier: Modifier = Modifier,
+    columns: Int = 1,
+    itemModifier: (LibraryTab) -> Modifier = { Modifier },
+) {
+    val spacing = MaterialTheme.spacing
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth().glassSurface(shape = MaterialTheme.shapes.large).padding(spacing.groupInset),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-        )
-        Icon(
-            imageVector = Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.size(19.dp),
-        )
+        val minimumWidth = with(LocalDensity.current) { 56.sp.toDp() } + 12.dp
+        val across = when {
+            columns >= 4 && maxWidth >= minimumWidth * 4 -> 4
+            columns >= 2 && maxWidth >= minimumWidth * 2 -> 2
+            else -> 1
+        }
+        LibraryCategoryRows(across, onTabSelected, itemModifier)
     }
 }
 
 @Composable
-internal fun LibraryCategoryDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 54.dp, end = 16.dp),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-    )
+private fun LibraryCategoryRows(
+    columns: Int,
+    onTabSelected: (LibraryTab) -> Unit,
+    itemModifier: (LibraryTab) -> Modifier,
+) {
+    val compact = columns > 1
+    Column {
+        LibraryTab.entries.chunked(columns).forEachIndexed { index, tabs ->
+            if (index > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = if (compact) 8.dp else 44.dp, end = 10.dp),
+                    color = MaterialTheme.xyColors.glass.edge,
+                    thickness = 0.5.dp,
+                )
+            }
+            Row(Modifier.fillMaxWidth()) {
+                tabs.forEach { tab ->
+                    val entry = itemModifier(tab)
+                        .weight(1f)
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button) { onTabSelected(tab) }
+                        .padding(horizontal = if (compact) 4.dp else 10.dp, vertical = 12.dp)
+                    if (compact) {
+                        Column(
+                            modifier = entry,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Icon(
+                                imageVector = tab.icon(),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = stringResource(tab.labelRes()),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Row(modifier = entry, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = tab.icon(),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = stringResource(tab.labelRes()),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -307,19 +295,18 @@ internal fun LibraryPlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit,
             cacheKey = playlist.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-            shape = RoundedCornerShape(14.dp),
-            elevation = 7.dp,
+            shape = MaterialTheme.shapes.medium,
+            elevation = 6.dp,
             ambientShadowColor = LIBRARY_TILE_AMBIENT_SHADOW,
             spotShadowColor = LIBRARY_TILE_SPOT_SHADOW,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
-        Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = playlist.name,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
         )
         Text(
             text = stringResource(R.string.playlist_track_count, playlist.trackCount),

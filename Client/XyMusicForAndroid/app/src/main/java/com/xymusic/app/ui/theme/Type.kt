@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.sp
 
 private val SystemSans = FontFamily.SansSerif
 
-// Refined modern editorial type hierarchy using the Android system sans family.
 val Typography =
     Typography(
         displayLarge =
@@ -39,8 +38,8 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
             letterSpacing = (-0.45).sp,
         ),
         headlineMedium =
@@ -55,8 +54,8 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Bold,
-            fontSize = 19.sp,
-            lineHeight = 24.sp,
+            fontSize = 20.sp,
+            lineHeight = 25.sp,
             letterSpacing = (-0.2).sp,
         ),
         titleLarge =
@@ -79,15 +78,15 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 14.5.sp,
-            lineHeight = 19.sp,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
             letterSpacing = 0.sp,
         ),
         bodyLarge =
         TextStyle(
             fontFamily = SystemSans,
-            fontWeight = FontWeight.Normal,
-            fontSize = 15.5.sp,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
             lineHeight = 21.sp,
             letterSpacing = 0.sp,
         ),
@@ -95,16 +94,16 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Normal,
-            fontSize = 13.5.sp,
-            lineHeight = 18.sp,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
             letterSpacing = 0.sp,
         ),
         bodySmall =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Normal,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
             letterSpacing = 0.05.sp,
         ),
         labelLarge =
@@ -127,8 +126,8 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Medium,
-            fontSize = 10.5.sp,
-            lineHeight = 13.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             letterSpacing = 0.15.sp,
         ),
     )

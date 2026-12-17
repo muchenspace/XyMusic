@@ -257,7 +257,13 @@ class PlayerScreenComposeTest {
         )
 
         composeRule.onNodeWithTag(PlayerTestTags.TopBar).assertIsDisplayed()
-        composeRule.onNodeWithText("First Track").assertDoesNotExist()
+        val title = composeRule.onNodeWithText("First Track").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val credits = composeRule.onNodeWithText("First Artist · First Album")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val mode = composeRule.onNodeWithContentDescription(resourceString(R.string.player_playback_mode))
+            .fetchSemanticsNode().boundsInRoot
+        assertThat(title.bottom).isAtMost(credits.top)
+        assertThat(title.right).isAtMost(mode.left)
         composeRule.onNodeWithContentDescription(resourceString(R.string.player_previous)).performClick()
         composeRule.onNodeWithContentDescription(resourceString(R.string.player_play)).performClick()
         composeRule.onNodeWithContentDescription(resourceString(R.string.player_next)).performClick()

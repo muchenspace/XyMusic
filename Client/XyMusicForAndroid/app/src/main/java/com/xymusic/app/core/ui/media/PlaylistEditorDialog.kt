@@ -1,24 +1,11 @@
 package com.xymusic.app.core.ui.media
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,21 +13,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.layout.isCompactLandscape
+import com.xymusic.app.core.ui.component.GlassDialog
+import com.xymusic.app.core.ui.component.glassButtonColors
+import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.ui.theme.spacing
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun PlaylistEditorDialog(
     onDismiss: () -> Unit,
@@ -52,121 +33,27 @@ internal fun PlaylistEditorDialog(
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var description by remember(initialDescription) { mutableStateOf(initialDescription) }
-    val containerSize = LocalWindowInfo.current.containerSize
-    val density = LocalDensity.current
-    val compactLandscape =
-        with(density) {
-            isCompactLandscape(containerSize.width.toDp(), containerSize.height.toDp())
-        }
-    val submit = {
-        onSubmit(name.trim(), description.trim().takeIf(String::isNotBlank))
-    }
-
-    if (compactLandscape) {
-        CompactPlaylistEditorDialog(
-            title = title,
-            submitLabel = submitLabel,
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        maxWidth = 560.dp,
+        actions = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+            Button(
+                onClick = { onSubmit(name.trim(), description.trim().takeIf(String::isNotBlank)) },
+                enabled = name.isNotBlank(),
+                colors = glassButtonColors(),
+            ) {
+                Text(submitLabel)
+            }
+        },
+    ) {
+        PlaylistEditorForm(
             name = name,
             onNameChange = { if (it.length <= 100) name = it },
             description = description,
             onDescriptionChange = { if (it.length <= 1_000) description = it },
-            onDismiss = onDismiss,
-            onSubmit = submit,
         )
-    } else {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            modifier = Modifier.imePadding(),
-            title = { Text(title) },
-            text = {
-                PlaylistEditorForm(
-                    name = name,
-                    onNameChange = { if (it.length <= 100) name = it },
-                    description = description,
-                    onDescriptionChange = { if (it.length <= 1_000) description = it },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = submit, enabled = name.isNotBlank()) {
-                    Text(submitLabel)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun CompactPlaylistEditorDialog(
-    title: String,
-    submitLabel: String,
-    name: String,
-    onNameChange: (String) -> Unit,
-    description: String,
-    onDescriptionChange: (String) -> Unit,
-    onDismiss: () -> Unit,
-    onSubmit: () -> Unit,
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties =
-        DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Box(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .imePadding()
-                .padding(horizontal = 48.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().fillMaxHeight(),
-                shape = MaterialTheme.shapes.extraLarge,
-                tonalElevation = 6.dp,
-            ) {
-                Column(
-                    modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    PlaylistEditorForm(
-                        name = name,
-                        onNameChange = onNameChange,
-                        description = description,
-                        onDescriptionChange = onDescriptionChange,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.common_cancel))
-                        }
-                        TextButton(onClick = onSubmit, enabled = name.isNotBlank()) {
-                            Text(submitLabel)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -179,6 +66,8 @@ private fun PlaylistEditorForm(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)) {
         OutlinedTextField(
+            colors = glassFieldColors(),
+            shape = MaterialTheme.shapes.medium,
             value = name,
             onValueChange = onNameChange,
             modifier = Modifier.fillMaxWidth(),
@@ -186,6 +75,8 @@ private fun PlaylistEditorForm(
             singleLine = true,
         )
         OutlinedTextField(
+            colors = glassFieldColors(),
+            shape = MaterialTheme.shapes.medium,
             value = description,
             onValueChange = onDescriptionChange,
             modifier = Modifier.fillMaxWidth(),
