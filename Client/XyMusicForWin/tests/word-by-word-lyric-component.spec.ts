@@ -78,6 +78,9 @@ describe("word-by-word lyric component layout", () => {
     await wrapper.setProps({ progresses: [1, 1] });
 
     wrapped = true;
+    // Multiple callbacks from the same resize must produce one measurement.
+    observerCallback([], observerInstance);
+    observerCallback([], observerInstance);
     observerCallback([], observerInstance);
     await nextTick();
     expect(wrapper.find(".word-by-word-lyric-overlay").exists()).toBe(false);
@@ -87,7 +90,23 @@ describe("word-by-word lyric component layout", () => {
     expect(rebuiltOverlay.attributes("style")).toContain('clip-path: path("M0 0H10V20H0Z M0 20H10V40H0Z")');
     expect(createRange).toHaveBeenCalledTimes(2);
 
+    const staleObserver = observerCallback;
+    const staleInstance = observerInstance;
+    await wrapper.setProps({
+      words: [{ time: 0, text: "AB", endTime: 2 }],
+      progresses: [0.75],
+    });
+    await nextTick();
+    expect(createRange).toHaveBeenCalledTimes(3);
+    staleObserver([], staleInstance);
+    await nextTick();
+    await nextTick();
+    expect(createRange).toHaveBeenCalledTimes(3);
+    expect(wrapper.get(".word-by-word-lyric-overlay").attributes("style")).toContain('clip-path: path("M0 0H10V20H0Z M0 20H5V40H0Z")');
+    observerCallback([], observerInstance);
     wrapper.unmount();
+    await nextTick();
+    expect(createRange).toHaveBeenCalledTimes(3);
   });
 });
 

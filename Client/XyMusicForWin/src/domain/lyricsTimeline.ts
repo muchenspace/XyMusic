@@ -69,7 +69,11 @@ export function resolveLyricWordEnd(
 
 /** Counts the extended grapheme-like units used by Android's lyric reveal. */
 export function countLyricGraphemes(value: string): number {
-  return lyricGraphemeRanges(value).length;
+  let count = 0;
+  for (let offset = 0; offset < value.length; count++) {
+    offset = nextLyricGraphemeEnd(value, offset, value.length);
+  }
+  return count;
 }
 
 function nextLyricGraphemeEnd(value: string, start: number, rangeEnd: number): number {
@@ -148,150 +152,165 @@ export function resolveLyricWordProgress(
   const playback = finiteNumber(playbackSeconds);
   const start = finiteNumber(word.time);
   const end = resolveLyricWordEnd(word, nextWordStartSeconds, nextLineStartSeconds);
+  return progressAt(start, end, playback);
+}
+
+function progressAt(start: number, end: number, playback: number): number {
   if (!Number.isFinite(end) || playback < start) return 0;
   if (playback >= end) return 1;
   const progress = (playback - start) / (end - start);
   return Math.round(progress * 1_000_000) / 1_000_000;
 }
 
+interface WordTiming {
+  readonly starts: Float64Array;
+  readonly ends: Float64Array;
+  readonly nextLine: number | null;
+  readonly sequential: boolean;
+}
+
+// Lyrics arrive as immutable snapshots. Each surface shares the timing of a line
+// with its scheduler, and releasing the words also releases the index.
+const timingByWords = new WeakMap<readonly LyricWord[], WordTiming>();
+
+function wordTiming(words: readonly LyricWord[], nextLineStart?: number | null): WordTiming {
+  const nextLine = nextLineStart ?? null;
+  const cached = timingByWords.get(words);
+  if (cached && cached.nextLine === nextLine && cached.starts.length === words.length) return cached;
+
+  const starts = new Float64Array(words.length);
+  const ends = new Float64Array(words.length);
+  let sequential = true;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    const end = resolveLyricWordEnd(word, words[i + 1]?.time, nextLine);
+    starts[i] = word.time;
+    ends[i] = end;
+    if (!Number.isFinite(word.time) || !Number.isFinite(end) || end < word.time
+      || (i > 0 && word.time < ends[i - 1]!)) sequential = false;
+  }
+  const timing = { starts, ends, nextLine, sequential };
+  timingByWords.set(words, timing);
+  return timing;
+}
+
+function firstUnfinished(ends: Float64Array, playback: number): number {
+  let low = 0;
+  let high = ends.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (ends[middle]! <= playback) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** Owns one line's immutable progress snapshots. Repeated samples in gaps reuse the same array. */
+export function createLyricWordProgressSampler(
+  words: readonly LyricWord[],
+  nextLineStart?: number | null,
+): (seconds: number) => readonly number[] {
+  const { starts, ends, sequential } = wordTiming(words, nextLineStart);
+  let previous = new Array<number>(starts.length).fill(0);
+  let previousCompleted = 0;
+  let previousFraction = 0;
+  return (seconds) => {
+    const playback = finiteNumber(seconds);
+    if (sequential) {
+      const completed = firstUnfinished(ends, playback);
+      const fraction = completed < starts.length ? progressAt(starts[completed]!, ends[completed]!, playback) : 0;
+      if (completed === previousCompleted && fraction === previousFraction) return previous;
+      const next = previous.slice();
+      if (completed > previousCompleted) next.fill(1, previousCompleted, completed);
+      if (completed < previousCompleted) next.fill(0, completed, previousCompleted + 1);
+      if (completed < next.length) next[completed] = fraction;
+      previousCompleted = completed;
+      previousFraction = fraction;
+      previous = next;
+    } else {
+      // Explicit overlapping intervals can reveal several words at the same time.
+      let next = previous;
+      for (let i = 0; i < starts.length; i++) {
+        const progress = progressAt(finiteNumber(starts[i]!), ends[i]!, playback);
+        if (previous[i] === progress) continue;
+        if (next === previous) next = previous.slice();
+        next[i] = progress;
+      }
+      previous = next;
+    }
+    return previous;
+  };
+}
+
+export function resolveLyricLineIndex(lyrics: Lyrics | null, playbackSeconds: number): number {
+  if (!lyrics?.synchronized || !lyrics.lines.length) return -1;
+  const playback = finiteNumber(playbackSeconds);
+  let low = 0;
+  let high = lyrics.lines.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const time = lyrics.lines[middle]?.time;
+    if (time !== null && time !== undefined && time <= playback) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+function timingForLine(lyrics: Lyrics, lineIndex: number): WordTiming | null {
+  if (lyrics.timing !== "WORD" || lineIndex < 0) return null;
+  const words = lyrics.lines[lineIndex]?.words;
+  return words?.length ? wordTiming(words, lyrics.lines[lineIndex + 1]?.time) : null;
+}
+
 export function resolveLyricPlaybackPosition(
   lyrics: Lyrics | null,
   playbackSeconds: number,
 ): LyricPlaybackPosition {
-  if (!lyrics?.synchronized || !lyrics.lines.length) return EMPTY_POSITION;
+  const lineIndex = resolveLyricLineIndex(lyrics, playbackSeconds);
+  if (!lyrics || lineIndex < 0) return EMPTY_POSITION;
+  const timing = timingForLine(lyrics, lineIndex);
   const playback = finiteNumber(playbackSeconds);
-  const lineIndex = findActiveLineIndex(lyrics, playback);
-  if (lineIndex < 0) return EMPTY_POSITION;
-  const line = lyrics.lines[lineIndex]!;
-  return {
-    lineIndex,
-    wordIndex: lyrics.timing === "WORD"
-      ? findActiveWordIndex(line.words, playback, lyrics.lines[lineIndex + 1]?.time)
-      : -1,
-  };
+  let wordIndex = -1;
+  if (timing) {
+    const { starts, ends, sequential } = timing;
+    const start = sequential ? firstUnfinished(ends, playback) : 0;
+    for (let i = start; i < starts.length; i++) {
+      if (starts[i]! <= playback && playback < ends[i]!) {
+        wordIndex = i;
+        break;
+      }
+      if (sequential) break;
+    }
+  }
+  return { lineIndex, wordIndex };
 }
 
-/**
- * Describes the next visible lyric transition without coupling the domain model
- * to a specific rendering framework. Line-only lyrics can sleep until their
- * next timestamp; enhanced word lyrics request animation frames only while a
- * word's fill is actively progressing.
- */
+/** Only an active fill needs a frame. During gaps wake at the next visible boundary. */
 export function resolveLyricPlaybackRenderPlan(
   lyrics: Lyrics | null,
   playbackSeconds: number,
+  lineIndex = resolveLyricLineIndex(lyrics, playbackSeconds),
 ): LyricPlaybackRenderPlan {
   if (!lyrics?.synchronized || !lyrics.lines.length) return IDLE_RENDER_PLAN;
-
   const playback = finiteNumber(playbackSeconds);
-  const position = resolveLyricPlaybackPosition(lyrics, playback);
-  const activeLine = position.lineIndex >= 0 ? lyrics.lines[position.lineIndex] : undefined;
-  const activeWord = lyrics.timing === "WORD" && position.wordIndex >= 0
-    ? activeLine?.words?.[position.wordIndex]
-    : undefined;
-  const activeWordNextStart = activeLine?.words?.[position.wordIndex + 1]?.time;
-  const nextLineStart = lyrics.lines[position.lineIndex + 1]?.time;
-
-  if (activeWord && hasActiveWordFill(activeWord, playback, activeWordNextStart, nextLineStart)) {
-    return {
-      requiresAnimationFrame: true,
-      nextChangeAtSeconds: resolveLyricWordEnd(activeWord, activeWordNextStart, nextLineStart),
-    };
-  }
-
-  return {
-    requiresAnimationFrame: false,
-    nextChangeAtSeconds: findNextLyricVisualChange(lyrics, playback, position.lineIndex),
-  };
-}
-
-function findActiveLineIndex(lyrics: Lyrics, playback: number): number {
-  let low = 0;
-  let high = lyrics.lines.length - 1;
-  let result = -1;
-  while (low <= high) {
-    const middle = (low + high) >>> 1;
-    const time = lyrics.lines[middle]?.time;
-    if (time !== null && time !== undefined && time <= playback) {
-      result = middle;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
+  const nextLine = lyrics.lines[lineIndex + 1]?.time;
+  let next = typeof nextLine === "number" && nextLine > playback ? nextLine : null;
+  const timing = timingForLine(lyrics, lineIndex);
+  if (timing) {
+    const { starts, ends, sequential } = timing;
+    const first = sequential ? firstUnfinished(ends, playback) : 0;
+    for (let i = first; i < starts.length; i++) {
+      const start = starts[i]!;
+      const end = ends[i]!;
+      if (Number.isFinite(start) && Number.isFinite(end) && start <= playback && playback < end) {
+        return { requiresAnimationFrame: true, nextChangeAtSeconds: end };
+      }
+      if (Number.isFinite(start) && start > playback && (next === null || start < next)) next = start;
+      if (sequential) break;
+      if (Number.isFinite(end) && end > playback && (next === null || end < next)) next = end;
     }
   }
-  return result;
-}
-
-function findActiveWordIndex(
-  words: LyricWord[] | undefined,
-  playback: number,
-  nextLineStart?: number | null,
-): number {
-  if (!words?.length) return -1;
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    if (!word || !Number.isFinite(word.time) || playback < word.time) return -1;
-    const end = resolveLyricWordEnd(word, words[index + 1]?.time, nextLineStart);
-    if (!Number.isFinite(end) || playback < end) return index;
-  }
-  return -1;
-}
-
-function hasActiveWordFill(
-  word: LyricWord,
-  playback: number,
-  nextWordStartSeconds?: number,
-  nextLineStartSeconds?: number | null,
-): boolean {
-  const end = resolveLyricWordEnd(word, nextWordStartSeconds, nextLineStartSeconds);
-  return Number.isFinite(word.time)
-    && Number.isFinite(end)
-    && end > word.time
-    && playback >= word.time
-    && playback < end;
-}
-
-function findNextLyricVisualChange(lyrics: Lyrics, playback: number, activeLineIndex: number): number | null {
-  let nextChange = findNextLineTime(lyrics.lines, playback);
-  if (lyrics.timing !== "WORD" || activeLineIndex < 0) return nextChange;
-
-  // Only the active line's words are rendered dynamically. Boundaries from a
-  // later line cannot affect the display until that line becomes active.
-  const words = lyrics.lines[activeLineIndex]?.words;
-  if (!words?.length) return nextChange;
-  const nextLineStart = lyrics.lines[activeLineIndex + 1]?.time;
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index]!;
-    const end = resolveLyricWordEnd(word, words[index + 1]?.time, nextLineStart);
-    if (Number.isFinite(word.time) && word.time > playback) {
-      nextChange = earlierTimestamp(nextChange, word.time);
-    }
-    if (Number.isFinite(end) && end > playback) {
-      nextChange = earlierTimestamp(nextChange, end);
-    }
-  }
-  return nextChange;
-}
-
-function findNextLineTime(lines: readonly Lyrics["lines"][number][], playback: number): number | null {
-  let low = 0;
-  let high = lines.length - 1;
-  let result: number | null = null;
-  while (low <= high) {
-    const middle = (low + high) >>> 1;
-    const time = lines[middle]?.time;
-    if (time !== null && time !== undefined && time > playback) {
-      result = time;
-      high = middle - 1;
-    } else {
-      low = middle + 1;
-    }
-  }
-  return result;
-}
-
-function earlierTimestamp(current: number | null, candidate: number): number {
-  return current === null || candidate < current ? candidate : current;
+  return next === null ? IDLE_RENDER_PLAN : { requiresAnimationFrame: false, nextChangeAtSeconds: next };
 }
 
 function finiteNumber(value: number): number {

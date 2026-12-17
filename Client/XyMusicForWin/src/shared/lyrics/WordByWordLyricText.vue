@@ -2,13 +2,11 @@
 import { computed, nextTick, shallowRef, watch } from "vue";
 import type { LyricWord } from "../../domain/music";
 import {
+  createWordHighlightClip,
   localWordHighlightFragment,
   prepareWordHighlights,
   validateTimedWordText,
-  wordHighlightClipPath,
-  wordHighlightRects,
   type WordHighlightFragment,
-  type WordHighlightRun,
 } from "./wordByWordLyric";
 
 const props = defineProps<{
@@ -20,19 +18,24 @@ const props = defineProps<{
 }>();
 
 const root = shallowRef<HTMLElement | null>(null);
-const geometry = shallowRef<{ width: number; height: number; runs: WordHighlightRun[] } | null>(null);
+const geometry = shallowRef<{
+  width: number;
+  height: number;
+  clip: ReturnType<typeof createWordHighlightClip>;
+} | null>(null);
 const layout = computed(() => validateTimedWordText(props.text, props.words));
 let measureQueued = false;
+let measurementGeneration = 0;
 
-const overlayClipPath = computed(() => (
-  geometry.value ? wordHighlightClipPath(wordHighlightRects(geometry.value.runs, props.progresses)) : ""
-));
+const overlayClipPath = computed(() => geometry.value?.clip(props.progresses) ?? "");
 
 function queueMeasure(): void {
+  if (measureQueued || !root.value) return;
   geometry.value = null;
-  if (measureQueued) return;
   measureQueued = true;
+  const generation = measurementGeneration;
   void nextTick(() => {
+    if (generation !== measurementGeneration) return;
     measureQueued = false;
     measureTextFragments();
   });
@@ -79,7 +82,9 @@ function measureTextFragments(): void {
       if (!target || grapheme.startOffset < target.start || grapheme.endOffset > target.end) return;
       range.setStart(target.node, grapheme.startOffset - target.start);
       range.setEnd(target.node, grapheme.endOffset - target.start);
-      for (const rect of Array.from(range.getClientRects())) {
+      const rects = range.getClientRects();
+      for (let i = 0; i < rects.length; i++) {
+        const rect = rects[i]!;
         if (rect.width > 0 && rect.height > 0) {
           nextFragments.push(localWordHighlightFragment(
             word.wordIndex,
@@ -93,7 +98,11 @@ function measureTextFragments(): void {
       }
     }
   }
-  geometry.value = { width: layoutWidth, height: layoutHeight, runs: prepareWordHighlights(nextFragments) };
+  geometry.value = {
+    width: layoutWidth,
+    height: layoutHeight,
+    clip: createWordHighlightClip(prepareWordHighlights(nextFragments)),
+  };
 }
 
 // The caller mounts this component only while a line can show a highlight.
@@ -102,7 +111,9 @@ watch([root, layout], ([element, validated], _, cleanup) => {
   if (!element || !validated) return;
   // This watcher runs after the source text has been patched.
   measureTextFragments();
+  const generation = ++measurementGeneration;
   const observer = new ResizeObserver(([entry]) => {
+    if (generation !== measurementGeneration) return;
     const bounds = geometry.value;
     if (entry && bounds && Math.round(entry.contentRect.width) === bounds.width
       && Math.round(entry.contentRect.height) === bounds.height) return;
@@ -111,6 +122,8 @@ watch([root, layout], ([element, validated], _, cleanup) => {
   observer.observe(element);
   document.fonts?.addEventListener("loadingdone", queueMeasure);
   cleanup(() => {
+    measurementGeneration++;
+    measureQueued = false;
     observer.disconnect();
     document.fonts?.removeEventListener("loadingdone", queueMeasure);
   });

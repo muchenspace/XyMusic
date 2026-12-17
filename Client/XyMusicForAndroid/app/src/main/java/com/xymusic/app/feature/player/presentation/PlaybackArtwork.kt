@@ -6,15 +6,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
 import com.xymusic.app.ui.theme.AmbientBackdropPath
@@ -91,24 +96,48 @@ private fun rememberBackdropAngle(angleDeg: Float): State<Float> {
     )
 }
 
+// A 0.85 speed ratio is exactly 17 turns of the second glow for 20 of the first.
+// Wrapping both phases at that common period keeps positions and velocities continuous.
+internal class AmbientDriftClock {
+    var elapsedNanos = 0L
+        private set
+
+    // Allow for nanosecond rounding at exact multiples of the display period.
+    private var pendingNanos = 1_000L
+
+    fun advanceBy(deltaNanos: Long): Boolean {
+        if (deltaNanos <= 0L) return false
+        elapsedNanos = (elapsedNanos + deltaNanos % AMBIENT_REPEAT_NANOS) % AMBIENT_REPEAT_NANOS
+        pendingNanos += deltaNanos
+        if (pendingNanos < AMBIENT_DRIFT_FRAME_INTERVAL_NANOS) return false
+        pendingNanos %= AMBIENT_DRIFT_FRAME_INTERVAL_NANOS
+        return true
+    }
+}
+
+internal fun primaryDriftAngle(elapsedNanos: Long): Float =
+    ((elapsedNanos % AMBIENT_DRIFT_CYCLE_NANOS) * (2.0 * PI / AMBIENT_DRIFT_CYCLE_NANOS)).toFloat()
+
+internal fun secondaryDriftAngle(elapsedNanos: Long): Float =
+    ((elapsedNanos * 17L % AMBIENT_REPEAT_NANOS) * (2.0 * PI / AMBIENT_REPEAT_NANOS)).toFloat()
+
 @Composable
-private fun rememberAmbientDriftProgress(active: Boolean): State<Float> {
-    val driftProgress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(active) {
+private fun rememberAmbientDriftTime(active: Boolean): LongState {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val clock = remember { AmbientDriftClock() }
+    val elapsed = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(active, lifecycle) {
         if (!active) return@LaunchedEffect
-        var lastStepNanos = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { frameNanos ->
-                val deltaNanos = frameNanos - lastStepNanos
-                if (deltaNanos >= AMBIENT_DRIFT_FRAME_INTERVAL_NANOS) {
-                    lastStepNanos = frameNanos
-                    val advance = (deltaNanos / NANOS_PER_MILLISECOND) / AMBIENT_DRIFT_CYCLE_MS
-                    driftProgress.floatValue = (driftProgress.floatValue + advance) % 1f
-                }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastFrame = withFrameNanos { it }
+            val advance: (Long) -> Unit = { frame ->
+                if (clock.advanceBy(frame - lastFrame)) elapsed.longValue = clock.elapsedNanos
+                lastFrame = frame
             }
+            while (true) withFrameNanos(advance)
         }
     }
-    return driftProgress
+    return elapsed
 }
 
 @Composable
@@ -152,7 +181,7 @@ internal fun rememberPlayerBackdrop(
         )
     // Stop the throttled drift coroutine once the pause decay settles to zero.
     val drifting by remember { derivedStateOf { driftAmplitude.value > 0f } }
-    val driftProgress = rememberAmbientDriftProgress(active = isPlaying || drifting)
+    val driftTime = rememberAmbientDriftTime(active = isPlaying || drifting)
     val renderer = remember { createAmbientBackdropRenderer() }
     val drawState = remember { AmbientBackdropDrawState() }
     val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
@@ -166,14 +195,16 @@ internal fun rememberPlayerBackdrop(
         animatedOrb2X,
         animatedOrb2Y,
         driftAmplitude,
-        driftProgress,
+        driftTime,
         renderer,
         drawState,
         orbAlpha,
     ) {
         {
             val backdropColors = colors.value
-            val angle = (driftProgress.value * 2.0 * PI).toFloat()
+            val elapsedNanos = driftTime.longValue
+            val angle = primaryDriftAngle(elapsedNanos)
+            val secondAngle = secondaryDriftAngle(elapsedNanos)
             val amplitude = driftAmplitude.value
             val orbBaseRadius = min(size.width, size.height) * 1.02f
             drawState.updateLinearEndpoints(
@@ -188,8 +219,8 @@ internal fun rememberPlayerBackdrop(
             drawState.orb1X = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle))
             drawState.orb1Y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle))
             drawState.orb1Radius = orbBaseRadius
-            drawState.orb2X = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(angle * 0.85f))
-            drawState.orb2Y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(angle * 0.85f))
+            drawState.orb2X = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(secondAngle))
+            drawState.orb2Y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(secondAngle))
             drawState.orb2Radius = orbBaseRadius * 0.94f
             drawState.orbAlpha = orbAlpha
             renderer.draw(this, drawState)
@@ -197,9 +228,9 @@ internal fun rememberPlayerBackdrop(
     }
 }
 
-private const val AMBIENT_DRIFT_CYCLE_MS = 22_000f
+private const val AMBIENT_DRIFT_CYCLE_NANOS = 22_000_000_000L
+private const val AMBIENT_REPEAT_NANOS = 20L * AMBIENT_DRIFT_CYCLE_NANOS
 private const val AMBIENT_DRIFT_FRAME_INTERVAL_NANOS = 33_333_333L
-private const val NANOS_PER_MILLISECOND = 1_000_000f
 private const val AMBIENT_PATH_TRANSITION_MS = 680
 
 internal val PlayerAmbientColorAnimationSpec = tween<Color>(

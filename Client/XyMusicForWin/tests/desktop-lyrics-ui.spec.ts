@@ -222,6 +222,75 @@ describe("desktop lyrics window UI", () => {
     }
   });
 
+  it("keeps line nodes stable without serializing offscreen words or measuring rows on clock updates", async () => {
+    let stateListener!: (state: DesktopLyricsStatePayload) => void;
+    let clockListener!: (clock: DesktopLyricsClockPayload) => void;
+    const bridge: DesktopLyricsBridge = {
+      async onState(listener) { stateListener = listener; return () => undefined; },
+      async onClock(listener) { clockListener = listener; return () => undefined; },
+      async emitAction() {},
+    };
+    const offscreenText = vi.fn(() => "offscreen");
+    const lyrics = desktopLyricsState().lyrics!;
+    Object.defineProperty(lyrics.lines[2]!, "text", { get: offscreenText, enumerable: true });
+    const measure = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
+    const wrapper = mount(DesktopLyricsApp, { props: { bridge } });
+    try {
+      await flushPromises();
+      stateListener(desktopLyricsState({ lyrics }));
+      await nextTick();
+      const node = wrapper.get(".desktop-lyric-line-current").element;
+      for (let i = 1; i <= 20; i++) {
+        clockListener({
+          version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: i + 1, trackId: "track-1",
+          isPlaying: false, positionSeconds: 0.5 + i / 60, anchoredAtMs: 100 + i,
+        });
+        await nextTick();
+      }
+      expect(wrapper.get(".desktop-lyric-line-current").element).toBe(node);
+      expect(offscreenText).not.toHaveBeenCalled();
+      expect(measure).not.toHaveBeenCalled();
+    } finally {
+      measure.mockRestore();
+      wrapper.unmount();
+    }
+  });
+
+  it("freezes word fills when hidden and resumes from the latest accepted sample", async () => {
+    let stateListener!: (state: DesktopLyricsStatePayload) => void;
+    let clockListener!: (clock: DesktopLyricsClockPayload) => void;
+    const bridge: DesktopLyricsBridge = {
+      async onState(listener) { stateListener = listener; return () => undefined; },
+      async onClock(listener) { clockListener = listener; return () => undefined; },
+      async emitAction() {},
+    };
+    const snapshot = desktopLyricsState({
+      positionSeconds: 0.5,
+      lyrics: {
+        trackId: "track-1", source: "lrc", synchronized: true, timing: "WORD",
+        lines: [{ time: 0, text: "song", words: [{ time: 0, endTime: 2, text: "song" }] }],
+      },
+    });
+    const wrapper = mount(DesktopLyricsApp, { props: { bridge, initialState: snapshot } });
+    try {
+      await flushPromises();
+      const word = wrapper.get(".desktop-lyric-word");
+      expect(word.attributes("style")).toContain("25%");
+      stateListener({ ...snapshot, renderActive: false, revision: 2 });
+      clockListener({
+        version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 3, trackId: "track-1",
+        isPlaying: false, positionSeconds: 1.5, anchoredAtMs: 300,
+      });
+      await nextTick();
+      expect(word.attributes("style")).toContain("25%");
+      stateListener({ ...snapshot, renderActive: true, positionSeconds: 1.5, anchoredAtMs: 300, revision: 4 });
+      await nextTick();
+      expect(word.attributes("style")).toContain("75%");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("stops enhanced-word animation while the lyric window is not render-active", async () => {
     const animationFrames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {

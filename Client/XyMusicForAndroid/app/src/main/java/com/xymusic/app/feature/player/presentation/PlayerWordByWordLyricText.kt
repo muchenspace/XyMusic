@@ -56,20 +56,18 @@ internal fun WordByWordLyricText(
                             lineEmphasis = lineEmphasis?.value,
                         )
                             .smoothLyricEmphasis()
-                    val highlightPosition =
-                        wordByWordHighlightPlaybackPosition(
-                            lineIndex = lineIndex,
-                            currentLyricIndex = currentLyricIndex,
-                            playbackPositionMs = playbackPosition.value,
-                        )
-                    if (highlightPosition != null && emphasis > 0f) {
-                        drawCache.drawHighlight(
-                            drawScope = this,
-                            playbackPositionMs = highlightPosition,
-                            highlightColor = highlightColor,
-                            alpha = emphasis,
-                        )
-                    }
+                    if (emphasis <= 0f || normalizedWords.isEmpty()) return@drawWithContent
+                    val clock = wordByWordHighlightPlaybackPosition(
+                        lineIndex = lineIndex,
+                        currentLyricIndex = currentLyricIndex,
+                        playbackPositionMs = playbackPosition,
+                    ) ?: return@drawWithContent
+                    drawCache.drawHighlight(
+                        drawScope = this,
+                        playbackPositionMs = clock.value,
+                        highlightColor = highlightColor,
+                        alpha = emphasis,
+                    )
                 },
             color = baseColor,
             style = style,
@@ -95,11 +93,12 @@ internal fun Float.smoothLyricEmphasis(): Float {
 internal fun wordByWordHighlightEmphasis(isActive: Boolean, lineEmphasis: Float?): Float =
     lineEmphasis ?: if (isActive) 1f else 0f
 
-internal fun wordByWordHighlightPlaybackPosition(
+/** Select the source before reading it so hidden lines do not subscribe to playback ticks. */
+internal fun <T> wordByWordHighlightPlaybackPosition(
     lineIndex: Int,
     currentLyricIndex: Int,
-    playbackPositionMs: Float,
-): Float? = playbackPositionMs.takeIf { lineIndex <= currentLyricIndex }
+    playbackPositionMs: T,
+): T? = playbackPositionMs.takeIf { lineIndex <= currentLyricIndex }
 
 internal data class WordTimedHighlightProgress(val completedCount: Int, val currentFraction: Float)
 
@@ -174,34 +173,37 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
     private val timingIndex = WordTimingIndex(words)
     private val progress = MutableWordTimedHighlightProgress()
     private var layoutResult: TextLayoutResult? = null
-    private var wordPaths: List<WordHighlightPath> = emptyList()
-    private var completedPathCount = -1
+    private val wordPaths = arrayOfNulls<WordHighlightPath>(words.size)
+    private var completedPathCount = 0
 
     fun updateLayout(layoutResult: TextLayoutResult) {
         if (this.layoutResult === layoutResult) return
         this.layoutResult = layoutResult
-        wordPaths =
-            words.map { word ->
-                WordHighlightPath(
-                    fragments = splitIntoCharacterFragments(layoutResult, word.startOffset, word.endOffset),
-                )
-            }
-        completedPathCount = -1
+        wordPaths.fill(null)
+        completedPath.reset()
+        completedPathCount = 0
+    }
+
+    private fun wordPath(layout: TextLayoutResult, index: Int): WordHighlightPath {
+        wordPaths[index]?.let { return it }
+        val word = words[index]
+        val fragments = splitIntoCharacterFragments(layout, word.startOffset, word.endOffset)
+        return WordHighlightPath(fragments).also { wordPaths[index] = it }
     }
 
     fun drawHighlight(drawScope: ContentDrawScope, playbackPositionMs: Float, highlightColor: Color, alpha: Float) {
-        if (alpha <= 0f) return
+        if (alpha <= 0f || words.isEmpty()) return
         timingIndex.progressInto(playbackPositionMs, progress)
         with(drawScope) {
             val layout = layoutResult ?: return@with
             val completedCount = progress.completedCount.coerceIn(0, wordPaths.size)
-            if (completedCount >= wordPaths.size && wordPaths.isNotEmpty()) {
+            if (completedCount >= wordPaths.size) {
                 drawText(layout, color = highlightColor, alpha = alpha.coerceIn(0f, 1f))
             } else {
                 drawPartialHighlight(
                     layout = layout,
                     completedCount = completedCount,
-                    word = wordPaths.getOrNull(completedCount),
+                    word = if (progress.currentFraction > 0f) wordPath(layout, completedCount) else null,
                     fraction = progress.currentFraction,
                     highlightColor = highlightColor,
                     alpha = alpha,
@@ -218,7 +220,7 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         highlightColor: Color,
         alpha: Float,
     ) {
-        ensureCompletedPath(completedCount)
+        ensureCompletedPath(layout, completedCount)
         val highlightAlpha = alpha.coerceIn(0f, 1f)
         val currentWord = word
         val clampedFraction = fraction.coerceIn(0f, 1f)
@@ -286,13 +288,16 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         return true
     }
 
-    private fun ensureCompletedPath(completedCount: Int) {
-        if (completedPathCount == completedCount) return
-        completedPath.reset()
-        repeat(completedCount) { index ->
-            wordPaths[index].fragments.forEach { fragment -> completedPath.addPath(fragment.path) }
+    private fun ensureCompletedPath(layout: TextLayoutResult, completedCount: Int) {
+        if (completedCount < completedPathCount) {
+            completedPath.reset()
+            completedPathCount = 0
         }
-        completedPathCount = completedCount
+        while (completedPathCount < completedCount) {
+            val fragments = wordPath(layout, completedPathCount).fragments
+            for (index in fragments.indices) completedPath.addPath(fragments[index].path)
+            completedPathCount++
+        }
     }
 
     /**

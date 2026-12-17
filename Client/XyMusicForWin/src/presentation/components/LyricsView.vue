@@ -5,7 +5,7 @@ import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInte
 import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { LyricLine, Lyrics } from "../../domain/music";
 import {
-  resolveLyricPlaybackPosition,
+  resolveLyricLineIndex,
   resolveLyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
 import { usePlaybackBackdrop } from "../composables/usePlaybackBackdrop";
@@ -150,6 +150,22 @@ const usesDefaultLightLyricText = computed(
 const usesDefaultLightLyricHighlight = computed(
   () => lyricsStore.colors.light.highlightColor.toLowerCase() === DEFAULT_PLAYBACK_LYRICS_COLORS.light.highlightColor,
 );
+// The scheduler and the line observer usually ask about the same line. Keep
+// the exact interval so that a seek in either direction misses the cache.
+let indexedLyrics: Lyrics | null = null;
+let indexedLine = -1;
+let indexedStart = -Infinity;
+let indexedEnd = Infinity;
+function lineAt(lyrics: Lyrics | null, seconds: number): number {
+  if (lyrics !== indexedLyrics || seconds < indexedStart || seconds >= indexedEnd) {
+    indexedLyrics = lyrics;
+    indexedLine = resolveLyricLineIndex(lyrics, seconds);
+    indexedStart = lyrics?.lines[indexedLine]?.time ?? -Infinity;
+    indexedEnd = lyrics?.synchronized ? lyrics.lines[indexedLine + 1]?.time ?? Infinity : Infinity;
+  }
+  return indexedLine;
+}
+
 const lineTransitionActive = ref(false);
 const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
   currentTime: () => player.currentTime,
@@ -157,11 +173,11 @@ const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
   isActive: () => followLyrics.value,
   discontinuityToken: () => `${player.positionDiscontinuityVersion}:${player.currentTrack?.id ?? ""}`,
   renderPlan: (positionSeconds) => {
-    const plan = resolveLyricPlaybackRenderPlan(lyricsStore.lyrics, positionSeconds);
-    return {
-      ...plan,
-      requiresAnimationFrame: plan.requiresAnimationFrame || lineTransitionActive.value,
-    };
+    const lyrics = lyricsStore.lyrics;
+    const plan = resolveLyricPlaybackRenderPlan(lyrics, positionSeconds, lineAt(lyrics, positionSeconds));
+    return !plan.requiresAnimationFrame && lineTransitionActive.value
+      ? { requiresAnimationFrame: true, nextChangeAtSeconds: plan.nextChangeAtSeconds }
+      : plan;
   },
   renderPlanDependencies: () => [lyricsStore.lyrics, lineTransitionActive.value],
 });
@@ -209,10 +225,12 @@ let transitionPreviousProgress = 0;
 let sharedTransition: SharedLineTransition | null = null;
 let alignmentCorrection: AlignmentCorrection | null = null;
 const emphasizedLineIndices = new Set<number>();
+const transitionLines = new Set<number>();
+let sampledTransition: LyricEmphasisTransition | null = null;
 
 interface SharedLineTransition {
   generation: number;
-  startedAt: number | null;
+  startedAt: number;
   lastFrameAt: number | null;
   durationMs: number;
   startEmphasisPhase: number;
@@ -228,7 +246,7 @@ interface SharedLineTransition {
 interface AlignmentCorrection {
   generation: number;
   targetLineIndex: number;
-  startedAt: number | null;
+  startedAt: number;
   durationMs: number;
   startScrollTop: number;
   targetScrollTop: number;
@@ -308,7 +326,7 @@ function updateActivePosition(): void {
   const lyrics = lyricsStore.lyrics;
   syncLineTimeline(lyrics);
   const playbackTime = displayedPlaybackTime.value;
-  const nextObservedLineIndex = resolveLyricPlaybackPosition(lyrics, playbackTime).lineIndex;
+  const nextObservedLineIndex = lineAt(lyrics, playbackTime);
   observedLineIndex = nextObservedLineIndex;
   if (lyricLayoutStabilization || explicitLyricSeek) return;
   const visualIndex = visualIndexAfterPendingSeek(nextObservedLineIndex);
@@ -397,12 +415,13 @@ function setLineEmphasis(index: number, emphasis: number): void {
   if (!state) {
     state = ref(value);
     lineEmphasisStates[index] = state;
-  } else if (Math.abs(state.value - value) > 0.0001) {
+  } else {
+    if (state.value === value && (value === 0 || emphasizedLineIndices.has(index))) return;
     state.value = value;
   }
   const element = lineElements[index];
   if (element) applyLineElementEmphasis(element, value);
-  if (value > 1 / 1_024) emphasizedLineIndices.add(index);
+  if (value > 0) emphasizedLineIndices.add(index);
   else emphasizedLineIndices.delete(index);
 }
 
@@ -497,7 +516,7 @@ function scheduleLyricLineTransition(index: number, targetTop: number | null): v
   alignmentCorrection = null;
   sharedTransition = {
     generation,
-    startedAt: null,
+    startedAt: monotonicNow(),
     lastFrameAt: null,
     durationMs,
     startEmphasisPhase: emphasisTransition.startPhase,
@@ -530,10 +549,9 @@ function runSharedTransitionFrame(generation: number, timestamp: number): void {
 
 function runLineTransitionFrame(transition: SharedLineTransition, timestamp: number): void {
   if (transition.generation !== lyricFollowAnimationGeneration || sharedTransition !== transition) return;
-  if (transition.startedAt === null) transition.startedAt = timestamp - LYRIC_FOLLOW_FRAME_INTERVAL_MS;
-  const frameDeltaMs = transition.lastFrameAt === null
-    ? LYRIC_FOLLOW_FRAME_INTERVAL_MS
-    : Math.min(50, Math.max(1, timestamp - transition.lastFrameAt));
+  const frameDeltaMs = Math.min(50, Math.max(1, timestamp - (transition.lastFrameAt ?? transition.startedAt)));
+  // Use the actual delay to the first refresh, bounded like subsequent velocity samples.
+  if (transition.lastFrameAt === null) transition.startedAt = timestamp - frameDeltaMs;
   transition.lastFrameAt = timestamp;
   const elapsedMs = Math.max(0, timestamp - transition.startedAt);
   const rawProgress = Math.min(1, elapsedMs / transition.durationMs);
@@ -576,7 +594,7 @@ function runLineTransitionFrame(transition: SharedLineTransition, timestamp: num
     explicitLyricSeek.phase = "correcting";
   }
   if (!autoFollowPaused) {
-    startAlignmentCorrection(targetIndex, transition.durationMs, transition.generation);
+    startAlignmentCorrection(targetIndex, transition.durationMs, transition.generation, timestamp);
   } else {
     refreshLineTransitionActivity();
     finishExplicitSeekTransition(targetIndex, transition.generation);
@@ -584,18 +602,26 @@ function runLineTransitionFrame(transition: SharedLineTransition, timestamp: num
 }
 
 function applyTransitionEmphasis(targetIndex: number): void {
-  const candidates = new Set<number>([
-    ...emphasizedLineIndices,
-    ...emphasisTransition.startEmphasis.keys(),
-    emphasisTransition.targetLineIndex,
-    targetIndex,
-  ]);
-  candidates.forEach((index) => {
+  if (sampledTransition !== emphasisTransition) {
+    sampledTransition = emphasisTransition;
+    transitionLines.clear();
+    for (const index of emphasizedLineIndices) transitionLines.add(index);
+    for (const index of emphasisTransition.startEmphasis.keys()) transitionLines.add(index);
+    transitionLines.add(emphasisTransition.targetLineIndex);
+  }
+  transitionLines.add(targetIndex);
+  for (const index of transitionLines) {
     if (index >= 0) setLineEmphasis(index, lyricLineTransitionEmphasis(emphasisPhase, index, emphasisTransition));
-  });
+  }
 }
 
-function startAlignmentCorrection(targetIndex: number, transitionDuration: number, generation: number, pass = 0): void {
+function startAlignmentCorrection(
+  targetIndex: number,
+  transitionDuration: number,
+  generation: number,
+  startedAt: number,
+  pass = 0,
+): void {
   const scroll = lyricsScrollElement.value;
   const line = lineElements[targetIndex];
   if (!scroll || !line || autoFollowPaused || pass >= LYRIC_LAYOUT_CORRECTION_MAX_PASSES) {
@@ -613,7 +639,7 @@ function startAlignmentCorrection(targetIndex: number, transitionDuration: numbe
   alignmentCorrection = {
     generation,
     targetLineIndex: targetIndex,
-    startedAt: null,
+    startedAt,
     durationMs: correctionDurationMs(transitionDuration),
     startScrollTop: scroll.scrollTop,
     targetScrollTop: targetTop,
@@ -631,7 +657,6 @@ function runAlignmentCorrectionFrame(correction: AlignmentCorrection, timestamp:
     refreshLineTransitionActivity();
     return;
   }
-  if (correction.startedAt === null) correction.startedAt = timestamp - LYRIC_FOLLOW_FRAME_INTERVAL_MS;
   const progress = Math.min(1, Math.max(0, timestamp - correction.startedAt) / correction.durationMs);
   scroll.scrollTop = correction.startScrollTop
     + (correction.targetScrollTop - correction.startScrollTop) * fastOutSlowIn(progress);
@@ -645,6 +670,7 @@ function runAlignmentCorrectionFrame(correction: AlignmentCorrection, timestamp:
     correction.targetLineIndex,
     correction.durationMs,
     correction.generation,
+    timestamp,
     correction.pass + 1,
   );
 }
@@ -999,6 +1025,8 @@ function resetLineTransitionState(): void {
   explicitLyricSeek = null;
   [...emphasizedLineIndices].forEach((index) => setLineEmphasis(index, 0));
   emphasizedLineIndices.clear();
+  sampledTransition = null;
+  transitionLines.clear();
   emphasisTransition = settledLyricEmphasis(-1);
   emphasisPhase = 0;
   animatedLinePosition = -1;

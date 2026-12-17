@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, TransitionGroup, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, TransitionGroup, watch } from "vue";
 import { ArrowDown, ArrowUp, Clock3, GripVertical, Heart, ListPlus, Trash2 } from "@lucide/vue";
 import type { PlaylistEntry, Track } from "../../domain/music";
 import { useVirtualRows } from "../composables/useVirtualRows";
@@ -47,7 +47,7 @@ const rowGroup = ref<HTMLElement | null>(null);
 const selectedEntryIds = ref<string[]>([]);
 const draggedEntryId = ref<string | null>(null);
 const dragOverEntryId = ref<string | null>(null);
-const dragPreviewOrder = ref<string[] | null>(null);
+const dragPreview = shallowRef<{ from: number; to: number } | null>(null);
 const dragSettling = ref(false);
 let dragPointerId: number | null = null;
 let dragHandle: HTMLElement | null = null;
@@ -55,27 +55,31 @@ let dragRowElement: HTMLElement | null = null;
 let dragOffsetValue = 0;
 let dragLastClientY = 0;
 let dragRowHeight = 64;
+let dragOffsetFrame: number | null = null;
 let dragSettleFrame: number | undefined;
 let dragSettleTimer: number | undefined;
 const trackCount = computed(() => props.tracks.length);
 const playlistMode = computed(() => Boolean(props.entries));
 const allSelected = computed(() => Boolean(props.entries?.length) && selectedEntryIds.value.length === props.entries?.length);
 const selectedEntrySet = computed(() => new Set(selectedEntryIds.value));
-const playlistIndices = computed(() => new Map(props.entries?.map((entry, index) => [entry.id, index])));
-const previewIndices = computed(() => {
-  const previewOrder = dragPreviewOrder.value;
-  if (!previewOrder || !props.entries || previewOrder.length !== props.tracks.length) return null;
-  const indices = playlistIndices.value;
-  const order = previewOrder.map(id => indices.get(id));
-  return order.every(index => index !== undefined) ? order : null;
-});
+// Resolve only the visible slice of a single move. The full ID order is needed on release.
+function sourceIndexAt(index: number): number {
+  const preview = dragPreview.value;
+  if (!preview) return index;
+  const { from, to } = preview;
+  if (index === to) return from;
+  if (from <= index && index < to) return index + 1;
+  if (to < index && index <= from) return index - 1;
+  return index;
+}
+
 // Bound the first 50-track page as well as subsequent pages.
 const virtualRows = useVirtualRows(trackCount, rowGroup, { rowHeight: 64, threshold: 36, overscan: 5 });
 const renderedTracks = computed<RenderedTrack[]>(() => {
   const rows: RenderedTrack[] = [];
   const end = Math.min(virtualRows.end.value, props.tracks.length);
   for (let index = virtualRows.start.value; index < end; index++) {
-    const source = previewIndices.value?.[index] ?? index;
+    const source = sourceIndexAt(index);
     const track = props.tracks[source]!;
     const entry = props.entries?.[source];
     rows.push({
@@ -87,13 +91,16 @@ const renderedTracks = computed<RenderedTrack[]>(() => {
   return rows;
 });
 
-watch(() => props.entries?.map((entry) => entry.id), (ids = []) => {
+watch(() => props.entries?.map((entry) => entry.id), (ids = [], previous = []) => {
   const available = new Set(ids);
   selectedEntryIds.value = selectedEntryIds.value.filter((id) => available.has(id));
-  if (dragPreviewOrder.value && sameOrder(ids, dragPreviewOrder.value)) dragPreviewOrder.value = null;
+  if (dragPreview.value && !sameOrder(ids, previous)) {
+    cancelActivePointerDrag();
+    dragPreview.value = null;
+  }
 });
 watch(() => props.busy, (busy, wasBusy) => {
-  if (wasBusy && !busy) dragPreviewOrder.value = null;
+  if (wasBusy && !busy) dragPreview.value = null;
 });
 onMounted(() => window.addEventListener("blur", cancelActivePointerDrag));
 onBeforeUnmount(() => {
@@ -105,7 +112,7 @@ onBeforeUnmount(() => {
 });
 
 function entryAt(index: number): PlaylistEntry | undefined {
-  return props.entries?.[previewIndices.value?.[index] ?? index];
+  return props.entries?.[sourceIndexAt(index)];
 }
 
 function isCurrent(track: Track, index: number): boolean {
@@ -138,14 +145,16 @@ function removeSelected(): void {
   if (!props.busy && selectedEntryIds.value.length) emit("removeSelected", [...selectedEntryIds.value]);
 }
 
-function beginPointerDrag(event: PointerEvent, entryId: string): void {
-  if (props.busy || props.reorderDisabled || !props.entries) return;
+function beginPointerDrag(event: PointerEvent, entryId: string, rowIndex: number): void {
+  if (dragPointerId !== null || props.busy || props.reorderDisabled || !props.entries) return;
+  const from = sourceIndexAt(rowIndex);
+  if (props.entries[from]?.id !== entryId) return;
   if (event.pointerType === "mouse" && event.button !== 0) return;
   clearDragSettleWork();
   clearDragDom();
   draggedEntryId.value = entryId;
   dragOverEntryId.value = null;
-  dragPreviewOrder.value = props.entries.map((entry) => entry.id);
+  dragPreview.value = { from, to: from };
   dragSettling.value = false;
   dragPointerId = event.pointerId;
   dragLastClientY = event.clientY;
@@ -163,42 +172,32 @@ function beginPointerDrag(event: PointerEvent, entryId: string): void {
 }
 
 function movePointerDrag(event: PointerEvent): void {
-  const sourceEntryId = draggedEntryId.value;
-  const previewOrder = dragPreviewOrder.value;
-  if (!sourceEntryId || !previewOrder || event.pointerId !== dragPointerId || dragSettling.value) return;
+  const preview = dragPreview.value;
+  if (!preview || event.pointerId !== dragPointerId || dragSettling.value || !props.entries) return;
   const deltaY = event.clientY - dragLastClientY;
   if (!Number.isFinite(deltaY) || deltaY === 0) return;
   dragLastClientY = event.clientY;
-  let offset = dragOffsetValue + deltaY;
+  const offset = dragOffsetValue + deltaY;
   const threshold = dragRowHeight / 2;
-  const nextOrder = [...previewOrder];
-  let sourceIndex = nextOrder.indexOf(sourceEntryId);
-  let changed = false;
-  while (sourceIndex >= 0 && offset >= threshold && sourceIndex < nextOrder.length - 1) {
-    const targetIndex = sourceIndex + 1;
-    dragOverEntryId.value = nextOrder[targetIndex] ?? null;
-    [nextOrder[sourceIndex], nextOrder[targetIndex]] = [nextOrder[targetIndex]!, nextOrder[sourceIndex]!];
-    sourceIndex = targetIndex;
-    offset -= dragRowHeight;
-    changed = true;
+  const steps = Math.sign(offset) * Math.floor((Math.abs(offset) + threshold) / dragRowHeight);
+  const to = Math.max(0, Math.min(props.entries.length - 1, preview.to + steps));
+  if (to !== preview.to) {
+    dragOverEntryId.value = props.entries[sourceIndexAt(to)]?.id ?? null;
+    dragPreview.value = { from: preview.from, to };
   }
-  while (sourceIndex > 0 && offset <= -threshold) {
-    const targetIndex = sourceIndex - 1;
-    dragOverEntryId.value = nextOrder[targetIndex] ?? null;
-    [nextOrder[sourceIndex], nextOrder[targetIndex]] = [nextOrder[targetIndex]!, nextOrder[sourceIndex]!];
-    sourceIndex = targetIndex;
-    offset += dragRowHeight;
-    changed = true;
-  }
-  if (sourceIndex === 0 && offset < -threshold) offset = -threshold;
-  if (sourceIndex === nextOrder.length - 1 && offset > threshold) offset = threshold;
-  dragOffsetValue = offset;
-  applyDragOffset();
-  if (changed) dragPreviewOrder.value = nextOrder;
+  dragOffsetValue = Math.max(-threshold, Math.min(threshold, offset - (to - preview.to) * dragRowHeight));
+  if (dragOffsetFrame !== null) return;
+  const frame = window.requestAnimationFrame(() => {
+    if (dragOffsetFrame !== frame) return;
+    dragOffsetFrame = null;
+    applyDragOffset();
+  });
+  dragOffsetFrame = frame;
 }
 
 function endPointerDrag(event: PointerEvent): void {
   if (event.pointerId !== dragPointerId) return;
+  movePointerDrag(event);
   releasePointerCapture(event.pointerId);
   settlePointerDrag(true);
 }
@@ -268,30 +267,29 @@ function removeWindowPointerListeners(): void {
 
 function settlePointerDrag(commit: boolean): void {
   const sourceEntryId = draggedEntryId.value;
-  const previewOrder = dragPreviewOrder.value;
-  const originalOrder = props.entries?.map((entry) => entry.id) ?? [];
-  if (!sourceEntryId || !previewOrder) return;
-  const changed = !sameOrder(previewOrder, originalOrder);
-  if (!commit) {
-    const previewIndex = previewOrder.indexOf(sourceEntryId);
-    const originalIndex = originalOrder.indexOf(sourceEntryId);
-    if (previewIndex >= 0 && originalIndex >= 0) {
-      dragOffsetValue += (previewIndex - originalIndex) * dragRowHeight;
-      applyDragOffset();
-    }
-    dragPreviewOrder.value = null;
-  } else if (changed) {
-    emit("reorder", [...previewOrder]);
+  const preview = dragPreview.value;
+  cancelDragOffsetFrame();
+  if (!sourceEntryId || !preview) return;
+  const { from, to } = preview;
+  if (!commit) dragOffsetValue += (to - from) * dragRowHeight;
+  applyDragOffset();
+  if (commit && to !== from && props.entries?.[from]?.id === sourceEntryId) {
+    const entries = props.entries;
+    const ordered = new Array<string>(entries.length);
+    for (let index = 0; index < entries.length; index++) ordered[index] = entries[sourceIndexAt(index)]!.id;
+    emit("reorder", ordered);
   } else {
-    dragPreviewOrder.value = null;
+    dragPreview.value = null;
   }
   dragOverEntryId.value = null;
   dragSettling.value = true;
-  dragSettleFrame = window.requestAnimationFrame(() => {
+  const settleFrame = window.requestAnimationFrame(() => {
+    if (dragSettleFrame !== settleFrame) return;
     dragSettleFrame = undefined;
     dragOffsetValue = 0;
     applyDragOffset();
   });
+  dragSettleFrame = settleFrame;
   dragSettleTimer = window.setTimeout(() => {
     dragSettleTimer = undefined;
     if (draggedEntryId.value === sourceEntryId) draggedEntryId.value = null;
@@ -310,7 +308,13 @@ function clearDragDom(): void {
   dragOffsetValue = 0;
 }
 
+function cancelDragOffsetFrame(): void {
+  if (dragOffsetFrame !== null) window.cancelAnimationFrame(dragOffsetFrame);
+  dragOffsetFrame = null;
+}
+
 function clearDragSettleWork(): void {
+  cancelDragOffsetFrame();
   if (dragSettleFrame !== undefined) window.cancelAnimationFrame(dragSettleFrame);
   if (dragSettleTimer !== undefined) window.clearTimeout(dragSettleTimer);
   dragSettleFrame = undefined;
@@ -415,7 +419,7 @@ function formatDate(value: string): string {
               <button type="button" :disabled="busy || reorderDisabled || row.index === 0" :title="reorderDisabled ? '加载完整歌单后可排序' : `上移《${row.track.title}》`" @click.stop="emit('move', row.entry.id, -1)"><ArrowUp :size="16" /></button>
               <button type="button" :disabled="busy || reorderDisabled || row.index === tracks.length - 1" :title="reorderDisabled ? '加载完整歌单后可排序' : `下移《${row.track.title}》`" @click.stop="emit('move', row.entry.id, 1)"><ArrowDown :size="16" /></button>
               <button type="button" class="danger-action" :disabled="busy" :title="`从歌单移除《${row.track.title}》`" @click.stop="emit('remove', row.entry.id)"><Trash2 :size="16" /></button>
-              <button type="button" class="drag-handle" :disabled="busy || reorderDisabled" :title="reorderDisabled ? '加载完整歌单后可排序' : `拖动《${row.track.title}》排序`" @click.stop.prevent @pointerdown.stop.prevent="beginPointerDrag($event, row.entry.id)" @pointermove.stop.prevent="movePointerDrag" @pointerup.stop.prevent="endPointerDrag" @pointercancel.stop.prevent="cancelPointerDrag" @lostpointercapture.stop="handleLostPointerCapture"><GripVertical :size="17" /></button>
+              <button type="button" class="drag-handle" :disabled="busy || reorderDisabled" :title="reorderDisabled ? '加载完整歌单后可排序' : `拖动《${row.track.title}》排序`" @click.stop.prevent @pointerdown.stop.prevent="beginPointerDrag($event, row.entry.id, row.index)" @pointermove.stop.prevent="movePointerDrag" @pointerup.stop.prevent="endPointerDrag" @pointercancel.stop.prevent="cancelPointerDrag" @lostpointercapture.stop="handleLostPointerCapture"><GripVertical :size="17" /></button>
             </template>
             <template v-else>
               <button type="button" :class="{ liked: row.track.liked }" :title="row.track.liked ? `取消收藏《${row.track.title}》` : `收藏《${row.track.title}》`" :aria-pressed="row.track.liked" @click.stop="emit('favorite', row.track)"><Heart :size="17" :fill="row.track.liked ? 'currentColor' : 'none'" /></button>

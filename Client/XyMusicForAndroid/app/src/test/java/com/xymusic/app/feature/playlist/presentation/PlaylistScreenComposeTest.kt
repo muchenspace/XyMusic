@@ -99,6 +99,43 @@ class PlaylistScreenComposeTest {
     }
 
     @Test
+    fun draggingOneRowDoesNotSkipTheAdjacentTrack() {
+        assertDragOrder(1.35f, expected = listOf("entry-2", "entry-1", "entry-3"))
+    }
+
+    @Test
+    fun reversingAHighVelocityDragUsesTheLatestPreviewIndex() {
+        assertDragOrder(2.15f, -1.0f, expected = listOf("entry-2", "entry-1", "entry-3"))
+    }
+
+    @Test
+    fun onePointerSampleCanCrossTwoRows() {
+        assertDragOrder(2.2f, expected = listOf("entry-2", "entry-3", "entry-1"))
+    }
+
+    private fun assertDragOrder(vararg distances: Float, expected: List<String>) {
+        val commits = mutableListOf<List<String>>()
+        composeRule.setPlaylistContent(
+            uiState = PlaylistUiState(detail = reorderableDetail()),
+            onReorder = { commits.add(it) },
+        )
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        val rowHeight = composeRule.onNodeWithTag(PlaylistDetailTestTags.track("entry-1"), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.height
+        composeRule.onNodeWithTag(PlaylistDetailTestTags.reorderHandle("entry-1"), useUnmergedTree = true)
+            .performTouchInput {
+                down(center)
+                for (distance in distances) {
+                    advanceEventTime(16)
+                    moveBy(Offset(0f, rowHeight * distance))
+                }
+                up()
+            }
+        composeRule.waitForIdle()
+        assertThat(commits).containsExactly(expected)
+    }
+
+    @Test
     fun editMenuPrefillsFieldsAndDispatchesUpdatedValues() {
         var updatedName: String? = null
         var updatedDescription: String? = null

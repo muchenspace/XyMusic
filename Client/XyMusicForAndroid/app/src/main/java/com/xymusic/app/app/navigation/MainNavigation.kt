@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,8 +124,15 @@ fun MainNavigation(
     val playbackPosition =
         rememberPlaybackPositionState(
             playerViewModel.playbackState,
-            highFrequency = playerPresented && handoffEntry == null,
+            highFrequency = (playerPresented || playerMotion.shouldCompose) && handoffEntry == null,
         )
+    // Keep the mini bar laid out for a drag back to the library. Once fully covered,
+    // it must stop observing the expanded player's frame-rate progress.
+    val miniBarPosition = remember(playerMotion, playbackPosition) {
+        derivedStateOf {
+            if (handoffEntry == null && playerMotion.coversContent) 0f else playbackPosition.value
+        }
+    }
     val trackActionsUiState by trackActionsViewModel.uiState.collectAsStateWithLifecycle()
     val playerIsFavorite = trackActionsUiState.playerIsFavorite
     val hasPlayerItem = playerUiState.player.currentItem != null
@@ -265,7 +273,7 @@ fun MainNavigation(
                     PlayerMiniBarRoute(
                         uiState = playerUiState,
                         ambientPalette = artwork.palette,
-                        playbackPosition = playbackPosition,
+                        playbackPosition = miniBarPosition,
                         onOpenPlayer = {
                             handoffEntry = null
                             playerPresented = true

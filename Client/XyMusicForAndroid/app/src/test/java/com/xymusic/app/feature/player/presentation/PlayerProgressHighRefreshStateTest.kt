@@ -1,8 +1,17 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.createComposeRule
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.feature.player.domain.model.PlayerState
+import com.xymusic.app.testing.ComposeTestApplication
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 class PlayerProgressHighRefreshStateTest {
     @Test
@@ -148,5 +157,92 @@ class PlayerProgressHighRefreshStateTest {
                 candidatePositionMs = 1_000f,
             ),
         ).isEqualTo(1_040f)
+    }
+
+    @Test
+    fun ordinaryCorrectionSettlesOnceAndKeepsFractionalFramesThroughMetadataChanges() {
+        val loop = PlaybackPositionLoopState()
+        val start = 10_000_000_000L
+        val first = PlayerState(
+            currentQueueItemId = "a",
+            isPlaying = true,
+            positionMs = 1_000L,
+            positionAnchorElapsedRealtimeMs = 10_000L,
+        )
+        assertThat(loop.synchronizePlayerSample(first, 0f, start)).isEqualTo(1_000f)
+        val next = first.copy(positionMs = 1_020L, positionAnchorElapsedRealtimeMs = 10_020L)
+        val anchor = start + 20_000_000L
+        assertThat(loop.synchronizePlayerSample(next, 1_040f, anchor)).isEqualTo(1_040f)
+        val partial = loop.renderFrame(next, next, 1_040f, anchor + 60_000_000L)
+        assertThat(partial).isGreaterThan(1_080f)
+        assertThat(partial).isLessThan(1_100f)
+        val updated = next.copy(bufferedPositionMs = 9_000L)
+        loop.synchronizePlayerSample(updated, partial, anchor + 60_000_000L)
+        val settled = loop.renderFrame(updated, updated, partial, anchor + 120_000_000L)
+        assertThat(settled).isEqualTo(1_140f)
+        assertThat(loop.renderFrame(updated, updated, settled, anchor + 126_944_444L))
+            .isWithin(0.001f).of(1_146.9445f)
+    }
+
+    @Test
+    fun lowFrequencyRenderUsesItsActualElapsedTimeAfterAQuarterSecondWake() {
+        val player = PlayerState(
+            currentQueueItemId = "queue-1",
+            isPlaying = true,
+            positionMs = 1_000L,
+            positionAnchorElapsedRealtimeMs = 10_000L,
+            durationMs = 10_000L,
+        )
+        val loop = PlaybackPositionLoopState()
+        val anchor = 10_000_000_000L
+        loop.synchronizePlayerSample(player, 1_000f, anchor)
+        assertThat(loop.renderFrame(player, player, 1_000f, anchor + 250_000_000L))
+            .isWithin(0.001f).of(1_250f)
+    }
+
+    @Test
+    fun seekDuringSuspensionCancelsThePreviousCorrection() {
+        val loop = PlaybackPositionLoopState()
+        val initial = PlayerState(isPlaying = true, positionMs = 1_000L, positionAnchorElapsedRealtimeMs = 0L)
+        val corrected = initial.copy(positionMs = 1_050L)
+        loop.synchronizePlayerSample(initial, 0f, 0L)
+        loop.synchronizePlayerSample(corrected, 1_000f, 0L)
+        val seek = initial.copy(positionMs = 150L, positionDiscontinuitySequence = 1L)
+        val snapped = loop.renderFrame(corrected, seek, 1_000f, 8_333_333L)
+        assertThat(snapped).isWithin(0.001f).of(158.3333f)
+        assertThat(loop.synchronizePlayerSample(seek, snapped, 8_333_333L)).isEqualTo(snapped)
+        assertThat(loop.renderFrame(seek, seek, snapped, 16_666_666L)).isWithin(0.001f).of(166.6667f)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = ComposeTestApplication::class)
+class PlaybackClockFrequencyComposeTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun expandingInterruptsThePendingMiniBarDelayWithoutReplacingThePositionState() {
+        val source = MutableStateFlow(PlayerState(isPlaying = true, positionMs = 5_000L))
+        val expanded = mutableStateOf(false)
+        lateinit var position: State<Float>
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            position = rememberPlaybackPositionState(source, highFrequency = expanded.value)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        val collapsed = position
+        composeRule.runOnIdle {
+            source.value = source.value.copy(positionMs = 5_120L)
+            expanded.value = true
+        }
+        composeRule.mainClock.advanceTimeBy(48L)
+        composeRule.runOnIdle {
+            assertThat(position).isSameInstanceAs(collapsed)
+            assertThat(position.value).isEqualTo(5_120f)
+            source.value = source.value.copy(isPlaying = false, positionMs = 5_150L)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.runOnIdle { assertThat(position.value).isEqualTo(5_150f) }
     }
 }

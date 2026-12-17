@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { nextTick, toRaw } from "vue";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PlaylistEntry, Track } from "../src/domain/music";
 import TrackTable from "../src/presentation/components/TrackTable.vue";
 
@@ -39,6 +39,71 @@ describe("track table", () => {
     expect(toRaw(wrapper.emitted("play")?.at(-1)?.[0] as Track)).toBe(replacement);
 
     wrapper.unmount();
+  });
+
+  it("coalesces rapid offset writes and commits the last sample even before the frame fires", async () => {
+    const tracks = Array.from({ length: 1000 }, (_, index) => track(`t-${index}`, false));
+    const entries = tracks.map((item, index) => playlistEntry(`e-${index}`, index, item));
+    const wrapper = mount(TrackTable, { props: { tracks, entries } });
+    await nextTick();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    const cancel = vi.fn();
+    vi.stubGlobal("cancelAnimationFrame", cancel);
+    try {
+      const handle = wrapper.findAll(".drag-handle")[0]!;
+      const row = wrapper.get('[data-entry-id="e-0"]');
+      const pointer = { pointerType: "mouse", button: 0, pointerId: 41 };
+      await handle.trigger("pointerdown", { ...pointer, clientY: 0 });
+      for (let i = 1; i <= 25; i++) await handle.trigger("pointermove", { ...pointer, clientY: i });
+      expect(frames).toHaveLength(1);
+      expect(row.attributes("style")).toContain("--track-drag-offset-y: 0px");
+      frames[0]!(8);
+      expect(row.attributes("style")).toContain("--track-drag-offset-y: 25px");
+      await handle.trigger("pointermove", { ...pointer, clientY: 70 });
+      await handle.trigger("pointerup", { ...pointer, clientY: 133 });
+      expect(cancel).toHaveBeenCalledWith(2);
+      expect(row.attributes("style")).toContain("--track-drag-offset-y: 5px");
+      const order = wrapper.emitted("reorder")?.[0]?.[0] as string[];
+      expect(order).toHaveLength(1000);
+      expect(order.slice(0, 5)).toEqual(["e-1", "e-2", "e-0", "e-3", "e-4"]);
+      expect(order[999]).toBe("e-999");
+      frames[2]!(16);
+      frames[1]!(24);
+      expect(row.attributes("style")).toContain("--track-drag-offset-y: 0px");
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("cancels a reversed drag and discards its pending frame on unmount", async () => {
+    const tracks = [track("A", false), track("B", false), track("C", false)];
+    const entries = tracks.map((item, index) => playlistEntry(item.id, index, item));
+    const wrapper = mount(TrackTable, { props: { tracks, entries } });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    const cancel = vi.fn();
+    vi.stubGlobal("cancelAnimationFrame", cancel);
+    try {
+      const handle = wrapper.findAll(".drag-handle")[2]!;
+      const pointer = { pointerType: "mouse", button: 0, pointerId: 21 };
+      await handle.trigger("pointerdown", { ...pointer, clientY: 140 });
+      await handle.trigger("pointermove", { ...pointer, clientY: 0 });
+      await handle.trigger("pointermove", { ...pointer, clientY: 78 });
+      expect(wrapper.findAll(".track-main-title").map((title) => title.text())).toEqual(["A", "C", "B"]);
+      await handle.trigger("pointercancel", pointer);
+      expect(wrapper.emitted("reorder")).toBeUndefined();
+      expect(wrapper.findAll(".track-main-title").map((title) => title.text())).toEqual(["A", "B", "C"]);
+      wrapper.unmount();
+      expect(cancel).toHaveBeenCalledWith(1);
+      expect(cancel).toHaveBeenCalledWith(2);
+      for (const frame of frames) frame(16);
+      expect(document.documentElement.classList.contains("track-reordering")).toBe(false);
+    } finally {
+      if (wrapper.exists()) wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("resets all pointer drag state before a second reorder", async () => {

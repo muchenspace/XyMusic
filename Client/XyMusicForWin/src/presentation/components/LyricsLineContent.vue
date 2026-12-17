@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, type Ref } from "vue";
 import type { LyricLine, LyricTiming } from "../../domain/music";
-import { resolveLyricWordProgress } from "../../domain/lyricsTimeline";
+import { createLyricWordProgressSampler } from "../../domain/lyricsTimeline";
 import { resolveSecondaryLyricText, type ActiveSecondaryTrack } from "../../domain/secondaryLyrics";
 import { smoothLyricEmphasis } from "./lyricsTransition";
 import { lyricsPlaybackPositionKey } from "./lyricsPlaybackPosition";
@@ -20,12 +20,8 @@ if (!playbackPosition) throw new Error("LyricsLineContent requires a playback po
 
 // Only the entering and outgoing lines subscribe to the playback clock.
 const highlighting = computed(() => props.lineEmphasisState.value > 0.001);
-const wordProgresses = computed(() => {
-  const words = props.line.words;
-  if (!words) return [];
-  const time = playbackPosition.value;
-  return words.map((word, index) => resolveLyricWordProgress(word, time, words[index + 1]?.time, props.nextLineTime));
-});
+const sampleWords = computed(() => createLyricWordProgressSampler(props.line.words ?? [], props.nextLineTime));
+const wordProgresses = computed(() => sampleWords.value(playbackPosition.value));
 
 const secondaryText = computed(() => resolveSecondaryLyricText(props.line, props.activeSecondaryTrack));
 

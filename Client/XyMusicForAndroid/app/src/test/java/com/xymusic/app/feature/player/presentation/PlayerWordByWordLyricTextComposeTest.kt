@@ -1,5 +1,8 @@
 package com.xymusic.app.feature.player.presentation
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.SideEffect
@@ -7,6 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -22,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -70,6 +75,58 @@ class PlayerWordByWordLyricTextComposeTest {
         composeRule.runOnIdle {
             assertThat(compositionCount).isEqualTo(1)
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun incrementalHighlightRewindsAndRebuildsAfterWrapping() {
+        val position = mutableFloatStateOf(0f)
+        val width = mutableFloatStateOf(220f)
+        lateinit var view: View
+        val words = listOf(
+            PlayerLyricWordUi(0, "AB ", endTimeMs = 1_000),
+            PlayerLyricWordUi(1_000, "CD ", endTimeMs = 2_000),
+            PlayerLyricWordUi(2_000, "EF", endTimeMs = 3_000),
+        )
+        composeRule.setContent {
+            XyMusicTheme {
+                view = LocalView.current
+                WordByWordLyricText(
+                    text = "AB CD EF",
+                    words = words,
+                    playbackPosition = position,
+                    modifier = Modifier.width(width.floatValue.dp),
+                    baseColor = Color.Gray,
+                    highlightColor = Color.White,
+                    style = TextStyle(fontSize = 24.sp, lineHeight = 32.sp),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        fun render(time: Float): IntArray {
+            composeRule.runOnIdle { position.floatValue = time }
+            return composeRule.runOnIdle {
+                bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+                view.draw(canvas)
+                IntArray(bitmap.width * bitmap.height).also {
+                    bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                }
+            }
+        }
+
+        val first = render(1_400f)
+        assertThat(render(2_400f)).isNotEqualTo(first)
+        assertThat(render(1_400f)).isEqualTo(first)
+        composeRule.runOnIdle { width.floatValue = 54f }
+        val wrapped = render(1_400f)
+        assertThat(wrapped).isNotEqualTo(first)
+        assertThat(render(2_400f)).isNotEqualTo(wrapped)
+        assertThat(render(1_400f)).isEqualTo(wrapped)
+        composeRule.runOnIdle { width.floatValue = 220f }
+        assertThat(render(1_400f)).isEqualTo(first)
+        bitmap.recycle()
     }
 
     @Test

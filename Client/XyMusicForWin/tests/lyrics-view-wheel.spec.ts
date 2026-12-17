@@ -9,6 +9,7 @@ import type { Lyrics, Track } from "../src/domain/music";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferencePersistence";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
+import { correctionDurationMs, fastOutSlowIn, lyricTransitionDurationMs } from "../src/presentation/components/lyricsTransition";
 import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
@@ -128,6 +129,66 @@ describe("playback lyrics wheel controls", () => {
       animationFrames.shift()?.(16);
       expect(scroll.scrollTop).toBeLessThan(180);
       expect(scroll.scrollTop).toBeGreaterThan(0);
+    } finally {
+      mounted.wrapper.unmount();
+    }
+  });
+
+  it.each([60, 90, 120, 144])("uses the actual %i Hz interval for the first movement and correction", async (hz) => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const mounted = await mountLyricsView({ timing: "LINE" });
+    try {
+      const scroll = installScrollMetrics(mounted.wrapper);
+      const interval = 1_000 / hz;
+      const duration = lyricTransitionDurationMs(1, 70);
+      mounted.playbackSession.update({ currentTime: 1.1 });
+      await nextTick();
+      await nextTick();
+      expect(frames).toHaveLength(1);
+      frames.shift()!(interval);
+      expect(scroll.scrollTop).toBeCloseTo(70 * fastOutSlowIn(interval / duration), 5);
+      frames.shift()!(100);
+      expect(scroll.scrollTop).toBeCloseTo(70 * fastOutSlowIn(100 / duration), 5);
+
+      // Simulate delayed text reflow shifting the target by another 20px.
+      mounted.wrapper.findAll(".lyric-line")[1]!.element.getBoundingClientRect = () => rect(100 - scroll.scrollTop, 80);
+      frames.shift()!(duration);
+      expect(scroll.scrollTop).toBeCloseTo(70);
+      frames.shift()!(duration + interval);
+      expect(scroll.scrollTop).toBeCloseTo(70 + 20 * fastOutSlowIn(interval / correctionDurationMs(duration)), 5);
+      frames.shift()!(duration + correctionDurationMs(duration));
+      expect(scroll.scrollTop).toBeCloseTo(90);
+      expect(frames).toHaveLength(0);
+    } finally {
+      mounted.wrapper.unmount();
+    }
+  });
+
+  it("ignores an interrupted frame after seeking back across a cached line boundary", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const mounted = await mountLyricsView({ timing: "LINE" });
+    try {
+      const scroll = installScrollMetrics(mounted.wrapper);
+      mounted.playbackSession.update({ currentTime: 1.1 });
+      await nextTick();
+      await nextTick();
+      frames.shift()!(20);
+      const stale = frames.shift()!;
+      expect(scroll.scrollTop).toBeGreaterThan(0);
+      mounted.playbackSession.update({ currentTime: 0.9, positionDiscontinuityVersion: 1 });
+      await nextTick();
+      await nextTick();
+      expect(mounted.wrapper.get(".lyric-line.active").text()).toBe("first line");
+      expect(scroll.scrollTop).toBe(0);
+      stale(40);
+      expect(scroll.scrollTop).toBe(0);
+      expect(frames).toHaveLength(0);
     } finally {
       mounted.wrapper.unmount();
     }
@@ -471,6 +532,8 @@ describe("playback lyrics wheel controls", () => {
   });
 
   it("keeps outgoing word progress on the shared line-transition clock", async () => {
+    // The synthetic frame timestamps below start at the same origin as performance.now().
+    vi.useFakeTimers({ toFake: ["performance"] });
     const animationFrames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       animationFrames.push(callback);

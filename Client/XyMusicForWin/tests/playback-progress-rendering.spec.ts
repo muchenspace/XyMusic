@@ -6,12 +6,102 @@ import type { ApplicationServices } from "../src/application/services";
 import type { Track } from "../src/domain/music";
 import MiniPlayer from "../src/presentation/components/MiniPlayer.vue";
 import PlayerBar from "../src/presentation/components/PlayerBar.vue";
+import PlaybackProgress from "../src/presentation/components/PlaybackProgress.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useDesktopWindowStore } from "../src/presentation/stores/desktopWindowStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 
 describe("playback progress rendering", () => {
+  it.each([true, false])("aligns visual motion with playback and releases both animations, showTimes=%s", async (showTimes) => {
+    const playbackSession = session();
+    playbackSession.update({ isPlaying: true, currentTime: 18, progress: 10 });
+    const animations: Array<{ currentTime: number; cancel: ReturnType<typeof vi.fn> }> = [];
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "animate");
+    const animate = vi.fn(() => {
+      const animation = { currentTime: 0, cancel: vi.fn() };
+      animations.push(animation);
+      return animation;
+    });
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    vi.useFakeTimers();
+    const wrapper = mount(PlaybackProgress, {
+      props: { showTimes },
+      global: mountOptions(playbackSession, PlayerBar, vi.fn()),
+    });
+    try {
+      const input = wrapper.get<HTMLInputElement>("input");
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(animations.map((animation) => animation.currentTime)).toEqual([18_000, 18_000]);
+      expect(input.attributes("aria-valuetext")).toBe("0:18 / 3:00");
+
+      playbackSession.update({ currentTime: 18.06, progress: 18.06 / 180 * 100 });
+      await nextTick();
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(animations[0]!.currentTime).toBe(18_000);
+      playbackSession.update({ currentTime: 20, progress: 20 / 180 * 100 });
+      await nextTick();
+      expect(animations[0]!.currentTime).toBeCloseTo(20_000);
+      expect(animations[1]!.currentTime).toBeCloseTo(20_000);
+
+      input.element.value = "75";
+      await input.trigger("input");
+      expect(animations.slice(0, 2).every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+      expect(wrapper.get(".seek-fill").attributes("style")).toContain("scaleX(0.75)");
+      expect(wrapper.get(".seek-thumb").attributes("style")).toContain("translateX(75%)");
+      expect(playbackSession.state().currentTime).toBe(20);
+      await input.trigger("change");
+      expect(playbackSession.state().currentTime).toBe(135);
+      expect(animations[2]!.currentTime).toBe(135_000);
+
+      playbackSession.update({ isPlaying: false });
+      await nextTick();
+      expect(animations[2]!.cancel).toHaveBeenCalledOnce();
+      expect(animations[3]!.cancel).toHaveBeenCalledOnce();
+      playbackSession.update({ isPlaying: true });
+      await nextTick();
+      expect(animate).toHaveBeenCalledTimes(6);
+      vi.advanceTimersByTime(300);
+      expect(animations[4]!.cancel).toHaveBeenCalledOnce();
+      expect(animations[5]!.cancel).toHaveBeenCalledOnce();
+      playbackSession.update({ currentTime: 144, progress: 80 });
+      await nextTick();
+      expect(animate).toHaveBeenCalledTimes(8);
+      wrapper.unmount();
+      expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+    } finally {
+      if (wrapper.exists()) wrapper.unmount();
+      vi.useRealTimers();
+      if (original) Object.defineProperty(HTMLElement.prototype, "animate", original);
+      else Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
+  });
+
+  it("clears a drag preview at a track boundary and ignores its late commit", async () => {
+    const playbackSession = session();
+    const wrapper = mount(PlaybackProgress, {
+      global: mountOptions(playbackSession, PlayerBar, vi.fn()),
+    });
+    try {
+      const input = wrapper.get<HTMLInputElement>("input");
+      input.element.value = "70";
+      await input.trigger("input");
+      playbackSession.update({
+        queue: [{ ...track(), id: "replacement" }],
+        positionDiscontinuityVersion: 1,
+        currentTime: 9,
+        progress: 5,
+      });
+      await nextTick();
+      expect(input.element.value).toBe("5");
+      expect(wrapper.get(".seek-thumb").attributes("style")).toContain("translateX(5%)");
+      await input.trigger("change");
+      expect(playbackSession.state().positionDiscontinuityVersion).toBe(1);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("updates the progress control without rerendering the full player bar", async () => {
     const playbackSession = session();
     const playerBarUpdates = vi.fn();

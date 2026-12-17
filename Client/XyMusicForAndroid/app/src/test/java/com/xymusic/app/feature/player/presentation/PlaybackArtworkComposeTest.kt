@@ -17,6 +17,8 @@ import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.DefaultAmbientBackdropPath
 import com.xymusic.app.ui.theme.XyMusicTheme
+import kotlin.math.cos
+import kotlin.math.sin
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -125,5 +127,42 @@ class PlaybackArtworkComposeTest {
     private companion object {
         const val SAMPLE_WIDTH = 48
         const val SAMPLE_HEIGHT = 96
+    }
+}
+
+class AmbientDriftClockTest {
+    @Test
+    fun bothGlowsStayContinuousAtEveryPrimaryLoopBoundary() {
+        val clock = AmbientDriftClock()
+        repeat(20) {
+            clock.advanceBy(21_999_000_000L)
+            val before = clock.elapsedNanos
+            clock.advanceBy(1_000_000L)
+            val after = clock.elapsedNanos
+            for (angle in listOf(::primaryDriftAngle, ::secondaryDriftAngle)) {
+                assertThat(sin(angle(before))).isWithin(0.0004f).of(sin(angle(after)))
+                assertThat(cos(angle(before))).isWithin(0.0004f).of(cos(angle(after)))
+            }
+        }
+        assertThat(clock.elapsedNanos).isEqualTo(0L)
+    }
+
+    @Test
+    fun driftKeepsTheFrameRemainderAcrossDisplayRatesAndAStoppedClock() {
+        for (refreshRate in listOf(60, 90, 120, 144)) {
+            val clock = AmbientDriftClock()
+            var last = 0L
+            var updates = 0
+            for (frame in 1..refreshRate) {
+                val elapsed = frame * 1_000_000_000L / refreshRate
+                if (clock.advanceBy(elapsed - last)) updates++
+                last = elapsed
+            }
+            assertThat(updates).isEqualTo(30)
+            assertThat(clock.advanceBy(0L)).isFalse()
+            assertThat(clock.elapsedNanos).isEqualTo(1_000_000_000L)
+            assertThat(clock.advanceBy(34_000_000L)).isTrue()
+            assertThat(clock.elapsedNanos).isEqualTo(1_034_000_000L)
+        }
     }
 }

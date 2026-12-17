@@ -530,11 +530,14 @@ internal fun LyricsContent(
                     val active = uiState.synchronizedLyrics && index == currentLyricIndex
                     val lineEmphasis = remember(emphasisPhaseState, index) {
                         derivedStateOf {
-                            lyricLineTransitionEmphasis(
-                                emphasisPhase = emphasisPhaseState.value,
-                                lineIndex = index,
-                                transition = emphasisTransition,
-                            )
+                            val transition = emphasisTransition
+                            // Only the target and lines still fading out observe the animation.
+                            when {
+                                index != transition.targetLineIndex && !transition.startEmphasis.containsKey(index) -> 0f
+                                transition.endPhase <= transition.startPhase ->
+                                    if (index == transition.targetLineIndex) 1f else 0f
+                                else -> lyricLineTransitionEmphasis(emphasisPhaseState.value, index, transition)
+                            }
                         }
                     }
                     val interactionSource = remember { MutableInteractionSource() }
@@ -879,8 +882,14 @@ private fun LazyListState.estimatedItemDelta(index: Int, centerActiveLine: Boole
     val exact = if (centerActiveLine) centeredItemDelta(index) else alignedItemDelta(index)
     if (exact != null) return exact
 
-    val nearest = visibleItems.minByOrNull { item -> abs(item.index - index) } ?: return null
-    val averageItemSize = visibleItems.map { item -> item.size }.average().toFloat()
+    var nearest = visibleItems.first()
+    var totalSize = 0L
+    for (position in visibleItems.indices) {
+        val item = visibleItems[position]
+        if (abs(item.index - index) < abs(nearest.index - index)) nearest = item
+        totalSize += item.size
+    }
+    val averageItemSize = totalSize.toFloat() / visibleItems.size
     val averageStride =
         if (visibleItems.size > 1) {
             val first = visibleItems.first()
@@ -1056,9 +1065,14 @@ internal data class LyricEmphasisTransition(
     fun retarget(emphasisPhase: Float, targetLineIndex: Int): LyricEmphasisTransition {
         if (!emphasisPhase.isFinite() || targetLineIndex < 0) return Empty
         val sampledEmphasis = buildMap {
-            (startEmphasis.keys + this@LyricEmphasisTransition.targetLineIndex).forEach { lineIndex ->
+            val previousTarget = this@LyricEmphasisTransition.targetLineIndex
+            for (lineIndex in startEmphasis.keys) {
                 val emphasis = emphasisAt(emphasisPhase, lineIndex)
                 if (emphasis > MIN_RETAINED_EMPHASIS) put(lineIndex, emphasis)
+            }
+            if (previousTarget >= 0 && previousTarget !in startEmphasis) {
+                val emphasis = emphasisAt(emphasisPhase, previousTarget)
+                if (emphasis > MIN_RETAINED_EMPHASIS) put(previousTarget, emphasis)
             }
         }
         return LyricEmphasisTransition(

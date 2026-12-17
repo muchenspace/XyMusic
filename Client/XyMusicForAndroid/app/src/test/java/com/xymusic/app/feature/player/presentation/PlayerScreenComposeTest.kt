@@ -3,11 +3,15 @@ package com.xymusic.app.feature.player.presentation
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -279,6 +283,64 @@ class PlayerScreenComposeTest {
         assertThat(nextCount).isEqualTo(1)
         assertThat(playbackModeCount).isEqualTo(2)
         assertThat(backCount).isEqualTo(1)
+    }
+
+    @Test
+    fun progressDragPreviewsWithoutSeekingAndCommitsOnceOnRelease() {
+        val seeks = mutableListOf<Long>()
+        composeRule.setPlayerScreen(
+            uiState = PlayerUiState(player = playerState(positionMs = 60_000)),
+            onSeek = { seeks.add(it) },
+        )
+        val slider = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        slider.performTouchInput {
+            down(Offset(width * 0.25f, center.y))
+            moveTo(Offset(width * 0.75f, center.y))
+            moveTo(Offset(width * 0.80f, center.y))
+        }
+        val preview = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        assertThat(preview).isGreaterThan(135_000f)
+        assertThat(seeks).isEmpty()
+        slider.performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertThat(seeks).hasSize(1)
+        assertThat(seeks.single().toFloat()).isWithin(1f).of(preview)
+    }
+
+    @Test
+    fun aTrackChangeDropsTheOldPreviewAndKeepsKeyboardSeeking() {
+        val state = mutableStateOf(playerState())
+        val clock = mutableFloatStateOf(12_300f)
+        val seeks = mutableListOf<Long>()
+        composeRule.setContent {
+            XyMusicTheme {
+                PlaybackControls(
+                    uiState = PlayerUiState(player = state.value),
+                    onSeek = { seeks.add(it) },
+                    onTogglePlayback = {},
+                    onPrevious = {},
+                    onNext = {},
+                    layoutSpec = playerLayoutSpec(400.dp, 760.dp),
+                    playbackPosition = clock,
+                )
+            }
+        }
+        val slider = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        slider.performTouchInput {
+            down(Offset(width * 0.05f, center.y))
+            moveTo(Offset(width * 0.7f, center.y))
+        }
+        composeRule.runOnIdle {
+            clock.floatValue = 3_200f
+            state.value = playerState(listOf(queueItem("queue-2", "track-2")))
+        }
+        composeRule.onNodeWithText(formatPlaybackTime(3_000L)).assertIsDisplayed()
+        slider.performTouchInput { cancel() }
+        composeRule.waitForIdle()
+        assertThat(seeks).isEmpty()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(70_000f) }
+        composeRule.waitForIdle()
+        assertThat(seeks).containsExactly(70_000L)
     }
 
     @Test

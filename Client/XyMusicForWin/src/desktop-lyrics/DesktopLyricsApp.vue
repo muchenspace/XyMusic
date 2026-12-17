@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { Lock, Minus, Pause, Play, Plus, SkipBack, SkipForward, X } from "@lucide/vue";
 import {
   DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR,
@@ -22,18 +22,18 @@ import {
   createDesktopLyricsLockAction,
 } from "./protocol";
 import {
-  DESKTOP_LYRICS_TRANSITION_LINE_DISTANCE_PX,
   buildDesktopLyricsFrame,
   estimatePlaybackSeconds,
-  type DesktopLyricsTransition,
+  type DesktopLyricsFrame,
 } from "./timeline";
 import { sampleLyricCorrection } from "../shared/lyrics/transition";
 import {
   LYRIC_PLAYBACK_POSITION_CORRECTION_EPSILON_SECONDS,
   LYRIC_PLAYBACK_POSITION_CORRECTION_MS,
   LYRIC_PLAYBACK_POSITION_SNAP_THRESHOLD_SECONDS,
+  createLyricWordProgressSampler,
+  resolveLyricLineIndex,
   resolveLyricPlaybackRenderPlan,
-  resolveLyricWordProgress,
 } from "../domain/lyricsTimeline";
 import WordByWordLyricText from "../shared/lyrics/WordByWordLyricText.vue";
 
@@ -57,15 +57,9 @@ interface DesktopPlaybackPositionCorrection {
 }
 
 const initialState = isSupportedState(props.initialState) ? props.initialState : null;
-const state = ref<DesktopLyricsStatePayload | null>(initialState);
-const clock = ref<LocalDesktopLyricsClock | null>(initialState ? localClock(clockFromState(initialState)) : null);
-const nowMs = ref(monotonicNow());
-const lyricTransition = ref<DesktopLyricsTransition | null>(null);
-const desktopLyricsCopyElement = ref<HTMLElement | null>(null);
-const currentLineElement = ref<HTMLElement | null>(null);
-const topLineElement = ref<HTMLElement | null>(null);
-const bottomLineElement = ref<HTMLElement | null>(null);
-const transitionLineDistancePx = ref(DESKTOP_LYRICS_TRANSITION_LINE_DISTANCE_PX);
+const state = shallowRef<DesktopLyricsStatePayload | null>(initialState);
+const clock = shallowRef<LocalDesktopLyricsClock | null>(initialState ? localClock(clockFromState(initialState)) : null);
+const displayedSeconds = ref(clock.value?.positionSeconds ?? 0);
 const optimisticLocked = ref(false);
 const optimisticFontScale = ref<number | null>(null);
 const bridge = props.bridge;
@@ -84,8 +78,6 @@ let stateHandshakeComplete = initialState !== null;
 let bridgeConnected = false;
 let playbackPositionCorrection: DesktopPlaybackPositionCorrection | null = null;
 let lastRenderedPlaybackSeconds = clock.value?.positionSeconds ?? 0;
-let lyricLayoutObserver: ResizeObserver | null = null;
-let transitionDistanceMeasureQueued = false;
 
 const locked = computed(() => Boolean(state.value?.locked || optimisticLocked.value));
 const isPlaying = computed(() => Boolean(clock.value?.isPlaying ?? state.value?.isPlaying));
@@ -96,25 +88,27 @@ const rootStyle = computed<Record<string, string | number>>(() => ({
   "--desktop-lyric-text": state.value?.textColor || DEFAULT_DESKTOP_LYRICS_TEXT_COLOR,
   "--desktop-lyric-highlight": state.value?.highlightColor || DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR,
 }));
-const frame = computed(() => {
-  const currentClock = clock.value;
-  if (!currentClock) return null;
-  const playbackSeconds = renderedDesktopPlaybackSeconds(currentClock, nowMs.value);
-  return buildDesktopLyricsFrame(
-    state.value?.lyrics ?? null,
-    {
-      ...currentClock,
-      isPlaying: false,
-      positionSeconds: playbackSeconds,
-      anchoredAtMs: nowMs.value,
-    },
-    nowMs.value,
-  );
+const matchedLyrics = computed(() => {
+  const lyrics = state.value?.lyrics;
+  return lyrics && lyrics.trackId === clock.value?.trackId ? lyrics : null;
 });
-const lyricsIdentity = computed(() => desktopLyricsIdentity(
-  state.value?.lyrics ?? null,
-  clock.value?.trackId ?? null,
-));
+const activeIndex = computed(() => resolveLyricLineIndex(matchedLyrics.value, displayedSeconds.value));
+type LyricSlots = Pick<DesktopLyricsFrame, "activeIndex" | "current" | "top" | "bottom" | "activeSlot"> & {
+  lyrics: Lyrics;
+};
+// The dual slots only change at a line boundary or when their document is replaced.
+// Word fills read the live time independently of these stable line objects.
+const frame = computed<LyricSlots | null>((previous) => {
+  const lyrics = matchedLyrics.value;
+  const currentClock = clock.value;
+  if (!lyrics || !currentClock) return null;
+  if (lyrics === previous?.lyrics && previous.activeIndex === activeIndex.value) return previous;
+  const { current, top, bottom, activeSlot } = buildDesktopLyricsFrame(
+    lyrics,
+    { ...currentClock, isPlaying: false, positionSeconds: displayedSeconds.value },
+  );
+  return { lyrics, activeIndex: activeIndex.value, current, top, bottom, activeSlot };
+});
 const currentLine = computed(() => frame.value?.current ?? null);
 const topLine = computed(() => frame.value?.top ?? null);
 const bottomLine = computed(() => frame.value?.bottom ?? null);
@@ -125,33 +119,17 @@ const activeSecondaryTrack = computed(() => resolveLyricsActiveSecondaryTrack(
 ));
 const topSecondaryText = computed(() => resolveSecondaryLyricText(topLine.value?.line, activeSecondaryTrack.value));
 const bottomSecondaryText = computed(() => resolveSecondaryLyricText(bottomLine.value?.line, activeSecondaryTrack.value));
-const topWordProgresses = computed(() => {
-  const lineFrame = topLine.value;
-  if (state.value?.lyrics?.timing !== "WORD" || !lineFrame?.line.words?.length || (activeSlot.value !== "top" && activeSlot.value !== null)) return [];
-  return lineFrame.line.words.map((word, wordIndex) => ({
-    word,
-    progress: desktopLyricWordProgress(lineFrame.index, wordIndex),
-  }));
+const wordSampler = computed(() => {
+  const line = currentLine.value;
+  const lyrics = matchedLyrics.value;
+  if (lyrics?.timing !== "WORD" || !line?.line.words?.length) return null;
+  return createLyricWordProgressSampler(line.line.words, lyrics.lines[line.index + 1]?.time);
 });
-const bottomWordProgresses = computed(() => {
-  const lineFrame = bottomLine.value;
-  if (state.value?.lyrics?.timing !== "WORD" || !lineFrame?.line.words?.length || activeSlot.value !== "bottom") return [];
-  return lineFrame.line.words.map((word, wordIndex) => ({
-    word,
-    progress: desktopLyricWordProgress(lineFrame.index, wordIndex),
-  }));
-});
+const emptyProgress: readonly number[] = [];
+const wordProgresses = computed(() => wordSampler.value?.(displayedSeconds.value) ?? emptyProgress);
 
-function slotLineStyle(slot: "top" | "bottom"): Record<string, string | number> {
-  const isActive = activeSlot.value === slot || (activeSlot.value === null && slot === "top");
-  return {
-    "--desktop-lyric-line-emphasis": isActive ? 1 : 0,
-    "--desktop-lyric-word-emphasis": isActive ? 1 : 0,
-    "--desktop-lyric-transition-opacity": isActive ? 1 : 0.82,
-    "--desktop-lyric-transition-shift": "0px",
-    "--desktop-lyric-transition-scale": 1,
-  };
-}
+const activeStyle = { "--desktop-lyric-line-emphasis": 1, "--desktop-lyric-word-emphasis": 1 };
+const upcomingStyle = { "--desktop-lyric-line-emphasis": 0, "--desktop-lyric-word-emphasis": 0 };
 const emptyMessage = computed(() => {
   if (!state.value?.track) return "等待播放";
   return state.value.lyrics?.lines.length ? "等待歌词" : "暂无歌词";
@@ -162,7 +140,7 @@ function clearProtocolState(): void {
   clock.value = null;
   playbackPositionCorrection = null;
   lastRenderedPlaybackSeconds = 0;
-  lyricTransition.value = null;
+  displayedSeconds.value = 0;
   stateRevision = -1;
   latestTimelineSample = null;
   activeTransportEpoch = null;
@@ -170,7 +148,6 @@ function clearProtocolState(): void {
   optimisticFontScale.value = null;
   stateHandshakeComplete = false;
   stopPlaybackUpdates();
-  nowMs.value = monotonicNow();
   if (bridgeConnected) requestReady();
 }
 
@@ -256,7 +233,6 @@ function applyTimelineClock(nextClock: LocalDesktopLyricsClock, forceSnap = fals
     lastRenderedPlaybackSeconds = displayedPosition;
   }
   clock.value = nextClock;
-  nowMs.value = timestamp;
 }
 
 function renderedDesktopPlaybackSeconds(
@@ -340,20 +316,16 @@ function requestClose(): void {
   sendAction(createDesktopLyricsAction("close", Date.now()));
 }
 
-function syncDesktopLyricsTransition(_identity: string, _targetIndex: number): void {
-  lyricTransition.value = null;
-}
-
 function schedulePlaybackUpdate(reset = false, frameTimestamp?: number): void {
   if (reset) stopPlaybackUpdates();
-  if (animationFrame !== null || wakeTimer !== null) return;
-  nowMs.value = Number.isFinite(frameTimestamp) ? frameTimestamp! : monotonicNow();
-  settleCompletedLyricTransition();
-  if (!canRenderTimeline()) return;
+  if (animationFrame !== null || wakeTimer !== null || disposed
+    || !renderActive.value || document.visibilityState === "hidden" || !clock.value) return;
 
-  const playbackSeconds = frame.value?.playbackSeconds;
-  if (playbackSeconds === undefined) return;
-  const plan = resolveLyricPlaybackRenderPlan(state.value?.lyrics ?? null, playbackSeconds);
+  const timestamp = Number.isFinite(frameTimestamp) ? frameTimestamp! : monotonicNow();
+  const playbackSeconds = renderedDesktopPlaybackSeconds(clock.value, timestamp);
+  displayedSeconds.value = playbackSeconds;
+  if (!isPlaying.value || !matchedLyrics.value) return;
+  const plan = resolveLyricPlaybackRenderPlan(matchedLyrics.value, playbackSeconds, activeIndex.value);
   if (plan.requiresAnimationFrame || playbackPositionCorrection !== null) {
     const generation = playbackScheduleGeneration;
     animationFrame = requestPlaybackFrame((timestamp) => {
@@ -364,20 +336,15 @@ function schedulePlaybackUpdate(reset = false, frameTimestamp?: number): void {
     });
     return;
   }
-  if (!isPlaying.value || plan.nextChangeAtSeconds === null) return;
+  if (plan.nextChangeAtSeconds === null) return;
   const delay = Math.max(MIN_WAKE_DELAY_MS, Math.ceil((plan.nextChangeAtSeconds - playbackSeconds) * 1_000));
   const generation = playbackScheduleGeneration;
   wakeTimer = window.setTimeout(() => {
     if (generation !== playbackScheduleGeneration) return;
     wakeTimer = null;
     if (!canRenderTimeline()) return;
-    nowMs.value = monotonicNow();
     schedulePlaybackUpdate();
   }, delay);
-}
-
-function settleCompletedLyricTransition(): void {
-  lyricTransition.value = null;
 }
 
 function stopPlaybackUpdates(): void {
@@ -405,28 +372,7 @@ function handleVisibilityChange(): void {
   schedulePlaybackUpdate(true);
 }
 
-watch(
-  [lyricsIdentity, () => frame.value?.activeIndex ?? -1],
-  ([identity, targetIndex]) => syncDesktopLyricsTransition(identity, targetIndex),
-  { immediate: true, flush: "sync" },
-);
-watch(isPlaying, () => schedulePlaybackUpdate(true));
-watch(
-  [
-    () => currentLine.value?.index ?? -1,
-    fontScale,
-    activeSecondaryTrack,
-  ],
-  queueTransitionDistanceMeasure,
-  { flush: "post" },
-);
-
 onMounted(() => {
-  if (typeof ResizeObserver !== "undefined") {
-    lyricLayoutObserver = new ResizeObserver(measureTransitionLineDistance);
-  }
-  window.addEventListener("resize", queueTransitionDistanceMeasure);
-  queueTransitionDistanceMeasure();
   void connectBridgeListeners();
 });
 
@@ -434,8 +380,6 @@ onBeforeUnmount(() => {
   disposed = true;
   stopPlaybackUpdates();
   stopReadyRetries();
-  lyricLayoutObserver?.disconnect();
-  window.removeEventListener("resize", queueTransitionDistanceMeasure);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   unlisteners.splice(0).forEach((unlisten) => unlisten());
 });
@@ -530,89 +474,6 @@ function transportEpochFrom(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
-function desktopLyricsIdentity(lyrics: Lyrics | null, clockTrackId: string | null): string {
-  if (!lyrics) return JSON.stringify([clockTrackId, null]);
-  return JSON.stringify([
-    clockTrackId,
-    lyrics.trackId,
-    lyrics.synchronized,
-    lyrics.timing,
-    lyrics.lines.map((line) => [
-      line.time,
-      line.text,
-      line.translation ?? null,
-      line.words?.map((word) => [word.time, word.endTime ?? null, word.text]) ?? null,
-    ]),
-  ]);
-}
-
-function queueTransitionDistanceMeasure(): void {
-  if (transitionDistanceMeasureQueued || disposed) return;
-  transitionDistanceMeasureQueued = true;
-  void nextTick(() => {
-    transitionDistanceMeasureQueued = false;
-    if (disposed) return;
-    observeDesktopLyricLayout();
-    measureTransitionLineDistance();
-  });
-}
-
-function observeDesktopLyricLayout(): void {
-  const observer = lyricLayoutObserver;
-  if (!observer) return;
-  observer.disconnect();
-  const elements = [
-    desktopLyricsCopyElement.value,
-    currentLineElement.value,
-    topLineElement.value,
-    bottomLineElement.value,
-  ];
-  elements.forEach((element) => {
-    if (element) observer.observe(element);
-  });
-}
-
-function measureTransitionLineDistance(): void {
-  if (disposed) return;
-  const lineElements = [
-    topLineElement.value,
-    bottomLineElement.value,
-    currentLineElement.value,
-  ].filter((element): element is HTMLElement => element !== null);
-  const tallestLineHeight = lineElements.reduce(
-    (height, element) => Math.max(height, element.offsetHeight),
-    0,
-  );
-  const rowGap = desktopLyricsRowGapPx(desktopLyricsCopyElement.value);
-  transitionLineDistancePx.value = Math.max(
-    DESKTOP_LYRICS_TRANSITION_LINE_DISTANCE_PX,
-    tallestLineHeight > 0 ? tallestLineHeight + rowGap : 0,
-  );
-}
-
-function desktopLyricsRowGapPx(element: HTMLElement | null): number {
-  if (!element || typeof window === "undefined") return 0;
-  const style = window.getComputedStyle(element);
-  for (const value of [style.rowGap, style.gap]) {
-    const pixels = Number.parseFloat(value);
-    if (Number.isFinite(pixels)) return Math.max(0, pixels);
-  }
-  return 0;
-}
-
-function desktopLyricWordProgress(lineIndex: number, wordIndex: number): number {
-  const lyrics = state.value?.lyrics;
-  const line = lyrics?.lines[lineIndex];
-  const word = line?.words?.[wordIndex];
-  if (!word) return 0;
-  return resolveLyricWordProgress(
-    word,
-    frame.value?.playbackSeconds ?? 0,
-    line.words?.[wordIndex + 1]?.time,
-    lyrics?.lines[lineIndex + 1]?.time,
-  );
-}
-
 function requestPlaybackFrame(callback: FrameRequestCallback): number {
   return typeof window.requestAnimationFrame === "function"
     ? window.requestAnimationFrame(callback)
@@ -676,7 +537,6 @@ function monotonicNow(): number {
 
       <div
         v-if="currentLine"
-        ref="desktopLyricsCopyElement"
         class="desktop-lyrics-copy"
         data-tauri-drag-region
         aria-live="off"
@@ -684,33 +544,32 @@ function monotonicNow(): number {
 
         <div
           v-if="topLine"
-          :ref="(el) => { topLineElement = el as HTMLElement | null; if (activeSlot === 'top' || activeSlot === null) currentLineElement = el as HTMLElement | null; }"
           class="desktop-lyric-line desktop-lyric-slot-top"
           :class="{
             'desktop-lyric-line-current is-active': activeSlot === 'top' || (activeSlot === null && topLine.index === 0),
             'desktop-lyric-line-next is-upcoming': activeSlot === 'bottom',
             'has-started': topLine.started,
           }"
-          :style="slotLineStyle('top')"
+          :style="activeSlot === 'bottom' ? upcomingStyle : activeStyle"
           data-tauri-drag-region
         >
           <p class="desktop-lyric-primary" data-tauri-drag-region>
             <WordByWordLyricText
-              v-if="state?.lyrics?.timing === 'WORD' && (activeSlot === 'top' || activeSlot === null) && topWordProgresses.length"
+              v-if="state?.lyrics?.timing === 'WORD' && (activeSlot === 'top' || activeSlot === null) && wordProgresses.length"
               :text="topLine.line.text"
               :words="topLine.line.words ?? []"
-              :progresses="topWordProgresses.map(({ progress }) => progress)"
+              :progresses="wordProgresses"
               container-class="desktop-lyric-words"
               highlight-color="color-mix(in srgb, var(--desktop-lyric-highlight) calc(var(--desktop-lyric-word-emphasis, 0) * 100%), var(--desktop-lyric-idle))"
             >
               <span
-                v-for="({ word, progress }, wordIndex) in topWordProgresses"
+                v-for="(word, wordIndex) in topLine.line.words"
                 :key="`${word.time}-${wordIndex}`"
-                v-memo="[word, progress]"
+                v-memo="[word, wordProgresses[wordIndex]]"
                 class="desktop-lyric-word"
                 dir="auto"
-                :class="{ 'is-sung': progress > 0, 'is-current': progress > 0 && progress < 1 }"
-                :style="{ '--desktop-lyric-word-progress': `${progress * 100}%` }"
+                :class="{ 'is-sung': wordProgresses[wordIndex] > 0, 'is-current': wordProgresses[wordIndex] > 0 && wordProgresses[wordIndex] < 1 }"
+                :style="{ '--desktop-lyric-word-progress': `${wordProgresses[wordIndex] * 100}%` }"
                 data-tauri-drag-region
               >{{ word.text }}</span>
             </WordByWordLyricText>
@@ -726,33 +585,32 @@ function monotonicNow(): number {
 
         <div
           v-if="bottomLine"
-          :ref="(el) => { bottomLineElement = el as HTMLElement | null; if (activeSlot === 'bottom') currentLineElement = el as HTMLElement | null; }"
           class="desktop-lyric-line desktop-lyric-slot-bottom"
           :class="{
             'desktop-lyric-line-current is-active': activeSlot === 'bottom',
             'desktop-lyric-line-next is-upcoming': activeSlot !== 'bottom',
             'has-started': bottomLine.started,
           }"
-          :style="slotLineStyle('bottom')"
+          :style="activeSlot === 'bottom' ? activeStyle : upcomingStyle"
           data-tauri-drag-region
         >
           <p class="desktop-lyric-primary" data-tauri-drag-region>
             <WordByWordLyricText
-              v-if="state?.lyrics?.timing === 'WORD' && activeSlot === 'bottom' && bottomWordProgresses.length"
+              v-if="state?.lyrics?.timing === 'WORD' && activeSlot === 'bottom' && wordProgresses.length"
               :text="bottomLine.line.text"
               :words="bottomLine.line.words ?? []"
-              :progresses="bottomWordProgresses.map(({ progress }) => progress)"
+              :progresses="wordProgresses"
               container-class="desktop-lyric-words"
               highlight-color="color-mix(in srgb, var(--desktop-lyric-highlight) calc(var(--desktop-lyric-word-emphasis, 0) * 100%), var(--desktop-lyric-idle))"
             >
               <span
-                v-for="({ word, progress }, wordIndex) in bottomWordProgresses"
+                v-for="(word, wordIndex) in bottomLine.line.words"
                 :key="`${word.time}-${wordIndex}`"
-                v-memo="[word, progress]"
+                v-memo="[word, wordProgresses[wordIndex]]"
                 class="desktop-lyric-word"
                 dir="auto"
-                :class="{ 'is-sung': progress > 0, 'is-current': progress > 0 && progress < 1 }"
-                :style="{ '--desktop-lyric-word-progress': `${progress * 100}%` }"
+                :class="{ 'is-sung': wordProgresses[wordIndex] > 0, 'is-current': wordProgresses[wordIndex] > 0 && wordProgresses[wordIndex] < 1 }"
+                :style="{ '--desktop-lyric-word-progress': `${wordProgresses[wordIndex] * 100}%` }"
                 data-tauri-drag-region
               >{{ word.text }}</span>
             </WordByWordLyricText>

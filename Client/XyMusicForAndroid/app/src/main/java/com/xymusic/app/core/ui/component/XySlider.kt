@@ -23,6 +23,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.ui.theme.xyColors
 
@@ -49,6 +52,8 @@ fun XySlider(
     val thumbColor = if (enabled) resolvedActive else resolvedActive.copy(alpha = 0.38f)
     val range = valueRange.endInclusive - valueRange.start
     val interactionSource = remember(compact) { MutableInteractionSource() }
+    val strokeWidth = with(LocalDensity.current) { 0.75.dp.toPx() }
+    val thumbBorder = remember(strokeWidth) { Stroke(strokeWidth) }
     Slider(
         value = value.coerceIn(valueRange.start, valueRange.endInclusive),
         onValueChange = onValueChange,
@@ -67,12 +72,18 @@ fun XySlider(
             inactiveTickColor = resolvedInactive,
         ),
         thumb = {
-            Box(
-                Modifier
-                    .size(thumbSize.dp)
-                    .background(thumbColor, CircleShape)
-                    .border(0.75.dp, glass.highlight, CircleShape),
-            )
+            val footprint = Modifier.size(thumbSize.dp)
+            // Material keeps the hit target, keyboard handling and progress semantics.
+            // Playback draws its thumb at subpixel precision alongside the filled track.
+            if (visualValue != null) {
+                Box(footprint)
+            } else {
+                Box(
+                    footprint
+                        .background(thumbColor, CircleShape)
+                        .border(0.75.dp, glass.highlight, CircleShape),
+                )
+            }
         },
         track = {
             Box(modifier = Modifier.height((trackHeight + 8).dp)) {
@@ -101,13 +112,26 @@ fun XySlider(
                             0f
                         }
                     val progressWidth = trackWidth * fraction
+                    val fromRight = visualValue != null && layoutDirection == LayoutDirection.Rtl
+                    val thumbX = if (fromRight) trackWidth - progressWidth else progressWidth
                     if (progressWidth > 0f) {
                         drawRoundRect(
                             color = thumbColor,
-                            topLeft = Offset.Zero,
+                            topLeft = if (fromRight) Offset(thumbX, 0f) else Offset.Zero,
                             size = Size(progressWidth, resolvedTrackHeight),
                             cornerRadius = CornerRadius(cornerRadius, cornerRadius),
                             style = Fill,
+                        )
+                    }
+                    if (visualValue != null) {
+                        val center = Offset(thumbX, size.height / 2f)
+                        val radius = thumbSize.dp.toPx() / 2f
+                        drawCircle(thumbColor, radius, center)
+                        drawCircle(
+                            color = glass.highlight,
+                            radius = (radius - strokeWidth / 2f).coerceAtLeast(0f),
+                            center = center,
+                            style = thumbBorder,
                         )
                     }
                 }

@@ -371,10 +371,22 @@ def stop_frame_sampler(page: Page, name: str) -> dict[str, float | int]:
 
 def sample_highlight_widths(page: Page, count: int = 8) -> list[float]:
     return page.evaluate(
-        """async sampleCount => {
+        r"""async sampleCount => {
           const readProgress = () => {
-            const rects = document.querySelectorAll('.lyric-line.active .word-by-word-lyric-overlay rect');
-            return Array.from(rects).reduce((width, rect) => width + Number(rect.getAttribute('width')), 0);
+            const overlay = document.querySelector('.lyric-line.active .word-by-word-lyric-overlay');
+            if (!overlay) return 0;
+            // Each merged rectangle is M left top H right V bottom H left Z.
+            // Read the inline path without forcing layout during frame sampling.
+            const path = overlay.style.clipPath;
+            const rectangles = path.match(/M[^Z]+Z/g) ?? [];
+            if (!rectangles.length) throw Error('Missing lyric clip rectangles: ' + path);
+            let width = 0;
+            for (const rectangle of rectangles) {
+              const coords = rectangle.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+              if (coords?.length !== 5) throw Error('Invalid lyric clip rectangle: ' + rectangle);
+              width += Math.max(0, Number(coords[2]) - Number(coords[0]));
+            }
+            return width;
           };
           const samples = [];
           for (let index = 0; index < sampleCount; index += 1) {
@@ -457,11 +469,13 @@ def verify_playback_geometry(page: Page) -> None:
           const cover = document.querySelector('.player-art')?.getBoundingClientRect();
           const target = document.querySelector('.lyrics-cover-space')?.getBoundingClientRect();
           const active = document.querySelector('.lyric-line.active .word-by-word-lyric-text');
-          const overlay = active?.querySelector('svg');
-          return cover && target && target.width > 0 && overlay &&
-            ['left', 'top', 'width', 'height'].every(key => Math.abs(cover[key] - target[key]) < 1) &&
-            overlay.viewBox.baseVal.width === active.offsetWidth &&
-            overlay.viewBox.baseVal.height === active.offsetHeight;
+          const overlay = active?.querySelector('.word-by-word-lyric-overlay');
+          if (!cover || !target || target.width <= 0 || !overlay) return false;
+          const source = active.getBoundingClientRect();
+          const highlight = overlay.getBoundingClientRect();
+          return source.width > 0 && source.height > 0 && getComputedStyle(overlay).clipPath.startsWith('path(')
+            && ['left', 'top', 'width', 'height'].every(key =>
+              Math.abs(cover[key] - target[key]) < 1 && Math.abs(source[key] - highlight[key]) < 1);
         }""",
         timeout=3_000,
     )
@@ -617,7 +631,7 @@ def main() -> None:
                 rendered_lyric_lines == LYRIC_LINE_COUNT,
                 f"Lyrics view rendered an unexpected number of lines: {rendered_lyric_lines}",
             )
-            page.wait_for_selector(".lyric-line.active .word-by-word-lyric-overlay rect", state="attached", timeout=8_000)
+            page.wait_for_selector(".lyric-line.active .word-by-word-lyric-overlay", state="attached", timeout=8_000)
             widths = sample_highlight_widths(page)
             require(
                 any(end > start for start, end in zip(widths, widths[1:])),

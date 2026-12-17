@@ -1,12 +1,18 @@
 package com.xymusic.app.feature.player.presentation
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
@@ -40,6 +46,58 @@ class PlayerLyricsHighRefreshComposeTest {
         }
 
         assertThat(firstCompositionValue).isEqualTo(48_765f)
+    }
+
+    @Test
+    fun onlyVisibleWordHighlightsReadTheClockDuringDraw() {
+        lateinit var view: View
+        val position = mutableFloatStateOf(20f)
+        val emphasis = mutableFloatStateOf(1f)
+        val current = mutableIntStateOf(0)
+        var reads = 0
+        val clock = object : State<Float> {
+            override val value: Float
+                get() {
+                    reads++
+                    return position.floatValue
+                }
+        }
+        composeRule.setContent {
+            XyMusicTheme {
+                view = LocalView.current
+                WordByWordLyricText(
+                    text = "clock",
+                    words = listOf(PlayerLyricWordUi(0L, "clock", endTimeMs = 1_000L)),
+                    playbackPosition = clock,
+                    lineIndex = 1,
+                    currentLyricIndex = current.intValue,
+                    lineEmphasis = emphasis,
+                    baseColor = androidx.compose.ui.graphics.Color.Gray,
+                    highlightColor = androidx.compose.ui.graphics.Color.White,
+                    style = androidx.compose.material3.LocalTextStyle.current,
+                )
+            }
+        }
+        val canvas = Canvas(Bitmap.createBitmap(256, 80, Bitmap.Config.ARGB_8888))
+        fun drawReads(): Int = composeRule.runOnIdle {
+            reads = 0
+            view.draw(canvas)
+            reads
+        }
+
+        assertThat(drawReads()).isEqualTo(0)
+        composeRule.runOnIdle { current.intValue = 1 }
+        assertThat(drawReads()).isGreaterThan(0)
+        composeRule.runOnIdle {
+            current.intValue = 2
+            emphasis.floatValue = 0.3f
+        }
+        assertThat(drawReads()).isGreaterThan(0)
+        composeRule.runOnIdle { emphasis.floatValue = 0f }
+        assertThat(drawReads()).isEqualTo(0)
+        composeRule.runOnIdle { reads = 0 }
+        repeat(12) { composeRule.runOnIdle { position.floatValue += 1_000f / 120f } }
+        composeRule.runOnIdle { assertThat(reads).isEqualTo(0) }
     }
 
     /**

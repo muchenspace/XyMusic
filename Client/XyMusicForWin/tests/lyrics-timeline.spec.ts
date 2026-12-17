@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Lyrics } from "../src/domain/music";
 import {
 	countLyricGraphemes,
+	createLyricWordProgressSampler,
 	interpolateLyricPlaybackSeconds,
+	resolveLyricLineIndex,
 	resolveLyricPlaybackRenderPlan,
 	resolveLyricPlaybackPosition,
 	resolveLyricWordEnd,
@@ -11,6 +13,57 @@ import {
 } from "../src/domain/lyricsTimeline";
 
 describe("playback lyrics timeline", () => {
+	it("keeps indexed progress identical across long lines, gaps, overlaps and reverse seeks", () => {
+		const ordered = Array.from({ length: 300 }, (_, index) => ({
+			time: index / 4,
+			endTime: index / 4 + (index % 4 === 0 ? 0 : 0.2),
+			text: "词",
+		}));
+		for (const words of [ordered, [
+			{ time: 1, endTime: 3, text: "a" },
+			{ time: 2, endTime: 2.5, text: "b" },
+			{ time: 3, text: "c" },
+		]]) {
+			const sample = createLyricWordProgressSampler(words, 80);
+			const lyrics = synchronizedLyrics("WORD", [
+				{ time: 0, text: "line", words },
+				{ time: 80, text: "next" },
+			]);
+			for (const time of [0, 0.25, 1.1, 2.25, 3.05, 42.125, 74.99, 2, 0, 15.7, 0.5]) {
+				const expected = words.map((word, i) => resolveLyricWordProgress(word, time, words[i + 1]?.time, 80));
+				expect(sample(time)).toEqual(expected);
+				const active = words.findIndex((word, i) =>
+					word.time <= time && time < resolveLyricWordEnd(word, words[i + 1]?.time, 80));
+				expect(resolveLyricPlaybackPosition(lyrics, time).wordIndex).toBe(active);
+				expect(resolveLyricPlaybackRenderPlan(lyrics, time).requiresAnimationFrame).toBe(active !== -1);
+			}
+		}
+	});
+
+	it("shares unchanged progress snapshots and invalidates inferred ends for a new line boundary", () => {
+		const words = [{ time: 1, text: "final" }];
+		const sample = createLyricWordProgressSampler(words, 1.4);
+		const before = sample(0);
+		expect(sample(0.5)).toBe(before);
+		const during = sample(1.2);
+		expect(during).toEqual([0.5]);
+		expect(sample(1.2)).toBe(during);
+		const after = sample(1.5);
+		expect(sample(2)).toBe(after);
+		expect(before).toEqual([0]);
+		expect(during).toEqual([0.5]);
+		expect(createLyricWordProgressSampler(words, 1.1)(1.2)).toEqual([1]);
+		expect(sample(1.2)).toEqual([0.5]);
+	});
+
+	it("uses the last equal timestamp and jumps across duplicate boundaries in either direction", () => {
+		const lyrics = synchronizedLyrics("LINE", [
+			{ time: 2, text: "a" }, { time: 2, text: "b" }, { time: 6, text: "c" },
+		]);
+		expect([1, 2, 6, 5, 0].map((time) => resolveLyricLineIndex(lyrics, time))).toEqual([-1, 1, 2, 1, -1]);
+		expect(resolveLyricPlaybackRenderPlan(lyrics, 2).nextChangeAtSeconds).toBe(6);
+	});
+
 	it("selects the active ordinary LRC line without estimating line progress", () => {
 		const lyrics = synchronizedLyrics("LINE", [
 			{ time: 10, text: "First line" },

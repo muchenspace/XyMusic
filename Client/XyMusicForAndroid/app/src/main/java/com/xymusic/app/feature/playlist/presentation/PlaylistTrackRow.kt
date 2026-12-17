@@ -96,7 +96,6 @@ internal fun PlaylistTrackRow(
     val currentOnReorderCancelled by rememberUpdatedState(onReorderCancelled)
     val hapticFeedback = LocalHapticFeedback.current
     val rowHeight = if (compact) 58.dp else 66.dp
-    val reorderThreshold = rowHeight / 2
     val handleSize = if (compact) 38.dp else 44.dp
     val visualDragging = isDragging || dragActive
     val shape = MaterialTheme.shapes.medium
@@ -221,11 +220,12 @@ internal fun PlaylistTrackRow(
                     fontWeight = if (visualDragging) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 Text(
-                    text =
-                    buildString {
-                        append(entry.track.artists.joinToString(" / ") { it.name })
-                        entry.track.album?.title?.takeIf(String::isNotBlank)?.let {
-                            append("  ·  ").append(it)
+                    text = remember(entry.track.artists, entry.track.album?.title) {
+                        buildString {
+                            append(entry.track.artists.joinToString(" / ") { it.name })
+                            entry.track.album?.title?.takeIf(String::isNotBlank)?.let {
+                                append("  ·  ").append(it)
+                            }
                         }
                     },
                     maxLines = 1,
@@ -252,74 +252,50 @@ internal fun PlaylistTrackRow(
                     }.then(
                         if (reorderEnabled) {
                             Modifier.pointerInput(entry.entryId, compact) {
-                                var dragDistance = 0f
+                                val rowStep = rowHeight.roundToPx().coerceAtLeast(1).toFloat()
+                                val threshold = rowStep / 2f
+                                var dragIndex = currentIndex
+
+                                fun release(commit: Boolean) {
+                                    if (!dragActive) return
+                                    val releasedOffset = dragOffsetY
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        settledOffsetY.snapTo(releasedOffset)
+                                        settledOffsetY.animateTo(0f, animationSpec = PlaylistRowSettleSpec)
+                                    }
+                                    dragActive = false
+                                    dragOffsetY = 0f
+                                    if (commit) currentOnReorderFinished() else currentOnReorderCancelled()
+                                }
+
                                 detectDragGestures(
                                     onDragStart = {
                                         if (currentOnDragStarted()) {
-                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                settledOffsetY.stop()
-                                                settledOffsetY.snapTo(0f)
-                                            }
+                                            dragIndex = currentIndex
+                                            dragOffsetY = settledOffsetY.value
                                             dragActive = true
-                                            dragDistance = 0f
-                                            dragOffsetY = 0f
+                                            scope.launch(start = CoroutineStart.UNDISPATCHED) { settledOffsetY.stop() }
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                         }
                                     },
-                                    onDragEnd = {
-                                        val completed = dragActive
-                                        val releasedOffset = dragOffsetY
-                                        if (completed) {
-                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                settledOffsetY.snapTo(releasedOffset)
-                                                settledOffsetY.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = PlaylistRowSettleSpec,
-                                                )
-                                            }
-                                        }
-                                        dragActive = false
-                                        dragDistance = 0f
-                                        dragOffsetY = 0f
-                                        if (completed) currentOnReorderFinished()
-                                    },
-                                    onDragCancel = {
-                                        val cancelled = dragActive
-                                        val releasedOffset = dragOffsetY
-                                        if (cancelled) {
-                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                settledOffsetY.snapTo(releasedOffset)
-                                                settledOffsetY.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = PlaylistRowSettleSpec,
-                                                )
-                                            }
-                                        }
-                                        dragActive = false
-                                        dragDistance = 0f
-                                        dragOffsetY = 0f
-                                        if (cancelled) currentOnReorderCancelled()
-                                    },
+                                    onDragEnd = { release(commit = true) },
+                                    onDragCancel = { release(commit = false) },
                                 ) { change, amount ->
                                     if (!dragActive) return@detectDragGestures
                                     change.consume()
-                                    dragDistance += amount.y
-                                    dragOffsetY += amount.y
-                                    val threshold = reorderThreshold.toPx()
-                                    val rowStep = rowHeight.toPx()
-                                    while (abs(dragDistance) >= threshold) {
-                                        val direction = if (dragDistance > 0) 1 else -1
-                                        val canMove =
-                                            (direction < 0 && currentIndex > 0) ||
-                                                (direction > 0 && currentIndex < currentLastIndex)
-                                        if (!canMove || !currentOnMove(direction)) {
-                                            dragDistance = 0f
-                                            dragOffsetY = dragOffsetY.coerceIn(-threshold, threshold)
-                                            break
-                                        }
+                                    if (amount.y == 0f) return@detectDragGestures
+                                    val offset = dragOffsetY + amount.y
+                                    // Cross at half a row, then compensate for the full layout move.
+                                    // A single pointer sample can cover several rows before composition.
+                                    val steps = ((abs(offset) + threshold) / rowStep).toInt()
+                                    val delta = (if (offset > 0f) steps else -steps)
+                                        .coerceIn(-dragIndex, currentLastIndex - dragIndex)
+                                    if (delta != 0 && currentOnMove(delta)) {
+                                        dragIndex += delta
+                                        dragOffsetY = (offset - delta * rowStep).coerceIn(-threshold, threshold)
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        dragDistance -= direction * threshold
-                                        dragOffsetY -= direction * rowStep
+                                    } else {
+                                        dragOffsetY = offset.coerceIn(-threshold, threshold)
                                     }
                                 }
                             }

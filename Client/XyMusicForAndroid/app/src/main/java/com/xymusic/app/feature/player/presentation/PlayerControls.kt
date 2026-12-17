@@ -27,7 +27,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,9 +54,7 @@ import java.util.Locale
 @Composable
 internal fun PlaybackControls(
     uiState: PlayerUiState,
-    draggedPosition: Float?,
-    onPositionChange: (Float) -> Unit,
-    onPositionChangeFinished: () -> Unit,
+    onSeek: (Long) -> Unit,
     onTogglePlayback: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -77,9 +79,7 @@ internal fun PlaybackControls(
     ) {
         PlaybackTimeline(
             player = uiState.player,
-            draggedPosition = draggedPosition,
-            onPositionChange = onPositionChange,
-            onPositionChangeFinished = onPositionChangeFinished,
+            onSeek = onSeek,
             compact = layoutSpec.compactControls,
             playbackPosition = playbackPosition,
             interactionPosition = interactionPosition,
@@ -231,27 +231,14 @@ internal fun rememberPlaybackControlAvailability(
     player: PlayerState,
     playbackPosition: State<Float>? = null,
 ): PlaybackControlAvailability {
-    val availability =
-        remember(
-            player.queue,
-            player.currentQueueItemId,
-            player.positionMs.takeIf { playbackPosition == null },
-            player.shuffleEnabled,
-            player.repeatMode,
-            playbackPosition,
-        ) {
-            derivedStateOf {
-                val currentIndex = player.queue.indexOfFirst { it.queueItemId == player.currentQueueItemId }
-                val hasMultipleItems = player.queue.size > 1
-                val positionMs = playbackPosition?.value?.toLong() ?: player.positionMs
-                PlaybackControlAvailability(
-                    canPrevious =
-                    positionMs > 3_000L ||
-                        (hasMultipleItems && currentIndex >= 0),
-                    canNext = hasMultipleItems && currentIndex >= 0,
-                )
-            }
+    val canSkip = player.queue.size > 1 && player.currentItem != null
+    val snapshot = if (playbackPosition == null) player.positionMs else 0L
+    val availability = remember(canSkip, snapshot, playbackPosition) {
+        derivedStateOf {
+            val canPrevious = canSkip || (playbackPosition?.value?.toLong() ?: snapshot) > 3_000L
+            PlaybackControlAvailability(canPrevious = canPrevious, canNext = canSkip)
         }
+    }
     return availability.value
 }
 
@@ -260,9 +247,7 @@ internal data class PlaybackControlAvailability(val canPrevious: Boolean, val ca
 @Composable
 private fun PlaybackTimeline(
     player: PlayerState,
-    draggedPosition: Float?,
-    onPositionChange: (Float) -> Unit,
-    onPositionChangeFinished: () -> Unit,
+    onSeek: (Long) -> Unit,
     compact: Boolean,
     playbackPosition: State<Float>?,
     interactionPosition: State<Float>?,
@@ -270,14 +255,18 @@ private fun PlaybackTimeline(
     val duration = player.durationMs.coerceAtLeast(0)
     val visualPosition = playbackPosition ?: rememberPlaybackPositionSnapshotState(player)
     val compositionPosition = interactionPosition ?: visualPosition
+    var draggedPosition by remember(player.currentQueueItemId) { mutableStateOf<Float?>(null) }
 
     PlaybackTimelineSlider(
         durationMs = duration,
         visualPosition = visualPosition,
         interactionPosition = compositionPosition,
         draggedPosition = draggedPosition,
-        onPositionChange = onPositionChange,
-        onPositionChangeFinished = onPositionChangeFinished,
+        onPositionChange = { draggedPosition = it },
+        onPositionChangeFinished = {
+            draggedPosition?.let { onSeek(it.toLong().coerceIn(0L, duration)) }
+            draggedPosition = null
+        },
         compact = compact,
     )
 }
@@ -306,7 +295,7 @@ private fun PlaybackTimelineSlider(
             trackHeight = 4f,
             activeColor = PlayerPrimaryContent,
             inactiveColor = PlayerSubtleContent,
-            visualValue = draggedPosition?.let { null } ?: visualPosition,
+            visualValue = if (draggedPosition == null) visualPosition else rememberUpdatedState(sliderValue),
         )
         Row(
             modifier = Modifier.fillMaxWidth().offset(y = (-8).dp),
@@ -318,13 +307,14 @@ private fun PlaybackTimelineSlider(
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                 )
+            val locale = Locale.getDefault()
             Text(
-                text = formatPlaybackTime(displayedMs),
+                text = remember(displayedMs / 1_000L, locale) { formatPlaybackTime(displayedMs) },
                 style = timeStyle,
                 color = PlayerSecondaryContent,
             )
             Text(
-                text = formatPlaybackTime(durationMs),
+                text = remember(durationMs / 1_000L, locale) { formatPlaybackTime(durationMs) },
                 style = timeStyle,
                 color = PlayerSecondaryContent,
             )

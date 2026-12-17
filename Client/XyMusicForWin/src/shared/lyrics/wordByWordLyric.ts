@@ -93,68 +93,116 @@ export function prepareWordHighlights(fragments: readonly WordHighlightFragment[
   return runs;
 }
 
+type AppendRect = (rects: WordHighlightRect[], x: number, y: number, width: number, height: number) => void;
+
+function appendRun(
+  rects: WordHighlightRect[],
+  run: WordHighlightRun,
+  progress: number,
+  append: AppendRect,
+): void {
+  let remaining = run.advance * progress;
+  for (const fragment of run.fragments) {
+    if (remaining <= 0 || fragment.width <= 0 || fragment.height <= 0) break;
+    const width = Math.min(fragment.width, remaining);
+    const x = fragment.rtl ? fragment.x + fragment.width - width : fragment.x;
+    append(rects, x, fragment.y, width, fragment.height);
+    remaining -= fragment.width;
+  }
+}
+
 export function wordHighlightRects(
   runs: readonly WordHighlightRun[],
   progresses: readonly number[],
 ): readonly WordHighlightRect[] {
   const rects: WordHighlightRect[] = [];
-  for (const { advance, wordIndex, fragments } of runs) {
-    let remainingAdvance = advance * clampedProgress(progresses[wordIndex]);
-    for (const fragment of fragments) {
-      if (remainingAdvance <= 0 || fragment.width <= 0 || fragment.height <= 0) break;
-      const width = Math.min(fragment.width, remainingAdvance);
-      rects.push({
-        x: fragment.rtl ? fragment.x + fragment.width - width : fragment.x,
-        y: fragment.y,
-        width,
-        height: fragment.height,
-      });
-      remainingAdvance -= fragment.width;
-    }
-  }
+  for (const run of runs) appendRun(rects, run, clampedProgress(progresses[run.wordIndex]), appendRect);
   return rects;
+}
+
+function appendRect(rects: WordHighlightRect[], x: number, y: number, width: number, height: number): void {
+  rects.push({ x, y, width, height });
 }
 
 const MERGE_TOLERANCE_PX = 0.5;
 
-/**
- * Merges adjacent rectangles on the same visual line into minimal subpaths so
- * pure HTML word-by-word overlays clip via a single CSS `clip-path: path(...)`
- * without SVG `<foreignObject>` or per-grapheme DOM mutations.
- */
+function appendMerged(rects: WordHighlightRect[], x: number, y: number, width: number, height: number): void {
+  if (width <= 0 || height <= 0) return;
+  const previous = rects[rects.length - 1];
+  if (previous
+    && Math.abs(previous.y - y) <= MERGE_TOLERANCE_PX
+    && Math.abs(previous.height - height) <= MERGE_TOLERANCE_PX
+    && x <= previous.x + previous.width + MERGE_TOLERANCE_PX
+    && x + width + MERGE_TOLERANCE_PX >= previous.x) {
+    const left = Math.min(previous.x, x);
+    const top = Math.min(previous.y, y);
+    previous.width = Math.max(previous.x + previous.width, x + width) - left;
+    previous.height = Math.max(previous.y + previous.height, y + height) - top;
+    previous.x = left;
+    previous.y = top;
+    return;
+  }
+  appendRect(rects, x, y, width, height);
+}
+
+function segment(rect: WordHighlightRect): string {
+  const x = formatClipCoord(rect.x);
+  const y = formatClipCoord(rect.y);
+  const right = formatClipCoord(rect.x + rect.width);
+  const bottom = formatClipCoord(rect.y + rect.height);
+  return `M${x} ${y}H${right}V${bottom}H${x}Z`;
+}
+
+function clipPath(fixed: string, tail: readonly WordHighlightRect[]): string {
+  let path = fixed;
+  for (const rect of tail) path += (path ? " " : "") + segment(rect);
+  return path ? `path("${path}")` : "";
+}
+
 export function wordHighlightClipPath(rects: readonly WordHighlightRect[]): string {
   const merged: WordHighlightRect[] = [];
-  for (const rect of rects) {
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    const previous = merged[merged.length - 1];
-    if (
-      previous
-      && Math.abs(previous.y - rect.y) <= MERGE_TOLERANCE_PX
-      && Math.abs(previous.height - rect.height) <= MERGE_TOLERANCE_PX
-      && rect.x <= previous.x + previous.width + MERGE_TOLERANCE_PX
-      && rect.x + rect.width + MERGE_TOLERANCE_PX >= previous.x
-    ) {
-      const left = Math.min(previous.x, rect.x);
-      const right = Math.max(previous.x + previous.width, rect.x + rect.width);
-      const top = Math.min(previous.y, rect.y);
-      const bottom = Math.max(previous.y + previous.height, rect.y + rect.height);
-      previous.x = left;
-      previous.y = top;
-      previous.width = right - left;
-      previous.height = bottom - top;
-      continue;
+  for (const rect of rects) appendMerged(merged, rect.x, rect.y, rect.width, rect.height);
+  return clipPath("", merged);
+}
+
+/**
+ * The completed prefix only grows during normal playback. Keep its last rectangle
+ * open so a partially sung word can still merge with it in either text direction.
+ * Each measurement owns one cache, including when a line is wrapped differently.
+ */
+export function createWordHighlightClip(runs: readonly WordHighlightRun[]): (progresses: readonly number[]) => string {
+  const prefix: WordHighlightRect[] = [];
+  const tail: WordHighlightRect[] = [];
+  let completed = 0;
+  let fixed = "";
+  let settled = "";
+
+  return (progresses) => {
+    let count = 0;
+    while (count < runs.length && clampedProgress(progresses[runs[count]!.wordIndex]) === 1) count++;
+    if (count !== completed) {
+      if (count < completed) {
+        prefix.length = 0;
+        completed = 0;
+        fixed = "";
+      }
+      const firstOpen = Math.max(0, prefix.length - 1);
+      while (completed < count) appendRun(prefix, runs[completed++]!, 1, appendMerged);
+      for (let i = firstOpen; i < prefix.length - 1; i++) fixed += (fixed ? " " : "") + segment(prefix[i]!);
+      const last = prefix[prefix.length - 1];
+      settled = last ? clipPath(fixed, [last]) : "";
     }
-    merged.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
-  }
-  if (!merged.length) return "";
-  const segments = merged.map((rect) => {
-    const x = formatClipCoord(rect.x);
-    const y = formatClipCoord(rect.y);
-    const right = formatClipCoord(rect.x + rect.width);
-    const bottom = formatClipCoord(rect.y + rect.height);
-    return `M${x} ${y}H${right}V${bottom}H${x}Z`;
-  });
-  return `path("${segments.join(" ")}")`;
+
+    tail.length = 0;
+    for (let i = count; i < runs.length; i++) {
+      const run = runs[i]!;
+      const fraction = clampedProgress(progresses[run.wordIndex]);
+      if (!fraction) continue;
+      if (!tail.length && prefix.length) tail.push({ ...prefix[prefix.length - 1]! });
+      appendRun(tail, run, fraction, appendMerged);
+    }
+    return tail.length ? clipPath(fixed, tail) : settled;
+  };
 }
 
 function formatClipCoord(value: number): string {

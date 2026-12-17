@@ -73,7 +73,6 @@ internal fun PlayerScreen(
     val displayedPlaybackPosition =
         playbackPosition ?: rememberPlaybackPositionSnapshotState(uiState.player)
     val queueUiState = remember(uiState.player.queue) { PlayerQueueUiState(uiState.player.queue) }
-    var draggedPosition by remember(current?.queueItemId) { mutableStateOf<Float?>(null) }
 
     if (confirmClearQueue) {
         PlayerAlertDialog(
@@ -299,12 +298,7 @@ internal fun PlayerScreen(
                                 PlaybackControls(
                                     uiState = uiState,
                                     playbackPosition = displayedPlaybackPosition,
-                                    draggedPosition = draggedPosition,
-                                    onPositionChange = { draggedPosition = it },
-                                    onPositionChangeFinished = {
-                                        draggedPosition?.let { onSeek(it.toLong()) }
-                                        draggedPosition = null
-                                    },
+                                    onSeek = onSeek,
                                     onTogglePlayback = onTogglePlayback,
                                     onPrevious = onPrevious,
                                     onNext = onNext,
