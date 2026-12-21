@@ -108,7 +108,7 @@ onBeforeUnmount(() => controller?.abort());
     </button>
     <input ref="input" class="sr-only" type="file" :accept="ARTWORK_ACCEPT" @change="selected" />
     <div v-if="uploading" class="space-y-1.5" aria-live="polite">
-      <div class="h-1 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full bg-[var(--primary)]" :style="{ width: `${overallProgress}%` }" /></div>
+      <div class="h-1 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full bg-[var(--primary)]" :style="{ '--progress': (overallProgress) / 100 }" /></div>
       <p class="text-center text-[10px] font-semibold text-[var(--muted)]">{{ phaseLabel }}</p>
     </div>
     <button v-else type="button" class="w-full text-center text-xs font-semibold text-[var(--primary)] hover:underline" @click="choose">{{ imageUrl ? `更换${noun}` : `上传${noun}` }}</button>

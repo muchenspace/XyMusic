@@ -1,7 +1,9 @@
 package com.xymusic.app.feature.player.presentation
 
+import android.os.SystemClock
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.feature.player.domain.model.PlayerState
@@ -222,19 +224,17 @@ class PlaybackClockFrequencyComposeTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun expandingInterruptsThePendingMiniBarDelayWithoutReplacingThePositionState() {
+    fun unanchoredPlaybackUsesTheLatestSampleWithoutWaitingForAMiniBarTick() {
         val source = MutableStateFlow(PlayerState(isPlaying = true, positionMs = 5_000L))
-        val expanded = mutableStateOf(false)
         lateinit var position: State<Float>
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            position = rememberPlaybackPositionState(source, highFrequency = expanded.value)
+            position = rememberPlaybackPositionState(source, highFrequency = false)
         }
         composeRule.mainClock.advanceTimeByFrame()
         val collapsed = position
         composeRule.runOnIdle {
             source.value = source.value.copy(positionMs = 5_120L)
-            expanded.value = true
         }
         composeRule.mainClock.advanceTimeBy(48L)
         composeRule.runOnIdle {
@@ -244,5 +244,41 @@ class PlaybackClockFrequencyComposeTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.runOnIdle { assertThat(position.value).isEqualTo(5_150f) }
+    }
+
+    @Test
+    fun expandingInterruptsThePendingMiniBarDelayWithoutReplacingThePositionState() {
+        val source = MutableStateFlow(
+            PlayerState(
+                isPlaying = true,
+                positionMs = 5_000L,
+                positionAnchorElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            ),
+        )
+        val expanded = mutableStateOf(false)
+        lateinit var position: State<Float>
+        var expandedAtComposition = false
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            expandedAtComposition = expanded.value
+            position = rememberPlaybackPositionState(source, highFrequency = expandedAtComposition)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        val collapsed = position
+        composeRule.runOnIdle {
+            source.value = source.value.copy(
+                positionMs = 8_000L,
+                positionAnchorElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            )
+            expanded.value = true
+            // With the test clock paused, dispatch writes before counting expansion frames.
+            Snapshot.sendApplyNotifications()
+        }
+        composeRule.mainClock.advanceTimeBy(48L)
+        composeRule.runOnIdle {
+            assertThat(expandedAtComposition).isTrue()
+            assertThat(position).isSameInstanceAs(collapsed)
+            assertThat(position.value).isAtLeast(8_000f)
+        }
     }
 }

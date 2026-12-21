@@ -104,8 +104,9 @@ test.describe("administrator browser contract", () => {
     const title = dialog.locator("input.ui-input").first();
     await expect(title).toHaveValue("Mock track");
     await title.fill("Discarded title");
-    page.once("dialog", (confirmation) => confirmation.accept());
     await dialog.locator("footer").getByRole("button", { name: "关闭" }).click();
+    await page.getByRole("button", { name: "放弃并关闭" }).click();
+    await expect(dialog).toBeHidden();
 
     await row.click();
     dialog = page.getByRole("dialog", { name: "编辑音乐 Tag" });
@@ -322,7 +323,8 @@ test.describe("administrator browser contract", () => {
     trackRow = page.locator("tbody tr").filter({ hasText: "Mock track" });
     await trackRow.getByRole("button", { name: "移入回收站：Mock track" }).click();
     await page.getByRole("dialog", { name: "删除曲目" }).getByRole("button", { name: "移入回收站" }).click();
-    await expect(page.getByText("曲目已移入回收站", { exact: true })).toBeVisible();
+    await expect(page.getByText("曲目已移入回收站", { exact: true }).last()).toBeVisible();
+    await expect(trackRow).toHaveCount(0);
     await page.getByRole("link", { name: "艺术家", exact: true }).click();
     await artistSearch.fill("Target artist");
     await expect(page.getByText("没有符合条件的艺术家", { exact: true })).toBeVisible();
@@ -406,7 +408,7 @@ test.describe("administrator browser contract", () => {
 
     await expect(page.getByRole("heading", { name: "检测 FFmpeg" })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "自动检测 FFmpeg，仅需输入所在目录即可" })).toBeChecked();
-    await expect(page.getByPlaceholder("留空使用 PATH")).toHaveValue("tools");
+    await expect(page.getByPlaceholder("留空使用 PATH")).toHaveValue("");
     await expect(page.getByText("服务端二进制文件所在目录", { exact: false }).first()).toBeVisible();
     await expect(page.getByText("xymusic.exe", { exact: false })).toHaveCount(0);
     await page.getByRole("button", { name: "验证并继续" }).click();
@@ -456,7 +458,7 @@ test.describe("administrator browser contract", () => {
     await advanceSetupFromStorageToAdministrator(page);
     await expect(page.getByRole("heading", { name: "创建首位管理员" })).toBeVisible();
     await page.getByPlaceholder("admin").fill("admin");
-    await page.getByLabel("显示名称").fill("管理员");
+    await page.locator('main input[autocomplete="name"]').fill("管理员");
     await page.locator("input[type=password]").fill("123456");
     await page.getByRole("button", { name: "验证并继续" }).click();
 
@@ -625,7 +627,6 @@ async function advanceSetupFromStorageToAdministrator(page: Page): Promise<void>
   await expect(page.getByRole("heading", { name: "检测 FFmpeg" })).toBeVisible();
   await page.getByRole("button", { name: "验证并继续" }).click();
   await expect(page.getByRole("heading", { name: "添加第一个音乐音源" })).toBeVisible();
-  inputs = page.locator("main input:visible");
   await inputs.first().fill("Music");
   await page.getByRole("button", { name: "验证并继续" }).click();
 }
@@ -814,7 +815,14 @@ function pagedResult<T>(items: T[], page: number, pageSize: number) {
   const safePage = Number.isSafeInteger(page) && page > 0 ? page : 1;
   const safePageSize = Number.isSafeInteger(pageSize) && pageSize > 0 ? pageSize : 25;
   const start = (safePage - 1) * safePageSize;
-  return { items: items.slice(start, start + safePageSize), page: safePage, pageSize: safePageSize, total: items.length, totalPages: Math.max(1, Math.ceil(items.length / safePageSize)) };
+  return {
+    items: items.slice(start, start + safePageSize),
+    page: safePage,
+    pageSize: safePageSize,
+    total: items.length,
+    totalPages: Math.max(1, Math.ceil(items.length / safePageSize)),
+    nextCursor: start + safePageSize < items.length ? `cursor-${safePage + 1}` : undefined,
+  };
 }
 
 function dashboard() {

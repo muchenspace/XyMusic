@@ -1,5 +1,5 @@
 import type {
-  ObjectStorageConfig,
+  MediaStorageConfig,
   SetupCompleteInput,
   SetupCompletion,
   SetupStatus,
@@ -15,7 +15,7 @@ export interface SetupGateway {
     database: SetupCompleteInput["database"];
     migrationsDirectory: string;
   }): Promise<SetupValidationResult>;
-  testStorage(input: ObjectStorageConfig): Promise<SetupValidationResult>;
+  testStorage(input: MediaStorageConfig): Promise<SetupValidationResult>;
   testMedia(input: SetupMediaConfig): Promise<SetupValidationResult>;
   testSource(input: SetupCompleteInput["source"]): Promise<SetupValidationResult>;
   testAdministrator(

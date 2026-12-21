@@ -335,7 +335,7 @@ func (repository *Repository) ListFiles(
 		pathPosition := len(arguments) + 1
 		idPosition := len(arguments) + 2
 		arguments = append(arguments, query.After.Path, query.After.ID)
-		where += fmt.Sprintf(" AND (source.source_path > $%d OR (source.source_path = $%d AND source.id > $%d))", pathPosition, pathPosition, idPosition)
+		where += fmt.Sprintf(" AND (source.source_path, source.id) > ($%d, $%d)", pathPosition, idPosition)
 	}
 	var total int
 	if query.TotalHint != nil {
@@ -1058,7 +1058,7 @@ func listRoots(ctx context.Context, database repositoryDatabase, query RootQuery
 		namePosition := len(arguments) + 1
 		idPosition := len(arguments) + 2
 		arguments = append(arguments, query.After.Name, query.After.ID)
-		where = fmt.Sprintf(" WHERE (name > $%d OR (name = $%d AND id > $%d))", namePosition, namePosition, idPosition)
+		where = fmt.Sprintf(" WHERE (name, id) > ($%d, $%d)", namePosition, idPosition)
 	}
 	limitPosition := len(arguments) + 1
 	arguments = append(arguments, limit)

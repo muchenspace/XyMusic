@@ -52,8 +52,8 @@ describe("optional browser storage resilience", () => {
           currentIndex: -1,
           position: 0,
           shuffled: false,
-          repeatMode: "off",
-          crossfadeSeconds: 0,
+          repeatMode: "all",
+          source: null,
           savedAt: new Date(0).toISOString(),
         });
       } catch (cause) {
@@ -66,7 +66,7 @@ describe("optional browser storage resilience", () => {
     }
   });
 
-  it("clears compact v3 snapshots and checkpoints for the matching owner while preserving other owners", () => {
+  it("clears compact snapshots and checkpoints for the matching owner while preserving other owners", () => {
     const repository = new LocalPlaybackStateRepository();
     const savedAt = "2026-08-01T00:00:00.000Z";
     const ownerOneState = {
@@ -86,8 +86,8 @@ describe("optional browser storage resilience", () => {
       currentIndex: 0,
       position: 24,
       shuffled: false,
-      repeatMode: "off" as const,
-      crossfadeSeconds: 0,
+      repeatMode: "all" as const,
+      source: null,
       savedAt,
     };
 
@@ -101,7 +101,7 @@ describe("optional browser storage resilience", () => {
       snapshotSavedAt: savedAt,
     });
 
-    expect(localStorage.getItem("xymusic.desktop.playback-state.snapshot.v2")).toContain('"v":3');
+    expect(localStorage.getItem("xymusic.desktop.playback-state.snapshot.v2")).toContain('"v":4');
     expect(repository.read("owner-1")?.position).toBe(56);
 
     repository.clear("owner-2");
@@ -113,7 +113,7 @@ describe("optional browser storage resilience", () => {
     expect(localStorage.getItem("xymusic.desktop.playback-state.checkpoint.v2")).toBeNull();
   });
 
-  it("ignores legacy non-v3 playback snapshots on clean installs", () => {
+  it("rejects an unversioned playback document", () => {
     const repository = new LocalPlaybackStateRepository();
     localStorage.setItem("xymusic.desktop.playback-state.snapshot.v2", JSON.stringify({
       ownerKey: "legacy-owner",

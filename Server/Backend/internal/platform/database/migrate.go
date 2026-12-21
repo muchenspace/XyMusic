@@ -14,93 +14,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const (
-	migrationLockName       = "xymusic.schema-migrations"
-	migrationCleanupTimeout = 5 * time.Second
-)
-
-type Migration struct {
-	Tag       string
+type Baseline struct {
 	CreatedAt int64
 	SQL       []string
 }
 
-func RunMigrations(ctx context.Context, pool *pgxpool.Pool, directory string) error {
-	available, err := ReadMigrations(directory)
+func ReadBaseline(directory string) (Baseline, error) {
+	data, err := os.ReadFile(filepath.Join(directory, "meta", "_journal.json"))
 	if err != nil {
-		return err
-	}
-	connection, err := pool.Acquire(ctx)
-	if err != nil {
-		return fmt.Errorf("acquire migration connection: %w", err)
-	}
-	locked := false
-	defer func() {
-		if !locked {
-			connection.Release()
-			return
-		}
-		cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationCleanupTimeout)
-		defer cancel()
-		if _, unlockErr := connection.Exec(cleanupContext, "select pg_advisory_unlock(hashtextextended($1, 0))", migrationLockName); unlockErr != nil {
-			// Closing the hijacked physical connection guarantees Postgres drops the session-level advisory lock.
-			_ = connection.Hijack().Close(cleanupContext)
-			return
-		}
-		connection.Release()
-	}()
-
-	if _, err := connection.Exec(ctx, "select pg_advisory_lock(hashtextextended($1, 0))", migrationLockName); err != nil {
-		return fmt.Errorf("acquire migration advisory lock: %w", err)
-	}
-	locked = true
-
-	applied, err := readAppliedMigrationTimes(ctx, connection)
-	if err != nil {
-		return err
-	}
-	if _, err := connection.Exec(ctx, `
-		create table if not exists public.schema_migrations (
-			id serial primary key,
-			created_at bigint
-		)`); err != nil {
-		return fmt.Errorf("create migration journal: %w", err)
-	}
-
-	for _, migration := range available {
-		if _, exists := applied[migration.CreatedAt]; exists {
-			continue
-		}
-		if err := applyMigration(ctx, connection, migration); err != nil {
-			// A failed first migration leaves only the journal relation because
-			// the migration itself is transactional. Remove that empty marker so
-			// a fresh installation remains retryable without manual journal edits.
-			if len(applied) == 0 {
-				cleanupEmptyMigrationJournal(ctx, connection)
-			}
-			return err
-		}
-		applied[migration.CreatedAt] = struct{}{}
-	}
-	return nil
-}
-
-func cleanupEmptyMigrationJournal(ctx context.Context, connection *pgxpool.Conn) {
-	cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationCleanupTimeout)
-	defer cancel()
-	var hasRows bool
-	if err := connection.QueryRow(cleanupContext,
-		"SELECT EXISTS (SELECT 1 FROM public.schema_migrations)",
-	).Scan(&hasRows); err != nil || hasRows {
-		return
-	}
-	_, _ = connection.Exec(cleanupContext, "DROP TABLE IF EXISTS public.schema_migrations")
-}
-
-func ReadMigrations(directory string) ([]Migration, error) {
-	journalBytes, err := os.ReadFile(filepath.Join(directory, "meta", "_journal.json"))
-	if err != nil {
-		return nil, fmt.Errorf("read migration journal: %w", err)
+		return Baseline{}, fmt.Errorf("read schema manifest: %w", err)
 	}
 	var journal struct {
 		Entries []struct {
@@ -108,84 +30,85 @@ func ReadMigrations(directory string) ([]Migration, error) {
 			When int64  `json:"when"`
 		} `json:"entries"`
 	}
-	if err := json.Unmarshal(journalBytes, &journal); err != nil {
-		return nil, fmt.Errorf("parse migration journal: %w", err)
+	if err := json.Unmarshal(data, &journal); err != nil {
+		return Baseline{}, fmt.Errorf("parse schema manifest: %w", err)
 	}
-	if len(journal.Entries) == 0 {
-		return nil, errors.New("database migrations directory does not contain any migrations")
+	if len(journal.Entries) != 1 || journal.Entries[0].Tag != "0000_initial" || journal.Entries[0].When < 1 {
+		return Baseline{}, errors.New("schema manifest must contain only 0000_initial")
 	}
-
-	migrations := make([]Migration, 0, len(journal.Entries))
-	for _, entry := range journal.Entries {
-		if entry.Tag == "" || entry.When < 1 {
-			return nil, errors.New("migration journal contains an invalid entry")
+	contents, err := os.ReadFile(filepath.Join(directory, "0000_initial.sql"))
+	if err != nil {
+		return Baseline{}, fmt.Errorf("read database baseline: %w", err)
+	}
+	var statements []string
+	for _, statement := range strings.Split(string(contents), "--> statement-breakpoint") {
+		if sql := strings.TrimSpace(statement); sql != "" {
+			statements = append(statements, sql)
 		}
-		contents, err := os.ReadFile(filepath.Join(directory, entry.Tag+".sql"))
-		if err != nil {
-			return nil, fmt.Errorf("read migration %s: %w", entry.Tag, err)
-		}
-		migrations = append(migrations, Migration{
-			Tag:       entry.Tag,
-			CreatedAt: entry.When,
-			SQL:       strings.Split(string(contents), "--> statement-breakpoint"),
-		})
 	}
-	return migrations, nil
+	if len(statements) == 0 {
+		return Baseline{}, errors.New("database baseline is empty")
+	}
+	return Baseline{CreatedAt: journal.Entries[0].When, SQL: statements}, nil
 }
 
-func readAppliedMigrationTimes(ctx context.Context, connection *pgxpool.Conn) (map[int64]struct{}, error) {
-	var relation *string
-	if err := connection.QueryRow(ctx, "select to_regclass('public.schema_migrations')::text").Scan(&relation); err != nil {
-		return nil, fmt.Errorf("inspect migration journal: %w", err)
-	}
-	if relation == nil {
-		return map[int64]struct{}{}, nil
-	}
-	rows, err := connection.Query(ctx, "select created_at from public.schema_migrations where created_at is not null")
-	if err != nil {
-		return nil, fmt.Errorf("read migration journal: %w", err)
-	}
-	defer rows.Close()
-	result := make(map[int64]struct{})
-	for rows.Next() {
-		var createdAt int64
-		if err := rows.Scan(&createdAt); err != nil {
-			return nil, fmt.Errorf("read migration journal entry: %w", err)
-		}
-		result[createdAt] = struct{}{}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read migration journal: %w", err)
-	}
-	return result, nil
+type schemaReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func applyMigration(ctx context.Context, connection *pgxpool.Conn, migration Migration) error {
-	tx, err := connection.BeginTx(ctx, pgx.TxOptions{})
+func (baseline Baseline) Installed(ctx context.Context, db schemaReader) (bool, error) {
+	var initialized bool
+	if err := db.QueryRow(ctx, "SELECT to_regclass('public.schema_migrations') IS NOT NULL").Scan(&initialized); err != nil {
+		return false, fmt.Errorf("inspect database baseline: %w", err)
+	}
+	if !initialized {
+		return false, nil
+	}
+	var matches bool
+	if err := db.QueryRow(ctx, `
+		SELECT count(*) = 1 AND count(*) FILTER (WHERE created_at = $1) = 1
+		FROM public.schema_migrations`, baseline.CreatedAt).Scan(&matches); err != nil {
+		return false, fmt.Errorf("read database baseline: %w", err)
+	}
+	if !matches {
+		return false, errors.New("database schema does not match the current XyMusic baseline")
+	}
+	return true, nil
+}
+
+// Create the schema and its marker atomically. Concurrent starters share the
+// transaction lock and check the marker after the first initializer commits.
+func RunMigrations(ctx context.Context, pool *pgxpool.Pool, directory string) error {
+	baseline, err := ReadBaseline(directory)
 	if err != nil {
-		return fmt.Errorf("begin migration %s: %w", migration.Tag, err)
+		return err
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin database initialization: %w", err)
 	}
 	defer func() {
-		cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationCleanupTimeout)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_ = tx.Rollback(cleanupContext)
+		_ = tx.Rollback(cleanup)
 	}()
-	for index, statement := range migration.SQL {
-		if strings.TrimSpace(statement) == "" {
-			continue
-		}
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('xymusic.schema-migrations', 0))"); err != nil {
+		return fmt.Errorf("lock database initialization: %w", err)
+	}
+	installed, err := baseline.Installed(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if installed {
+		return tx.Commit(ctx)
+	}
+	for index, statement := range baseline.SQL {
 		if _, err := tx.Exec(ctx, statement); err != nil {
-			return fmt.Errorf("apply migration %s statement %d: %w", migration.Tag, index, err)
+			return fmt.Errorf("apply database baseline statement %d: %w", index, err)
 		}
 	}
-	if _, err := tx.Exec(ctx,
-		"insert into public.schema_migrations (created_at) values ($1)",
-		migration.CreatedAt,
-	); err != nil {
-		return fmt.Errorf("record migration %s: %w", migration.Tag, err)
+	if _, err := tx.Exec(ctx, "INSERT INTO public.schema_migrations (created_at) VALUES ($1)", baseline.CreatedAt); err != nil {
+		return fmt.Errorf("record database baseline: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit migration %s: %w", migration.Tag, err)
-	}
-	return nil
+	return tx.Commit(ctx)
 }

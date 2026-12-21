@@ -132,7 +132,8 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 		}
 		assertSnapshot := func(want PlaybackSnapshotWrite, revision int64) {
 			t.Helper()
-			got, err := repository.GetPlaybackSnapshot(ctx, userID)
+			got, err := scanPlaybackSnapshot(pool.QueryRow(ctx, `SELECT `+playbackSnapshotColumns+`
+				FROM playback_snapshots WHERE user_id = $1`, userID), userID)
 			if err != nil || got == nil || got.Revision != revision || got.Device != want.Device ||
 				got.QueueID != want.QueueID || !slices.Equal(got.TrackIDs, want.TrackIDs) ||
 				got.CurrentIndex != want.CurrentIndex || got.PositionMS != want.PositionMS ||
@@ -146,7 +147,9 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 		save(full, nil)
 		save(full, nil)
 		assertSnapshot(full, 1)
-		if other, err := repository.GetPlaybackSnapshot(ctx, uuid.NewString()); err != nil || other != nil {
+		if other, err := repository.GetPlaybackSnapshot(ctx, PlaybackDevice{
+			UserID: uuid.NewString(), InstallationID: uuid.NewString(),
+		}, PlaybackSnapshotFilter{}); err != nil || other != nil {
 			t.Fatalf("other account sees snapshot = %#v, %v", other, err)
 		}
 		progress.CurrentIndex = 0
@@ -170,6 +173,18 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 		want.TrackIDs = full.TrackIDs
 		assertSnapshot(want, 2)
 		otherDevice := PlaybackDevice{UserID: userID, InstallationID: uuid.NewString(), Platform: "ANDROID"}
+		read := func(device PlaybackDevice, filter PlaybackSnapshotFilter, found bool) {
+			t.Helper()
+			got, err := repository.GetPlaybackSnapshot(ctx, device, filter)
+			if err != nil || (got != nil) != found || (got != nil && !slices.Equal(got.TrackIDs, full.TrackIDs)) {
+				t.Fatalf("snapshot filter %#v: got %#v, %v, want found = %v", filter, got, err, found)
+			}
+		}
+		read(otherDevice, PlaybackSnapshotFilter{AfterRevision: 1, AfterOccurredAt: base}, true)
+		read(full.Device, PlaybackSnapshotFilter{}, false)
+		read(otherDevice, PlaybackSnapshotFilter{AfterRevision: 2}, false)
+		read(otherDevice, PlaybackSnapshotFilter{AfterOccurredAt: progress.OccurredAt}, false)
+		read(otherDevice, PlaybackSnapshotFilter{ExcludePauseID: progress.PauseID}, false)
 		confirm := func(device PlaybackDevice, revision int64, claim, valid bool) {
 			t.Helper()
 			got, err := repository.ConfirmPlayback(ctx, device, ConfirmPlaybackInput{
@@ -183,6 +198,7 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 		confirm(otherDevice, 1, true, false)
 		confirm(otherDevice, 2, false, true)
 		confirm(otherDevice, 2, true, true)
+		read(otherDevice, PlaybackSnapshotFilter{}, false)
 		confirm(otherDevice, 2, true, false)
 		progress.OccurredAt = progress.OccurredAt.Add(time.Second)
 		save(progress, nil)

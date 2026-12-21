@@ -13,7 +13,6 @@ describe("local player preferences", () => {
       volume: 100,
       crossfadeSeconds: 5,
       notificationsEnabled: false,
-      hasCrossfadePreference: true,
     });
   });
 

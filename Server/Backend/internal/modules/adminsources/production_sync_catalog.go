@@ -933,17 +933,11 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 		romanizations = append(romanizations, lyric.Romanization)
 		origins = append(origins, lyric.Origin)
 	}
-	if len(languages) == 0 {
-		if _, err := transaction.Exec(ctx, `DELETE FROM lyrics
-			WHERE track_id=$1 AND origin IN('SCAN','EXTERNAL')`, trackID); err != nil {
-			return fmt.Errorf("remove stale scanned lyrics: %w", err)
-		}
-	} else if _, err := transaction.Exec(ctx, `DELETE FROM lyrics
-		WHERE track_id=$1 AND origin IN('SCAN','EXTERNAL') AND NOT(language=ANY($2::text[]))`, trackID, languages); err != nil {
-		return fmt.Errorf("remove stale scanned lyric languages: %w", err)
-	}
-	if len(incoming) > 0 {
-		if _, err := transaction.Exec(ctx, `INSERT INTO lyrics(
+	var updates pgx.Batch
+	updates.Queue(`DELETE FROM lyrics
+		WHERE track_id=$1 AND origin IN('SCAN','EXTERNAL') AND NOT(language=ANY($2::text[]))`, trackID, languages)
+	if len(languages) > 0 {
+		updates.Queue(`INSERT INTO lyrics(
 			track_id,language,format,timing,content,translation,romanization,origin,is_default,offset_tenths)
 			SELECT $1,lyric.language,lyric.format::lyrics_format,lyric.timing::lyrics_timing,
 				lyric.content,lyric.translation,lyric.romanization,lyric.origin::lyrics_origin,false,lyric.offset_tenths
@@ -957,15 +951,27 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 				(EXCLUDED.format,EXCLUDED.timing,EXCLUDED.offset_tenths,EXCLUDED.content,EXCLUDED.translation,EXCLUDED.romanization,EXCLUDED.origin)
 				OR lyrics.asset_id IS NOT NULL
 			)`,
-			trackID, languages, formats, timings, contents, translations, romanizations, origins, offsets); err != nil {
+			trackID, languages, formats, timings, contents, translations, romanizations, origins, offsets)
+	}
+	updates.Queue(`SELECT id,is_default FROM lyrics WHERE track_id=$1
+		ORDER BY (is_default AND origin IN('MANUAL','SCRAPED')) DESC,
+			CASE WHEN language=$2 THEN 0 ELSE 1 END,created_at,id LIMIT 1`, trackID, desired)
+	batch := transaction.SendBatch(ctx, &updates)
+	defer batch.Close()
+	if _, err := batch.Exec(); err != nil {
+		return fmt.Errorf("remove stale scanned lyric languages: %w", err)
+	}
+	if len(languages) > 0 {
+		if _, err := batch.Exec(); err != nil {
 			return fmt.Errorf("store scanned local library lyrics: %w", err)
 		}
 	}
 	var selectedID string
 	var isDefault bool
-	err := transaction.QueryRow(ctx, `SELECT id,is_default FROM lyrics WHERE track_id=$1
-		ORDER BY (is_default AND origin IN('MANUAL','SCRAPED')) DESC,
-			CASE WHEN language=$2 THEN 0 ELSE 1 END,created_at,id LIMIT 1`, trackID, desired).Scan(&selectedID, &isDefault)
+	err := batch.QueryRow().Scan(&selectedID, &isDefault)
+	if closeErr := batch.Close(); closeErr != nil {
+		return closeErr
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -975,10 +981,8 @@ func syncScannedLyrics(ctx context.Context, transaction pgx.Tx, trackID string, 
 	if isDefault {
 		return nil
 	}
-	if _, err := transaction.Exec(ctx, `UPDATE lyrics SET is_default=false,updated_at=now()
-		WHERE track_id=$1 AND is_default`, trackID); err != nil {
-		return err
-	}
-	_, err = transaction.Exec(ctx, `UPDATE lyrics SET is_default=true,updated_at=now() WHERE id=$1`, selectedID)
-	return err
+	var defaults pgx.Batch
+	defaults.Queue(`UPDATE lyrics SET is_default=false,updated_at=now() WHERE track_id=$1 AND is_default`, trackID)
+	defaults.Queue(`UPDATE lyrics SET is_default=true,updated_at=now() WHERE id=$1`, selectedID)
+	return transaction.SendBatch(ctx, &defaults).Close()
 }

@@ -70,8 +70,7 @@ func (repository *Repository) ListEntries(ctx context.Context, input ListEntries
 		positionArgument := appendArgument(&arguments, input.After.Position)
 		idArgument := appendArgument(&arguments, input.After.ID)
 		conditions = append(conditions, fmt.Sprintf(
-			"(position < $%d OR (position = $%d AND id < $%d))",
-			positionArgument, positionArgument, idArgument,
+			"(position, id) < ($%d, $%d)", positionArgument, idArgument,
 		))
 	}
 	limitArgument := appendArgument(&arguments, input.Limit)
@@ -457,7 +456,7 @@ func playlistAfterCondition(sort Sort, cursor *PlaylistCursor, arguments *[]any)
 		}
 		valuePosition := appendArgument(arguments, *cursor.UpdatedAt)
 		idPosition := appendArgument(arguments, cursor.ID)
-		return fmt.Sprintf("(p.updated_at < $%d OR (p.updated_at = $%d AND p.id < $%d))", valuePosition, valuePosition, idPosition), nil
+		return fmt.Sprintf("(p.updated_at, p.id) < ($%d, $%d)", valuePosition, idPosition), nil
 	case SortNameAsc, SortNameDesc:
 		if cursor.Name == nil {
 			return "", errors.New("playlist name cursor is required")
@@ -468,7 +467,7 @@ func playlistAfterCondition(sort Sort, cursor *PlaylistCursor, arguments *[]any)
 		}
 		valuePosition := appendArgument(arguments, *cursor.Name)
 		idPosition := appendArgument(arguments, cursor.ID)
-		return fmt.Sprintf("(p.name %s $%d OR (p.name = $%d AND p.id %s $%d))", operator, valuePosition, valuePosition, operator, idPosition), nil
+		return fmt.Sprintf("(p.name, p.id) %s ($%d, $%d)", operator, valuePosition, idPosition), nil
 	default:
 		return "", fmt.Errorf("unsupported playlist sort %q", sort)
 	}

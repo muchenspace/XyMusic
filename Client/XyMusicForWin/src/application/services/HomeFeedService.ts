@@ -1,4 +1,4 @@
-import type { Album, HomeFeed, SearchResults, SearchScope, Track } from "../../domain/music";
+import type { Album, Playlist, SearchResults, SearchScope, Track } from "../../domain/music";
 import { CancellationSource } from "../ports/Cancellation";
 import type { TaskScheduler } from "../ports/TaskScheduler";
 import type { CatalogUseCases } from "../use-cases/CatalogUseCases";
@@ -40,19 +40,20 @@ export class HomeFeedService {
   private cancelSearchTimer: (() => void) | null = null;
   private failedSearchScope: SearchScope | "initial" | null = null;
   private readonly searchCache = new Map<string, SearchResults>();
+  private readonly resultIds = new WeakMap<readonly { id: string }[], Set<string>>();
 
   constructor(
     private readonly catalog: CatalogUseCases,
     private readonly scheduler: TaskScheduler,
   ) {}
 
-  async loadHome(): Promise<FeedRequestOutcome<HomeFeed>> {
+  async loadPlaylists(): Promise<FeedRequestOutcome<Playlist[]>> {
     const request = ++this.loadRequest;
     this.loadController?.abort();
     const controller = new CancellationSource();
     this.loadController = controller;
     try {
-      const loaded = await this.catalog.home(controller.signal);
+      const loaded = await this.catalog.homePlaylists(controller.signal);
       if (request !== this.loadRequest || controller.aborted) return { kind: "stale" };
       return { kind: "success", value: loaded };
     } catch (cause) {
@@ -160,21 +161,21 @@ export class HomeFeedService {
         const page = await this.catalog.searchTracks(query, cursor, 50, controller.signal);
         if (this.isCurrentSearch(controller, query, result, projection)) {
           projection.applyFavoriteOverrides(page.items);
-          result.tracks = appendUnique(result.tracks, page.items);
+          this.appendUnique(result.tracks, page.items);
           result.nextCursors!.tracks = page.nextCursor;
           this.rememberSearchResult(normalizedSearchKey(query), result);
         }
       } else if (scope === "artists") {
         const page = await this.catalog.searchArtists(query, cursor, 50, controller.signal);
         if (this.isCurrentSearch(controller, query, result, projection)) {
-          result.artists = appendUnique(result.artists, page.items);
+          this.appendUnique(result.artists, page.items);
           result.nextCursors!.artists = page.nextCursor;
           this.rememberSearchResult(normalizedSearchKey(query), result);
         }
       } else {
         const page = await this.catalog.searchAlbums(query, cursor, 50, controller.signal);
         if (this.isCurrentSearch(controller, query, result, projection)) {
-          result.albums = appendUnique(result.albums, page.items);
+          this.appendUnique(result.albums, page.items);
           result.nextCursors!.albums = page.nextCursor;
           this.rememberSearchResult(normalizedSearchKey(query), result);
         }
@@ -257,15 +258,26 @@ export class HomeFeedService {
     this.searchCache.set(key, result);
     while (this.searchCache.size > MAX_SEARCH_CACHE_ENTRIES) this.searchCache.delete(this.searchCache.keys().next().value!);
   }
+
+  // Result arrays are append-only. Their indexes can be collected on cache eviction.
+  private appendUnique<T extends { id: string }>(current: T[], incoming: T[]): void {
+    let seen = this.resultIds.get(current);
+    if (!seen) {
+      seen = new Set(current.map((item) => item.id));
+      this.resultIds.set(current, seen);
+    }
+    const additions: T[] = [];
+    for (const item of incoming) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      additions.push(item);
+    }
+    if (additions.length) current.push(...additions);
+  }
 }
 
 function emptySearchCursors() {
   return { tracks: null, artists: null, albums: null };
-}
-
-function appendUnique<T extends { id: string }>(current: T[], incoming: T[]): T[] {
-  const seen = new Set(current.map((item) => item.id));
-  return [...current, ...incoming.filter((item) => !seen.has(item.id) && seen.add(item.id))];
 }
 
 function normalizedSearchKey(query: string): string {

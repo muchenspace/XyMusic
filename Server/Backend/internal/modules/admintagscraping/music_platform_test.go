@@ -123,7 +123,6 @@ func TestArtworkDownloadToleratesImageJpgAndDetectsRealFormat(t *testing.T) {
 	}
 }
 
-
 func TestSongSearchesAreCoalescedAndCached(t *testing.T) {
 	var calls atomic.Int32
 	started := make(chan struct{})
@@ -334,15 +333,37 @@ func TestSearchKugouUsesResultIDForLyricLookup(t *testing.T) {
 	}
 }
 
+func TestMissingLyricDataDoesNotInvokeAnotherEndpoint(t *testing.T) {
+	for _, test := range []struct {
+		source Source
+		host   string
+		body   string
+	}{
+		{SourceQMusic, "u.y.qq.com", `{"request":{"code":0,"data":{}}}`},
+		{SourceKugou, "lyrics.kugou.com", `{"candidates":[]}`},
+	} {
+		calls := 0
+		platform := NewMusicPlatformClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			calls++
+			if request.URL.Host != test.host {
+				t.Fatalf("unexpected lyric host %q", request.URL.Host)
+			}
+			return responseFor(request, http.StatusOK, "application/json", []byte(test.body)), nil
+		})})
+		result, err := platform.Lyric(context.Background(), test.source, Candidate{ID: "song", LyricID: "123"}, false)
+		if err != nil || result.Content != "" || calls != 1 {
+			t.Fatalf("%s: calls=%d, result=%#v, err=%v", test.source, calls, result, err)
+		}
+	}
+}
+
 func TestOrdinaryLyricProvidersReturnLineTiming(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		switch {
 		case request.URL.Host == "music.163.com" && request.URL.Path == "/api/linux/forward":
 			return responseFor(request, http.StatusOK, "application/json", []byte(`{"lrc":{"lyric":"[00:01.00]line"},"tlyric":{"lyric":"[00:01.00]翻译行"}}`)), nil
-		case request.URL.Host == "lyrics.kugou.com" && strings.Contains(request.URL.Path, "search"):
-			return responseFor(request, http.StatusOK, "application/json", []byte(`{"candidates":[]}`)), nil
-		case request.URL.Host == "m.kugou.com" && request.URL.Path == "/app/i/krc.php":
-			return responseFor(request, http.StatusOK, "text/plain", []byte("[00:01.00]line")), nil
+		case request.URL.Host == "u.y.qq.com" && request.URL.Path == "/cgi-bin/musicu.fcg":
+			return responseFor(request, http.StatusOK, "application/json", []byte(`{"request":{"code":0,"data":{"lyric":"WzAwOjAxLjAwXWxpbmU="}}}`)), nil
 		default:
 			t.Fatalf("unexpected lyric request: %s", request.URL.String())
 			return nil, nil
@@ -356,7 +377,7 @@ func TestOrdinaryLyricProvidersReturnLineTiming(t *testing.T) {
 		wantTranslation string
 	}{
 		{name: "netease", source: SourceNetease, candidate: Candidate{ID: "163", Name: "Song"}, wantTranslation: "[00:01.00]翻译行"},
-		{name: "kugou", source: SourceKugou, candidate: Candidate{ID: "hash", Name: "Song"}, wantTranslation: ""},
+		{name: "qq", source: SourceQMusic, candidate: Candidate{ID: "qq-mid", LyricID: "12345", Name: "Song"}, wantTranslation: ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result, err := platform.Lyric(context.Background(), test.source, test.candidate, false)
@@ -546,7 +567,7 @@ func TestQQVerbatimLyricWithoutWordMarkersStaysLineTiming(t *testing.T) {
 	})}
 	platform := NewMusicPlatformClient(client)
 	result, err := platform.Lyric(context.Background(), SourceQMusic, Candidate{
-		ID: "123", Name: "Song", Artist: "Artist", Album: "Album", DurationMS: 1_000,
+		ID: "qq-mid", LyricID: "123", Name: "Song", Artist: "Artist", Album: "Album", DurationMS: 1_000,
 	}, true)
 	if err != nil {
 		t.Fatal(err)
@@ -591,7 +612,7 @@ func TestQQVerbatimLyricUsesMusicUAndDecryptsQRC(t *testing.T) {
 	})}
 	platform := NewMusicPlatformClient(client)
 	result, err := platform.Lyric(context.Background(), SourceQMusic, Candidate{
-		ID: "123", Name: "歌曲", Artist: "歌手", Album: "专辑", DurationMS: 1_000,
+		ID: "qq-mid", LyricID: "123", Name: "歌曲", Artist: "歌手", Album: "专辑", DurationMS: 1_000,
 	}, true)
 	if err != nil {
 		t.Fatal(err)
@@ -668,7 +689,6 @@ func TestKugouVerbatimLyricSearchesAndDecryptsKRC(t *testing.T) {
 		t.Fatalf("Kugou verbatim lyrics = %#v", result)
 	}
 }
-
 
 func encryptQRCForTest(content []byte) ([]byte, error) {
 	var compressed bytes.Buffer

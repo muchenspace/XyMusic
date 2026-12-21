@@ -30,7 +30,7 @@ defineEmits<{ play: [album: Album]; toggle: []; open: [album: Album] }>();
         :item="album"
         :loading="playLoadingId === album.id"
         :current="currentAlbumId === album.id"
-        :is-playing="isPlaying"
+        :is-playing="currentAlbumId === album.id && isPlaying"
         @open="$emit('open', album)"
         @play="$emit('play', album)"
         @toggle="$emit('toggle')"

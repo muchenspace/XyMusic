@@ -163,16 +163,13 @@ func (repository *Repository) CancelMediaOrScan(ctx context.Context, jobID strin
 func (repository *Repository) EventState(ctx context.Context) (EventRecord, error) {
 	var result EventRecord
 	err := repository.database.QueryRow(ctx, `
-		SELECT max(source.updated_at), coalesce(sum(source.active), 0)::int
-		FROM (
-			SELECT max(updated_at) AS updated_at,
-				count(*) FILTER (WHERE status IN ('PENDING', 'RUNNING'))::int AS active
-			FROM library_scan_runs
-			UNION ALL
-			SELECT max(updated_at) AS updated_at,
-				count(*) FILTER (WHERE status IN ('PENDING', 'PROCESSING'))::int AS active
-			FROM metadata_writeback_jobs
-		) source`,
+		SELECT greatest(
+			(SELECT max(updated_at) FROM library_scan_runs),
+			(SELECT max(updated_at) FROM metadata_writeback_jobs)
+		), (
+			(SELECT count(*) FROM library_scan_runs WHERE status IN ('PENDING', 'RUNNING')) +
+			(SELECT count(*) FROM metadata_writeback_jobs WHERE status IN ('PENDING', 'PROCESSING'))
+		)::int`,
 	).Scan(&result.UpdatedAt, &result.Active)
 	if err != nil {
 		return EventRecord{}, fmt.Errorf("read administrator job event state: %w", err)

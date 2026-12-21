@@ -91,13 +91,18 @@ describe("track table", () => {
       await handle.trigger("pointerdown", { ...pointer, clientY: 140 });
       await handle.trigger("pointermove", { ...pointer, clientY: 0 });
       await handle.trigger("pointermove", { ...pointer, clientY: 78 });
+      expect(frames).toHaveLength(1);
+      expect(wrapper.findAll(".track-main-title").map((title) => title.text())).toEqual(["A", "B", "C"]);
+      frames[0]!(16);
+      await nextTick();
       expect(wrapper.findAll(".track-main-title").map((title) => title.text())).toEqual(["A", "C", "B"]);
+      await handle.trigger("pointermove", { ...pointer, clientY: 64 });
       await handle.trigger("pointercancel", pointer);
       expect(wrapper.emitted("reorder")).toBeUndefined();
       expect(wrapper.findAll(".track-main-title").map((title) => title.text())).toEqual(["A", "B", "C"]);
       wrapper.unmount();
-      expect(cancel).toHaveBeenCalledWith(1);
       expect(cancel).toHaveBeenCalledWith(2);
+      expect(cancel).toHaveBeenCalledWith(3);
       for (const frame of frames) frame(16);
       expect(document.documentElement.classList.contains("track-reordering")).toBe(false);
     } finally {
@@ -133,28 +138,47 @@ describe("track table", () => {
     const tracks = [track("track-1", false), track("track-2", false), track("track-3", false)];
     const entries = tracks.map((item, index) => playlistEntry(`entry-${index + 1}`, index, item));
     const wrapper = mount(TrackTable, { props: { tracks, entries } });
+    const animate = vi.fn(() => ({ cancel: vi.fn(), effect: null }));
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "animate");
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
     const handle = wrapper.findAll(".drag-handle")[0]!;
 
-    await handle.trigger("pointerdown", { pointerType: "mouse", button: 0, pointerId: 1, clientY: 0 });
-    await handle.trigger("pointermove", { pointerType: "mouse", pointerId: 1, clientY: 140 });
+    try {
+      await wrapper.setProps({ currentEntryId: entries[0]!.id });
+      expect(animate).not.toHaveBeenCalled();
+      expect(rects).not.toHaveBeenCalled();
+      await handle.trigger("pointerdown", { pointerType: "mouse", button: 0, pointerId: 1, clientY: 0 });
+      await handle.trigger("pointermove", { pointerType: "mouse", pointerId: 1, clientY: 140 });
+      await new Promise(requestAnimationFrame);
+      await nextTick();
 
-    expect(wrapper.findAll(".track-main-title").map((title) => title.text()))
-      .toEqual(["track-2", "track-3", "track-1"]);
-    expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.classes()).toContain("dragging");
-    expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.attributes("style"))
-      .toContain("--track-drag-offset-y");
+      expect(wrapper.findAll(".track-main-title").map((title) => title.text()))
+        .toEqual(["track-2", "track-3", "track-1"]);
+      expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.classes()).toContain("dragging");
+      expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.attributes("style"))
+        .toContain("--track-drag-offset-y");
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(animate).toHaveBeenCalledWith(
+        { transform: ["translateY(64px)", "translateY(0)"] },
+        { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+      );
 
-    await handle.trigger("pointerup", { pointerType: "mouse", pointerId: 1, clientY: 140 });
-    await new Promise((resolve) => setTimeout(resolve, 220));
+      await handle.trigger("pointerup", { pointerType: "mouse", pointerId: 1, clientY: 140 });
+      await new Promise((resolve) => setTimeout(resolve, 220));
 
-    expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.classes()).not.toContain("dragging");
-    expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.attributes("style") ?? "")
-      .not.toContain("--track-drag-offset-y");
-    expect(wrapper.emitted("reorder")).toEqual([[["entry-2", "entry-3", "entry-1"]]]);
-    expect(wrapper.findAll(".track-main-title").map((title) => title.text()))
-      .toEqual(["track-2", "track-3", "track-1"]);
-
-    wrapper.unmount();
+      expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.classes()).not.toContain("dragging");
+      expect(wrapper.findAll(".track-row:not(.track-header)")[2]!.attributes("style") ?? "")
+        .not.toContain("--track-drag-offset-y");
+      expect(wrapper.emitted("reorder")).toEqual([[["entry-2", "entry-3", "entry-1"]]]);
+      expect(wrapper.findAll(".track-main-title").map((title) => title.text()))
+        .toEqual(["track-2", "track-3", "track-1"]);
+    } finally {
+      wrapper.unmount();
+      rects.mockRestore();
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, "animate", descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
   });
 });
 

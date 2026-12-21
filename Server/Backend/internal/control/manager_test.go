@@ -34,7 +34,7 @@ func TestManagerRequestCanInitiateRuntimeReplacementWithoutDeadlock(t *testing.T
 	manager, err = NewManager(ManagerOptions{
 		Source: setup.RuntimeSourceManaged,
 		Factory: RuntimeFactoryFunc(func(_ context.Context, candidate config.Config) (ManagedRuntime, error) {
-			return created[candidate.HTTP.Port], nil
+			return created[candidate.HTTP.IPv4Port], nil
 		}),
 		DrainTimeout: time.Second,
 		CloseTimeout: time.Second,
@@ -84,7 +84,7 @@ func TestManagerDrainsRetiredRuntimeBeforeClosingIt(t *testing.T) {
 	second := newFakeRuntime("second")
 	created := map[int]*fakeRuntime{1: first, 2: second}
 	manager := mustManager(t, RuntimeFactoryFunc(func(_ context.Context, candidate config.Config) (ManagedRuntime, error) {
-		return created[candidate.HTTP.Port], nil
+		return created[candidate.HTTP.IPv4Port], nil
 	}))
 	if err := manager.Initialize(context.Background(), runtimeConfig(1), setup.RuntimeSourceManaged); err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestManagerRollsBackFailedCandidateAndPreservesGeneration(t *testing.T) {
 	second.activateFunc = func(context.Context) error { return errors.New("candidate activation failed") }
 	created := map[int]*fakeRuntime{1: first, 2: second}
 	manager := mustManager(t, RuntimeFactoryFunc(func(_ context.Context, candidate config.Config) (ManagedRuntime, error) {
-		return created[candidate.HTTP.Port], nil
+		return created[candidate.HTTP.IPv4Port], nil
 	}))
 	if err := manager.Initialize(context.Background(), runtimeConfig(1), setup.RuntimeSourceManaged); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestManagerRejectsUnreadyCandidateBeforeDeactivatingPreviousRuntime(t *test
 	second.readyFunc = func(context.Context) error { return errors.New("storage probe failed") }
 	created := map[int]*fakeRuntime{1: first, 2: second}
 	manager := mustManager(t, RuntimeFactoryFunc(func(_ context.Context, candidate config.Config) (ManagedRuntime, error) {
-		return created[candidate.HTTP.Port], nil
+		return created[candidate.HTTP.IPv4Port], nil
 	}))
 	firstConfig := runtimeConfig(1)
 	firstConfig.HTTP.TrustedProxyAddresses = []string{"192.0.2.10"}
@@ -218,7 +218,7 @@ func TestManagerStopsRoutingWhenRollbackActivationFails(t *testing.T) {
 	second.activateFunc = func(context.Context) error { return errors.New("candidate activation failed") }
 	created := map[int]*fakeRuntime{1: first, 2: second}
 	manager := mustManager(t, RuntimeFactoryFunc(func(_ context.Context, candidate config.Config) (ManagedRuntime, error) {
-		return created[candidate.HTTP.Port], nil
+		return created[candidate.HTTP.IPv4Port], nil
 	}))
 	if err := manager.Initialize(context.Background(), runtimeConfig(1), setup.RuntimeSourceManaged); err != nil {
 		t.Fatal(err)
@@ -386,7 +386,7 @@ func mustManager(t *testing.T, factory RuntimeFactory) *Manager {
 }
 
 func runtimeConfig(port int) config.Config {
-	return config.Config{HTTP: config.HTTP{Port: port}}
+	return config.Config{HTTP: config.HTTP{IPv4Port: port}}
 }
 
 func eventually(t *testing.T, timeout time.Duration, condition func() bool) {

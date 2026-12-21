@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, TransitionGroup, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ArrowDown, ArrowUp, Clock3, GripVertical, Heart, ListPlus, Trash2 } from "@lucide/vue";
 import type { PlaylistEntry, Track } from "../../domain/music";
 import { useVirtualRows } from "../composables/useVirtualRows";
@@ -54,10 +54,13 @@ let dragHandle: HTMLElement | null = null;
 let dragRowElement: HTMLElement | null = null;
 let dragOffsetValue = 0;
 let dragLastClientY = 0;
-let dragRowHeight = 64;
+const rowHeight = 64;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let dragOffsetFrame: number | null = null;
 let dragSettleFrame: number | undefined;
 let dragSettleTimer: number | undefined;
+let pendingDragY: number | null = null;
+const moveAnimations = new Map<string, Animation>();
 const trackCount = computed(() => props.tracks.length);
 const playlistMode = computed(() => Boolean(props.entries));
 const allSelected = computed(() => Boolean(props.entries?.length) && selectedEntryIds.value.length === props.entries?.length);
@@ -74,7 +77,7 @@ function sourceIndexAt(index: number): number {
 }
 
 // Bound the first 50-track page as well as subsequent pages.
-const virtualRows = useVirtualRows(trackCount, rowGroup, { rowHeight: 64, threshold: 36, overscan: 5 });
+const virtualRows = useVirtualRows(trackCount, rowGroup, { rowHeight, threshold: 36, overscan: 5 });
 const renderedTracks = computed<RenderedTrack[]>(() => {
   const rows: RenderedTrack[] = [];
   const end = Math.min(virtualRows.end.value, props.tracks.length);
@@ -102,12 +105,15 @@ watch(() => props.entries?.map((entry) => entry.id), (ids = [], previous = []) =
 watch(() => props.busy, (busy, wasBusy) => {
   if (wasBusy && !busy) dragPreview.value = null;
 });
+watch(renderedTracks, animateMovedRows, { flush: "post" });
 onMounted(() => window.addEventListener("blur", cancelActivePointerDrag));
 onBeforeUnmount(() => {
   window.removeEventListener("blur", cancelActivePointerDrag);
   removeWindowPointerListeners();
   clearDragSettleWork();
   clearDragDom();
+  for (const animation of moveAnimations.values()) animation.cancel();
+  moveAnimations.clear();
   document.documentElement.classList.remove("track-reordering");
 });
 
@@ -162,7 +168,8 @@ function beginPointerDrag(event: PointerEvent, entryId: string, rowIndex: number
   if (handle instanceof HTMLElement) {
     dragHandle = handle;
     dragRowElement = handle.closest<HTMLElement>(".track-row");
-    dragRowHeight = Math.max(1, dragRowElement?.offsetHeight || 64);
+    moveAnimations.get(entryId)?.cancel();
+    moveAnimations.delete(entryId);
     dragOffsetValue = 0;
     applyDragOffset();
     handle.setPointerCapture?.(event.pointerId);
@@ -172,32 +179,42 @@ function beginPointerDrag(event: PointerEvent, entryId: string, rowIndex: number
 }
 
 function movePointerDrag(event: PointerEvent): void {
-  const preview = dragPreview.value;
-  if (!preview || event.pointerId !== dragPointerId || dragSettling.value || !props.entries) return;
-  const deltaY = event.clientY - dragLastClientY;
-  if (!Number.isFinite(deltaY) || deltaY === 0) return;
-  dragLastClientY = event.clientY;
-  const offset = dragOffsetValue + deltaY;
-  const threshold = dragRowHeight / 2;
-  const steps = Math.sign(offset) * Math.floor((Math.abs(offset) + threshold) / dragRowHeight);
-  const to = Math.max(0, Math.min(props.entries.length - 1, preview.to + steps));
-  if (to !== preview.to) {
-    dragOverEntryId.value = props.entries[sourceIndexAt(to)]?.id ?? null;
-    dragPreview.value = { from: preview.from, to };
-  }
-  dragOffsetValue = Math.max(-threshold, Math.min(threshold, offset - (to - preview.to) * dragRowHeight));
+  if (event.pointerId !== dragPointerId || !Number.isFinite(event.clientY)) return;
+  pendingDragY = event.clientY;
   if (dragOffsetFrame !== null) return;
   const frame = window.requestAnimationFrame(() => {
     if (dragOffsetFrame !== frame) return;
     dragOffsetFrame = null;
+    flushDragPosition();
     applyDragOffset();
   });
   dragOffsetFrame = frame;
 }
 
+function flushDragPosition(): void {
+  const y = pendingDragY;
+  pendingDragY = null;
+  if (y === null) return;
+  const preview = dragPreview.value;
+  if (!preview || dragSettling.value || !props.entries) return;
+  const deltaY = y - dragLastClientY;
+  if (deltaY === 0) return;
+  dragLastClientY = y;
+  const offset = dragOffsetValue + deltaY;
+  const threshold = rowHeight / 2;
+  const steps = Math.sign(offset) * Math.floor((Math.abs(offset) + threshold) / rowHeight);
+  const to = Math.max(0, Math.min(props.entries.length - 1, preview.to + steps));
+  if (to !== preview.to) {
+    dragOverEntryId.value = props.entries[sourceIndexAt(to)]?.id ?? null;
+    dragPreview.value = { from: preview.from, to };
+  }
+  dragOffsetValue = Math.max(-threshold, Math.min(threshold, offset - (to - preview.to) * rowHeight));
+}
+
 function endPointerDrag(event: PointerEvent): void {
   if (event.pointerId !== dragPointerId) return;
-  movePointerDrag(event);
+  if (Number.isFinite(event.clientY)) pendingDragY = event.clientY;
+  flushDragPosition();
   releasePointerCapture(event.pointerId);
   settlePointerDrag(true);
 }
@@ -271,7 +288,7 @@ function settlePointerDrag(commit: boolean): void {
   cancelDragOffsetFrame();
   if (!sourceEntryId || !preview) return;
   const { from, to } = preview;
-  if (!commit) dragOffsetValue += (to - from) * dragRowHeight;
+  if (!commit) dragOffsetValue += (to - from) * rowHeight;
   applyDragOffset();
   if (commit && to !== from && props.entries?.[from]?.id === sourceEntryId) {
     const entries = props.entries;
@@ -311,6 +328,7 @@ function clearDragDom(): void {
 function cancelDragOffsetFrame(): void {
   if (dragOffsetFrame !== null) window.cancelAnimationFrame(dragOffsetFrame);
   dragOffsetFrame = null;
+  pendingDragY = null;
 }
 
 function clearDragSettleWork(): void {
@@ -350,6 +368,50 @@ function rowKey(row: RenderedTrack): string {
   return row.entry?.id ?? row.track.id;
 }
 
+function animateMovedRows(rows: RenderedTrack[], previous: RenderedTrack[]): void {
+  if (!playlistMode.value || !rowGroup.value || reducedMotion.matches) {
+    if (!moveAnimations.size) return;
+    for (const animation of moveAnimations.values()) animation.cancel();
+    moveAnimations.clear();
+    return;
+  }
+  if (moveAnimations.size) {
+    const visibleIds = new Set(rows.map(rowKey));
+    for (const [id, animation] of moveAnimations) {
+      if (!visibleIds.has(id)) {
+        animation.cancel();
+        moveAnimations.delete(id);
+      }
+    }
+  }
+  const previousPositions = new Map(previous.map((row) => [rowKey(row), row.index]));
+  const moved = rows.filter((row) => {
+    const id = rowKey(row);
+    const before = previousPositions.get(id);
+    return before !== undefined && before !== row.index && id !== draggedEntryId.value;
+  });
+  if (!moved.length) return;
+  const elements = new Map(Array.from(rowGroup.value.querySelectorAll<HTMLElement>("[data-entry-id]"))
+    .map((element) => [element.dataset.entryId, element]));
+  for (const row of moved) {
+    const id = rowKey(row);
+    const element = elements.get(id);
+    if (!element || typeof element.animate !== "function") continue;
+    const existing = moveAnimations.get(id);
+    const transform = existing && existing.playState !== "finished" ? getComputedStyle(element).transform : "";
+    const currentY = transform && transform !== "none" ? new DOMMatrixReadOnly(transform).m42 : 0;
+    existing?.cancel();
+    const shift = (previousPositions.get(id)! - row.index) * rowHeight + currentY;
+    const animation = element.animate({ transform: [`translateY(${shift}px)`, "translateY(0)"] }, {
+      duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)",
+    });
+    moveAnimations.set(id, animation);
+    animation.onfinish = () => {
+      if (moveAnimations.get(id) === animation) moveAnimations.delete(id);
+    };
+  }
+}
+
 function sameOrder(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((entryId, index) => entryId === right[index]);
 }
@@ -387,7 +449,6 @@ function formatDate(value: string): string {
 
       <div ref="rowGroup" class="track-row-group" role="rowgroup" :data-virtualized="virtualRows.enabled.value || undefined">
         <div v-if="virtualRows.topSpacer.value" class="track-virtual-spacer" :style="{ height: `${virtualRows.topSpacer.value}px` }" aria-hidden="true"></div>
-        <component :is="playlistMode ? TransitionGroup : 'div'" :name="playlistMode ? 'track-reorder' : undefined">
         <div
           v-for="row in renderedTracks"
           :key="rowKey(row)"
@@ -427,7 +488,6 @@ function formatDate(value: string): string {
             </template>
           </span>
         </div>
-        </component>
         <div v-if="virtualRows.bottomSpacer.value" class="track-virtual-spacer" :style="{ height: `${virtualRows.bottomSpacer.value}px` }" aria-hidden="true"></div>
       </div>
 

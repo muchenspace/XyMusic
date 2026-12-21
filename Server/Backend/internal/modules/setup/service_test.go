@@ -642,11 +642,11 @@ func prepareSetupRoot(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	journal := `{"entries":[{"tag":"0000_test","when":1}]}`
+	journal := `{"entries":[{"tag":"0000_initial","when":1}]}`
 	if err := os.WriteFile(filepath.Join(root, "migrations", "meta", "_journal.json"), []byte(journal), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "migrations", "0000_test.sql"), []byte("select 1;"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "migrations", "0000_initial.sql"), []byte("select 1;"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "admin", "index.html"), []byte("<!doctype html>"), 0o600); err != nil {
@@ -750,7 +750,7 @@ func (testFileProbe) Stat(path string) (os.FileInfo, error) { return os.Stat(pat
 type testMigrationProbe struct{}
 
 func (testMigrationProbe) Validate(directory string) error {
-	_, err := database.ReadMigrations(directory)
+	_, err := database.ReadBaseline(directory)
 	return err
 }
 

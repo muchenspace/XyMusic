@@ -16,7 +16,7 @@ type Store interface {
 	RemoveFavorite(context.Context, string, string) error
 	ListHistory(context.Context, ListHistoryQuery) ([]HistoryRecord, error)
 	UpsertPlayback(context.Context, PlaybackWrite) (HistoryRecord, error)
-	GetPlaybackSnapshot(context.Context, string) (*PlaybackSnapshotRecord, error)
+	GetPlaybackSnapshot(context.Context, PlaybackDevice, PlaybackSnapshotFilter) (*PlaybackSnapshotRecord, error)
 	UpsertPlaybackSnapshot(context.Context, PlaybackSnapshotWrite) error
 	ConfirmPlayback(context.Context, PlaybackDevice, ConfirmPlaybackInput) (bool, error)
 }

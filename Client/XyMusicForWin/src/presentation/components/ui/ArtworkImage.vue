@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Disc3, ListMusic, Mic2, Music2 } from "@lucide/vue";
+import { ARTWORK_EDGES, artworkVariantUrl, type ArtworkEdge } from "../../../shared/artworkVariant";
 
 const props = withDefaults(defineProps<{
   src?: string | null;
   alt?: string;
   kind?: "album" | "artist" | "track" | "brand" | "playlist";
   loading?: "eager" | "lazy";
+  edge?: ArtworkEdge;
+  sizes?: string;
 }>(), {
   src: "",
   alt: "",
@@ -16,6 +19,15 @@ const props = withDefaults(defineProps<{
 
 const failed = ref(false);
 const loaded = ref(false);
+const imageUrl = computed(() => {
+  if (!props.src) return "";
+  return artworkVariantUrl(props.src, props.edge ?? (props.kind === "track" ? 128 : 512));
+});
+const srcset = computed(() => {
+  if (!props.sizes || !props.src || props.src === imageUrl.value) return undefined;
+  const original = props.src;
+  return ARTWORK_EDGES.map((edge) => `${artworkVariantUrl(original, edge)} ${edge}w`).join(", ");
+});
 
 const icon = computed(() => {
   if (props.kind === "artist") return Mic2;
@@ -39,7 +51,9 @@ function fail(): void {
   <span class="artwork-image" :class="`artwork-image--${kind}`">
     <img
       v-if="src && !failed"
-      :src="src"
+      :src="imageUrl"
+      :srcset="srcset"
+      :sizes="sizes"
       :alt="alt"
       :loading="loading"
       decoding="async"

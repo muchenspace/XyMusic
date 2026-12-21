@@ -116,6 +116,12 @@ type PlaybackSnapshotRecord struct {
 	Claimed  bool
 }
 
+type PlaybackSnapshotFilter struct {
+	AfterRevision   int64
+	AfterOccurredAt time.Time
+	ExcludePauseID  string
+}
+
 var (
 	errSnapshotQueueMismatch = errors.New("playback snapshot queue does not match")
 	errSnapshotIndex         = errors.New("playback snapshot index is out of range")

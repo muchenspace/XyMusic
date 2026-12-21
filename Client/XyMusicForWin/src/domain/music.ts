@@ -46,7 +46,6 @@ export interface Playlist {
 
 export interface PlaylistEntry { id: string; position: number; track: Track }
 export interface PlaylistDetail extends Playlist { entries: PlaylistEntry[]; nextCursor?: string | null }
-export interface HomeFeed { playlists: Playlist[]; tracks: Track[] }
 export type SearchScope = "tracks" | "artists" | "albums";
 export interface SearchCursors { tracks: string | null; artists: string | null; albums: string | null }
 export interface SearchResults { tracks: Track[]; artists: Artist[]; albums: Album[]; nextCursors?: SearchCursors }

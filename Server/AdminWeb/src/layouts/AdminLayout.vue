@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import {
   Activity,
   Album,
@@ -19,13 +20,12 @@ import {
 } from "lucide-vue-next";
 import { useColorMode } from "@vueuse/core";
 import { useQuery } from "@tanstack/vue-query";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import { loadRouteLocation, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useUiStore } from "@/stores/ui";
 import { useHealth } from "@/app/services/health";
 import { appQueryKeys } from "@/app/query-keys";
-import ArtworkUploadField from "@/components/ArtworkUploadField.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import xymusicIcon from "@/assets/xymusic.png";
 
@@ -38,10 +38,11 @@ const colorMode = useColorMode({ storageKey: "xymusic-theme", attribute: "class"
 const catalogOpen = ref(true);
 const quickSearch = ref("");
 const avatarOpen = ref(false);
+const ArtworkUploadField = defineAsyncComponent(() => import("@/components/ArtworkUploadField.vue"));
 const readiness = useQuery({
   queryKey: appQueryKeys.serviceReadiness,
   queryFn: ({ signal }) => health.execute(signal),
-  refetchInterval: 30_000,
+  refetchInterval: computed(() => route.name === "sources" ? 5_000 : 30_000),
   retry: false,
 });
 const serviceReady = computed(() => readiness.isSuccess.value && readiness.data.value?.status === "ready");
@@ -62,7 +63,6 @@ const operations = [
   { label: "系统设置", icon: Settings, to: "/settings" },
 ] as const;
 const preloadedRoutes = new Set<string>();
-let preloadTimer: number | undefined;
 
 const initials = computed(() => (auth.profile?.displayName || auth.profile?.username || "A").slice(0, 2).toUpperCase());
 async function avatarCompleted(): Promise<void> {
@@ -74,24 +74,6 @@ function preload(path: string): void {
   if (preloadedRoutes.has(path)) return;
   preloadedRoutes.add(path);
   void loadRouteLocation(router.resolve(path)).catch(() => { preloadedRoutes.delete(path); });
-}
-function scheduleRoutePreloads(): void {
-  const paths = [...navigation, ...catalog, ...operations].map((item) => item.to);
-  let index = 0;
-  const preloadNext = (): void => {
-    if (index >= paths.length) {
-      preloadTimer = undefined;
-      return;
-    }
-    if (document.visibilityState !== "visible") {
-      preloadTimer = window.setTimeout(preloadNext, 500);
-      return;
-    }
-    const path = paths[index++];
-    if (path && !active(path)) preload(path);
-    preloadTimer = window.setTimeout(preloadNext, 120);
-  };
-  preloadTimer = window.setTimeout(preloadNext, 700);
 }
 function navigate(path: string): void {
   ui.sidebarOpen = false;
@@ -114,8 +96,6 @@ async function logout(): Promise<void> {
     await router.replace("/login");
   }
 }
-onMounted(scheduleRoutePreloads);
-onBeforeUnmount(() => { if (preloadTimer) window.clearTimeout(preloadTimer); });
 </script>
 
 <template>
@@ -163,7 +143,7 @@ onBeforeUnmount(() => { if (preloadTimer) window.clearTimeout(preloadTimer); });
       <div class="border-t border-[var(--border)] p-3">
         <div class="flex items-center gap-3 px-1 py-1">
           <button type="button" class="group relative grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--surface-strong)] text-xs font-bold text-[var(--text)] ring-offset-2 ring-offset-[var(--surface-solid)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]" aria-label="修改管理员头像" @click="avatarOpen = true">
-            <img v-if="auth.profile?.avatar" :src="auth.profile.avatar.url" alt="管理员头像" class="h-full w-full object-cover" width="32" height="32" decoding="async" />
+            <img v-if="auth.profile?.avatar" :src="artworkThumbnailUrl(auth.profile.avatar.url, 128)" alt="管理员头像" class="h-full w-full object-cover" width="32" height="32" decoding="async" />
             <span v-else>{{ initials }}</span>
             <span class="absolute inset-0 grid place-items-center bg-slate-950/55 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Camera :size="13" /></span>
           </button>
@@ -218,7 +198,7 @@ onBeforeUnmount(() => { if (preloadTimer) window.clearTimeout(preloadTimer); });
     </div>
     <BaseDialog v-model="avatarOpen" title="管理员头像" description="头像会显示在管理端侧栏，并同步到当前管理员账户。">
       <div v-if="auth.profile" class="flex flex-col items-center gap-4 py-3">
-        <ArtworkUploadField :target-id="auth.profile.id" purpose="USER_AVATAR" :image-url="auth.profile.avatar?.url" :alt="`${auth.profile.displayName}的头像`" noun="头像" shape="circle" @completed="avatarCompleted">
+        <ArtworkUploadField v-if="avatarOpen" :target-id="auth.profile.id" purpose="USER_AVATAR" :image-url="auth.profile.avatar?.url" :alt="`${auth.profile.displayName}的头像`" noun="头像" shape="circle" @completed="avatarCompleted">
           <span class="text-3xl font-extrabold">{{ initials }}</span>
         </ArtworkUploadField>
         <p class="max-w-sm text-center text-xs leading-5 text-[var(--muted)]">支持 JPEG、PNG、WebP；上传完成后当前会话会立即刷新。</p>

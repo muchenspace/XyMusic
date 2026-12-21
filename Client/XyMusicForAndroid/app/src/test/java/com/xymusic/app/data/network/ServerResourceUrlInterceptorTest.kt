@@ -9,6 +9,26 @@ import org.junit.Test
 
 class ServerResourceUrlInterceptorTest {
     @Test
+    fun passesThroughUnchangedJsonAndRecognizesLateEscapedPaths() {
+        val server = MockWebServer()
+        val prefix = "a".repeat(20_000)
+        val unchanged = """{"title":"$prefix"}"""
+        val escaped = """{"title":"$prefix","url":"\u002fapi\/v1\/assets\/id\/version"}"""
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setChunkedBody(unchanged, 4096))
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setChunkedBody(escaped, 4096))
+        server.start()
+        try {
+            val client = OkHttpClient.Builder().addInterceptor(ServerResourceUrlInterceptor()).build()
+            fun fetch(): String = client.newCall(Request.Builder().url(server.url("/api/v1/tracks")).build())
+                .execute().use { it.body.string() }
+            assertThat(fetch()).isEqualTo(unchanged)
+            assertThat(fetch()).contains(server.url("/api/v1/assets/id/version").toString())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun relativeResourceUrlsUseTheApiRequestOriginAndIgnoreLegacyOss() {
         val server = MockWebServer()
         server.enqueue(
@@ -67,6 +87,15 @@ class ServerResourceUrlInterceptorTest {
         assertThat(rewritten).contains("$origin/api/v1/assets/asset-2/cover")
         assertThat(rewritten).doesNotContain("$origin/api/v1/assets/quoted")
         assertThat(rewritten).contains("/api/v1/assets/quoted")
+    }
+
+    @Test
+    fun rewritesNestedResourceUrlsWithUnicodeEscapedSlashes() {
+        val origin = "https://music.example"
+        val input = """{"items":[{"title":"track"},{"media":[null,"\u002fapi\u002Fv1\u002fassets\u002fasset-2\u002fcover"]}]}"""
+
+        assertThat(rewriteResourceUrls(input, origin))
+            .isEqualTo("""{"items":[{"title":"track"},{"media":[null,"$origin/api/v1/assets/asset-2/cover"]}]}""")
     }
 
     @Test

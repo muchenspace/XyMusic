@@ -93,6 +93,14 @@ describe("virtual rows", () => {
     wrapper.wrapper.unmount();
   });
 
+  it("excludes the heading above an embedded row group from the visible height", async () => {
+    const wrapper = mountVirtualRows(ref(200), { scrollParent: true });
+    wrapper.setListTop(50);
+    await settle();
+    expect(wrapper.virtualRows.start.value).toBe(0);
+    expect(wrapper.virtualRows.end.value).toBe(13);
+  });
+
   it("caches element-container geometry while scrolling", async () => {
     const wrapper = mountVirtualRows(ref(200), { scrollParent: true });
     await settle();

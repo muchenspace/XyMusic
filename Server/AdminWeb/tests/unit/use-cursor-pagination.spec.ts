@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { effectScope, ref } from "vue";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 
 function createPagination(options: { fetching?: boolean; nextCursor?: string | undefined } = {}) {
@@ -17,6 +18,23 @@ function createPagination(options: { fetching?: boolean; nextCursor?: string | u
 }
 
 describe("useCursorPagination", () => {
+  it("resets the old cursor synchronously when a query filter changes", () => {
+    const filter = ref("READY");
+    const scope = effectScope();
+    const pagination = scope.run(() => useCursorPagination({
+      initialPageSize: 50,
+      isFetching: () => false,
+      nextCursor: () => "only-ready",
+      filters: [filter],
+    }))!;
+    pagination.changePage(2);
+    expect(pagination.cursor.value).toBe("only-ready");
+    filter.value = "ARCHIVED";
+    expect(pagination.page.value).toBe(1);
+    expect(pagination.cursor.value).toBe("");
+    scope.stop();
+  });
+
   it("stores the next cursor per page and moves backwards from history", () => {
     const { pagination, setNextCursor } = createPagination();
     setNextCursor("cursor-page-2");

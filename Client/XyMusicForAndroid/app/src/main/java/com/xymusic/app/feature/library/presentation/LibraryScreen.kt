@@ -85,7 +85,6 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle(initialValue = emptyList())
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val favoriteListState = rememberLazyListState()
@@ -280,7 +279,8 @@ fun LibraryScreen(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
 
-                            LibraryTab.Downloads ->
+                            LibraryTab.Downloads -> {
+                                val downloads by viewModel.downloads.collectAsStateWithLifecycle(initialValue = emptyList())
                                 DownloadedTracks(
                                     tracks = downloads,
                                     onPlay = viewModel::playQueue,
@@ -288,6 +288,7 @@ fun LibraryScreen(
                                     listState = downloadListState,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
+                            }
                         }
                     }
                 }

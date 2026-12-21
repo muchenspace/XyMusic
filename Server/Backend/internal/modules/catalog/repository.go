@@ -151,8 +151,8 @@ func (r *Repository) ListArtists(ctx context.Context, input ListArtistsQuery) ([
 			operator = "<"
 		}
 		conditions = append(conditions, fmt.Sprintf(
-			"(ar.normalized_name %s $%d OR (ar.normalized_name = $%d AND ar.id %s $%d))",
-			operator, valuePosition, valuePosition, operator, idPosition,
+			"(ar.normalized_name, ar.id) %s ($%d, $%d)",
+			operator, valuePosition, idPosition,
 		))
 	}
 	order := "ar.normalized_name ASC, ar.id ASC"
@@ -233,28 +233,34 @@ func (r *Repository) SearchTracks(ctx context.Context, input SearchQuery) ([]Tra
 		queryPosition = appendArgument(&arguments, input.NormalizedQuery)
 	}
 	patternPosition := appendArgument(&arguments, input.Pattern)
-	conditions := []string{
-		"t.status = 'READY'",
-		"t.published_at IS NOT NULL",
-		"(" + fuzzySQL("t.normalized_title", queryPosition, patternPosition, input.UseTrigram) +
-			" OR EXISTS (SELECT 1 FROM track_artists search_credit JOIN artists search_artist ON search_artist.id = search_credit.artist_id WHERE search_credit.track_id = t.id AND " +
-			fuzzySQL("search_artist.normalized_name", queryPosition, patternPosition, input.UseTrigram) + ")" +
-			" OR EXISTS (SELECT 1 FROM album_artists search_credit JOIN artists search_artist ON search_artist.id = search_credit.artist_id WHERE search_credit.album_id = t.album_id AND " +
-			fuzzySQL("search_artist.normalized_name", queryPosition, patternPosition, input.UseTrigram) + ")" +
-			" OR EXISTS (SELECT 1 FROM albums search_album WHERE search_album.id = t.album_id AND " +
-			fuzzySQL("search_album.normalized_title", queryPosition, patternPosition, input.UseTrigram) + "))",
-	}
+	eligible := "t.status = 'READY' AND t.published_at IS NOT NULL"
 	if input.After != nil {
 		valuePosition := appendArgument(&arguments, input.After.Value)
 		idPosition := appendArgument(&arguments, input.After.ID)
-		conditions = append(conditions, fmt.Sprintf(
-			"(t.normalized_title > $%d OR (t.normalized_title = $%d AND t.id > $%d))",
-			valuePosition, valuePosition, idPosition,
-		))
+		eligible += fmt.Sprintf(" AND (t.normalized_title, t.id) > ($%d, $%d)", valuePosition, idPosition)
 	}
 	limitPosition := appendArgument(&arguments, input.Limit)
-	statement := trackSelectSQL + " WHERE " + strings.Join(conditions, " AND ") +
-		fmt.Sprintf(" ORDER BY t.normalized_title ASC, t.id ASC LIMIT $%d", limitPosition)
+	// Each source has the same ordering and cursor. Its first N distinct tracks
+	// suffice for the union's first N, even if a track matches several sources.
+	order := fmt.Sprintf(" ORDER BY t.normalized_title, t.id LIMIT $%d", limitPosition)
+	statement := `
+		WITH matched_artists AS (
+			SELECT id FROM artists WHERE ` + fuzzySQL("normalized_name", queryPosition, patternPosition, input.UseTrigram) + `
+		), matched_albums AS (
+			SELECT id FROM albums WHERE ` + fuzzySQL("normalized_title", queryPosition, patternPosition, input.UseTrigram) + `
+			UNION
+			SELECT album_id FROM album_artists JOIN matched_artists ON artist_id = matched_artists.id
+		), hits AS (
+			(SELECT t.id, t.normalized_title FROM tracks t WHERE ` + eligible + `
+			 AND ` + fuzzySQL("t.normalized_title", queryPosition, patternPosition, input.UseTrigram) + order + `)
+			UNION
+			(SELECT t.id, t.normalized_title FROM tracks t JOIN matched_albums ON t.album_id = matched_albums.id
+			 WHERE ` + eligible + order + `)
+			UNION
+			(SELECT t.id, t.normalized_title FROM tracks t WHERE ` + eligible + `
+			 AND t.id IN (SELECT track_id FROM track_artists JOIN matched_artists ON artist_id = matched_artists.id)` + order + `)
+			ORDER BY normalized_title, id LIMIT $` + fmt.Sprint(limitPosition) + `
+		)` + trackSelectSQL + ` JOIN hits ON hits.id = t.id ORDER BY hits.normalized_title, hits.id`
 	return r.queryTracks(ctx, statement, arguments...)
 }
 
@@ -270,8 +276,7 @@ func (r *Repository) SearchArtists(ctx context.Context, input SearchQuery) ([]Ar
 		valuePosition := appendArgument(&arguments, input.After.Value)
 		idPosition := appendArgument(&arguments, input.After.ID)
 		conditions = append(conditions, fmt.Sprintf(
-			"(ar.normalized_name > $%d OR (ar.normalized_name = $%d AND ar.id > $%d))",
-			valuePosition, valuePosition, idPosition,
+			"(ar.normalized_name, ar.id) > ($%d, $%d)", valuePosition, idPosition,
 		))
 	}
 	limitPosition := appendArgument(&arguments, input.Limit)
@@ -297,8 +302,7 @@ func (r *Repository) SearchAlbums(ctx context.Context, input SearchQuery) ([]Alb
 		valuePosition := appendArgument(&arguments, input.After.Value)
 		idPosition := appendArgument(&arguments, input.After.ID)
 		conditions = append(conditions, fmt.Sprintf(
-			"(al.normalized_title > $%d OR (al.normalized_title = $%d AND al.id > $%d))",
-			valuePosition, valuePosition, idPosition,
+			"(al.normalized_title, al.id) > ($%d, $%d)", valuePosition, idPosition,
 		))
 	}
 	limitPosition := appendArgument(&arguments, input.Limit)
@@ -554,7 +558,7 @@ func trackAfterCondition(sort TrackSort, cursor *TrackCursor, arguments *[]any) 
 		}
 		valuePosition := appendArgument(arguments, *cursor.PublishedAt)
 		idPosition := appendArgument(arguments, cursor.ID)
-		return fmt.Sprintf("(t.published_at < $%d OR (t.published_at = $%d AND t.id < $%d))", valuePosition, valuePosition, idPosition), nil
+		return fmt.Sprintf("(t.published_at, t.id) < ($%d, $%d)", valuePosition, idPosition), nil
 	case TrackSortTitleAsc, TrackSortTitleDesc:
 		if cursor.Title == nil || cursor.ID == "" {
 			return "", errors.New("invalid title track cursor")
@@ -565,7 +569,7 @@ func trackAfterCondition(sort TrackSort, cursor *TrackCursor, arguments *[]any) 
 		}
 		valuePosition := appendArgument(arguments, *cursor.Title)
 		idPosition := appendArgument(arguments, cursor.ID)
-		return fmt.Sprintf("(t.normalized_title %s $%d OR (t.normalized_title = $%d AND t.id %s $%d))", operator, valuePosition, valuePosition, operator, idPosition), nil
+		return fmt.Sprintf("(t.normalized_title, t.id) %s ($%d, $%d)", operator, valuePosition, idPosition), nil
 	case TrackSortAlbumOrderAsc:
 		if cursor.DiscNumber == nil || cursor.TrackNumber == nil || cursor.ID == "" {
 			return "", errors.New("invalid album-order track cursor")
@@ -591,7 +595,7 @@ func albumAfterCondition(sort AlbumSort, cursor *AlbumCursor, arguments *[]any) 
 		}
 		valuePosition := appendArgument(arguments, *cursor.Title)
 		idPosition := appendArgument(arguments, cursor.ID)
-		return fmt.Sprintf("(al.normalized_title %s $%d OR (al.normalized_title = $%d AND al.id %s $%d))", operator, valuePosition, valuePosition, operator, idPosition), nil
+		return fmt.Sprintf("(al.normalized_title, al.id) %s ($%d, $%d)", operator, valuePosition, idPosition), nil
 	case AlbumSortReleaseDateDesc:
 		if cursor.ID == "" {
 			return "", errors.New("invalid release-date album cursor")
@@ -604,7 +608,7 @@ func albumAfterCondition(sort AlbumSort, cursor *AlbumCursor, arguments *[]any) 
 			return "", errors.New("invalid release-date album cursor")
 		}
 		datePosition := appendArgument(arguments, *cursor.ReleaseDate)
-		return fmt.Sprintf("(al.release_date < $%d::date OR (al.release_date = $%d::date AND al.id < $%d) OR al.release_date IS NULL)", datePosition, datePosition, idPosition), nil
+		return fmt.Sprintf("((al.release_date, al.id) < ($%d::date, $%d) OR al.release_date IS NULL)", datePosition, idPosition), nil
 	default:
 		return "", fmt.Errorf("unsupported album sort %q", sort)
 	}

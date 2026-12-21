@@ -150,7 +150,13 @@ function trapFocus(event: KeyboardEvent) {
               :aria-label="player.lyricsOpen ? '点击封面收起播放页' : '打开歌词页'"
               @click="player.toggleLyrics"
             >
-              <ArtworkImage :src="player.currentTrack.coverUrl" :alt="`${player.currentTrack.title}封面`" kind="track" loading="eager" />
+              <ArtworkImage
+                :src="player.currentTrack.coverUrl"
+                :alt="`${player.currentTrack.title}封面`"
+                :sizes="player.lyricsOpen ? 'clamp(240px, min(31.25vw, calc(100vh - 300px)), 400px)' : '52px'"
+                kind="track"
+                loading="eager"
+              />
             </button>
           </div>
         </template>

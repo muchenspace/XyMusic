@@ -498,7 +498,7 @@ const ReviewRow = defineComponent({
               <template v-else-if="steps[current]?.key === 'paths'">
                 <StepTitle title="配置运行目录" description="目录可以填写相对路径或绝对路径；相对路径统一以 XyMusic 可执行文件所在目录为基准。" />
                 <div class="mt-8 grid gap-5">
-                  <FieldWrap label="数据库迁移目录" :error="errorFor('migrationsDirectory')" :hint="`默认 migrations；目录中必须包含 SQL 文件和 meta/_journal.json。${executableRelativePathHint}`">
+                  <FieldWrap label="数据库初始化目录" :error="errorFor('migrationsDirectory')" :hint="`默认目录为 migrations，包含 0000_initial.sql 和 meta/_journal.json。${executableRelativePathHint}`">
                     <input v-model="form.paths.migrationsDirectory" class="ui-input font-mono" placeholder="migrations" />
                   </FieldWrap>
                   <FieldWrap label="管理端资源目录" :error="errorFor('adminWebDirectory')" :hint="`默认 admin；目录中必须包含 index.html 和构建后的静态资源。${executableRelativePathHint}`">
@@ -508,7 +508,7 @@ const ReviewRow = defineComponent({
               </template>
 
               <template v-else-if="steps[current]?.key === 'database'">
-                <StepTitle title="连接 PostgreSQL" description="连接成功后将检查权限并执行必要的数据库迁移。" />
+                <StepTitle title="连接 PostgreSQL" description="连接后检查权限和数据库结构。" />
                 <div class="mt-8 grid gap-5 sm:grid-cols-3">
                   <FieldWrap class="sm:col-span-2" label="数据库 IP" :error="errorFor('host')"><input v-model="form.database.host" class="ui-input" placeholder="127.0.0.1" /></FieldWrap>
                   <FieldWrap label="端口" :error="errorFor('port')"><input v-model.number="form.database.port" class="ui-input" type="number" min="1" max="65535" /></FieldWrap>
@@ -575,9 +575,9 @@ const ReviewRow = defineComponent({
               </template>
 
               <template v-else>
-                <StepTitle title="确认并应用配置" description="服务会依次迁移数据库、保存 .env 配置、创建管理员和音源。候选运行验证失败时可修正后重试。" />
+                <StepTitle title="确认并应用配置" description="服务会初始化数据库、创建管理员和音源并保存 .env 配置。候选运行验证失败时可修正后重试。" />
                 <div class="mt-8 divide-y divide-[var(--border)] overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]">
-                  <ReviewRow icon="source" label="数据库迁移" :value="form.paths.migrationsDirectory" />
+                  <ReviewRow icon="source" label="数据库初始化" :value="form.paths.migrationsDirectory" />
                   <ReviewRow icon="source" label="管理端资源" :value="form.paths.adminWebDirectory" />
                   <ReviewRow icon="database" label="PostgreSQL" :value="`${form.database.host}:${form.database.port}/${form.database.database} · 最大 ${form.database.maxConnections} 个连接`" />
                   <ReviewRow icon="storage" label="媒体资产" :value="form.storage.assetDirectory" />

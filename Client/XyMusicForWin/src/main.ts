@@ -9,9 +9,8 @@ async function bootstrap(): Promise<void> {
   const releaseContextMenuGuard = installBrowserContextMenuGuard();
   try {
     if (new URLSearchParams(window.location.search).get("window") === "desktop-lyrics") {
-      const { createDesktopLyricsWindowServices } = await import("./infrastructure/container");
-      const { bootstrapDesktopLyricsApp, options } = await createDesktopLyricsWindowServices();
-      const app = await bootstrapDesktopLyricsApp("#app", options);
+      const { bootstrapDesktopLyricsWindow } = await import("./bootstrapDesktopLyricsWindow");
+      const app = await bootstrapDesktopLyricsWindow("#app");
       app.onUnmount(releaseContextMenuGuard);
       return;
     }

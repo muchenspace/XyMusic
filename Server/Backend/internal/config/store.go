@@ -125,7 +125,7 @@ func (s *Store) Save(cfg Config) error {
 	keys := []string{
 		"APP_ENV", "MIGRATIONS_DIRECTORY", "ADMIN_WEB_DIRECTORY", "MEDIA_TOOLS_DIRECTORY",
 		"MEDIA_TOOLS_MODE", "LOCAL_MUSIC_DIRECTORY", "MEDIA_ASSET_DIRECTORY",
-		"HTTP_HOST", "HTTP_PORT", "HTTP_IPV4_HOST", "HTTP_IPV4_PORT", "HTTP_IPV6_HOST", "HTTP_IPV6_PORT",
+		"HTTP_IPV4_HOST", "HTTP_IPV4_PORT", "HTTP_IPV6_HOST", "HTTP_IPV6_PORT",
 		"HTTP_TRUSTED_PROXY_ADDRESSES", "DATABASE_URL", "DATABASE_MAX_CONNECTIONS",
 		"ACCESS_TOKEN_SECRET", "IDEMPOTENCY_ENCRYPTION_SECRET", "CURSOR_SIGNING_SECRET", "PLAYBACK_TICKET_SECRET",
 		"ACCESS_TOKEN_TTL_SECONDS", "REFRESH_TOKEN_TTL_SECONDS",
@@ -230,8 +230,6 @@ func ToEnvironment(cfg Config) map[string]string {
 		"MEDIA_TOOLS_MODE":                   cfg.Media.Mode,
 		"LOCAL_MUSIC_DIRECTORY":              cfg.Paths.LocalMusicDirectory,
 		"MEDIA_ASSET_DIRECTORY":              cfg.Paths.MediaAssetDirectory,
-		"HTTP_HOST":                          cfg.HTTP.IPv4Host,
-		"HTTP_PORT":                          strconv.Itoa(cfg.HTTP.IPv4Port),
 		"HTTP_IPV4_HOST":                     cfg.HTTP.IPv4Host,
 		"HTTP_IPV4_PORT":                     strconv.Itoa(cfg.HTTP.IPv4Port),
 		"HTTP_IPV6_HOST":                     cfg.HTTP.IPv6Host,

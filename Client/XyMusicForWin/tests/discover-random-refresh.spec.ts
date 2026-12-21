@@ -4,7 +4,7 @@ import { createApp, defineComponent, h } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import { HomeFeedService } from "../src/application/services/HomeFeedService";
-import type { Album, HomeFeed, Track } from "../src/domain/music";
+import type { Album, Track } from "../src/domain/music";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useHomeStore } from "../src/presentation/stores/homeStore";
 import DiscoverView from "../src/presentation/views/DiscoverView.vue";
@@ -35,10 +35,9 @@ function makeTrack(id: string): Track {
   };
 }
 
-const emptyFeed: HomeFeed = { playlists: [], tracks: [] };
-
 describe("discovery recommendations", () => {
   const baseProps = {
+    playlists: [],
     randomAlbums: [],
     randomTracks: [],
     randomAlbumsLoading: false,
@@ -58,7 +57,7 @@ describe("discovery recommendations", () => {
     const wrapper = mount(DiscoverView, {
       props: {
         ...baseProps,
-        feed: { playlists: [empty, playlist], tracks: [] },
+        playlists: [empty, playlist],
         randomAlbums: [album],
         randomTracks: [makeTrack("track-1")],
       },
@@ -94,7 +93,7 @@ describe("discovery recommendations", () => {
 
   it("keeps today's albums first while loading, empty, or waiting for a retry", async () => {
     const wrapper = mount(DiscoverView, {
-      props: { ...baseProps, feed: emptyFeed, randomAlbumsLoading: true },
+      props: { ...baseProps, randomAlbumsLoading: true },
     });
     const headings = () => wrapper.findAll("h1, h2").map(heading => heading.text());
     expect(headings()).toEqual(["今日精选", "猜你喜欢"]);
@@ -114,7 +113,7 @@ describe("discover random refresh", () => {
   it("renders refresh buttons for random sections and emits refresh events", async () => {
     const wrapper = mount(DiscoverView, {
       props: {
-        feed: emptyFeed,
+        playlists: [],
         randomAlbums: [makeAlbum("album-1")],
         randomTracks: [makeTrack("track-1")],
         randomAlbumsLoading: false,
@@ -142,7 +141,7 @@ describe("discover random refresh", () => {
   it("keeps current items visible and disables refresh buttons while loading", () => {
     const wrapper = mount(DiscoverView, {
       props: {
-        feed: emptyFeed,
+        playlists: [],
         randomAlbums: [makeAlbum("album-1")],
         randomTracks: [makeTrack("track-1")],
         randomAlbumsLoading: true,

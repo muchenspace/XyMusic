@@ -302,8 +302,9 @@ func (service *Service) SavePlaybackSnapshot(
 func (service *Service) GetPlaybackSnapshot(
 	ctx context.Context,
 	device PlaybackDevice,
+	filter PlaybackSnapshotFilter,
 ) (PlaybackSnapshotResponse, error) {
-	row, err := service.repository.GetPlaybackSnapshot(ctx, device.UserID)
+	row, err := service.repository.GetPlaybackSnapshot(ctx, device, filter)
 	if err != nil {
 		return PlaybackSnapshotResponse{}, err
 	}

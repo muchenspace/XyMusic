@@ -28,7 +28,6 @@ import { usePlayerStore } from "./presentation/stores/playerStore";
 import { useSessionStore } from "./presentation/stores/sessionStore";
 import { useThemeStore } from "./presentation/stores/themeStore";
 import { useToastStore } from "./presentation/stores/toastStore";
-import { libraryViewRequiresHomeFeed } from "./application/navigation";
 
 const SettingsView = defineAsyncComponent(() => import("./presentation/components/SettingsView.vue"));
 const DiscoverView = defineAsyncComponent(() => import("./presentation/views/DiscoverView.vue"));
@@ -134,13 +133,7 @@ const {
 } = useHandoffTransition(handoffCandidate, acceptHandoff, () => playbackLayer.value?.handoffTarget());
 const lyricsTextColor = computed(() => lyrics.colors[theme.theme].textColor);
 const lyricsHighlightColor = computed(() => lyrics.colors[theme.theme].highlightColor);
-const homeFeedRequired = computed(() => currentEntry.value.kind === "library" && libraryViewRequiresHomeFeed(currentLibraryView.value));
-const pageLoading = computed(() => (
-  (homeFeedRequired.value && home.loading && !home.feed)
-  || (currentEntry.value.kind !== "search" && library.loading)
-));
-const homeFeedUnavailable = computed(() => homeFeedRequired.value && Boolean(home.feedError) && !home.feed);
-const pageReady = computed(() => currentEntry.value.kind === "search" || !homeFeedRequired.value || Boolean(home.feed));
+const pageLoading = computed(() => currentEntry.value.kind !== "search" && library.loading);
 const initialPageError = computed(() => {
   if (currentEntry.value.kind === "search") return home.searchError && !home.searchResults ? home.searchError : "";
   if (!library.error || !library.retryAvailable) return "";
@@ -151,12 +144,10 @@ const initialPageError = computed(() => {
 });
 const visiblePageError = computed(() => {
   if (currentEntry.value.kind === "search") return home.searchError;
-  const feedError = homeFeedRequired.value ? home.feedError : "";
-  return feedError || library.error || actionError.value;
+  return library.error || actionError.value;
 });
 const pageRetryAvailable = computed(() => {
   if (currentEntry.value.kind === "search") return Boolean(home.searchError);
-  if (homeFeedRequired.value && home.feedError) return true;
   return Boolean(library.error && library.retryAvailable);
 });
 const effectiveAlbumPlayLoadingId = computed(() => (
@@ -183,10 +174,6 @@ function retryCurrentPage(): void {
     home.retrySearch();
     return;
   }
-  if (homeFeedRequired.value && home.feedError) {
-    void home.load();
-    return;
-  }
   if (library.retryAvailable) void library.retry();
 }
 
@@ -198,6 +185,13 @@ async function refreshRandomAlbums(): Promise<void> {
 async function refreshRandomTracks(): Promise<void> {
   const message = await home.loadRandomTracks();
   if (message) toast.show(message, "error", 4800);
+}
+
+async function retryHomePlaylists(): Promise<void> {
+  await home.loadPlaylists();
+  if (library.activeView !== "playlists" && !library.playlists.length && !home.playlistsError) {
+    library.setPlaylists(home.playlists);
+  }
 }
 
 function playCurrentCollection(): void {
@@ -231,7 +225,7 @@ function playCurrentCollectionTrack(index: number): void {
 <template>
   <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />
   <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdropStyle, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="windowBackdropStyle">
-    <AlbumBackdropLayers :backdrop-style="windowBackdropStyle" :instant="handoffOpening" />
+    <AlbumBackdropLayers :backdrop-style="windowBackdropStyle" :instant="handoffOpening || lyricsSurfaceOpaque" />
     <TopBar
       :inert="player.lyricsOpen || undefined"
       :show-history="Boolean(session.session)"
@@ -263,9 +257,8 @@ function playCurrentCollectionTrack(index: number): void {
         </template>
 
         <div v-if="pageLoading" key="loading" class="loading-shell" aria-label="正在加载内容"><span></span><span></span><span></span></div>
-        <div v-else-if="homeFeedUnavailable" key="error" class="page-error"><p role="alert">{{ home.feedError }}</p><button class="primary-button" type="button" @click="home.load">重试</button></div>
         <div v-else-if="initialPageError" key="page-error" class="page-error"><p role="alert">{{ initialPageError }}</p><button class="primary-button" type="button" @click="retryCurrentPage">重试</button></div>
-        <div v-else-if="pageReady" :key="`view-${currentEntry.id}`" class="page-content">
+        <div v-else :key="`view-${currentEntry.id}`" class="page-content">
           <div v-if="visiblePageError" class="inline-error inline-error--action"><p role="alert">{{ visiblePageError }}</p><button v-if="pageRetryAvailable" type="button" class="bare-button" @click="retryCurrentPage">重试</button></div>
 
           <SearchView
@@ -321,8 +314,10 @@ function playCurrentCollectionTrack(index: number): void {
           />
 
           <DiscoverView
-            v-else-if="currentLibraryView === 'discover' && home.feed"
-            :feed="home.feed"
+            v-else-if="currentLibraryView === 'discover'"
+            :playlists="home.playlists"
+            :playlists-loading="home.playlistsLoading"
+            :playlists-error="home.playlistsError"
             :random-albums="home.randomAlbums"
             :random-tracks="home.randomTracks"
             :random-albums-loading="home.randomAlbumsLoading"
@@ -345,6 +340,7 @@ function playCurrentCollectionTrack(index: number): void {
             @open-playlist="openPlaylist"
             @retry-random-albums="home.loadRandomAlbums"
             @retry-random-tracks="home.loadRandomTracks"
+            @retry-playlists="retryHomePlaylists"
             @refresh-random-albums="refreshRandomAlbums"
             @refresh-random-tracks="refreshRandomTracks"
           />

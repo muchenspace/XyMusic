@@ -371,7 +371,7 @@ func (worker *WritebackWorker) process(
 			return err
 		}
 		artworkPath = paths.Artwork + extension
-		if err := worker.artwork.DownloadToFile(ctx, contextRecord.Artwork.ObjectKey, artworkPath, maximumEmbeddedArtworkBytes); err != nil {
+		if err := worker.artwork.DownloadToFile(ctx, contextRecord.Artwork.StoragePath, artworkPath, maximumEmbeddedArtworkBytes); err != nil {
 			return wrapWritebackError("ARTWORK_DOWNLOAD_FAILED", "Album artwork could not be downloaded for Tag writeback", err)
 		}
 		expectedMetadata.HasArtwork = true

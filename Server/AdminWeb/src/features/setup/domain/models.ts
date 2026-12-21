@@ -41,8 +41,6 @@ export interface MediaStorageConfig {
   streamTtlSeconds?: number;
 }
 
-export type ObjectStorageConfig = MediaStorageConfig;
-
 export interface SetupMediaConfig {
   mode: "DIRECTORY" | "ADVANCED";
   directory: string;

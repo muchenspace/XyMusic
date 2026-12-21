@@ -248,6 +248,8 @@ function clock(overrides: Partial<DesktopLyricsClockPayload> = {}): DesktopLyric
   return {
     version: 4,
     transportEpoch: "test-main-window",
+    revision: 1,
+    positionDiscontinuityVersion: 0,
     trackId: "track-1",
     isPlaying: false,
     positionSeconds: 0,

@@ -232,7 +232,7 @@ describe("album backdrop integration", () => {
         detach: vi.fn(),
       },
       homeFeed: {
-        loadHome: async () => ({ kind: "success", value: { playlists: [], albums: [], tracks: [] } }),
+        loadPlaylists: async () => ({ kind: "success", value: [] }),
         loadRandomAlbums: async () => ({ kind: "success", value: [] }),
         loadRandomTracks: async () => ({ kind: "success", value: [] }),
         cancelPending() {},

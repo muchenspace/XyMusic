@@ -34,40 +34,43 @@ abstract class PlaybackQueueDao {
     @Transaction
     open suspend fun replace(ownerUserId: String, items: List<PlaybackQueueEntity>) {
         require(ownerUserId.isNotBlank()) { "Queue owner must not be blank" }
-        require(items.all { it.ownerUserId == ownerUserId }) { "Queue item belongs to another owner" }
-        require(items.map { it.itemId }.distinct().size == items.size) {
-            "Queue item IDs must be unique"
-        }
-        require(items.all { it.itemId.isNotBlank() && it.trackId.isNotBlank() }) {
-            "Queue item and track IDs must not be blank"
-        }
-        require(items.all { it.resumePositionMs >= 0 && it.enqueuedAtEpochMs >= 0 }) {
-            "Queue timestamps and resume positions must not be negative"
-        }
-        items.sortedBy(PlaybackQueueEntity::position).forEachIndexed { index, item ->
-            require(item.position == index) { "Queue positions must be contiguous from zero" }
-        }
-        require(items.isEmpty() || items.count(PlaybackQueueEntity::isCurrent) == 1) {
-            "A non-empty queue must have exactly one current item"
-        }
         if (items.isEmpty()) {
             clear(ownerUserId)
             return
         }
-        val existing = snapshot(ownerUserId).associateBy(PlaybackQueueEntity::itemId)
-        val requested = items.associateBy(PlaybackQueueEntity::itemId)
-        val removedOrMoved = existing.values.filter { previous ->
-            requested[previous.itemId]?.position != previous.position
+        val pending = arrayOfNulls<PlaybackQueueEntity>(items.size)
+        val ids = HashSet<String>(items.size)
+        var currentCount = 0
+        for (item in items) {
+            require(item.ownerUserId == ownerUserId) { "Queue item belongs to another owner" }
+            require(item.itemId.isNotBlank() && item.trackId.isNotBlank()) { "Queue item and track IDs must not be blank" }
+            require(ids.add(item.itemId)) { "Queue item IDs must be unique" }
+            require(item.resumePositionMs >= 0 && item.enqueuedAtEpochMs >= 0) {
+                "Queue timestamps and resume positions must not be negative"
+            }
+            require(item.position in pending.indices && pending[item.position] == null) {
+                "Queue positions must be contiguous from zero"
+            }
+            pending[item.position] = item
+            if (item.isCurrent) currentCount++
         }
-        val addedOrMoved = items.filter { item -> existing[item.itemId]?.position != item.position }
-        val updatedInPlace = items.filter { item ->
-            val previous = existing[item.itemId]
-            previous != null && previous.position == item.position && previous != item
+        require(currentCount == 1) { "A non-empty queue must have exactly one current item" }
+        val removedOrMoved = mutableListOf<PlaybackQueueEntity>()
+        val updatedInPlace = mutableListOf<PlaybackQueueEntity>()
+        for (previous in snapshot(ownerUserId)) {
+            val item = pending.getOrNull(previous.position)
+            if (item?.itemId != previous.itemId) {
+                removedOrMoved += previous
+            } else {
+                pending[previous.position] = null
+                if (item != previous) updatedInPlace += item
+            }
         }
         // Free positions before inserting any moved rows. The unique owner/position
         // index would reject a direct swap, even within the same transaction.
         if (removedOrMoved.isNotEmpty()) deleteItems(removedOrMoved)
         if (updatedInPlace.isNotEmpty()) updateItems(updatedInPlace)
+        val addedOrMoved = pending.filterNotNull()
         if (addedOrMoved.isNotEmpty()) insertItems(addedOrMoved)
     }
 
@@ -87,6 +90,9 @@ abstract class PlaybackQueueDao {
 
     @Query("SELECT * FROM playback_queue WHERE owner_user_id = :ownerUserId ORDER BY position, item_id")
     abstract suspend fun snapshot(ownerUserId: String): List<PlaybackQueueEntity>
+
+    @Query("SELECT EXISTS (SELECT 1 FROM playback_queue WHERE owner_user_id = :ownerUserId)")
+    abstract suspend fun hasItems(ownerUserId: String): Boolean
 
     @Query("SELECT * FROM playback_queue WHERE owner_user_id = :ownerUserId AND is_current = 1 LIMIT 1")
     abstract suspend fun current(ownerUserId: String): PlaybackQueueEntity?

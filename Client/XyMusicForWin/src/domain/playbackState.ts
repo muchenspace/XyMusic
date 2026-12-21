@@ -15,8 +15,7 @@ export interface PersistedPlaybackState {
   position: number;
   shuffled: boolean;
   repeatMode: RepeatMode;
-  crossfadeSeconds: number;
-  source?: PlaybackSource | null;
+  source: PlaybackSource | null;
   savedAt: string;
 }
 

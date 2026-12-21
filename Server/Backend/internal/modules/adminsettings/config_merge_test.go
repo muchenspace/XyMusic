@@ -10,7 +10,7 @@ import (
 	"xymusic/server/internal/shared/apperror"
 )
 
-func TestMergeSettingsPreservesLegacyConfigurationContract(t *testing.T) {
+func TestMergeSettingsAppliesSelectedFields(t *testing.T) {
 	current := settingsTestConfig(t)
 	host := "db.internal"
 	port := 5544
@@ -64,7 +64,7 @@ func TestMergeSettingsPreservesLegacyConfigurationContract(t *testing.T) {
 	if candidate.LocalLibrary.Name != "Archive" || candidate.LocalLibrary.Mode != "READ_WRITE" || candidate.LocalLibrary.Enabled || candidate.LocalLibrary.ScanIntervalMinutes == nil || *candidate.LocalLibrary.ScanIntervalMinutes != 60 {
 		t.Fatalf("local library = %#v", candidate.LocalLibrary)
 	}
-	if !candidate.Registration.Enabled || candidate.Security.AccessTokenTTLSeconds != 1200 || candidate.HTTP.Port != 3100 {
+	if !candidate.Registration.Enabled || candidate.Security.AccessTokenTTLSeconds != 1200 || candidate.HTTP.IPv4Port != 3100 {
 		t.Fatalf("registration/security/http = %#v/%#v/%#v", candidate.Registration, candidate.Security, candidate.HTTP)
 	}
 	if !reflect.DeepEqual(candidate.HTTP.TrustedProxyAddresses, proxies) {
@@ -290,7 +290,7 @@ func settingsTestConfig(t *testing.T) config.Config {
 		"CURSOR_SIGNING_SECRET":         "32345678901234567890123456789012",
 		"PLAYBACK_TICKET_SECRET":        "42345678901234567890123456789012",
 		"MEDIA_ASSET_DIRECTORY":         "assets",
-		"HTTP_HOST":                     "0.0.0.0", "HTTP_PORT": "3000", "LOCAL_MUSIC_DIRECTORY": "music",
+		"HTTP_IPV4_HOST":                "0.0.0.0", "HTTP_IPV4_PORT": "3000", "LOCAL_MUSIC_DIRECTORY": "music",
 	})
 	if err != nil {
 		t.Fatal(err)

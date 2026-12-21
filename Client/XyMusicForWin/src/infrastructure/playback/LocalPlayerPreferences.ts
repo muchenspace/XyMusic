@@ -11,7 +11,6 @@ export class LocalPlayerPreferences implements PlayerPreferences {
       volume: volume === null ? DEFAULT_VOLUME : normalizeVolume(Number(volume)),
       crossfadeSeconds: normalizeCrossfade(Number(crossfade)),
       notificationsEnabled: this.get(NOTIFICATIONS_KEY) === "true",
-      hasCrossfadePreference: crossfade !== null,
     };
   }
 

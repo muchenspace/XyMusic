@@ -707,50 +707,10 @@ func (platform *ProductionMusicPlatform) searchQQ(ctx context.Context, query str
 }
 
 func (platform *ProductionMusicPlatform) lyricQQ(ctx context.Context, candidate Candidate, verbatim bool) (scrapedLyricTracks, error) {
-	if verbatim {
-		return platform.lyricQQPlayInfo(ctx, candidate, true)
-	}
-	if qqHasNumericSongID(candidate) {
-		tracks, err := platform.lyricQQPlayInfo(ctx, candidate, false)
-		if err == nil && strings.TrimSpace(tracks.content) != "" {
-			return tracks, nil
-		}
-	}
-	return platform.lyricQQLegacy(ctx, candidate)
-}
-
-func qqHasNumericSongID(candidate Candidate) bool {
-	songID := strings.TrimSpace(candidate.LyricID)
-	if songID == "" {
-		songID = strings.TrimSpace(candidate.ID)
-	}
-	if songID == "" {
-		return false
-	}
-	_, err := strconv.ParseInt(songID, 10, 64)
-	return err == nil
-}
-
-func (platform *ProductionMusicPlatform) lyricQQLegacy(ctx context.Context, candidate Candidate) (scrapedLyricTracks, error) {
-	id := candidate.ID
-	endpoint := "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?g_tk=5381&format=json&inCharset=utf-8&outCharset=utf-8&notice=0&platform=h5&needNewCode=1&ct=121&cv=0&songmid=" + url.QueryEscape(id)
-	data, err := platform.requestJSON(ctx, endpoint, requestOptions{Headers: map[string]string{"Referer": "https://y.qq.com/"}})
-	if err != nil {
-		return scrapedLyricTracks{}, err
-	}
-	primary, err := decodeBase64Lyric(stringValue(data["lyric"]))
-	if err != nil {
-		return scrapedLyricTracks{}, err
-	}
-	translation, _ := decodeBase64Lyric(stringValue(data["trans"]))
-	return importScrapedLRC(primary, translation, "")
-}
-
-func (platform *ProductionMusicPlatform) lyricQQPlayInfo(ctx context.Context, candidate Candidate, verbatim bool) (scrapedLyricTracks, error) {
 	seconds := max(0, int(math.Round(float64(candidate.DurationMS)/1_000)))
-	songID := candidate.LyricID
-	if songID == "" {
-		songID = candidate.ID
+	songID, err := strconv.ParseInt(candidate.LyricID, 10, 64)
+	if err != nil || songID <= 0 {
+		return scrapedLyricTracks{}, apperror.Validation("QQ lyricId must be a positive song ID")
 	}
 	cryptFlag := 0
 	qrcFlag := 0
@@ -763,7 +723,7 @@ func (platform *ProductionMusicPlatform) lyricQQPlayInfo(ctx context.Context, ca
 		"crypt":     cryptFlag, "ct": 19, "cv": 2111, "interval": seconds,
 		"lrc_t": 0, "qrc": qrcFlag, "qrc_t": 0, "roma": 1, "roma_t": 0,
 		"singerName": base64.StdEncoding.EncodeToString([]byte(candidate.Artist)),
-		"songID":     numberOrString(songID),
+		"songID":     songID,
 		"songName":   base64.StdEncoding.EncodeToString([]byte(candidate.Name)),
 		"trans":      1, "trans_t": 0, "type": 0,
 	}
@@ -889,7 +849,7 @@ func (platform *ProductionMusicPlatform) searchKugou(ctx context.Context, query 
 			"id": song["FileHash"], "name": song["SongName"], "artist": strings.Join(splitArtists(cleanScrapedText(song["SingerName"])), ","),
 			"artistId": song["SingerId"], "album": song["AlbumName"], "albumId": song["AlbumID"],
 			"albumImg": strings.ReplaceAll(stringValue(song["Image"]), "{size}", "400"), "year": song["PublishTime"],
-			"lyricId":    firstNonEmpty(song["ID"], song["Audioid"], song["AudioID"], song["MixSongID"]),
+			"lyricId":    song["ID"],
 			"durationMs": numberValue(song["Duration"]) * 1_000,
 		}, SourceKugou))
 	}
@@ -898,30 +858,19 @@ func (platform *ProductionMusicPlatform) searchKugou(ctx context.Context, query 
 
 func (platform *ProductionMusicPlatform) lyricKugou(ctx context.Context, candidate Candidate, verbatim bool) (scrapedLyricTracks, error) {
 	document, translation, romanization, err := platform.fetchKugouKRC(ctx, candidate)
+	if err != nil || len(document.Lines) == 0 {
+		return scrapedLyricTracks{}, err
+	}
+	render := renderLineLRC
 	if verbatim {
-		if err != nil || len(document.Lines) == 0 {
-			return scrapedLyricTracks{}, err
-		}
-		return scrapedLyricTracks{
-			content:      renderEnhancedLRC(document),
-			offsetTenths: document.OffsetTenths,
-			translation:  translation,
-			romanization: romanization,
-		}, nil
+		render = renderEnhancedLRC
 	}
-	if err == nil && len(document.Lines) > 0 {
-		return scrapedLyricTracks{
-			content:      renderLineLRC(document),
-			offsetTenths: document.OffsetTenths,
-			translation:  translation,
-			romanization: romanization,
-		}, nil
-	}
-	response, fallbackErr := platform.requestBytes(ctx, "https://m.kugou.com/app/i/krc.php?cmd=100&timelength=999999&hash="+url.QueryEscape(candidate.ID), requestOptions{}, maximumTextBytes)
-	if fallbackErr != nil {
-		return scrapedLyricTracks{}, fallbackErr
-	}
-	return importScrapedLRC(string(response.Bytes), "", "")
+	return scrapedLyricTracks{
+		content:      render(document),
+		offsetTenths: document.OffsetTenths,
+		translation:  translation,
+		romanization: romanization,
+	}, nil
 }
 
 func (platform *ProductionMusicPlatform) fetchKugouKRC(ctx context.Context, candidate Candidate) (lyricDocument, string, string, error) {

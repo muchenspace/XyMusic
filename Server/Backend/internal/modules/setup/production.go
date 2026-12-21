@@ -31,7 +31,7 @@ import (
 type ProductionMigrationProbe struct{}
 
 func (ProductionMigrationProbe) Validate(directory string) error {
-	_, err := database.ReadMigrations(directory)
+	_, err := database.ReadBaseline(directory)
 	return err
 }
 
@@ -111,22 +111,18 @@ func (connection *productionInstallationDatabase) RunMigrations(ctx context.Cont
 
 func (connection *productionInstallationDatabase) Inspect(ctx context.Context, migrationsDirectory string) (InstallationInspection, error) {
 	inspection := InstallationInspection{State: DatabaseStateEmpty, Reusable: []string{}, Missing: []string{}}
-	available, err := database.ReadMigrations(migrationsDirectory)
+	baseline, err := database.ReadBaseline(migrationsDirectory)
 	if err != nil {
-		return InstallationInspection{}, fmt.Errorf("read migrations for inspection: %w", err)
+		return InstallationInspection{}, fmt.Errorf("read baseline for inspection: %w", err)
 	}
-	var migrationRelation *string
-	if err := connection.QueryRow(ctx, "select to_regclass('public.schema_migrations')::text").Scan(&migrationRelation); err != nil {
-		return InstallationInspection{}, fmt.Errorf("inspect migration journal: %w", err)
+	installed, err := baseline.Installed(ctx, connection)
+	if err != nil {
+		return InstallationInspection{}, err
 	}
-	appliedCount := 0
-	if migrationRelation != nil {
-		if err := connection.QueryRow(ctx, "select count(*)::int from public.schema_migrations").Scan(&appliedCount); err != nil {
-			return InstallationInspection{}, fmt.Errorf("count applied migrations: %w", err)
-		}
+	if installed {
 		inspection.State = DatabaseStatePartial
 	}
-	inspection.MigrationRequired = appliedCount < len(available)
+	inspection.MigrationRequired = !installed
 	usersExists, err := connection.tableExists(ctx, "users")
 	if err != nil {
 		return InstallationInspection{}, fmt.Errorf("inspect users table: %w", err)
@@ -207,7 +203,7 @@ func (connection *productionInstallationDatabase) Reset(ctx context.Context) err
 		track_delete_batch_items, track_delete_batches,
 		metadata_writeback_jobs, track_metadata,
 		library_scan_runs, local_music_source_tracks, dismissed_default_library_roots, library_roots, local_music_sources,
-		media_uploads, play_history, favorite_tracks,
+		media_uploads, playback_snapshots, play_history, favorite_tracks,
 		playlist_tracks, playlists, lyrics, track_artists, tracks,
 		album_artists, albums, artists, user_profiles, media_assets,
 		idempotency_records, rate_limit_buckets, refresh_tokens, auth_sessions, users

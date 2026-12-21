@@ -141,8 +141,8 @@ function snapshot(position: number) {
     currentIndex: 0,
     position,
     shuffled: false,
-    repeatMode: "off" as const,
-    crossfadeSeconds: 0,
+    repeatMode: "all" as const,
+    source: null,
   };
 }
 

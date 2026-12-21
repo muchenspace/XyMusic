@@ -107,15 +107,18 @@ function encodeSnapshot(state: PersistedPlaybackState): CompactPlaybackState {
     p: state.position,
     s: state.shuffled,
     r: state.repeatMode,
-    c: state.crossfadeSeconds,
-    ...(state.source ? { src: [state.source.kind, state.source.id] as CompactPlaybackSource } : {}),
+    src: state.source ? [state.source.kind, state.source.id] : null,
     a: state.savedAt,
   };
 }
 
 function decodeSnapshot(value: CompactPlaybackState, ownerKey: string): PersistedPlaybackState | null {
-  if (value.o !== ownerKey || !Array.isArray(value.q)) return null;
-  const queue = value.q.filter(isCompactTrack).map((track) => ({
+  if (value.o !== ownerKey || !Array.isArray(value.q) || !value.q.every(isCompactTrack)) return null;
+  if (!Number.isSafeInteger(value.i) || !Number.isFinite(value.p) || value.p < 0 || typeof value.a !== "string") return null;
+  if (typeof value.s !== "boolean" || !isRepeatMode(value.r) || value.s !== (value.r === "off")) return null;
+  const source = decodePlaybackSource(value.src);
+  if (value.src !== null && !source) return null;
+  const queue = value.q.map((track) => ({
     id: track[0],
     title: track[1],
     artist: track[2],
@@ -123,22 +126,19 @@ function decodeSnapshot(value: CompactPlaybackState, ownerKey: string): Persiste
     album: track[4],
     ...(track[5] ? { albumId: track[5] } : {}),
     coverUrl: track[6],
-    duration: finiteNonNegative(track[7]),
+    duration: track[7],
     liked: track[8],
     publishedAt: track[9],
   }));
-  const repeatMode = isRepeatMode(value.r) ? value.r : "off";
-  const source = decodePlaybackSource(value.src);
   return {
     ownerKey,
     queue,
-    currentIndex: Number.isInteger(value.i) ? Number(value.i) : -1,
-    position: finiteNonNegative(value.p),
-    shuffled: Boolean(value.s),
-    repeatMode,
-    crossfadeSeconds: Math.min(5, finiteNonNegative(value.c)),
-    ...(source ? { source } : {}),
-    savedAt: typeof value.a === "string" ? value.a : new Date(0).toISOString(),
+    currentIndex: value.i,
+    position: value.p,
+    shuffled: value.s,
+    repeatMode: value.r,
+    source,
+    savedAt: value.a,
   };
 }
 
@@ -148,7 +148,7 @@ function isCompactSnapshot(value: unknown): value is CompactPlaybackState {
 
 function isCompactTrack(value: unknown): value is CompactTrack {
   return Array.isArray(value)
-    && value.length >= 10
+    && value.length === 10
     && typeof value[0] === "string"
     && typeof value[1] === "string"
     && typeof value[2] === "string"
@@ -157,7 +157,7 @@ function isCompactTrack(value: unknown): value is CompactTrack {
     && typeof value[4] === "string"
     && (value[5] === null || typeof value[5] === "string")
     && typeof value[6] === "string"
-    && typeof value[7] === "number"
+    && Number.isFinite(value[7]) && value[7] >= 0
     && typeof value[8] === "boolean"
     && typeof value[9] === "string";
 }
@@ -167,11 +167,12 @@ function readCheckpoint(storage: SnapshotStorage, ownerKey: string): PlaybackPro
     const value = JSON.parse(storage.getItem(CHECKPOINT_STORAGE_KEY) ?? "null") as Partial<PlaybackProgressCheckpoint> | null;
     if (!value || value.ownerKey !== ownerKey || !Number.isInteger(value.currentIndex)) return null;
     if (typeof value.trackId !== "string" || typeof value.savedAt !== "string" || typeof value.snapshotSavedAt !== "string") return null;
+    if (typeof value.position !== "number" || !Number.isFinite(value.position) || value.position < 0) return null;
     return {
       ownerKey,
       currentIndex: Number(value.currentIndex),
       trackId: value.trackId,
-      position: finiteNonNegative(value.position),
+      position: value.position,
       savedAt: value.savedAt,
       snapshotSavedAt: value.snapshotSavedAt,
     };
@@ -207,22 +208,17 @@ function isRepeatMode(value: unknown): value is PersistedPlaybackState["repeatMo
 }
 
 function decodePlaybackSource(value: unknown): PlaybackSource | null {
-  if (!Array.isArray(value) || value.length < 2) return null;
+  if (!Array.isArray(value) || value.length !== 2) return null;
   const [kind, id] = value;
   if ((kind !== "album" && kind !== "playlist") || typeof id !== "string" || !id.trim()) return null;
   return { kind, id: id.trim() };
-}
-
-function finiteNonNegative(value: unknown): number {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, number) : 0;
 }
 
 const SNAPSHOT_STORAGE_KEY = "xymusic.desktop.playback-state.snapshot.v2";
 const CHECKPOINT_STORAGE_KEY = "xymusic.desktop.playback-state.checkpoint.v2";
 const HANDOFF_MODE_KEY = "xymusic.desktop.handoff-mode";
 const HANDOFF_PROGRESS_PREFIX = "xymusic.desktop.handoff-progress.";
-const COMPACT_SNAPSHOT_VERSION = 3;
+const COMPACT_SNAPSHOT_VERSION = 4;
 
 type CompactTrack = [string, string, string, readonly string[], string, string | null, string, number, boolean, string];
 type CompactPlaybackSource = [PlaybackSource["kind"], string];
@@ -235,7 +231,6 @@ interface CompactPlaybackState {
   p: number;
   s: boolean;
   r: PersistedPlaybackState["repeatMode"];
-  c: number;
-  src?: CompactPlaybackSource;
+  src: CompactPlaybackSource | null;
   a: string;
 }

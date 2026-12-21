@@ -92,29 +92,19 @@ func mergeSettings(current config.Config, input UpdateInput) (config.Config, err
 		}
 	}
 	if err == nil && input.HTTP != nil {
-		ipv4Host := input.HTTP.IPv4Host
-		if ipv4Host == nil {
-			ipv4Host = input.HTTP.Host
-		}
-		ipv4Port := input.HTTP.IPv4Port
-		if ipv4Port == nil {
-			ipv4Port = input.HTTP.Port
-		}
-		if ipv4Host != nil {
+		if ipv4Host := input.HTTP.IPv4Host; ipv4Host != nil {
 			host, hostErr := listenerHost(*ipv4Host, true, "http.ipv4Host")
 			if hostErr != nil {
 				err = hostErr
 			} else {
 				overrides["HTTP_IPV4_HOST"] = host
-				overrides["HTTP_HOST"] = host
 			}
 		}
-		if err == nil && ipv4Port != nil {
+		if ipv4Port := input.HTTP.IPv4Port; err == nil && ipv4Port != nil {
 			if *ipv4Port < 1 || *ipv4Port > 65535 {
 				err = validation("http.ipv4Port is invalid")
 			} else {
 				overrides["HTTP_IPV4_PORT"] = strconv.Itoa(*ipv4Port)
-				overrides["HTTP_PORT"] = strconv.Itoa(*ipv4Port)
 			}
 		}
 		if err == nil && input.HTTP.IPv6Host != nil {

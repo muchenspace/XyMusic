@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { nextTick } from "vue";
+import { nextTick, shallowRef } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
 
@@ -50,14 +50,17 @@ describe("word-by-word lyric component layout", () => {
       } as unknown as Range;
     });
 
+    const progresses = shallowRef([1, 1]);
+    const updated = vi.fn();
     const wrapper = mount(WordByWordLyricText, {
+      global: { mixins: [{ updated }] },
       props: {
         text: "AB",
         words: [
           { time: 0, endTime: 1, text: "A" },
           { time: 1, endTime: 2, text: "B" },
         ],
-        progresses: [1, 1],
+        getProgresses: () => progresses.value,
         containerClass: "test-lyric",
         highlightColor: "#ffffff",
       },
@@ -71,11 +74,20 @@ describe("word-by-word lyric component layout", () => {
     expect(wrapper.find("svg").exists()).toBe(false);
     expect(wrapper.find("foreignObject").exists()).toBe(false);
     expect(initialOverlay.attributes("style")).toContain('clip-path: path("M0 0H20V20H0Z")');
+    updated.mockClear();
     observerCallback([{ contentRect: domRect(0, 0, 100, 20) } as ResizeObserverEntry], observerInstance);
-    await wrapper.setProps({ progresses: [1, 0.5] });
-    expect(wrapper.get(".word-by-word-lyric-overlay").attributes("style")).toContain('clip-path: path("M0 0H15V20H0Z")');
+    progresses.value = [1, 0.5];
+    await nextTick();
+    expect(initialOverlay.attributes("style")).toContain('clip-path: path("M0 0H15V20H0Z")');
+    progresses.value = [0, 0];
+    await nextTick();
+    expect(initialOverlay.attributes("style")).toContain("visibility: hidden");
+    progresses.value = [1, 1];
+    await nextTick();
+    expect(initialOverlay.attributes("style")).not.toContain("visibility: hidden");
+    expect(wrapper.get(".word-by-word-lyric-overlay").element).toBe(initialOverlay.element);
+    expect(updated).not.toHaveBeenCalled();
     expect(createRange).toHaveBeenCalledOnce();
-    await wrapper.setProps({ progresses: [1, 1] });
 
     wrapped = true;
     // Multiple callbacks from the same resize must produce one measurement.
@@ -92,9 +104,9 @@ describe("word-by-word lyric component layout", () => {
 
     const staleObserver = observerCallback;
     const staleInstance = observerInstance;
+    progresses.value = [0.75];
     await wrapper.setProps({
       words: [{ time: 0, text: "AB", endTime: 2 }],
-      progresses: [0.75],
     });
     await nextTick();
     expect(createRange).toHaveBeenCalledTimes(3);

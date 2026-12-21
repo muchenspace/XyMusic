@@ -21,7 +21,7 @@ import (
 type API interface {
 	ListTracks(ctx context.Context, userID string, input ListTracksInput) (TrackPageDTO, error)
 	RandomTracks(ctx context.Context, userID string, requestedLimit int) (RandomTracksDTO, error)
-	GetTrack(ctx context.Context, userID, trackID string, input GetTrackInput) (TrackDetailDTO, error)
+	GetTrack(ctx context.Context, userID, trackID string) (TrackDetailDTO, error)
 	ListArtists(ctx context.Context, input ListArtistsInput) (ArtistPageDTO, error)
 	GetArtist(ctx context.Context, artistID string) (ArtistDetailDTO, error)
 	ListAlbums(ctx context.Context, input ListAlbumsInput) (AlbumPageDTO, error)
@@ -114,23 +114,20 @@ func (routes *Routes) getTrack(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	input, err := bindGetTrack(c)
-	if err != nil {
-		return err
+	if c.Request.URL.RawQuery != "" {
+		return routeValidationError()
 	}
 	userID, err := routes.authenticate(c)
 	if err != nil {
 		return err
 	}
-	result, err := routes.service.GetTrack(c.Request.Context(), userID, id, input)
+	result, err := routes.service.GetTrack(c.Request.Context(), userID, id)
 	if err != nil {
 		return err
 	}
 	c.JSON(http.StatusOK, result)
 	return nil
 }
-
-func bindGetTrack(*gin.Context) (GetTrackInput, error) { return GetTrackInput{}, nil }
 
 func (routes *Routes) listArtists(c *gin.Context) error {
 	input, err := bindListArtists(c)
@@ -327,6 +324,7 @@ type randomLimitRequest struct {
 func bindRandomLimit(c *gin.Context) (int, error) {
 	var body randomLimitRequest
 	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
 		return 0, routeValidationError()
 	}

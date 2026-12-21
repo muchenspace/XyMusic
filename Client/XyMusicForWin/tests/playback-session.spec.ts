@@ -85,9 +85,8 @@ describe("playback session", () => {
         currentIndex: -1,
         position: 0,
         shuffled: true,
-        repeat: true,
         repeatMode: "one" as const,
-        crossfadeSeconds: 0,
+        source: null,
         savedAt: new Date(0).toISOString(),
       }),
     });
@@ -151,15 +150,15 @@ describe("playback session", () => {
     harness.session.dispose();
   });
 
-  it.each(["fresh", "legacy", "explicit"] as const)("loops a complete queue in list-repeat mode (%s)", async (mode) => {
+  it.each(["fresh", "restored", "explicit"] as const)("loops a complete queue in list-repeat mode (%s)", async (mode) => {
     const tracks = [track("first"), track("last")];
     const snapshot = restoredPlayback(tracks, 1);
-    const harness = createHarness({ restore: () => mode === "legacy" ? snapshot : null });
+    const harness = createHarness({ restore: () => mode === "restored" ? snapshot : null });
 
-    if (mode === "legacy") {
+    if (mode === "restored") {
       expect(harness.session.restoreState(snapshot.ownerKey)).toBe(true);
       expect(harness.session.state()).toMatchObject({ currentIndex: 1, currentTime: 40 });
-      expect(snapshot.repeatMode).toBe("off");
+      expect(snapshot.repeatMode).toBe("all");
       await harness.session.toggle();
     } else {
       if (mode === "explicit") {
@@ -542,8 +541,8 @@ describe("playback session", () => {
         currentIndex: 0,
         position: 0,
         shuffled: false,
-        repeatMode: "off",
-        crossfadeSeconds: 0,
+        repeatMode: "all",
+        source: null,
         savedAt: "2026-08-01T00:00:00.000Z",
       }),
     });
@@ -564,8 +563,8 @@ describe("playback session", () => {
         currentIndex: 0,
         position: 42,
         shuffled: false,
-        repeatMode: "off",
-        crossfadeSeconds: 0,
+        repeatMode: "all",
+        source: null,
         savedAt: "2026-08-01T00:00:00.000Z",
       }),
     });
@@ -592,8 +591,8 @@ describe("playback session", () => {
         currentIndex: 0,
         position: 42,
         shuffled: false,
-        repeatMode: "off",
-        crossfadeSeconds: 0,
+        repeatMode: "all",
+        source: null,
         savedAt: "2026-08-01T00:00:00.000Z",
       }),
     });
@@ -699,8 +698,8 @@ describe("playback session", () => {
         currentIndex: 0,
         position: 42,
         shuffled: false,
-        repeatMode: "off",
-        crossfadeSeconds: 0,
+        repeatMode: "all",
+        source: null,
         savedAt: "2026-08-01T00:00:00.000Z",
       }),
     });
@@ -751,8 +750,8 @@ describe("playback session", () => {
         currentIndex: 0,
         position: 24,
         shuffled: false,
-        repeatMode: "off",
-        crossfadeSeconds: 0,
+        repeatMode: "all",
+        source: null,
         savedAt: "2026-08-01T00:00:00.000Z",
       }),
     });
@@ -1039,7 +1038,6 @@ describe("playback session", () => {
         position: 18,
         shuffled: false,
         repeatMode: "all",
-        crossfadeSeconds: 0,
         source: { kind: "album", id: "album-restored" },
         savedAt: "2026-12-08T15:00:00.000Z",
       }),
@@ -1095,7 +1093,7 @@ function createHarness(options: {
   const audio = options.audio ?? new FakeAudioPlayer();
   const lifecycle = new FakePageLifecycle();
   const preferences = {
-    read: vi.fn(() => ({ volume: 72, crossfadeSeconds: 0, notificationsEnabled: false, hasCrossfadePreference: true })),
+    read: vi.fn(() => ({ volume: 72, crossfadeSeconds: 0, notificationsEnabled: false })),
     initializeVolume: vi.fn((value: number) => value),
     setVolume: vi.fn((value: number) => value),
     setCrossfadeSeconds: vi.fn((value: number) => value),
@@ -1294,8 +1292,8 @@ function restoredPlayback(queue: Track[], currentIndex: number): PersistedPlayba
     currentIndex,
     position: 40,
     shuffled: false,
-    repeatMode: "off",
-    crossfadeSeconds: 0,
+    repeatMode: "all",
+    source: null,
     savedAt: "2026-08-01T00:00:00.000Z",
   };
 }

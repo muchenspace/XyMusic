@@ -93,6 +93,7 @@ func decodeSetupJSON(c *gin.Context, target any) error {
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, config.MaxStructuredRequestBodyBytes)
 	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		var maximumBytes *http.MaxBytesError
 		if errors.As(err, &maximumBytes) {

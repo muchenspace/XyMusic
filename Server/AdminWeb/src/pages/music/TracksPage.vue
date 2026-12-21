@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { AlertTriangle, Archive, Check, Disc3, FileAudio, ListFilter, Pencil, RefreshCw, RotateCcw, Save, Search, Sparkles, Tags, Trash2, Upload, X } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
@@ -61,6 +62,7 @@ const { page, pageSize, cursor, reset: resetPaging, changePage, changePageSize }
   initialPageSize: DEFAULT_CATALOG_PAGE_SIZE,
   isFetching: () => tracksQuery.isFetching.value,
   nextCursor: () => tracksQuery.data.value?.nextCursor,
+  filters: [debouncedSearch, status, metadataStatus],
 });
 const selectedTracks = ref(new Map<string, TrackSummary>());
 const selectedIds = computed(() => new Set(selectedTracks.value.keys()));
@@ -188,7 +190,7 @@ watch(editorOpen, (value) => {
 }, { flush: "sync" });
 watch(() => route.query.search, (value) => {
   const next = typeof value === "string" ? value : "";
-  if (search.value !== next) { search.value = next; resetPaging(); }
+  if (search.value !== next) search.value = next;
 });
 
 function edit(track: TrackSummary): void {
@@ -210,7 +212,12 @@ function edit(track: TrackSummary): void {
 function askArchive(track: TrackSummary): void { deletionTrack.value = track; actionError.value = ""; archiveOpen.value = true; }
 function askPermanentDelete(track: TrackSummary): void { openPermanentDelete([track]); }
 function trackKey(track: TrackSummary): string { return track.id; }
-function clearFilters(): void { search.value = ""; status.value = "READY"; metadataStatus.value = ""; resetPaging(); }
+function clearFilters(): void {
+  if (!search.value || !debouncedSearch.value) resetPaging();
+  search.value = "";
+  status.value = "READY";
+  metadataStatus.value = "";
+}
 function clearSelection(): void { selectedTracks.value = new Map(); }
 function removeSelected(trackIds: Iterable<string>): void {
   const next = new Map(selectedTracks.value);
@@ -263,7 +270,6 @@ function togglePage(): void {
 const pageSelected = computed(() => selectablePageTracks.value.length > 0 && selectablePageTracks.value.every((track) => selectedIds.value.has(track.id)));
 const pagePartiallySelected = computed(() => !pageSelected.value && selectablePageTracks.value.some((track) => selectedIds.value.has(track.id)));
 watch([debouncedSearch, status, metadataStatus], () => {
-  resetPaging();
   clearSelection();
 });
 watch(() => tracksQuery.data.value?.items, (items) => {
@@ -509,10 +515,10 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
       <div class="flex flex-col gap-3 border-b border-[var(--border)] p-4 lg:flex-row">
         <div class="relative flex-1">
           <Search :size="16" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true" />
-          <input v-model="search" class="ui-input !pl-10" type="search" aria-label="搜索曲目" placeholder="搜索标题、艺术家、专辑或路径" @input="resetPaging()" />
+          <input v-model="search" class="ui-input !pl-10" type="search" aria-label="搜索曲目" placeholder="搜索标题、艺术家、专辑或路径" />
         </div>
-        <select v-model="status" class="ui-select lg:!w-40" aria-label="音频状态" @change="resetPaging()"><option value="READY">可用</option><option value="PROCESSING">处理中</option><option value="ERROR">异常</option><option value="ARCHIVED">已归档</option></select>
-        <select v-model="metadataStatus" class="ui-select lg:!w-48" aria-label="Tag 状态" @change="resetPaging()"><option value="">全部 Tag 状态</option><option value="NORMAL">正常</option><option value="PENDING_WRITE">等待写回</option><option value="WRITE_FAILED">写回失败</option></select>
+        <select v-model="status" class="ui-select lg:!w-40" aria-label="音频状态"><option value="READY">可用</option><option value="PROCESSING">处理中</option><option value="ERROR">异常</option><option value="ARCHIVED">已归档</option></select>
+        <select v-model="metadataStatus" class="ui-select lg:!w-48" aria-label="Tag 状态"><option value="">全部 Tag 状态</option><option value="NORMAL">正常</option><option value="PENDING_WRITE">等待写回</option><option value="WRITE_FAILED">写回失败</option></select>
         <AppButton class="shrink-0 whitespace-nowrap" variant="ghost" @click="clearFilters"><template #icon><ListFilter :size="15" /></template>清除</AppButton>
       </div>
     </template>
@@ -535,7 +541,7 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
         <template #default="{ item: track }">
             <tr :style="{ height: '76px' }" :class="track.status !== 'ARCHIVED' ? 'cursor-pointer' : undefined" :tabindex="track.status === 'ARCHIVED' ? -1 : 0" :aria-label="track.status === 'ARCHIVED' ? `已归档曲目：${track.title}` : `编辑曲目：${track.title}`" @click="track.status !== 'ARCHIVED' && edit(track)" @keydown.enter="track.status !== 'ARCHIVED' && edit(track)" @keydown.space.prevent="track.status !== 'ARCHIVED' && edit(track)">
               <td @click.stop @keydown.stop><input type="checkbox" :checked="selectedIds.has(track.id)" :disabled="!isSelectableTrack(track) || selectionLocked" :aria-label="track.status === 'ARCHIVED' ? `选择已归档曲目：${track.title}` : `选择曲目：${track.title}`" @change="toggle(track)" /></td>
-              <td><div class="flex items-center gap-3"><span class="grid h-11 w-11 place-items-center overflow-hidden rounded-[8px] bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="track.artwork.url" class="h-full w-full object-cover" alt="封面" width="44" height="44" loading="lazy" decoding="async" /><FileAudio v-else :size="18" /></span><div><p class="max-w-72 truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-72 truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
+              <td><div class="flex items-center gap-3"><span class="grid h-11 w-11 place-items-center overflow-hidden rounded-[8px] bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="artworkThumbnailUrl(track.artwork.url, 128)" class="h-full w-full object-cover" alt="封面" width="44" height="44" loading="lazy" decoding="async" /><FileAudio v-else :size="18" /></span><div><p class="max-w-72 truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-72 truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
               <td>{{ track.album?.title ?? '—' }}</td>
               <td><p class="font-mono text-xs">{{ formatDuration(track.durationMs) }}</p><p class="text-[10px] text-[var(--muted)]">{{ track.source?.format ?? '—' }}</p></td>
               <td><p class="max-w-44 truncate">{{ track.source?.rootName ?? '未关联' }}</p><p class="max-w-44 truncate font-mono text-[10px] text-[var(--muted)]">{{ track.source?.relativePath ?? '—' }}</p></td>
@@ -629,7 +635,7 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
         <p v-if="permanentDeleteError" class="mt-4 whitespace-pre-line rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ permanentDeleteError }}</p>
       </template>
       <template v-else>
-        <div class="rounded-[8px] bg-[var(--surface-muted)] p-4" aria-live="polite"><div class="flex items-center justify-between gap-3"><StatusBadge :status="permanentDeleteJob.status" dot /><span class="font-semibold">{{ permanentDeleteJob.processed }} / {{ permanentDeleteJob.total }}</span></div><div class="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-solid)]"><div class="progress-fill h-full rounded-full" :class="permanentDeleteJob.failed ? 'bg-amber-500' : 'bg-[var(--primary)]'" :style="{ width: `${permanentDeleteJob.total ? permanentDeleteJob.processed / permanentDeleteJob.total * 100 : 0}%` }" /></div><p class="mt-2 text-xs text-[var(--muted)]">成功 {{ permanentDeleteJob.succeeded }} · 失败 {{ permanentDeleteJob.failed }}</p></div>
+        <div class="rounded-[8px] bg-[var(--surface-muted)] p-4" aria-live="polite"><div class="flex items-center justify-between gap-3"><StatusBadge :status="permanentDeleteJob.status" dot /><span class="font-semibold">{{ permanentDeleteJob.processed }} / {{ permanentDeleteJob.total }}</span></div><div class="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-solid)]"><div class="progress-fill h-full rounded-full" :class="permanentDeleteJob.failed ? 'bg-amber-500' : 'bg-[var(--primary)]'" :style="{ '--progress': (permanentDeleteJob.total ? permanentDeleteJob.processed / permanentDeleteJob.total * 100 : 0) / 100 }" /></div><p class="mt-2 text-xs text-[var(--muted)]">成功 {{ permanentDeleteJob.succeeded }} · 失败 {{ permanentDeleteJob.failed }}</p></div>
         <div class="mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--border)] text-center"><div class="bg-[var(--surface-solid)] p-3"><p class="text-lg font-bold">{{ permanentDeleteCounts.deletedFiles }}</p><p class="text-[10px] text-[var(--muted)]">已删除本地文件</p></div><div class="bg-[var(--surface-solid)] p-3"><p class="text-lg font-bold" :class="permanentDeleteCounts.quarantinedFiles ? 'text-amber-500' : undefined">{{ permanentDeleteCounts.quarantinedFiles }}</p><p class="text-[10px] text-[var(--muted)]">待清理文件</p></div><div class="bg-[var(--surface-solid)] p-3"><p class="text-lg font-bold">{{ permanentDeleteCounts.scheduledObjects }}</p><p class="text-[10px] text-[var(--muted)]">待清理媒体对象</p></div></div>
         <div class="mt-4 max-h-72 divide-y divide-[var(--border)] overflow-y-auto rounded-[8px] border border-[var(--border)]"><article v-for="item in permanentDeleteJob.items" :key="item.id" class="px-4 py-3"><div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="truncate font-semibold">{{ permanentDeleteTargetTitle(item.trackId) }}</p><p v-if="item.status === 'FAILED'" class="mt-1 whitespace-pre-line text-xs leading-5 text-[var(--danger)]">{{ permanentDeleteJobState.itemMessage(item) }}</p><p v-else-if="item.status === 'SUCCEEDED'" class="mt-1 text-xs text-[var(--muted)]">本地文件 {{ item.deletedFiles }} · 待清理文件 {{ item.quarantinedFiles }} · 媒体对象 {{ item.scheduledObjects }}</p><p v-else class="mt-1 text-xs text-[var(--muted)]">尝试 {{ item.attempts }} 次</p></div><StatusBadge :status="item.status" /></div></article></div>
         <div v-if="permanentDeleteJobQuery.isError.value" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]"><p>{{ permanentDeleteJobQuery.error.value instanceof Error ? permanentDeleteJobQuery.error.value.message : '读取删除任务失败' }}</p><AppButton class="mt-3" variant="ghost" :loading="permanentDeleteJobQuery.isFetching.value" @click="permanentDeleteJobQuery.refetch()">重新查询</AppButton></div>

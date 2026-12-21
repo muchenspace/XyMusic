@@ -9,7 +9,7 @@ interface VirtualRowsOptions {
 export function useVirtualRows(count: Readonly<Ref<number>>, listElement: Ref<HTMLElement | null>, options: VirtualRowsOptions) {
   const threshold = options.threshold ?? 80;
   const overscan = options.overscan ?? 8;
-  const initialWindowSize = Math.max(1, overscan * 2 + 20);
+  const initialWindowSize = Math.max(1, Math.ceil(window.innerHeight / options.rowHeight) + overscan);
   const rangeBuffer = Math.max(1, Math.floor(overscan / 2));
   const start = ref(0);
   const end = ref(count.value > threshold ? Math.min(count.value, initialWindowSize) : count.value);
@@ -131,10 +131,10 @@ export function useVirtualRows(count: Readonly<Ref<number>>, listElement: Ref<HT
         scrollAnchorTop = scrollParent.scrollTop + listRect.top - viewport.top;
         scrollViewportHeight = scrollParent.clientHeight || Math.max(0, viewport.bottom - viewport.top);
       }
-      const visibleTop = Math.max(0, scrollParent.scrollTop - scrollAnchorTop);
+      const localTop = scrollParent.scrollTop - scrollAnchorTop;
       return {
-        visibleTop,
-        visibleBottom: Math.max(0, Math.min(totalHeight, visibleTop + scrollViewportHeight)),
+        visibleTop: Math.max(0, localTop),
+        visibleBottom: Math.max(0, Math.min(totalHeight, localTop + scrollViewportHeight)),
       };
     }
 

@@ -317,7 +317,19 @@ class XyMusicDatabaseTest {
             first.copy(position = 1),
             third,
         )
-        dao.replace("alice", reordered)
+        dao.replace("alice", reordered.reversed())
+        assertThat(dao.snapshot("alice")).containsExactlyElementsIn(reordered).inOrder()
+        assertThat(dao.hasItems("alice")).isTrue()
+        assertThat(dao.hasItems("bob")).isFalse()
+        for (invalid in listOf(
+            listOf(first, second.copy(position = 0)),
+            listOf(first, second.copy(position = 2)),
+            listOf(first, second.copy(itemId = first.itemId)),
+        )) {
+            val invalidQueue = runCatching { dao.replace("alice", invalid) }.exceptionOrNull()
+            assertThat(invalidQueue).isInstanceOf(IllegalArgumentException::class.java)
+        }
+        assertThat(dao.snapshot("alice")).containsExactlyElementsIn(reordered).inOrder()
         dao.replace("alice", reordered)
         assertThat(dao.snapshot("alice")).containsExactlyElementsIn(reordered).inOrder()
 

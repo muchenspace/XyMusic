@@ -1,5 +1,6 @@
 import type { ArtworkPaletteExtractor } from "../../application/ports/ArtworkPaletteExtractor";
 import { extractArtworkPaletteFromPixels, type ArtworkPalette } from "../../domain/artworkPalette";
+import { artworkVariantUrl } from "../../shared/artworkVariant";
 
 const SAMPLE_DIMENSION = 64;
 
@@ -7,7 +8,7 @@ export class BrowserArtworkPaletteExtractor implements ArtworkPaletteExtractor {
   async extract(url: string, signal?: AbortSignal): Promise<ArtworkPalette | null> {
     if (!url || signal?.aborted || typeof fetch !== "function") return null;
 
-    const response = await fetchArtworkResponse(url, signal);
+    const response = await fetchArtworkResponse(artworkVariantUrl(url, 128), signal);
     if (!response || !response.ok || signal?.aborted) return null;
 
     let blob: Blob;

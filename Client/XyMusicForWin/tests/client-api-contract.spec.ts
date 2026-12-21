@@ -219,6 +219,25 @@ describe("desktop library and playback API contract", () => {
     expect(history).toMatchObject({ nextCursor: "history-next", items: [{ id: "track-1" }] });
   });
 
+  it("sends only valid local watermarks before fetching a handoff queue", async () => {
+    const api = new RecordingApi([{ snapshot: null }, { snapshot: null }]);
+    const repository = new HttpPlaybackRepository(api.client);
+    const { signal } = new AbortController();
+    const pause = "00000000-0000-4000-8000-000000000012";
+    const localTime = "2026-10-18T12:30:00.100Z";
+    await repository.readSnapshot(signal, {
+      handledRevision: 8, handledPauseId: pause, lastLocalEventMs: Date.parse(localTime),
+    });
+    const params = new URLSearchParams(api.calls[0]!.path.split("?")[1]);
+    expect(Object.fromEntries(params)).toEqual({
+      afterRevision: "8", excludePauseId: pause, afterOccurredAt: localTime,
+    });
+    await repository.readSnapshot(signal, {
+      handledRevision: -1, handledPauseId: "invalid", lastLocalEventMs: Number.MAX_VALUE,
+    });
+    expect(api.calls[1]!.path).toBe("api/v1/library/playback-snapshot");
+  });
+
   it("maps ordered handoff queues and distinguishes queue conflicts from other failures", async () => {
     const update = {
       queueId: "d3ed9078-67d1-4082-88c5-3b19e0b14d19", currentIndex: 2,
@@ -236,8 +255,9 @@ describe("desktop library and playback API contract", () => {
     ]);
     const repository = new HttpPlaybackRepository(api.client);
     const { signal } = new AbortController();
-    await expect(repository.readSnapshot(signal)).resolves.toBeNull();
-    const remote = await repository.readSnapshot(signal);
+    const progress = { handledRevision: 0, handledPauseId: "", lastLocalEventMs: 0 };
+    await expect(repository.readSnapshot(signal, progress)).resolves.toBeNull();
+    const remote = await repository.readSnapshot(signal, progress);
     expect(remote).toMatchObject({ ...update, revision: 15, sourcePlatform: "ANDROID" });
     expect(remote?.tracks.map((track) => track.id)).toEqual(["one", "two", "one"]);
     await expect(repository.writeSnapshot(update, signal)).resolves.toBe("queue-conflict");
@@ -247,7 +267,7 @@ describe("desktop library and playback API contract", () => {
     expect(parseBody(api.calls[3])).toEqual(full);
     expect(api.calls.map((call) => call.init.method)).toEqual([undefined, undefined, "PUT", "PUT"]);
     await expect(repository.writeSnapshot(update, signal)).rejects.toMatchObject({ status: 503 });
-    await expect(repository.readSnapshot(signal)).rejects.toMatchObject({ code: "INVALID_PLAYBACK_SNAPSHOT" });
+    await expect(repository.readSnapshot(signal, progress)).rejects.toMatchObject({ code: "INVALID_PLAYBACK_SNAPSHOT" });
     expect(api.calls.every((call) => call.init.signal === signal && call.path === "api/v1/library/playback-snapshot")).toBe(true);
     await expect(repository.confirmPlayback(remote!, false, signal)).resolves.toBe(true);
     await expect(repository.confirmPlayback(remote!, true, signal)).resolves.toBe(false);

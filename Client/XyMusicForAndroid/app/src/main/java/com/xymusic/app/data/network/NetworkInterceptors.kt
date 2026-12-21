@@ -24,6 +24,7 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.ByteString.Companion.encodeUtf8
 
 class SessionRequestContextBinder
 @Inject
@@ -174,6 +175,16 @@ constructor() : Interceptor {
         val body = response.body
         val mediaType = body.contentType()
         if (mediaType?.subtype?.contains("json", ignoreCase = true) != true) return response
+        // Peek without consuming the buffered bytes. Any encoded resource path
+        // must contain a slash or a JSON escape, including a Unicode escape.
+        if (mediaType.charset(Charsets.UTF_8) == Charsets.UTF_8) {
+            try {
+                if (body.source().indexOfElement(RESOURCE_MARKERS) == -1L) return response
+            } catch (failure: IOException) {
+                response.close()
+                throw failure
+            }
+        }
 
         val serverOrigin =
             response.request.url
@@ -203,6 +214,7 @@ constructor() : Interceptor {
 
     private companion object {
         const val HEADER_CONTENT_LENGTH = "Content-Length"
+        val RESOURCE_MARKERS = "/\\".encodeUtf8()
     }
 }
 
@@ -230,6 +242,7 @@ private val RESOURCE_URL_PREFIXES = listOf(
 )
 
 private val RESOURCE_URL_JSON = Json
+private val ESCAPED_RESOURCE_SLASH = Regex("""\\u002[fF]""")
 
 /**
  * Prefixes matching relative resource URL strings in a JSON payload with [serverOrigin].
@@ -239,7 +252,7 @@ private val RESOURCE_URL_JSON = Json
  * JSON or no resource URLs are present.
  */
 internal fun rewriteResourceUrls(content: String, serverOrigin: String): String {
-    if (content.isBlank()) return content
+    if ('/' !in content && !ESCAPED_RESOURCE_SLASH.containsMatchIn(content)) return content
     val root =
         try {
             RESOURCE_URL_JSON.parseToJsonElement(content)
@@ -257,25 +270,27 @@ private fun rewriteJsonElement(element: JsonElement, serverOrigin: String): Json
 }
 
 private fun rewriteJsonObject(obj: JsonObject, serverOrigin: String): JsonObject? {
-    var changed = false
-    val updated = LinkedHashMap<String, JsonElement>(obj.size)
+    var updated: LinkedHashMap<String, JsonElement>? = null
     for ((key, value) in obj) {
         val rewritten = rewriteJsonElement(value, serverOrigin)
-        if (rewritten != null) changed = true
-        updated[key] = rewritten ?: value
+        if (rewritten != null) {
+            val copy = updated ?: LinkedHashMap(obj).also { updated = it }
+            copy[key] = rewritten
+        }
     }
-    return if (changed) JsonObject(updated) else null
+    return updated?.let(::JsonObject)
 }
 
 private fun rewriteJsonArray(array: JsonArray, serverOrigin: String): JsonArray? {
-    var changed = false
-    val updated =
-        array.map { item ->
-            val rewritten = rewriteJsonElement(item, serverOrigin)
-            if (rewritten != null) changed = true
-            rewritten ?: item
+    var updated: MutableList<JsonElement>? = null
+    array.forEachIndexed { index, item ->
+        val rewritten = rewriteJsonElement(item, serverOrigin)
+        if (rewritten != null) {
+            val copy = updated ?: array.toMutableList().also { updated = it }
+            copy[index] = rewritten
         }
-    return if (changed) JsonArray(updated) else null
+    }
+    return updated?.let(::JsonArray)
 }
 
 private fun rewriteJsonPrimitive(primitive: JsonPrimitive, serverOrigin: String): JsonPrimitive? {

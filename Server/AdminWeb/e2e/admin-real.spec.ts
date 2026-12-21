@@ -126,7 +126,7 @@ async function createAndManageUser(page: Page, username: string): Promise<void> 
   await row.getByRole("button", { name: "编辑用户" }).click();
   const editDialog = page.getByRole("dialog", { name: "编辑用户" });
   await editDialog.locator("input").nth(1).fill("Admin E2E Updated");
-  await editDialog.getByPlaceholder("例如：根据用户申请更新资料").fill("管理端真实 E2E 更新");
+  await editDialog.locator("textarea").fill("管理端真实 E2E 更新");
   await editDialog.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("用户信息已更新")).toBeVisible();
 
@@ -134,7 +134,6 @@ async function createAndManageUser(page: Page, username: string): Promise<void> 
   await row.getByRole("button", { name: "重置密码" }).click();
   const passwordDialog = page.getByRole("dialog", { name: "重置用户密码" });
   await passwordDialog.locator('input[type="password"]').fill("AdminE2E!456");
-  await passwordDialog.locator("input").nth(1).fill("管理端真实 E2E 重置");
   await passwordDialog.getByRole("button", { name: "重置密码" }).click();
   await expect(page.getByText("用户密码已重置")).toBeVisible();
 }
@@ -182,8 +181,9 @@ async function manageScannedCatalog(page: Page, sourceName: string, sourceId: st
   await expect(page.getByText("Tag 覆盖值已保存")).toBeVisible();
 
   await dialog.locator('input.ui-input').nth(0).fill("Discarded Title");
-  page.once("dialog", (confirmation) => confirmation.accept());
   await dialog.locator("footer").getByRole("button", { name: "关闭" }).click();
+  await page.getByRole("button", { name: "放弃并关闭" }).click();
+  await expect(dialog).toBeHidden();
   await trackRow.click();
   dialog = page.getByRole("dialog", { name: "编辑音乐 Tag" });
   await expect(dialog.locator('input.ui-input').nth(0)).toHaveValue("Admin E2E Tone Updated");
@@ -222,11 +222,16 @@ async function manageScannedCatalog(page: Page, sourceName: string, sourceId: st
     return payload.items.find((item) => item.source?.rootName === expectedSource)?.version ?? null;
   }, sourceName);
   await archivedRow.getByRole("button", { name: /永久删除曲目/ }).click();
-  const deleteRequestPromise = page.waitForRequest((request) => request.method() === "DELETE" && /\/api\/v1\/admin\/tracks\//.test(request.url()));
-  const deleteResponsePromise = page.waitForResponse((response) => response.request().method() === "DELETE" && /\/api\/v1\/admin\/tracks\//.test(response.url()));
-  await page.getByRole("dialog", { name: "永久删除曲目" }).getByRole("button", { name: "确认永久删除" }).click();
-  const [deleteRequest, deleteResponse] = await Promise.all([deleteRequestPromise, deleteResponsePromise]);
-  const sent = deleteRequest.postDataJSON() as { expectedVersion?: number } | null;
+  const deleteDialog = page.getByRole("dialog", { name: "永久删除 1 首曲目" });
+  await deleteDialog.getByLabel("永久删除确认文字").fill("永久删除");
+  const deleteResponsePromise = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/v1/admin/tracks/batch/delete-permanently");
+  await deleteDialog.getByRole("button", { name: "永久删除 1 首" }).click();
+  const deleteResponse = await deleteResponsePromise;
+  const deleteRequest = deleteResponse.request();
+  const { items } = deleteRequest.postDataJSON() as { items: Array<{ trackId: string; expectedVersion: number }> };
+  expect(items).toHaveLength(1);
+  const sent = items[0];
   if (!deleteResponse.ok()) {
     const problem = await deleteResponse.json().catch(() => ({})) as {
       code?: string;
@@ -238,7 +243,7 @@ async function manageScannedCatalog(page: Page, sourceName: string, sourceId: st
     const processing = await sourceProcessing(page, sourceId).catch(() => undefined);
     throw new Error(JSON.stringify({
       operation: "permanent-delete",
-      trackId: deleteRequest.url().split("/").pop(),
+      trackId: sent?.trackId,
       listedVersion,
       sentVersion: sent?.expectedVersion ?? null,
       idempotencyKey: deleteRequest.headers()["idempotency-key"] ?? null,
@@ -252,7 +257,10 @@ async function manageScannedCatalog(page: Page, sourceName: string, sourceId: st
     }));
   }
   expect(sent?.expectedVersion).toBe(listedVersion);
-  await expect(page.getByText("曲目已永久删除")).toBeVisible();
+  const job = page.getByRole("dialog", { name: "永久删除任务" });
+  await expect(job.getByText("成功 1 · 失败 0", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await job.locator("footer").getByRole("button", { name: "关闭" }).click();
+  await expect(archivedRow).toHaveCount(0);
 }
 
 async function sourceProcessing(page: Page, sourceId: string): Promise<{
@@ -303,7 +311,6 @@ async function deleteUser(page: Page, username: string): Promise<void> {
   await expect(row).toBeVisible();
   await row.getByRole("button", { name: "删除用户" }).click();
   const dialog = page.getByRole("dialog", { name: "删除用户" });
-  await dialog.locator("input").fill("管理端真实 E2E 清理");
   await dialog.getByRole("button", { name: "删除用户" }).click();
   await expect(page.getByText("用户已删除")).toBeVisible();
 }

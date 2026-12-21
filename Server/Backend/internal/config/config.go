@@ -59,8 +59,6 @@ type HTTP struct {
 	IPv4Port              int
 	IPv6Host              string
 	IPv6Port              int
-	Host                  string
-	Port                  int
 	TrustedProxyAddresses []string
 }
 
@@ -318,8 +316,6 @@ func Parse(env map[string]string) (Config, error) {
 			IPv4Port:              httpIPv4Port,
 			IPv6Host:              ipv6Host,
 			IPv6Port:              httpIPv6Port,
-			Host:                  ipv4Host,
-			Port:                  httpIPv4Port,
 			TrustedProxyAddresses: commaSeparated(env["HTTP_TRUSTED_PROXY_ADDRESSES"]),
 		},
 		Database: Database{URL: databaseURL, MaxConnections: int32(databaseConnections)},

@@ -30,7 +30,7 @@ func TestRoutesRegisterAllNineCatalogEndpointsAndAuthenticate(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/tracks?sort=INVALID&sort=PUBLISHED_DESC&cursor=&cursor=track-cursor&unknown=true", ""},
 		{http.MethodPost, "/api/v1/tracks/random", `{"limit":3}`},
-		{http.MethodGet, "/api/v1/tracks/00000000-0000-0000-0000-000000000001?lyricPage=bad&lyricPage=2&lyricPageSize=bad&lyricPageSize=50", ""},
+		{http.MethodGet, "/api/v1/tracks/00000000-0000-0000-0000-000000000001", ""},
 		{http.MethodGet, "/api/v1/artists?sort=INVALID&sort=NAME_ASC&cursor=&cursor=artist-cursor&unknown=true", ""},
 		{http.MethodGet, "/api/v1/artists/00000000-0000-0000-0000-000000000002", ""},
 		{http.MethodGet, "/api/v1/albums?sort=INVALID&sort=RELEASE_DATE_DESC&cursor=&cursor=album-cursor&unknown=true", ""},
@@ -70,12 +70,9 @@ func TestRoutesRegisterAllNineCatalogEndpointsAndAuthenticate(t *testing.T) {
 	if api.searchInput.Scope != SearchScopeAll || api.searchInput.Limit != nil {
 		t.Fatalf("ALL search input = %#v", api.searchInput)
 	}
-	if api.getTrackInput != (GetTrackInput{}) {
-		t.Fatalf("track detail input = %#v", api.getTrackInput)
-	}
 }
 
-func TestTrackRouteIgnoresRemovedLyricPaginationParameters(t *testing.T) {
+func TestTrackRouteRejectsRemovedLyricPaginationParameters(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &apiStub{calls: make(map[string]int)}
 	auth := &authStub{userID: "user-1"}
@@ -85,12 +82,12 @@ func TestTrackRouteIgnoresRemovedLyricPaginationParameters(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/tracks/00000000-0000-0000-0000-000000000001?lyricPageSize=101", nil)
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || auth.calls != 1 || api.calls["getTrack"] != 1 {
+	if response.Code != http.StatusBadRequest || auth.calls != 0 || api.calls["getTrack"] != 0 {
 		t.Fatalf("status/auth/service = %d/%d/%d, body = %s", response.Code, auth.calls, api.calls["getTrack"], response.Body.String())
 	}
 }
 
-func TestRoutesIgnoreUnknownRandomBodyFieldsLikeLegacyRuntime(t *testing.T) {
+func TestRandomTracksRejectsUnknownFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &apiStub{calls: make(map[string]int)}
 	auth := &authStub{userID: "user-1"}
@@ -101,10 +98,10 @@ func TestRoutesIgnoreUnknownRandomBodyFieldsLikeLegacyRuntime(t *testing.T) {
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
+	if response.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
-	if auth.calls != 1 || api.calls["randomTracks"] != 1 {
+	if auth.calls != 0 || api.calls["randomTracks"] != 0 {
 		t.Fatalf("auth/service calls = %d/%d", auth.calls, api.calls["randomTracks"])
 	}
 }
@@ -146,7 +143,6 @@ type apiStub struct {
 	trackUserID      string
 	searchUserID     string
 	trackInput       ListTracksInput
-	getTrackInput    GetTrackInput
 	artistInput      ListArtistsInput
 	albumInput       ListAlbumsInput
 	searchInput      SearchInput
@@ -168,10 +164,9 @@ func (api *apiStub) RandomTracks(_ context.Context, userID string, requestedLimi
 	return RandomTracksDTO{Items: []TrackSummaryDTO{}}, nil
 }
 
-func (api *apiStub) GetTrack(_ context.Context, userID, _ string, input GetTrackInput) (TrackDetailDTO, error) {
+func (api *apiStub) GetTrack(_ context.Context, userID, _ string) (TrackDetailDTO, error) {
 	api.calls["getTrack"]++
 	api.trackUserID = userID
-	api.getTrackInput = input
 	return TrackDetailDTO{Lyric: nil}, nil
 }
 

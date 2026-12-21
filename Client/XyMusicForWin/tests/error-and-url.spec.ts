@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../src/infrastructure/http/ApiError";
 import { normalizeServerUrl, resolveServerResourceUrls } from "../src/infrastructure/http/url";
 import { errorMessage } from "../src/presentation/utils/errorMessage";
+import { artworkVariantUrl } from "../src/shared/artworkVariant";
 
 describe("safe Chinese errors", () => {
   it("maps English server failures to Chinese without exposing internals", () => {
@@ -29,6 +30,25 @@ describe("safe Chinese errors", () => {
       .toThrow("服务器地址不能包含路径");
     expect(normalizeServerUrl("https://music.example.com/"))
       .toBe("https://music.example.com");
+  });
+
+  it("only copies changed branches and preserves the parsed source document", () => {
+    const credit = { id: "1", name: "Artist" };
+    const original = { tracks: [{ artists: [credit], artwork: "/api/v1/assets/test/123" }] };
+    const resolved = resolveServerResourceUrls(original, "https://music.example.com");
+    expect(resolved.tracks[0]?.artists).toBe(original.tracks[0]?.artists);
+    expect(original.tracks[0]?.artwork).toBe("/api/v1/assets/test/123");
+    expect(resolved.tracks[0]?.artwork).toBe("https://music.example.com/api/v1/assets/test/123");
+    expect(resolveServerResourceUrls(resolved, "https://music.example.com")).toBe(resolved);
+  });
+
+  it("sizes versioned artwork and leaves signed or unrelated URLs intact", () => {
+    const base = "/api/v1/assets/00000000-0000-4000-8000-000000000001/";
+    for (const cover of [`${base}12345`, `https://music.example.com${base}${"a".repeat(64)}`]) {
+      expect(artworkVariantUrl(cover, 128)).toBe(`${cover}?size=128`);
+      expect(artworkVariantUrl(`${cover}?token=ab`, 128)).toBe(`${cover}?token=ab`);
+    }
+    expect(artworkVariantUrl("https://images.example.com/art.jpg", 256)).toBe("https://images.example.com/art.jpg");
   });
 
   it("resolves nested OSS proxy URLs against the connected server", () => {

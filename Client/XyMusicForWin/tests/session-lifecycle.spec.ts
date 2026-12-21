@@ -99,8 +99,8 @@ describe("session workspace restoration", () => {
       currentIndex: 0,
       position: 42,
       shuffled: false,
-      repeatMode: "off" as const,
-      crossfadeSeconds: 0,
+      repeatMode: "all" as const,
+      source: null,
       savedAt: "2026-07-17T00:00:00.000Z",
     }));
     const windowState = createWindowController(true);
@@ -144,8 +144,10 @@ describe("session workspace restoration", () => {
     expect(player.currentTrack?.id).toBe(track.id);
     expect(player.currentTime).toBe(42);
     await flushPromises();
-    expect(home.feed).toBeNull();
-    expect(home.feedError).toBe("加载失败");
+    expect(home.playlists).toEqual([]);
+    expect(home.playlistsError).toBe("歌单加载失败");
+    expect(home.randomAlbumsError).toBe("");
+    expect(home.randomTracksError).toBe("");
     expect(services.playbackHandoff.attach).toHaveBeenCalledWith("http://music.test:3000|user-1", expect.any(Function));
     expect(services.playbackHandoff.check).toHaveBeenCalledOnce();
     windowState.setFocused(true);
@@ -205,7 +207,7 @@ function createServices(
   desktopWindowController = createWindowController(true).controller,
 ): ApplicationServices {
   const catalog = {
-    home: vi.fn(async () => { throw new Error("offline"); }),
+    homePlaylists: vi.fn(async () => { throw new Error("offline"); }),
     randomAlbums: vi.fn(async () => []),
     randomTracks: vi.fn(async () => []),
   };
@@ -236,7 +238,6 @@ function createServices(
           position?: number;
           shuffled?: boolean;
           repeatMode?: "off" | "all" | "one";
-          crossfadeSeconds?: number;
         } | null;
         if (!restored?.queue?.length || restored.currentIndex === undefined) return null;
         const currentTrack = restored.queue[restored.currentIndex];
@@ -248,8 +249,7 @@ function createServices(
           duration: currentTrack?.duration ?? 0,
           progress: currentTrack?.duration ? currentTime / currentTrack.duration * 100 : 0,
           shuffled: restored.shuffled ?? false,
-          repeatMode: restored.repeatMode ?? "off",
-          crossfadeSeconds: restored.crossfadeSeconds ?? 0,
+          repeatMode: restored.repeatMode ?? "all",
         };
       },
     }),

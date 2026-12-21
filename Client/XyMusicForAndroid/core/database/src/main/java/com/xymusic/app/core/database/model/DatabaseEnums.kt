@@ -18,19 +18,11 @@ enum class SyncOperationType {
     ADD_FAVORITE,
     REMOVE_FAVORITE,
     RECORD_PLAYBACK,
-    CREATE_PLAYLIST,
-    UPDATE_PLAYLIST,
-    DELETE_PLAYLIST,
-    ADD_PLAYLIST_ENTRY,
-    REMOVE_PLAYLIST_ENTRY,
-    REORDER_PLAYLIST_ENTRIES,
 }
 
 enum class SyncTargetType {
     FAVORITE,
     PLAYBACK_HISTORY,
-    PLAYLIST,
-    PLAYLIST_ENTRY,
 }
 
 enum class SyncOperationStatus {

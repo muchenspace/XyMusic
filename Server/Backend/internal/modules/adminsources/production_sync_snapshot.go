@@ -26,6 +26,7 @@ type sourceScanSnapshot struct {
 	catalogMu             sync.RWMutex
 	artworkMu             sync.Mutex
 	artworkByChecksum     map[string]*stagedArtwork
+	artworkPathReferences map[string]int
 	artistIDsByName       map[string]string
 	albumIDsByKey         map[string]string
 }
@@ -182,6 +183,7 @@ func (snapshot *sourceScanSnapshot) release() {
 	snapshot.renameClaimedIDs = nil
 	snapshot.sidecarsByDir = nil
 	snapshot.artworkByChecksum = nil
+	snapshot.artworkPathReferences = nil
 	snapshot.artistIDsByName = nil
 	snapshot.albumIDsByKey = nil
 }
@@ -319,27 +321,16 @@ func (snapshot *sourceScanSnapshot) artworkForChecksum(checksum string) (*staged
 	return artwork, exists
 }
 
-func (snapshot *sourceScanSnapshot) forgetArtwork(checksum string) {
-	if snapshot == nil || strings.TrimSpace(checksum) == "" {
-		return
-	}
-	snapshot.artworkMu.Lock()
-	delete(snapshot.artworkByChecksum, checksum)
-	snapshot.artworkMu.Unlock()
-}
-
-func (snapshot *sourceScanSnapshot) hasArtworkPath(storagePath string) bool {
-	if snapshot == nil || strings.TrimSpace(storagePath) == "" {
-		return false
-	}
+// forgetArtwork removes only the matching entry, and reports whether a worker
+// still holds a staged cover for the same path under another source checksum.
+func (snapshot *sourceScanSnapshot) forgetArtwork(artwork *stagedArtwork) bool {
 	snapshot.artworkMu.Lock()
 	defer snapshot.artworkMu.Unlock()
-	for _, artwork := range snapshot.artworkByChecksum {
-		if artwork != nil && artwork.StoragePath == storagePath {
-			return true
-		}
+	if snapshot.artworkByChecksum[artwork.SourceChecksum] == artwork {
+		delete(snapshot.artworkByChecksum, artwork.SourceChecksum)
+		snapshot.removeArtworkPath(artwork.StoragePath)
 	}
-	return false
+	return snapshot.artworkPathReferences[artwork.StoragePath] > 0
 }
 
 func (snapshot *sourceScanSnapshot) rememberArtwork(checksum string, artwork *stagedArtwork) {
@@ -350,8 +341,23 @@ func (snapshot *sourceScanSnapshot) rememberArtwork(checksum string, artwork *st
 	if snapshot.artworkByChecksum == nil {
 		snapshot.artworkByChecksum = make(map[string]*stagedArtwork)
 	}
+	if snapshot.artworkPathReferences == nil {
+		snapshot.artworkPathReferences = make(map[string]int)
+	}
+	if previous := snapshot.artworkByChecksum[checksum]; previous != nil {
+		snapshot.removeArtworkPath(previous.StoragePath)
+	}
 	snapshot.artworkByChecksum[checksum] = artwork
+	snapshot.artworkPathReferences[artwork.StoragePath]++
 	snapshot.artworkMu.Unlock()
+}
+
+func (snapshot *sourceScanSnapshot) removeArtworkPath(path string) {
+	if snapshot.artworkPathReferences[path] <= 1 {
+		delete(snapshot.artworkPathReferences, path)
+	} else {
+		snapshot.artworkPathReferences[path]--
+	}
 }
 
 func (snapshot *sourceScanSnapshot) catalogArtist(name string) (string, bool) {

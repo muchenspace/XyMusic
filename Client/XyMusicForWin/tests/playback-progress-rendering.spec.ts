@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
-import { nextTick } from "vue";
+import { defineComponent, h, nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import type { Track } from "../src/domain/music";
@@ -97,6 +97,30 @@ describe("playback progress rendering", () => {
       expect(wrapper.get(".seek-thumb").attributes("style")).toContain("translateX(5%)");
       await input.trigger("change");
       expect(playbackSession.state().positionDiscontinuityVersion).toBe(1);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("updates the native range without rerendering between elapsed seconds", async () => {
+    const playbackSession = session();
+    playbackSession.update({ currentTime: 18, progress: 10 });
+    const updates = vi.fn();
+    const wrapper = mount(defineComponent({ setup: () => () => h(PlaybackProgress) }), {
+      global: mountOptions(playbackSession, PlaybackProgress, updates),
+    });
+    try {
+      const input = wrapper.get<HTMLInputElement>("input");
+      playbackSession.update({ currentTime: 18.36, progress: 10.2 });
+      await nextTick();
+      expect(input.element.value).toBe("10.2");
+      expect(input.element.style.getPropertyValue("--range-progress")).toBe("");
+      expect(updates).not.toHaveBeenCalled();
+
+      playbackSession.update({ currentTime: 19.8, progress: 11 });
+      await nextTick();
+      expect(input.attributes("aria-valuetext")).toBe("0:19 / 3:00");
+      expect(updates).toHaveBeenCalledOnce();
     } finally {
       wrapper.unmount();
     }

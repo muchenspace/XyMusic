@@ -65,23 +65,23 @@ export interface SettingsEditorSnapshot {
   excludePatterns: string;
 }
 
-/** Maps a server settings document into editor values (null-safe defaults preserved). */
+/** Maps a server settings document into editor values. */
 export function settingsEditorSnapshot(settings: RuntimeSettings): SettingsEditorSnapshot {
   return {
     version: settings.version,
     database: {
-      host: settings.database.host ?? "",
-      port: settings.database.port ?? 5432,
-      database: settings.database.database ?? "",
-      username: settings.database.username ?? "",
-      sslMode: settings.database.sslMode ?? "prefer",
-      maximumConnections: settings.database.maximumConnections ?? 10,
+      host: settings.database.host,
+      port: settings.database.port,
+      database: settings.database.database,
+      username: settings.database.username,
+      sslMode: settings.database.sslMode,
+      maximumConnections: settings.database.maximumConnections,
     },
     storage: {
-      assetDirectory: settings.storage.assetDirectory ?? "",
-      uploadTtlSeconds: settings.storage.uploadTtlSeconds ?? 3600,
-      streamTtlSeconds: settings.storage.streamTtlSeconds ?? 900,
-      maxUploadBytes: settings.storage.maxUploadBytes ?? 1_073_741_824,
+      assetDirectory: settings.storage.assetDirectory,
+      uploadTtlSeconds: settings.storage.uploadTtlSeconds,
+      streamTtlSeconds: settings.storage.streamTtlSeconds,
+      maxUploadBytes: settings.storage.maxUploadBytes,
     },
     autoDetectMedia: Boolean(settings.mediaTools.directory),
     mediaTools: {

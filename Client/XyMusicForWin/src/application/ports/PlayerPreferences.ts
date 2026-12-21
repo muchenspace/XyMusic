@@ -2,7 +2,6 @@ export interface PlayerPreferencesSnapshot {
   volume: number;
   crossfadeSeconds: number;
   notificationsEnabled: boolean;
-  hasCrossfadePreference: boolean;
 }
 
 export interface PlayerPreferences {

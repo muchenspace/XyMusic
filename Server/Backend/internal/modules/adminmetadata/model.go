@@ -139,8 +139,8 @@ type WritebackContext struct {
 }
 
 type ArtworkReference struct {
-	ObjectKey string
-	MIMEType  string
+	StoragePath string
+	MIMEType    string
 }
 
 type MetadataMutationInput struct {

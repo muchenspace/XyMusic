@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { AlertTriangle, Album as AlbumIcon, GitMerge, Pencil, RefreshCw, Search } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
@@ -17,7 +18,7 @@ import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import type { AlbumDuplicateGroup, AlbumDuplicateSummary, AlbumSummary, CreditRole, MusicPage } from "@/features/music/domain/models";
 import { useMusicAdmin } from "@/app/services/music";
-import { DEFAULT_CATALOG_PAGE_SIZE } from "@/shared/presentation/pagination";
+import { DEFAULT_CATALOG_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
 import { useUiStore } from "@/stores/ui";
@@ -31,13 +32,14 @@ const ui = useUiStore();
 const musicAdmin = useMusicAdmin();
 const search = ref("");
 const debounced = refDebounced(search, 300);
-const { page, pageSize, cursor, reset: resetPaging, changePage, changePageSize } = useCursorPagination({
+const { page, pageSize, cursor, changePage, changePageSize } = useCursorPagination({
   initialPageSize: DEFAULT_CATALOG_PAGE_SIZE,
   isFetching: () => query.isFetching.value,
   nextCursor: () => query.data.value?.nextCursor,
+  filters: [debounced],
 });
-const { page: duplicatePage, pageSize: duplicatePageSize, cursor: duplicateCursor, reset: resetDuplicatePaging, changePage: changeDuplicatePage, changePageSize: changeDuplicatePageSize } = useCursorPagination({
-  initialPageSize: DEFAULT_CATALOG_PAGE_SIZE,
+const { page: duplicatePage, pageSize: duplicatePageSize, cursor: duplicateCursor, changePage: changeDuplicatePage, changePageSize: changeDuplicatePageSize } = useCursorPagination({
+  initialPageSize: DEFAULT_PAGE_SIZE,
   isFetching: () => duplicatesQuery.isFetching.value,
   nextCursor: () => duplicatesQuery.data.value?.nextCursor,
 });
@@ -61,15 +63,20 @@ const query = useQuery<MusicPage<AlbumSummary>, Error, MusicPage<AlbumSummary>, 
   },
   placeholderData: keepPreviousData,
 });
+const duplicateSummaryQuery = useQuery({
+  queryKey: musicQueryKeys.albumDuplicateSummary,
+  queryFn: ({ signal }) => musicAdmin.getAlbumDuplicates({ page: 1, pageSize: 1, albumPageSize: 1 }, signal),
+  select: (result) => ({ groupCount: result.groupCount, duplicateAlbumCount: result.duplicateAlbumCount }),
+});
 const duplicatesQuery = useQuery<AlbumDuplicateSummary, Error, AlbumDuplicateSummary, AlbumDuplicatesQueryKey>({
   queryKey: computed<AlbumDuplicatesQueryKey>(() => musicQueryKeys.albumDuplicates({ page: duplicatePage.value, pageSize: duplicatePageSize.value, cursor: duplicateCursor.value })),
   queryFn: ({ signal, queryKey }: QueryFunctionContext<AlbumDuplicatesQueryKey>) => {
     const params = queryKey[3];
-    return musicAdmin.getAlbumDuplicates({ ...params, cursor: params.cursor || undefined }, signal);
+    return musicAdmin.getAlbumDuplicates({ ...params, cursor: params.cursor || undefined, albumPageSize: 8 }, signal);
   },
   placeholderData: keepPreviousData,
+  enabled: duplicatesOpen,
 });
-watch(debounced, () => resetPaging());
 function albumKey(album: AlbumSummary): string { return album.id; }
 function openAlbum(album: AlbumSummary): void { void router.push({ name: "album-detail", params: { id: album.id } }); }
 function edit(album: AlbumSummary): void { selected.value = album; Object.assign(form, { title: album.title, releaseDate: album.releaseDate ?? "", description: album.description ?? "", credits: album.artistCredits.map((credit) => ({ artistId: credit.artist.id, name: credit.artist.name, role: credit.role, sortOrder: credit.sortOrder })) }); actionError.value = ""; editorOpen.value = true; }
@@ -139,10 +146,10 @@ watch(editorOpen, (value) => { if (!value && saveMutation.isPending.value && !al
     </template>
     <template #toolbar>
       <nav class="flex gap-1 overflow-x-auto rounded-[8px] bg-[var(--surface-muted)] p-1 sm:w-max"><RouterLink class="rounded-[6px] px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/tracks">曲目</RouterLink><RouterLink class="rounded-[6px] bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)]" to="/music/albums">专辑</RouterLink><RouterLink class="rounded-[6px] px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/artists">艺术家</RouterLink></nav>
-      <section v-if="duplicatesQuery.data.value?.duplicateAlbumCount" class="flex flex-col gap-3 rounded-[10px] border border-amber-500/30 bg-amber-500/10 p-4 sm:flex-row sm:items-center"><AlertTriangle :size="20" class="shrink-0 text-amber-500" /><div class="flex-1"><p class="font-bold">当前有 {{ duplicatesQuery.data.value.groupCount }} 组同名专辑，是否合并？</p><p class="mt-1 text-xs text-[var(--muted)]">共 {{ duplicatesQuery.data.value.duplicateAlbumCount }} 个可合并专辑；只按规范化后的专辑名称分组，不限制艺术家。</p></div><AppButton @click="duplicatesOpen = true"><template #icon><GitMerge :size="16" /></template>选择并合并</AppButton></section>
+      <section v-if="duplicateSummaryQuery.data.value?.duplicateAlbumCount" class="flex flex-col gap-3 rounded-[10px] border border-amber-500/30 bg-amber-500/10 p-4 sm:flex-row sm:items-center"><AlertTriangle :size="20" class="shrink-0 text-amber-500" /><div class="flex-1"><p class="font-bold">当前有 {{ duplicateSummaryQuery.data.value.groupCount }} 组同名专辑，是否合并？</p><p class="mt-1 text-xs text-[var(--muted)]">共 {{ duplicateSummaryQuery.data.value.duplicateAlbumCount }} 个可合并专辑；只按规范化后的专辑名称分组，不限制艺术家。</p></div><AppButton @click="duplicatesOpen = true"><template #icon><GitMerge :size="16" /></template>选择并合并</AppButton></section>
     </template>
     <template #filters>
-      <div class="border-b border-[var(--border)] p-4"><div class="relative"><Search :size="16" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" /><input v-model="search" class="ui-input !pl-10" type="search" placeholder="搜索专辑或艺术家" @input="resetPaging()" /></div></div>
+      <div class="border-b border-[var(--border)] p-4"><div class="relative"><Search :size="16" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" /><input v-model="search" class="ui-input !pl-10" type="search" placeholder="搜索专辑或艺术家" /></div></div>
     </template>
     <StatePanel v-if="query.isPending.value" state="loading" fill />
     <StatePanel v-else-if="query.isError.value" state="error" fill @retry="query.refetch()" />
@@ -158,7 +165,7 @@ watch(editorOpen, (value) => { if (!value && saveMutation.isPending.value && !al
         :row-key="albumKey"
       >
         <template #default="{ item: album }">
-          <article class="group media-tile flex h-full cursor-pointer gap-4 bg-[var(--surface-solid)] p-4 hover:bg-[var(--surface-muted)]" role="link" tabindex="0" @click="openAlbum(album)" @keydown.enter.self="openAlbum(album)" @keydown.space.prevent.self="openAlbum(album)"><span class="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-[8px] bg-[var(--surface-muted)]"><img v-if="album.artwork" :src="album.artwork.url" :alt="`${album.title} 封面`" class="media-artwork h-full w-full object-cover" width="80" height="80" decoding="async" /><AlbumIcon v-else :size="24" /></span><div class="min-w-0 flex-1"><div class="flex items-start justify-between"><div class="min-w-0"><h3 class="truncate font-bold">{{ album.title }}</h3><p class="mt-1 truncate text-xs text-[var(--muted)]">{{ album.artistCredits.map((credit) => credit.artist.name).join('、') || '未知艺术家' }}</p></div><button class="btn btn-ghost btn-icon" type="button" aria-label="编辑专辑" @click.stop="edit(album)"><Pencil :size="15" /></button></div><div class="mt-4 flex items-center justify-end"><span class="text-xs text-[var(--muted)]">{{ album.trackCount }} 首</span></div></div></article>
+          <article class="group media-tile flex h-full cursor-pointer gap-4 bg-[var(--surface-solid)] p-4 hover:bg-[var(--surface-muted)]" role="link" tabindex="0" @click="openAlbum(album)" @keydown.enter.self="openAlbum(album)" @keydown.space.prevent.self="openAlbum(album)"><span class="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-[8px] bg-[var(--surface-muted)]"><img v-if="album.artwork" :src="artworkThumbnailUrl(album.artwork.url, 256)" :alt="`${album.title} 封面`" class="media-artwork h-full w-full object-cover" width="80" height="80" loading="lazy" decoding="async" /><AlbumIcon v-else :size="24" /></span><div class="min-w-0 flex-1"><div class="flex items-start justify-between"><div class="min-w-0"><h3 class="truncate font-bold">{{ album.title }}</h3><p class="mt-1 truncate text-xs text-[var(--muted)]">{{ album.artistCredits.map((credit) => credit.artist.name).join('、') || '未知艺术家' }}</p></div><button class="btn btn-ghost btn-icon" type="button" aria-label="编辑专辑" @click.stop="edit(album)"><Pencil :size="15" /></button></div><div class="mt-4 flex items-center justify-end"><span class="text-xs text-[var(--muted)]">{{ album.trackCount }} 首</span></div></div></article>
         </template>
       </VirtualGrid>
       <AppPagination :page="page" :page-size="pageSize" :total="query.data.value.total" :total-pages="query.data.value.totalPages" @change="changePage" @page-size-change="changePageSize" />

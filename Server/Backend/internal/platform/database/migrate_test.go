@@ -1,27 +1,40 @@
 package database
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestMigrationsCanBeRead(t *testing.T) {
-	migrations, err := ReadMigrations(filepath.Join("..", "..", "..", "migrations"))
+func TestReadBaselineRejectsIncrementalScripts(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.Mkdir(filepath.Join(directory, "meta"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"entries":[{"tag":"0000_initial","when":1},{"tag":"extra","when":2}]}`
+	if err := os.WriteFile(filepath.Join(directory, "meta", "_journal.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadBaseline(directory); err == nil || !strings.Contains(err.Error(), "only 0000_initial") {
+		t.Fatalf("expected rejection of a multi-entry manifest, got %v", err)
+	}
+}
+
+func TestSingleDatabaseBaseline(t *testing.T) {
+	directory := filepath.Join("..", "..", "..", "migrations")
+	files, err := filepath.Glob(filepath.Join(directory, "*.sql"))
+	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "0000_initial.sql" {
+		t.Fatalf("expected only 0000_initial.sql, got %v: %v", files, err)
+	}
+	baseline, err := ReadBaseline(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 2 {
-		t.Fatalf("expected 2 migrations, got %d", len(migrations))
-	}
-	if migrations[0].Tag != "0000_initial" {
-		t.Fatalf("unexpected migration tag: %s", migrations[0].Tag)
-	}
-	if migrations[1].Tag != "0001_playback_snapshots" || migrations[1].CreatedAt <= migrations[0].CreatedAt {
-		t.Fatalf("unexpected playback migration: %#v", migrations[1])
-	}
-	snapshotSQL := strings.ToUpper(strings.Join(migrations[1].SQL, "\n"))
+	sql := strings.ToUpper(strings.Join(baseline.SQL, "\n"))
 	for _, expected := range []string{
+		"CREATE INDEX LIBRARY_SCAN_RUNS_UPDATED_AT_INDEX ON LIBRARY_SCAN_RUNS (UPDATED_AT)",
+		"CREATE INDEX METADATA_WRITEBACK_JOBS_UPDATED_AT_INDEX ON METADATA_WRITEBACK_JOBS (UPDATED_AT)",
 		"CREATE TABLE PLAYBACK_SNAPSHOTS",
 		"USER_ID UUID PRIMARY KEY REFERENCES USERS(ID) ON DELETE CASCADE",
 		"INSTALLATION_ID UUID NOT NULL",
@@ -35,16 +48,6 @@ func TestMigrationsCanBeRead(t *testing.T) {
 		"CHECK ((PLAYBACK_STATE = 'PAUSED') = (PAUSE_ID IS NOT NULL))",
 		"CHECK (NOT CLAIMED OR PAUSE_ID IS NOT NULL)",
 		"REVISION BIGINT NOT NULL DEFAULT 1 CHECK (REVISION > 0)",
-	} {
-		if !strings.Contains(snapshotSQL, expected) {
-			t.Fatalf("playback migration missing expected element %q", expected)
-		}
-	}
-	if len(migrations[0].SQL) < 2 {
-		t.Fatalf("migration parsing is incompatible: %#v", migrations[0])
-	}
-	sql := strings.ToUpper(strings.Join(migrations[0].SQL, "\n"))
-	for _, expected := range []string{
 		"CREATE TABLE USERS",
 		"CREATE TABLE AUTH_SESSIONS",
 		"CREATE TABLE MEDIA_ASSETS",
@@ -97,14 +100,11 @@ func TestMigrationsCanBeRead(t *testing.T) {
 }
 
 func TestBaselineMigrationDoesNotDuplicateTagScrapingAttemptsConstraint(t *testing.T) {
-	migrations, err := ReadMigrations(filepath.Join("..", "..", "..", "migrations"))
+	baseline, err := ReadBaseline(filepath.Join("..", "..", "..", "migrations"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) < 1 {
-		t.Fatalf("expected a baseline migration, got %d", len(migrations))
-	}
-	sql := strings.Join(migrations[0].SQL, "\n")
+	sql := strings.Join(baseline.SQL, "\n")
 	start := strings.Index(sql, "CREATE TABLE tag_scraping_job_items (")
 	if start < 0 {
 		t.Fatal("tag scraping item table is missing from the baseline migration")

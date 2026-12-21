@@ -82,9 +82,9 @@ func (repository *Repository) ListAlbums(
 }
 
 func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query DuplicateAlbumQuery) (DuplicateAlbumPage, error) {
-	var albumID any
+	var albumID *string
 	if query.AlbumID != "" {
-		albumID = query.AlbumID
+		albumID = &query.AlbumID
 	}
 	albumLimit := query.AlbumLimit
 	if albumLimit <= 0 {
@@ -95,54 +95,18 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 		groupLimit = 100
 	}
 	var result DuplicateAlbumPage
-	var countedTotal int
-	if err := repository.pool.QueryRow(ctx, `
-		WITH duplicate_groups AS (
-			SELECT album.normalized_title, count(*)::int AS album_count
-			FROM albums album
-			WHERE EXISTS (
+	var after *string
+	if query.After != nil {
+		after = &query.After.Key
+	}
+	groupRows, err := repository.pool.Query(ctx, `
+		WITH selected_album AS (
+			SELECT album.normalized_title FROM albums album
+			WHERE album.id = $2::uuid AND EXISTS (
 				SELECT 1 FROM tracks track
 				WHERE track.album_id = album.id AND track.status <> 'ARCHIVED'
 			)
-			GROUP BY album.normalized_title HAVING count(*) > 1
-		)
-		SELECT count(*)::int,
-		       COALESCE(sum(album_count - 1), 0)::int,
-		       count(*) FILTER (WHERE $1::uuid IS NULL OR normalized_title = (
-			   SELECT album.normalized_title FROM albums album
-			   WHERE album.id = $1::uuid AND EXISTS (
-				   SELECT 1 FROM tracks track
-				   WHERE track.album_id = album.id AND track.status <> 'ARCHIVED'
-			   )
-		   ))::int
-		FROM duplicate_groups`, albumID).Scan(
-		&result.GroupCount, &result.DuplicateAlbumCount, &countedTotal,
-	); err != nil {
-		return DuplicateAlbumPage{}, fmt.Errorf("count duplicate album groups: %w", err)
-	}
-	if query.TotalHint != nil {
-		if *query.TotalHint < 0 {
-			return DuplicateAlbumPage{}, fmt.Errorf("pagination total hint is invalid")
-		}
-		result.Total = *query.TotalHint
-	} else {
-		result.Total = countedTotal
-	}
-
-	groupArguments := []any{groupLimit, albumID}
-	groupWhere := `($2::uuid IS NULL OR normalized_title = (
-		SELECT album.normalized_title FROM albums album
-		WHERE album.id = $2::uuid AND EXISTS (
-			SELECT 1 FROM tracks track
-			WHERE track.album_id = album.id AND track.status <> 'ARCHIVED'
-		)
-	))`
-	if query.After != nil {
-		groupArguments = append(groupArguments, query.After.Key)
-		groupWhere += ` AND normalized_title > $3`
-	}
-	groupStatement := `
-		WITH duplicate_groups AS (
+		), duplicate_groups AS MATERIALIZED (
 			SELECT album.normalized_title, min(album.title) AS title, count(*)::int AS album_count
 			FROM albums album
 			WHERE EXISTS (
@@ -150,29 +114,49 @@ func (repository *Repository) FindDuplicateAlbums(ctx context.Context, query Dup
 				WHERE track.album_id = album.id AND track.status <> 'ARCHIVED'
 			)
 			GROUP BY album.normalized_title HAVING count(*) > 1
+		), counts AS (
+			SELECT count(*)::int AS groups, COALESCE(sum(album_count - 1), 0)::int AS duplicates,
+			       count(*) FILTER (WHERE $2::uuid IS NULL OR normalized_title = (
+			           SELECT normalized_title FROM selected_album
+			       ))::int AS total
+			FROM duplicate_groups
+		), page AS (
+			SELECT normalized_title, title, album_count FROM duplicate_groups
+			WHERE ($2::uuid IS NULL OR normalized_title = (SELECT normalized_title FROM selected_album))
+			  AND ($3::text IS NULL OR normalized_title > $3)
+			ORDER BY normalized_title ASC LIMIT $1
 		)
-		SELECT normalized_title, title, album_count FROM duplicate_groups
-		WHERE ` + groupWhere + `
-		ORDER BY normalized_title ASC LIMIT $1`
-	groupRows, err := repository.pool.Query(ctx, groupStatement, groupArguments...)
+		SELECT counts.groups, counts.duplicates, counts.total, page.normalized_title, page.title, page.album_count
+		FROM counts LEFT JOIN page ON true
+		ORDER BY page.normalized_title`, groupLimit, albumID, after)
 	if err != nil {
 		return DuplicateAlbumPage{}, fmt.Errorf("query duplicate album groups: %w", err)
 	}
 	keys := make([]string, 0)
 	groupsByKey := make(map[string]int)
 	for groupRows.Next() {
-		var group DuplicateAlbumGroupPage
-		if err := groupRows.Scan(&group.Key, &group.Title, &group.AlbumTotal); err != nil {
+		var key, title *string
+		var total *int
+		if err := groupRows.Scan(&result.GroupCount, &result.DuplicateAlbumCount, &result.Total, &key, &title, &total); err != nil {
 			groupRows.Close()
 			return DuplicateAlbumPage{}, fmt.Errorf("scan duplicate album group: %w", err)
 		}
-		group.Albums = []AlbumRecord{}
+		if key == nil {
+			continue
+		}
+		group := DuplicateAlbumGroupPage{Key: *key, Title: *title, AlbumTotal: *total, Albums: []AlbumRecord{}}
 		groupsByKey[group.Key] = len(result.Groups)
 		keys = append(keys, group.Key)
 		result.Groups = append(result.Groups, group)
 	}
 	if err := closeRows(groupRows, "iterate duplicate album groups"); err != nil {
 		return DuplicateAlbumPage{}, err
+	}
+	if query.TotalHint != nil {
+		if *query.TotalHint < 0 {
+			return DuplicateAlbumPage{}, fmt.Errorf("pagination total hint is invalid")
+		}
+		result.Total = *query.TotalHint
 	}
 	if len(keys) == 0 {
 		return result, nil

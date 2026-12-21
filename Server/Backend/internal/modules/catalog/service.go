@@ -117,7 +117,7 @@ func (s *Service) RandomTracks(ctx context.Context, userID string, requestedLimi
 	return RandomTracksDTO{Items: items}, nil
 }
 
-func (s *Service) GetTrack(ctx context.Context, userID, trackID string, _ GetTrackInput) (TrackDetailDTO, error) {
+func (s *Service) GetTrack(ctx context.Context, userID, trackID string) (TrackDetailDTO, error) {
 	record, err := s.repository.FindTrack(ctx, userID, trackID)
 	if errors.Is(err, ErrNotFound) {
 		return TrackDetailDTO{}, apperror.NotFound("Track was not found")
@@ -219,7 +219,7 @@ func (s *Service) ListArtists(ctx context.Context, input ListArtistsInput) (Arti
 		return ArtistPageDTO{}, apperror.Validation("sort is invalid")
 	}
 	scope := fmt.Sprintf("artists:%s", input.Sort)
-	cursor, err := decodeArtistCursor(s.cursors, scope, input.Cursor)
+	cursor, err := decodeSimpleCursor(s.cursors, scope, input.Cursor)
 	if err != nil {
 		return ArtistPageDTO{}, err
 	}
@@ -235,7 +235,7 @@ func (s *Service) ListArtists(ctx context.Context, input ListArtistsInput) (Arti
 	result := ArtistPageDTO{Items: items}
 	if hasNext && len(pageRows) > 0 {
 		last := pageRows[len(pageRows)-1]
-		encoded, err := pagination.EncodeCursor(s.cursors, scope, artistCursorValue{Name: last.NormalizedName, ID: last.ID})
+		encoded, err := pagination.EncodeCursor(s.cursors, scope, searchCursorValue{Value: last.NormalizedName, ID: last.ID})
 		if err != nil {
 			return ArtistPageDTO{}, fmt.Errorf("encode artist cursor: %w", err)
 		}
@@ -606,11 +606,6 @@ type searchCursorValue struct {
 	ID    string `json:"id"`
 }
 
-type artistCursorValue struct {
-	Name string `json:"name"`
-	ID   string `json:"id"`
-}
-
 func (s *Service) decodeTrackCursor(scope string, sort TrackSort, encoded string) (*TrackCursor, error) {
 	value, err := pagination.DecodeCursor[trackCursorValue](s.cursors, scope, encoded)
 	if err != nil || value == nil {
@@ -716,21 +711,10 @@ func decodeSimpleCursor(codec *pagination.CursorCodec, scope, encoded string) (*
 	if err != nil || value == nil {
 		return nil, err
 	}
-	if value.ID == "" {
+	if value.ID == "" || value.Value == "" {
 		return nil, invalidCursor()
 	}
 	return &SearchCursor{Value: value.Value, ID: value.ID}, nil
-}
-
-func decodeArtistCursor(codec *pagination.CursorCodec, scope, encoded string) (*SearchCursor, error) {
-	value, err := pagination.DecodeCursor[artistCursorValue](codec, scope, encoded)
-	if err != nil || value == nil {
-		return nil, err
-	}
-	if value.ID == "" {
-		return nil, invalidCursor()
-	}
-	return &SearchCursor{Value: value.Name, ID: value.ID}, nil
 }
 
 func pageLimit(value *int) (int, error) {

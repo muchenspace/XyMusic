@@ -55,6 +55,17 @@ constructor(
             }
         }
 
+    override suspend fun hasItems(): Boolean {
+        val session = appSessionProvider.sessionState.value as? AppSessionState.SignedIn ?: return false
+        return try {
+            playbackQueueDao.hasItems(session.userId) && appSessionProvider.sessionState.value == session
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override suspend fun replace(ownerUserId: String, items: List<StoredPlaybackQueueItem>): PlayerResult<Unit> =
         withSignedInOwner(ownerUserId) { activeOwnerUserId ->
             val entities =

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { Camera, KeyRound, Laptop, Pencil, Plus, RefreshCw, RotateCcw, Search, Shield, Trash2, UserRound, X } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
@@ -35,6 +36,7 @@ const { page, pageSize, cursor, reset: resetPaging, changePage, changePageSize }
   initialPageSize: DEFAULT_PAGE_SIZE,
   isFetching: () => usersQuery.isFetching.value,
   nextCursor: () => usersQuery.data.value?.nextCursor,
+  filters: [status, role, debouncedSearch],
 });
 const { page: sessionPage, pageSize: sessionPageSize, cursor: sessionCursor, reset: resetSessionPaging, changePage: changeSessionPage, changePageSize: changeSessionPageSize } = useCursorPagination({
   initialPageSize: DEFAULT_PAGE_SIZE,
@@ -61,19 +63,26 @@ let allowSessionClose = false;
 
 const usersQuery = useQuery({
   queryKey: computed(() => userQueryKeys.list({ page: page.value, pageSize: pageSize.value, query: debouncedSearch.value, status: status.value, role: role.value, cursor: cursor.value })),
-  queryFn: ({ signal }) => userAdmin.list({ page: page.value, pageSize: pageSize.value, search: debouncedSearch.value, status: status.value, role: role.value, cursor: cursor.value || undefined }, signal),
+  queryFn: ({ signal, queryKey: [, , params] }) => {
+    const { query, cursor, ...filters } = params;
+    return userAdmin.list({ ...filters, search: query, cursor: cursor || undefined }, signal);
+  },
   placeholderData: keepPreviousData,
 });
-watch([status, role, debouncedSearch], () => resetPaging());
 const detailQuery = useQuery({
   queryKey: computed(() => userQueryKeys.sessions(selected.value?.id, { page: sessionPage.value, pageSize: sessionPageSize.value, cursor: sessionCursor.value })),
-  queryFn: ({ signal }) => userAdmin.detail(selected.value!.id, { page: sessionPage.value, pageSize: sessionPageSize.value, cursor: sessionCursor.value || undefined }, signal),
+  queryFn: ({ signal, queryKey: [, , id, , params] }) => userAdmin.detail(id!, { ...params, cursor: params.cursor || undefined }, signal),
   enabled: computed(() => detailOpen.value && Boolean(selected.value)),
 });
 
 function userKey(user: UserSummary): string { return user.id; }
 
-function resetFilters(): void { search.value = ""; status.value = ""; role.value = ""; resetPaging(); }
+function resetFilters(): void {
+  if (!search.value || !debouncedSearch.value) resetPaging();
+  search.value = "";
+  status.value = "";
+  role.value = "";
+}
 function openCreate(): void {
   Object.assign(form, { id: "", username: "", displayName: "", bio: "", role: "USER", status: "ACTIVE", password: "", version: 0 });
   fieldErrors.value = {}; actionError.value = ""; editorOpen.value = true;
@@ -164,7 +173,7 @@ watch(sessionOpen, (value) => { if (!value && sessionMutation.isPending.value &&
       <PageHeader title="用户管理" description="管理用户名、角色、状态与登录会话。"><template #eyebrow>身份与访问</template><template #actions><AppButton variant="primary" @click="openCreate"><template #icon><Plus :size="16" /></template>创建用户</AppButton></template></PageHeader>
     </template>
     <template #filters>
-      <div class="flex flex-col gap-3 border-b border-[var(--border)] p-4 lg:flex-row"><div class="relative flex-1"><Search :size="16" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" /><input v-model="search" class="ui-input !pl-10" type="search" placeholder="搜索用户名或显示名称" @input="page = 1" /></div><select v-model="status" class="ui-select lg:w-40" @change="page = 1"><option value="">全部状态</option><option value="ACTIVE">正常</option><option value="SUSPENDED">已停用</option><option value="DELETED">已删除</option></select><select v-model="role" class="ui-select lg:w-36" @change="page = 1"><option value="">全部角色</option><option value="ADMIN">管理员</option><option value="USER">普通用户</option></select><AppButton variant="ghost" :disabled="!search && !status && !role" @click="resetFilters"><template #icon><X :size="15" /></template>清除</AppButton><AppButton icon-only :loading="usersQuery.isFetching.value" @click="usersQuery.refetch()"><template #icon><RefreshCw :size="16" /></template>刷新</AppButton></div>
+      <div class="flex flex-col gap-3 border-b border-[var(--border)] p-4 lg:flex-row"><div class="relative flex-1"><Search :size="16" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" /><input v-model="search" class="ui-input !pl-10" type="search" placeholder="搜索用户名或显示名称" /></div><select v-model="status" class="ui-select lg:w-40"><option value="">全部状态</option><option value="ACTIVE">正常</option><option value="SUSPENDED">已停用</option><option value="DELETED">已删除</option></select><select v-model="role" class="ui-select lg:w-36"><option value="">全部角色</option><option value="ADMIN">管理员</option><option value="USER">普通用户</option></select><AppButton variant="ghost" :disabled="!search && !status && !role" @click="resetFilters"><template #icon><X :size="15" /></template>清除</AppButton><AppButton icon-only :loading="usersQuery.isFetching.value" @click="usersQuery.refetch()"><template #icon><RefreshCw :size="16" /></template>刷新</AppButton></div>
     </template>
     <StatePanel v-if="usersQuery.isPending.value" state="loading" fill />
     <StatePanel v-else-if="usersQuery.isError.value" state="error" fill :detail="apiErrorMessage(usersQuery.error.value, '无法读取用户列表。')" @retry="usersQuery.refetch()" />
@@ -183,7 +192,7 @@ watch(sessionOpen, (value) => { if (!value && sessionMutation.isPending.value &&
 <tr><th>用户</th><th>角色</th><th>状态</th><th>最近更新</th><th>创建时间</th><th>操作</th></tr>
         </template>
         <template #default="{ item: user }">
-<tr class="cursor-pointer" tabindex="0" :aria-label="`查看用户：${user.displayName}`" @click="openDetail(user)" @keydown.enter="openDetail(user)" @keydown.space.prevent="openDetail(user)"><td><div class="flex items-center gap-3"><span class="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--primary-soft)] text-sm font-extrabold text-[var(--primary)]"><img v-if="user.avatar" :src="user.avatar.url" :alt="`${user.displayName}的头像`" class="h-full w-full object-cover" width="40" height="40" loading="lazy" decoding="async" /><span v-else>{{ (user.displayName || user.username).slice(0, 2).toUpperCase() }}</span></span><div><p class="font-semibold">{{ user.displayName }}</p><p class="mt-0.5 text-xs text-[var(--muted)]">@{{ user.username }}</p></div></div></td><td><span class="inline-flex items-center gap-1.5 font-semibold"><Shield v-if="user.role === 'ADMIN'" :size="14" class="text-[var(--primary)]" /><UserRound v-else :size="14" />{{ user.role === 'ADMIN' ? '管理员' : '普通用户' }}</span></td><td><StatusBadge :status="user.status" dot /></td><td class="text-xs text-[var(--muted)]">{{ formatDate(user.updatedAt) }}</td><td class="text-xs text-[var(--muted)]">{{ formatDate(user.createdAt) }}</td><td @click.stop @keydown.stop><div class="flex gap-1"><button class="btn btn-ghost btn-icon" type="button" :aria-label="`修改用户头像：${user.displayName}`" @click="openAvatar(user)"><Camera :size="15" /></button><button class="btn btn-ghost btn-icon" type="button" :aria-label="`编辑用户：${user.displayName}`" @click="openEdit(user)"><Pencil :size="15" /></button><button class="btn btn-ghost btn-icon" type="button" :aria-label="`重置密码：${user.displayName}`" @click="openPassword(user)"><KeyRound :size="15" /></button><button v-if="user.status === 'DELETED'" class="btn btn-ghost btn-icon" type="button" :aria-label="`恢复用户：${user.displayName}`" @click="askUserAction(user, 'restore')"><RotateCcw :size="15" /></button><button v-else class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" :aria-label="`删除用户：${user.displayName}`" :disabled="user.id === auth.profile?.id" @click="askUserAction(user, 'delete')"><Trash2 :size="15" /></button></div></td></tr>
+<tr class="cursor-pointer" tabindex="0" :aria-label="`查看用户：${user.displayName}`" @click="openDetail(user)" @keydown.enter="openDetail(user)" @keydown.space.prevent="openDetail(user)"><td><div class="flex items-center gap-3"><span class="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--primary-soft)] text-sm font-extrabold text-[var(--primary)]"><img v-if="user.avatar" :src="artworkThumbnailUrl(user.avatar.url, 128)" :alt="`${user.displayName}的头像`" class="h-full w-full object-cover" width="40" height="40" loading="lazy" decoding="async" /><span v-else>{{ (user.displayName || user.username).slice(0, 2).toUpperCase() }}</span></span><div><p class="font-semibold">{{ user.displayName }}</p><p class="mt-0.5 text-xs text-[var(--muted)]">@{{ user.username }}</p></div></div></td><td><span class="inline-flex items-center gap-1.5 font-semibold"><Shield v-if="user.role === 'ADMIN'" :size="14" class="text-[var(--primary)]" /><UserRound v-else :size="14" />{{ user.role === 'ADMIN' ? '管理员' : '普通用户' }}</span></td><td><StatusBadge :status="user.status" dot /></td><td class="text-xs text-[var(--muted)]">{{ formatDate(user.updatedAt) }}</td><td class="text-xs text-[var(--muted)]">{{ formatDate(user.createdAt) }}</td><td @click.stop @keydown.stop><div class="flex gap-1"><button class="btn btn-ghost btn-icon" type="button" :aria-label="`修改用户头像：${user.displayName}`" @click="openAvatar(user)"><Camera :size="15" /></button><button class="btn btn-ghost btn-icon" type="button" :aria-label="`编辑用户：${user.displayName}`" @click="openEdit(user)"><Pencil :size="15" /></button><button class="btn btn-ghost btn-icon" type="button" :aria-label="`重置密码：${user.displayName}`" @click="openPassword(user)"><KeyRound :size="15" /></button><button v-if="user.status === 'DELETED'" class="btn btn-ghost btn-icon" type="button" :aria-label="`恢复用户：${user.displayName}`" @click="askUserAction(user, 'restore')"><RotateCcw :size="15" /></button><button v-else class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" :aria-label="`删除用户：${user.displayName}`" :disabled="user.id === auth.profile?.id" @click="askUserAction(user, 'delete')"><Trash2 :size="15" /></button></div></td></tr>
         </template>
       </VirtualTable>
       <AppPagination :page="page" :page-size="pageSize" :total="usersQuery.data.value.total" :total-pages="usersQuery.data.value.totalPages" @change="changePage" @page-size-change="changePageSize" />

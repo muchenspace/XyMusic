@@ -117,6 +117,28 @@ func TestSourceScanSnapshotIndexesSidecarDirectoryOnce(t *testing.T) {
 	}
 }
 
+func TestScanArtworkReferencesTrackSharedPathsAndReplacements(t *testing.T) {
+	snapshot := &sourceScanSnapshot{}
+	first := &stagedArtwork{SourceChecksum: "source-1", StoragePath: "cover.jpg"}
+	second := &stagedArtwork{SourceChecksum: "source-2", StoragePath: "cover.jpg"}
+	snapshot.rememberArtwork(first.SourceChecksum, first)
+	snapshot.rememberArtwork(second.SourceChecksum, second)
+	if !snapshot.forgetArtwork(first) {
+		t.Fatal("removing one source lost the other source's cover")
+	}
+	replacement := &stagedArtwork{SourceChecksum: second.SourceChecksum, StoragePath: "other.jpg"}
+	snapshot.rememberArtwork(replacement.SourceChecksum, replacement)
+	if snapshot.forgetArtwork(second) {
+		t.Fatal("old cover remained referenced after replacement")
+	}
+	if current, ok := snapshot.artworkForChecksum(second.SourceChecksum); !ok || current != replacement {
+		t.Fatal("cleaning the old cover removed its replacement")
+	}
+	if snapshot.forgetArtwork(replacement) {
+		t.Fatal("last reference to the replacement was not cleared")
+	}
+}
+
 func BenchmarkSourceScanSnapshotLookup(b *testing.B) {
 	sources := make(map[string]*localSourceRecord, 5_000)
 	paths := make([]string, 5_000)

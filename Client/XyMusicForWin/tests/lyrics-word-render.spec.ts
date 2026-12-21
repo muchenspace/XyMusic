@@ -98,7 +98,7 @@ describe("word-timed lyric rendering", () => {
       await nextTick();
 
       expect(wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
-      expect(wrapper.getComponent(WordByWordLyricText).props("progresses")[0]).toBeGreaterThan(0);
+      expect(wrapper.getComponent(WordByWordLyricText).props("getProgresses")()[0]).toBeGreaterThan(0);
       expect(wrapper.findAll(".lyric-line")[1]!.text()).toBe("third fourth");
       expect(renderList).not.toHaveBeenCalled();
     } finally {
@@ -155,7 +155,7 @@ describe("word-timed lyric rendering", () => {
       expect(lines[1]?.classes()).toContain("active");
       const thirdWord = wrapper.findAll(".lyric-word").find((element) => element.text().includes("third"));
       expect(thirdWord).toBeDefined();
-      expect(wrapper.getComponent(WordByWordLyricText).props("progresses")).toEqual([0.5, 0]);
+      expect(wrapper.getComponent(WordByWordLyricText).props("getProgresses")()).toEqual([0.5, 0]);
     } finally {
       wrapper.unmount();
     }

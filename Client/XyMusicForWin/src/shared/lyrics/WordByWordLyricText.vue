@@ -12,12 +12,13 @@ import {
 const props = defineProps<{
   text: string;
   words: readonly LyricWord[];
-  progresses: readonly number[];
+  getProgresses: () => readonly number[];
   containerClass: string;
   highlightColor: string;
 }>();
 
 const root = shallowRef<HTMLElement | null>(null);
+const overlay = shallowRef<HTMLElement | null>(null);
 const geometry = shallowRef<{
   width: number;
   height: number;
@@ -27,7 +28,16 @@ const layout = computed(() => validateTimedWordText(props.text, props.words));
 let measureQueued = false;
 let measurementGeneration = 0;
 
-const overlayClipPath = computed(() => geometry.value?.clip(props.progresses) ?? "");
+watch([overlay, geometry, () => props.getProgresses()], ([element, measured, progresses]) => {
+  if (!element || !measured) return;
+  const clipPath = measured.clip(progresses);
+  if (clipPath) {
+    element.style.clipPath = clipPath;
+    element.style.visibility = "";
+  } else {
+    element.style.visibility = "hidden";
+  }
+}, { flush: "post" });
 
 function queueMeasure(): void {
   if (measureQueued || !root.value) return;
@@ -145,10 +155,11 @@ watch([root, layout], ([element, validated], _, cleanup) => {
     </template>
     <span v-else class="word-by-word-lyric-fallback">{{ text }}</span>
     <span
-      v-if="layout && geometry && overlayClipPath"
+      v-if="layout && geometry"
+      ref="overlay"
       class="word-by-word-lyric-overlay"
       aria-hidden="true"
-      :style="{ clipPath: overlayClipPath }"
+      style="visibility: hidden"
     >
       <span v-memo="[words]" class="word-by-word-lyric-overlay-copy">
         <span

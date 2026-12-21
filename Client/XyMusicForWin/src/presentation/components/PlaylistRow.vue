@@ -16,7 +16,7 @@ defineEmits<{ play: [playlist: Playlist]; open: [playlist: Playlist]; toggle: []
         :item="playlist"
         :loading="playLoadingId === playlist.id"
         :current="currentPlaylistId === playlist.id"
-        :is-playing="isPlaying"
+        :is-playing="currentPlaylistId === playlist.id && isPlaying"
         @open="$emit('open', playlist)"
         @play="$emit('play', playlist)"
         @toggle="$emit('toggle')"

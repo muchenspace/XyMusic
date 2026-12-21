@@ -74,7 +74,7 @@ function trackPercentage(state: typeof trackStates[number]): number {
                 <div class="flex items-center gap-2"><span class="h-2 w-2 rounded-full" :class="trackStateColors[state]" /><AudioStatusBadge :status="state" /></div>
                 <div class="text-right"><span class="font-bold"><AnimatedNumber :value="trackDistribution[state] ?? 0" /></span><span class="ml-2 text-xs text-[var(--muted)]">{{ trackPercentage(state).toFixed(1) }}%</span></div>
               </div>
-              <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full rounded-full" :class="trackStateColors[state]" :style="{ width: `${trackPercentage(state)}%` }" /></div>
+              <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full rounded-full" :class="trackStateColors[state]" :style="{ '--progress': (trackPercentage(state)) / 100 }" /></div>
             </div>
           </div>
         </article>

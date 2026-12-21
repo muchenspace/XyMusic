@@ -43,8 +43,7 @@ func catalogSeekCondition(
 	if sort == "createdAt" || sort == "updatedAt" {
 		value += "::timestamptz"
 	}
-	return fmt.Sprintf("(%s %s %s OR (%s = %s AND %s %s $%d))",
-		column, operator, value, column, value, idColumn, operator, idPosition), nil
+	return fmt.Sprintf("(%s, %s) %s (%s, $%d)", column, idColumn, operator, value, idPosition), nil
 }
 
 type pageCountResult struct {

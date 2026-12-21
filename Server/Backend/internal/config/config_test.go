@@ -30,7 +30,7 @@ func TestDevelopmentDefaultsAreCompatible(t *testing.T) {
 		cfg.LocalLibrary.ScanCommitWorkers,
 		cfg.Scraping.BatchWorkers, cfg.Scraping.ArtworkWorkers, cfg.Scraping.WritebackWorkers,
 	)
-	if cfg.HTTP.Port != 3000 || int(cfg.Database.MaxConnections) != wantDatabaseConnections {
+	if int(cfg.Database.MaxConnections) != wantDatabaseConnections {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	if len(cfg.Security.AccessTokenSecret) < 32 {

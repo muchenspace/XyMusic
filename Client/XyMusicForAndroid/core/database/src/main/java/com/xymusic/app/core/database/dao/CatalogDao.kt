@@ -211,13 +211,14 @@ abstract class CatalogDao {
             return
         }
         val albumIds = albums.map(AlbumEntity::id)
-        require(albumIds.distinct().size == albumIds.size) { "Album IDs must be unique" }
-        require(credits.all { it.albumId in albumIds }) { "Album credit belongs to another batch" }
+        val uniqueAlbumIds = albumIds.toHashSet()
+        require(uniqueAlbumIds.size == albumIds.size) { "Album IDs must be unique" }
+        require(credits.all { it.albumId in uniqueAlbumIds }) { "Album credit belongs to another batch" }
         require(credits.map { Triple(it.albumId, it.artistId, it.role) }.distinct().size == credits.size) {
             "Album credits must be unique"
         }
         mergeAlbumSummaries(albums)
-        deleteAlbumCredits(albumIds)
+        albumIds.chunked(SQLITE_SAFE_QUERY_PARAMETER_COUNT).forEach { ids -> deleteAlbumCredits(ids) }
         if (credits.isNotEmpty()) insertAlbumCredits(credits)
     }
 
@@ -259,13 +260,14 @@ abstract class CatalogDao {
             return
         }
         val trackIds = tracks.map(TrackEntity::id)
-        require(trackIds.distinct().size == trackIds.size) { "Track IDs must be unique" }
-        require(credits.all { it.trackId in trackIds }) { "Track credit belongs to another batch" }
+        val uniqueTrackIds = trackIds.toHashSet()
+        require(uniqueTrackIds.size == trackIds.size) { "Track IDs must be unique" }
+        require(credits.all { it.trackId in uniqueTrackIds }) { "Track credit belongs to another batch" }
         require(credits.map { Triple(it.trackId, it.artistId, it.role) }.distinct().size == credits.size) {
             "Track credits must be unique"
         }
         upsertTracks(tracks)
-        deleteTrackCredits(trackIds)
+        trackIds.chunked(SQLITE_SAFE_QUERY_PARAMETER_COUNT).forEach { ids -> deleteTrackCredits(ids) }
         if (credits.isNotEmpty()) insertTrackCredits(credits)
     }
 

@@ -6,13 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.data.media.RoomCatalogLocalDataSource
 import com.xymusic.app.core.database.XyMusicDatabase
-import com.xymusic.app.core.database.entity.PendingSyncOperationEntity
 import com.xymusic.app.core.database.entity.PlaylistEntity
 import com.xymusic.app.core.database.entity.PlaylistEntryEntity
 import com.xymusic.app.core.database.entity.TrackEntity
-import com.xymusic.app.core.database.model.SyncOperationStatus
-import com.xymusic.app.core.database.model.SyncOperationType
-import com.xymusic.app.core.database.model.SyncTargetType
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.AppSessionState
@@ -66,13 +62,12 @@ class PlaylistRefreshOperationsTest {
     }
 
     @Test
-    fun listRefreshIgnoresLegacyConflictAndInvalidatesEntriesWhenVersionChanges() = runTest {
+    fun listRefreshInvalidatesEntriesWhenVersionChanges() = runTest {
         database.catalogDao().upsertTrack(track())
         database.playlistDao().replacePlaylist(
             playlist(version = 1, trackCount = 1),
             listOf(entry()),
         )
-        database.pendingSyncOperationDao().enqueue(legacyConflict())
         val operations =
             operations(
                 remote = RefreshRemote(summaries = listOf(summary(version = 2, trackCount = 1))),
@@ -87,9 +82,8 @@ class PlaylistRefreshOperationsTest {
     }
 
     @Test
-    fun detailRefreshIgnoresLegacyConflict() = runTest {
+    fun detailRefreshStoresTheRemoteVersion() = runTest {
         database.playlistDao().upsertPlaylist(playlist(version = 1, trackCount = 0))
-        database.pendingSyncOperationDao().enqueue(legacyConflict())
         val operations =
             operations(
                 remote = RefreshRemote(detail = detail(version = 2)),
@@ -177,24 +171,6 @@ class PlaylistRefreshOperationsTest {
         publishedAtEpochMs = NOW.toEpochMilli(),
         artwork = null,
         cachedAtEpochMs = NOW.toEpochMilli(),
-    )
-
-    private fun legacyConflict() = PendingSyncOperationEntity(
-        ownerUserId = OWNER_ID,
-        id = "legacy-operation",
-        operationType = SyncOperationType.ADD_PLAYLIST_ENTRY,
-        targetType = SyncTargetType.PLAYLIST,
-        targetId = PLAYLIST_ID,
-        requestPayloadJson = null,
-        idempotencyKey = "legacy-key",
-        status = SyncOperationStatus.CONFLICT,
-        attemptCount = 1,
-        createdAtEpochMs = 1,
-        updatedAtEpochMs = 1,
-        nextAttemptAtEpochMs = 1,
-        leaseOwner = null,
-        leaseExpiresAtEpochMs = null,
-        lastErrorCode = "VERSION_CONFLICT",
     )
 
     private fun summary(version: Long, trackCount: Int) = PlaylistSummaryDto(

@@ -18,6 +18,28 @@ import org.junit.Test
 
 class RoomPlaybackQueueStoreTest {
     @Test
+    fun checksOnlyCurrentOwnerForQueueExistence() = runTest {
+        val dao = RecordingPlaybackQueueDao()
+        val session = MutableSessionProvider(AppSessionState.SignedIn("owner-a"))
+        val store =
+            RoomPlaybackQueueStore(
+                playbackQueueDao = dao,
+                appSessionProvider = session,
+                sessionMutationCoordinator = SessionMutationCoordinator(),
+                json = Json,
+                defaultDispatcher = StandardTestDispatcher(testScheduler),
+            )
+
+        assertThat(store.hasItems()).isTrue()
+        session.sessionState.value = AppSessionState.SignedIn("owner-b")
+        assertThat(store.hasItems()).isFalse()
+        session.sessionState.value = AppSessionState.SignedOut
+        assertThat(store.hasItems()).isFalse()
+        assertThat(dao.existenceChecks).containsExactly("owner-a", "owner-b").inOrder()
+        assertThat(dao.queueReads).isEqualTo(0)
+    }
+
+    @Test
     fun staleOwnerCannotReplaceNewOwnersQueue() = runTest {
         val dao = RecordingPlaybackQueueDao()
         val session = MutableSessionProvider(AppSessionState.SignedIn("owner-b"))
@@ -92,6 +114,8 @@ private class MutableSessionProvider(initialState: AppSessionState) : AppSession
 private class RecordingPlaybackQueueDao : PlaybackQueueDao() {
     val clearedOwners = mutableListOf<String>()
     val currentUpdates = mutableListOf<CurrentUpdate>()
+    val existenceChecks = mutableListOf<String>()
+    var queueReads = 0
 
     override suspend fun insertItems(items: List<PlaybackQueueEntity>) = Unit
 
@@ -106,9 +130,17 @@ private class RecordingPlaybackQueueDao : PlaybackQueueDao() {
 
     override fun observe(ownerUserId: String): Flow<List<PlaybackQueueEntity>> = flowOf(emptyList())
 
-    override fun observeWithAlbum(ownerUserId: String): Flow<List<PlaybackQueueItemWithAlbum>> = flowOf(emptyList())
+    override fun observeWithAlbum(ownerUserId: String): Flow<List<PlaybackQueueItemWithAlbum>> {
+        queueReads++
+        return flowOf(emptyList())
+    }
 
     override suspend fun snapshot(ownerUserId: String): List<PlaybackQueueEntity> = emptyList()
+
+    override suspend fun hasItems(ownerUserId: String): Boolean {
+        existenceChecks += ownerUserId
+        return ownerUserId == "owner-a"
+    }
 
     override suspend fun current(ownerUserId: String): PlaybackQueueEntity? = null
 

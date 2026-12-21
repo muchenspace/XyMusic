@@ -12,7 +12,7 @@ import (
 	"xymusic/server/internal/shared/pagination"
 )
 
-func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
+func TestListTracksUsesScopedCursorAndPresentsTrackSummaries(t *testing.T) {
 	published := time.Date(2026, 7, 15, 12, 34, 56, 789_456_000, time.UTC)
 	updated := time.Date(2026, 7, 1, 1, 2, 3, 456_000_000, time.UTC)
 	checksum := "abc123"
@@ -100,19 +100,17 @@ func TestListTracksUsesScopedCursorAndPresentsLegacyShape(t *testing.T) {
 	}
 }
 
-func TestTrackPublishedCursorAcceptsLegacyMilliseconds(t *testing.T) {
+func TestTrackPublishedCursorRoundTripsTimestamp(t *testing.T) {
 	service := newTestService(t, &storeStub{}, &signerStub{})
 	const scope = "tracks:PUBLISHED_DESC::"
-	legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
-		"id": "track-1", "publishedAt": "2026-07-15T12:34:56.789Z",
-	})
+	want := time.Date(2026, 7, 15, 12, 34, 56, 789_000_000, time.UTC)
+	encoded, err := service.encodeTrackCursor(scope, TrackSortPublishedDesc, TrackRecord{ID: "track-1", PublishedAt: want})
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := service.decodeTrackCursor(scope, TrackSortPublishedDesc, legacy)
-	want := time.Date(2026, 7, 15, 12, 34, 56, 789_000_000, time.UTC)
+	decoded, err := service.decodeTrackCursor(scope, TrackSortPublishedDesc, encoded)
 	if err != nil || decoded == nil || decoded.ID != "track-1" || decoded.PublishedAt == nil || !decoded.PublishedAt.Equal(want) {
-		t.Fatalf("decode legacy published cursor = %#v, %v", decoded, err)
+		t.Fatalf("decode published cursor = %#v, %v", decoded, err)
 	}
 }
 
@@ -147,7 +145,7 @@ func TestListAlbumsRoundTripsNullReleaseDateCursor(t *testing.T) {
 	}
 }
 
-func TestListArtistsCursorUsesLegacyNameField(t *testing.T) {
+func TestListArtistsUsesNormalizedSortCursor(t *testing.T) {
 	calls := 0
 	store := &storeStub{
 		listArtists: func(_ context.Context, query ListArtistsQuery) ([]ArtistRecord, error) {
@@ -171,7 +169,7 @@ func TestListArtistsCursorUsesLegacyNameField(t *testing.T) {
 		t.Fatalf("first ListArtists() = %#v, %v", first, err)
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(*first.NextCursor, ".")[0])
-	if err != nil || !strings.Contains(string(payload), `"value":{"name":"artist","id":"artist-1"}`) {
+	if err != nil || !strings.Contains(string(payload), `"value":{"value":"artist","id":"artist-1"}`) {
 		t.Fatalf("artist cursor payload = %s, error = %v", payload, err)
 	}
 	if _, err := service.ListArtists(context.Background(), ListArtistsInput{
@@ -280,7 +278,7 @@ func TestGetTrackReturnsLyricsWithTrackVersion(t *testing.T) {
 		},
 	}
 	service := newTestService(t, store, &signerStub{})
-	result, err := service.GetTrack(context.Background(), "user-1", "track-1", GetTrackInput{})
+	result, err := service.GetTrack(context.Background(), "user-1", "track-1")
 	if err != nil {
 		t.Fatalf("GetTrack() error = %v", err)
 	}
@@ -304,7 +302,7 @@ func TestGetTrackRejectsStoredLyricsWithInconsistentTiming(t *testing.T) {
 		},
 	}
 	service := newTestService(t, store, &signerStub{})
-	_, err := service.GetTrack(context.Background(), "user-1", "track-1", GetTrackInput{})
+	_, err := service.GetTrack(context.Background(), "user-1", "track-1")
 	if !apperror.IsCode(err, apperror.CodeInternalError) {
 		t.Fatalf("GetTrack() error = %v", err)
 	}
@@ -353,7 +351,7 @@ func TestGetCatalogDetailsMapMissingRowsToNotFound(t *testing.T) {
 		findAlbum:  func(context.Context, string) (AlbumRecord, error) { return AlbumRecord{}, ErrNotFound },
 	}
 	service := newTestService(t, store, &signerStub{})
-	if _, err := service.GetTrack(context.Background(), "user", "track", GetTrackInput{}); !apperror.IsCode(err, apperror.CodeResourceNotFound) {
+	if _, err := service.GetTrack(context.Background(), "user", "track"); !apperror.IsCode(err, apperror.CodeResourceNotFound) {
 		t.Fatalf("track error = %v", err)
 	}
 	if _, err := service.GetArtist(context.Background(), "artist"); !apperror.IsCode(err, apperror.CodeResourceNotFound) {
@@ -526,7 +524,7 @@ func TestGetTrackIncludesNormalizedLyricsTranslation(t *testing.T) {
 		},
 	}
 	service := newTestService(t, store, &signerStub{})
-	detail, err := service.GetTrack(context.Background(), "user-1", "track-1", GetTrackInput{})
+	detail, err := service.GetTrack(context.Background(), "user-1", "track-1")
 	if err != nil {
 		t.Fatal(err)
 	}

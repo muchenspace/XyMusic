@@ -99,29 +99,3 @@ export function createApplicationServices(): ApplicationServices {
     favorites: new FavoriteUseCases(libraryUseCases),
   };
 }
-
-/**
- * Composes the isolated desktop-lyrics window entry point so main.ts only
- * selects a window and delegates to a single factory.
- */
-export async function createDesktopLyricsWindowServices(): Promise<{
-  bootstrapDesktopLyricsApp: typeof import("../desktop-lyrics").bootstrapDesktopLyricsApp;
-  options: import("../desktop-lyrics").MountDesktopLyricsAppOptions;
-}> {
-  const [
-    { bootstrapDesktopLyricsApp },
-    { TauriDesktopLyricsEventBridge },
-    { TauriDesktopLyricsWindowPlacement },
-  ] = await Promise.all([
-    import("../desktop-lyrics"),
-    import("./desktop/TauriDesktopLyricsEventBridge"),
-    import("./windows/TauriDesktopLyricsWindowPlacement"),
-  ]);
-  return {
-    bootstrapDesktopLyricsApp,
-    options: {
-      bridge: new TauriDesktopLyricsEventBridge(),
-      placement: new TauriDesktopLyricsWindowPlacement(),
-    },
-  };
-}

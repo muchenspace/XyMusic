@@ -163,7 +163,7 @@ describe("album card cover positioning and playback state", () => {
     }
   });
 
-  it("persists playback source in LocalPlaybackStateRepository while remaining backward compatible with legacy snapshots", () => {
+  it("requires an explicit source or null in the current playback snapshot", () => {
     const backing = new Map<string, string>();
     const storage = {
       getItem: (key: string) => backing.get(key) ?? null,
@@ -180,20 +180,22 @@ describe("album card cover positioning and playback state", () => {
       position: 32,
       shuffled: false,
       repeatMode: "all",
-      crossfadeSeconds: 0,
       source: { kind: "album", id: "album-42" },
       savedAt: "2026-12-08T15:00:00.000Z",
     });
 
     expect(repository.read("owner-1")?.source).toEqual({ kind: "album", id: "album-42" });
 
-    // Simulate a legacy v3 snapshot without `src`.
     const raw = JSON.parse(backing.get("xymusic.desktop.playback-state.snapshot.v2")!);
     delete raw.src;
     backing.set("xymusic.desktop.playback-state.snapshot.v2", JSON.stringify(raw));
 
-    const restoredLegacy = repository.read("owner-1");
-    expect(restoredLegacy).not.toBeNull();
-    expect(restoredLegacy?.source).toBeUndefined();
+    expect(repository.read("owner-1")).toBeNull();
+    raw.src = null;
+    backing.set("xymusic.desktop.playback-state.snapshot.v2", JSON.stringify(raw));
+    expect(repository.read("owner-1")?.source).toBeNull();
+    raw.v = 3;
+    backing.set("xymusic.desktop.playback-state.snapshot.v2", JSON.stringify(raw));
+    expect(repository.read("owner-1")).toBeNull();
   });
 });

@@ -20,9 +20,11 @@ const displayedProgress = computed(() => draftProgress.value ?? clampProgress(pl
 const wholeSeconds = computed(() => Math.floor(duration.value * displayedProgress.value / 100));
 const elapsedLabel = computed(() => formatTime(wholeSeconds.value));
 const durationLabel = computed(() => formatTime(duration.value));
+const input = ref<HTMLInputElement | null>(null);
 const fill = ref<HTMLElement | null>(null);
 const thumb = ref<HTMLElement | null>(null);
 const staticMotion = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+const forcedColors = window.matchMedia("(forced-colors: active)");
 const MAX_DRIFT_MS = 80;
 const SAMPLE_TIMEOUT_MS = 260;
 let motion: { fill: Animation; thumb: Animation; durationMs: number } | null = null;
@@ -53,13 +55,18 @@ function checkSamples(): void {
 }
 
 function syncMotion(): void {
+  const percent = displayedProgress.value;
+  if (input.value) {
+    input.value.value = String(percent);
+    if (forcedColors.matches) input.value.style.setProperty("--range-progress", `${percent}%`);
+  }
   const durationMs = duration.value * 1_000;
   if (!fill.value || !thumb.value || !player.isPlaying || player.loading || document.hidden
-    || staticMotion.matches || !durationMs || draftProgress.value !== null || displayedProgress.value >= 100) {
+    || staticMotion.matches || !durationMs || draftProgress.value !== null || percent >= 100) {
     paintSample();
     return;
   }
-  const targetMs = durationMs * displayedProgress.value / 100;
+  const targetMs = durationMs * percent / 100;
   // Both compositor animations follow the same audio anchor. Routine progress
   // samples only check drift, keeping Vue off the display's frame clock.
   if (!motion || motion.durationMs !== durationMs) {
@@ -92,11 +99,13 @@ watch([...playbackBoundary, displayedProgress, duration, draftProgress, () => pl
 onMounted(() => {
   document.addEventListener("visibilitychange", syncMotion);
   staticMotion.addEventListener("change", syncMotion);
+  forcedColors.addEventListener("change", syncMotion);
   syncMotion();
 });
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", syncMotion);
   staticMotion.removeEventListener("change", syncMotion);
+  forcedColors.removeEventListener("change", syncMotion);
   stopMotion();
 });
 
@@ -126,14 +135,13 @@ function clampProgress(value: number): number {
     <span v-if="showTimes">{{ elapsedLabel }}</span>
     <div class="seek-control">
       <input
-        :value="displayedProgress"
+        ref="input"
         type="range"
         min="0"
         max="100"
         step="0.1"
         aria-label="播放进度"
         :aria-valuetext="`${elapsedLabel} / ${durationLabel}`"
-        :style="{ '--range-progress': `${displayedProgress}%` }"
         @input="previewProgress"
         @change="commitProgress"
         @pointercancel="draftProgress = null"

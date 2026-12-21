@@ -20,7 +20,7 @@ export const setupStepSchemas = {
     trustedProxyAddresses: z.array(z.string().trim().min(2).max(64)).max(100),
   }),
   paths: z.object({
-    migrationsDirectory: z.string().trim().min(1, "请输入数据库迁移目录").max(4_000),
+    migrationsDirectory: z.string().trim().min(1, "请输入数据库初始化目录").max(4_000),
     adminWebDirectory: z.string().trim().min(1, "请输入管理端资源目录").max(4_000),
   }),
   database: z.object({

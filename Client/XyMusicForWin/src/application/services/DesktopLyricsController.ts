@@ -341,7 +341,7 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
         this.lastClockPosition = nextClock.positionSeconds;
         this.lastClockTrackId = nextClock.trackId;
         this.lastClockPlaying = nextClock.isPlaying;
-        this.lastClockDiscontinuityVersion = nextClock.positionDiscontinuityVersion ?? -1;
+        this.lastClockDiscontinuityVersion = nextClock.positionDiscontinuityVersion;
         try {
           await this.integration.sendClock(this.buildClock(nextClock));
         } catch {

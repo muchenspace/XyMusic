@@ -274,11 +274,8 @@ func (synchronizer *ProductionSynchronizer) cleanupUnreferencedArtwork(
 	if referenced {
 		return
 	}
-	if snapshot := sourceScanSnapshotFromContext(requestContext); snapshot != nil {
-		snapshot.forgetArtwork(artwork.SourceChecksum)
-		if snapshot.hasArtworkPath(artwork.StoragePath) {
-			return
-		}
+	if snapshot := sourceScanSnapshotFromContext(requestContext); snapshot != nil && snapshot.forgetArtwork(artwork) {
+		return
 	}
 	_ = synchronizer.localMedia.DeleteAsset(artwork.StoragePath)
 }

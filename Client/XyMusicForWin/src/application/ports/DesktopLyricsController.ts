@@ -28,7 +28,7 @@ export interface DesktopLyricsSnapshotInput {
   renderActive: boolean;
   positionSeconds: number;
   anchoredAtMs: number;
-  positionDiscontinuityVersion?: number;
+  positionDiscontinuityVersion: number;
   secondaryLyricsMode: SecondaryLyricsMode;
   locked: boolean;
   fontScale: number;
@@ -42,7 +42,7 @@ export interface DesktopLyricsClockInput {
   isPlaying: boolean;
   positionSeconds: number;
   anchoredAtMs: number;
-  positionDiscontinuityVersion?: number;
+  positionDiscontinuityVersion: number;
 }
 
 /**

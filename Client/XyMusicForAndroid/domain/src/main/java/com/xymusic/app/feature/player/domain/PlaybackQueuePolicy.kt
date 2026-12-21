@@ -1,7 +1,20 @@
 package com.xymusic.app.feature.player.domain
 
+import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import java.util.UUID
+
+fun Track.toPlayerQueueItem(): PlayerQueueItem = PlayerQueueItem(
+    queueItemId = UUID.randomUUID().toString(),
+    trackId = id,
+    title = title,
+    artistNames = artists.map { it.name },
+    albumTitle = album?.title,
+    albumId = album?.id?.takeIf(String::isNotBlank),
+    artworkUrl = artwork?.url,
+    artworkCacheKey = artwork?.cacheKey,
+    durationMs = durationMs,
+)
 
 /** Track IDs may repeat in a queue. Each occurrence has its own queue item ID. */
 fun isValidPlayerQueue(items: List<PlayerQueueItem>, startQueueItemId: String?, startPositionMs: Long): Boolean {

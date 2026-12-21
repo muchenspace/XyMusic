@@ -1,7 +1,7 @@
 import { apiRequest } from "@/api/transport";
 import type { SetupGateway } from "@/features/setup/application/setup-gateway";
 import type {
-  ObjectStorageConfig,
+  MediaStorageConfig,
   SetupCompleteInput,
   SetupCompletion,
   SetupStatus,
@@ -10,7 +10,7 @@ import type {
   SetupSourceInput,
 } from "@/features/setup/domain/models";
 
-export function normalizeObjectStorageConfig(input: ObjectStorageConfig): ObjectStorageConfig {
+export function normalizeMediaStorageConfig(input: MediaStorageConfig): MediaStorageConfig {
   return {
     ...input,
     assetDirectory: input.assetDirectory.trim(),
@@ -73,10 +73,10 @@ export class HttpSetupGateway implements SetupGateway {
     return apiRequest<SetupValidationResult>("/api/setup/database/test", { method: "POST", body: input });
   }
 
-  testStorage(input: ObjectStorageConfig): Promise<SetupValidationResult> {
+  testStorage(input: MediaStorageConfig): Promise<SetupValidationResult> {
     return apiRequest<SetupValidationResult>("/api/setup/storage/test", {
       method: "POST",
-      body: normalizeObjectStorageConfig(input),
+      body: normalizeMediaStorageConfig(input),
     });
   }
 
@@ -107,7 +107,7 @@ export class HttpSetupGateway implements SetupGateway {
       body: {
         ...input,
         paths: normalizeSetupPaths(input.paths),
-        storage: normalizeObjectStorageConfig(input.storage),
+        storage: normalizeMediaStorageConfig(input.storage),
         media: normalizeMediaConfig(input.media),
         source: normalizeSetupSourceInput(input.source),
       },

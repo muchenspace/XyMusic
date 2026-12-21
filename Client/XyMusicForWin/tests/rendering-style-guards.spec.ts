@@ -87,10 +87,9 @@ describe("rendering style guards", () => {
     expect(dragging).toMatch(/\bscale\s*:\s*1\.012/u);
     expect(dragging).toMatch(/\btransform\s*:\s*translateY\(var\(--track-drag-offset-y/u);
 
-    const movement = declarationsFor(contentStyles, ".track-reorder-move");
-    expect(movement).toMatch(/\btransform\s+150ms\s+cubic-bezier\(0\.2,\s*0,\s*0,\s*1\)/u);
-    expect(declarationsFor(contentStyles, ".track-row.dragging.track-reorder-move"))
-      .not.toMatch(/\btransform\s+\d+ms/u);
+    expect(dragging).not.toMatch(/\btransform\s+\d+ms/u);
+    expect(declarationsFor(contentStyles, ".track-row.dragging.settling"))
+      .toMatch(/\btransform\s+140ms\s+cubic-bezier\(0\.2,\s*0,\s*0,\s*1\)/u);
   });
 
   it("keeps play buttons inside each cover and above the floating player", () => {

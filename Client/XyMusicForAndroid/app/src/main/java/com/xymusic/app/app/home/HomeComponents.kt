@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,6 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -44,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import com.xymusic.app.R
@@ -205,31 +210,36 @@ internal fun HomePagerIndicator(pageCount: Int, currentPage: Int, modifier: Modi
     if (pageCount <= 1) return
     val activeColor = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(pageCount) { index ->
-            val selected = index == currentPage
-            val dotWidth by animateDpAsState(
-                targetValue = if (selected) 16.dp else 5.dp,
-                animationSpec = tween(durationMillis = XyMotion.Standard, easing = XyMotion.EaseOutQuart),
-                label = "homePagerDotWidth",
+    val widths = List(pageCount) { index ->
+        animateDpAsState(
+            targetValue = if (index == currentPage) 16.dp else 5.dp,
+            animationSpec = tween(durationMillis = XyMotion.Standard, easing = XyMotion.EaseOutQuart),
+            label = "homePagerDotWidth",
+        )
+    }
+    val colors = List(pageCount) { index ->
+        animateColorAsState(
+            targetValue = if (index == currentPage) activeColor else inactiveColor,
+            animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
+            label = "homePagerDotColor",
+        )
+    }
+    Canvas(modifier.size(16.dp + 11.dp * (pageCount - 1), 4.dp)) {
+        val gap = 6.dp.toPx()
+        var drawnWidth = gap * (pageCount - 1)
+        for (index in widths.indices) drawnWidth += widths[index].value.toPx()
+        val scale = if (drawnWidth > size.width) size.width / drawnWidth else 1f
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        var start = (size.width - drawnWidth * scale) / 2
+        for (index in widths.indices) {
+            val width = widths[index].value.toPx() * scale
+            drawRoundRect(
+                color = colors[index].value,
+                topLeft = Offset(if (rtl) size.width - start - width else start, 0f),
+                size = Size(width, size.height),
+                cornerRadius = CornerRadius(size.height / 2),
             )
-            val dotColor by animateColorAsState(
-                targetValue = if (selected) activeColor else inactiveColor,
-                animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
-                label = "homePagerDotColor",
-            )
-            Box(
-                modifier =
-                Modifier
-                    .height(4.dp)
-                    .width(dotWidth)
-                    .clip(CircleShape)
-                    .background(dotColor),
-            )
+            start += width + gap * scale
         }
     }
 }

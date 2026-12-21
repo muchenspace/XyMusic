@@ -626,7 +626,7 @@ func loadWritebackContext(
 func scanWritebackContext(row scanRow) (WritebackContext, error) {
 	var result WritebackContext
 	var sourceRootID *string
-	var artworkObjectKey, artworkMIMEType *string
+	var artworkStoragePath, artworkMIMEType *string
 	err := row.Scan(
 		&result.Job.ID, &result.Job.TrackID, &result.Job.SourceID,
 		&result.Job.RequestedBy, &result.Job.Reason,
@@ -648,11 +648,11 @@ func scanWritebackContext(row scanRow) (WritebackContext, error) {
 		&result.Source.Status, &result.Source.ChecksumSHA256,
 		&result.RootPath, &result.RootMode, &result.Enabled, &result.ScanRunning,
 		&result.TrackStatus,
-		&artworkObjectKey, &artworkMIMEType,
+		&artworkStoragePath, &artworkMIMEType,
 	)
 	result.Source.RootID = sourceRootID
-	if artworkObjectKey != nil && artworkMIMEType != nil {
-		result.Artwork = &ArtworkReference{ObjectKey: *artworkObjectKey, MIMEType: *artworkMIMEType}
+	if artworkStoragePath != nil && artworkMIMEType != nil {
+		result.Artwork = &ArtworkReference{StoragePath: *artworkStoragePath, MIMEType: *artworkMIMEType}
 	}
 	return result, err
 }

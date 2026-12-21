@@ -161,10 +161,10 @@ class GrantResolvingDataSourceTest {
     }
 
     @Test
-    fun legacyRedirectedTicketUrlInCacheMetadataStillResolvesFreshGrantViaCacheKey() {
+    fun playbackRequestsUseTheBoundCacheKeyEvenIfMedia3ReportsARedirect() {
         val payload = ByteArray(256) { 9 }
         val mutations = ContentMetadataMutations()
-        ContentMetadataMutations.setRedirectedUri(mutations, Uri.parse(streamUrl("legacy-expired-ticket")))
+        ContentMetadataMutations.setRedirectedUri(mutations, Uri.parse(streamUrl("expired-ticket")))
         simpleCache.applyContentMetadataMutations(CACHE_KEY, mutations)
 
         val networkFactory = InMemoryNetworkDataSourceFactory(payload = payload)

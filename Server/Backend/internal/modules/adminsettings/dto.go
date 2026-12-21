@@ -94,8 +94,6 @@ type HTTPInput struct {
 	IPv4Port              *int      `json:"ipv4Port,omitempty"`
 	IPv6Host              *string   `json:"ipv6Host,omitempty"`
 	IPv6Port              *int      `json:"ipv6Port,omitempty"`
-	Host                  *string   `json:"host,omitempty"`
-	Port                  *int      `json:"port,omitempty"`
 	TrustedProxyAddresses *[]string `json:"trustedProxyAddresses,omitempty"`
 }
 

@@ -25,7 +25,7 @@ type API interface {
 	RemoveFavorite(context.Context, string, string) error
 	ListHistory(context.Context, string, ListHistoryInput) (HistoryPageDTO, error)
 	RecordPlayback(context.Context, string, string, string, RecordPlaybackInput) (MutationResult[HistoryItemDTO], error)
-	GetPlaybackSnapshot(context.Context, PlaybackDevice) (PlaybackSnapshotResponse, error)
+	GetPlaybackSnapshot(context.Context, PlaybackDevice, PlaybackSnapshotFilter) (PlaybackSnapshotResponse, error)
 	SavePlaybackSnapshot(context.Context, PlaybackDevice, SavePlaybackSnapshotInput) error
 	ConfirmPlayback(context.Context, PlaybackDevice, ConfirmPlaybackInput) (bool, error)
 }
@@ -167,13 +167,41 @@ func (routes *Routes) getPlaybackSnapshot(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	result, err := routes.service.GetPlaybackSnapshot(c.Request.Context(), device)
+	filter, err := parsePlaybackSnapshotFilter(c)
+	if err != nil {
+		return err
+	}
+	result, err := routes.service.GetPlaybackSnapshot(c.Request.Context(), device, filter)
 	if err != nil {
 		return err
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, result)
 	return nil
+}
+
+func parsePlaybackSnapshotFilter(c *gin.Context) (PlaybackSnapshotFilter, error) {
+	var filter PlaybackSnapshotFilter
+	var err error
+	if value, supplied := c.GetQuery("afterRevision"); supplied {
+		filter.AfterRevision, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || filter.AfterRevision <= 0 || filter.AfterRevision > maximumSafeJSONInteger {
+			return PlaybackSnapshotFilter{}, apperror.Validation("afterRevision must be a positive integer")
+		}
+	}
+	if value, supplied := c.GetQuery("afterOccurredAt"); supplied {
+		filter.AfterOccurredAt, err = time.Parse(time.RFC3339Nano, value)
+		if err != nil {
+			return PlaybackSnapshotFilter{}, apperror.Validation("afterOccurredAt must be a valid playback time")
+		}
+	}
+	if value, supplied := c.GetQuery("excludePauseId"); supplied {
+		if !validLibraryUUID(value) {
+			return PlaybackSnapshotFilter{}, apperror.Validation("excludePauseId must be a UUID")
+		}
+		filter.ExcludePauseID = value
+	}
+	return filter, nil
 }
 
 func (routes *Routes) savePlaybackSnapshot(c *gin.Context) error {
@@ -313,7 +341,9 @@ func decodePlaybackJSON(c *gin.Context) (RecordPlaybackInput, error) {
 		return RecordPlaybackInput{}, routeLibraryParseError()
 	}
 	var body playbackJSON
-	if err := json.Unmarshal(raw, &body); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
 		return RecordPlaybackInput{}, routeLibraryValidationError()
 	}
 	if body.PlaybackSessionID == nil || body.PositionMS == nil || body.OccurredAt == nil || body.Event == nil {

@@ -108,7 +108,9 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     syncForeground();
     await home.load();
     if (sessionOwner.value !== ownerKey) return;
-    if (home.feed) library.setPlaylists(home.feed.playlists);
+    if (library.activeView !== "playlists" && !library.playlists.length && !home.playlistsError) {
+      library.setPlaylists(home.playlists);
+    }
   });
 
   onMounted(() => {

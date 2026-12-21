@@ -39,8 +39,7 @@ func (repository *Repository) ListFavorites(
 			timePosition := appendRepositoryArgument(&arguments, *input.After.CreatedAt)
 			idPosition := appendRepositoryArgument(&arguments, input.After.TrackID)
 			conditions = append(conditions, fmt.Sprintf(
-				"(favorite.created_at < $%d OR (favorite.created_at = $%d AND favorite.track_id < $%d))",
-				timePosition, timePosition, idPosition,
+				"(favorite.created_at, favorite.track_id) < ($%d, $%d)", timePosition, idPosition,
 			))
 		case FavoriteSortTitleAsc:
 			if input.After.Title == nil {
@@ -49,8 +48,7 @@ func (repository *Repository) ListFavorites(
 			titlePosition := appendRepositoryArgument(&arguments, *input.After.Title)
 			idPosition := appendRepositoryArgument(&arguments, input.After.TrackID)
 			conditions = append(conditions, fmt.Sprintf(
-				"(track.normalized_title > $%d OR (track.normalized_title = $%d AND track.id > $%d))",
-				titlePosition, titlePosition, idPosition,
+				"(track.normalized_title, track.id) > ($%d, $%d)", titlePosition, idPosition,
 			))
 			order = "track.normalized_title ASC, track.id ASC"
 		default:
@@ -151,8 +149,7 @@ func (repository *Repository) ListHistory(
 		timePosition := appendRepositoryArgument(&arguments, input.After.LastPlayedAt)
 		idPosition := appendRepositoryArgument(&arguments, input.After.TrackID)
 		conditions = append(conditions, fmt.Sprintf(
-			"(last_played_at < $%d OR (last_played_at = $%d AND track_id < $%d))",
-			timePosition, timePosition, idPosition,
+			"(last_played_at, track_id) < ($%d, $%d)", timePosition, idPosition,
 		))
 	}
 	limitPosition := appendRepositoryArgument(&arguments, input.Limit)
@@ -234,14 +231,29 @@ func (repository *Repository) findHistory(ctx context.Context, userID, trackID s
 		WHERE user_id = $1 AND track_id = $2`, userID, trackID))
 }
 
-func (repository *Repository) GetPlaybackSnapshot(ctx context.Context, userID string) (*PlaybackSnapshotRecord, error) {
+const playbackSnapshotColumns = `installation_id, source_platform, queue_id, track_ids::text[],
+	current_index, position_ms, occurred_at, playback_state, COALESCE(pause_id::text, ''), revision, claimed`
+
+func (repository *Repository) GetPlaybackSnapshot(ctx context.Context, device PlaybackDevice, filter PlaybackSnapshotFilter) (*PlaybackSnapshotRecord, error) {
+	var after *time.Time
+	if !filter.AfterOccurredAt.IsZero() {
+		after = &filter.AfterOccurredAt
+	}
+	row := repository.pool.QueryRow(ctx, `
+		SELECT `+playbackSnapshotColumns+`
+		FROM playback_snapshots
+		WHERE user_id = $1 AND installation_id <> $2
+		  AND playback_state = 'PAUSED' AND NOT claimed
+		  AND revision > $3 AND ($4::timestamptz IS NULL OR occurred_at > $4)
+		  AND pause_id IS DISTINCT FROM NULLIF($5::text, '')::uuid`,
+		device.UserID, device.InstallationID, filter.AfterRevision, after, filter.ExcludePauseID)
+	return scanPlaybackSnapshot(row, device.UserID)
+}
+
+func scanPlaybackSnapshot(row pgx.Row, userID string) (*PlaybackSnapshotRecord, error) {
 	var record PlaybackSnapshotRecord
 	record.Device.UserID = userID
-	err := repository.pool.QueryRow(ctx, `
-		SELECT installation_id, source_platform, queue_id, track_ids::text[],
-		       current_index, position_ms, occurred_at, playback_state, COALESCE(pause_id::text, ''), revision, claimed
-		FROM playback_snapshots
-		WHERE user_id = $1`, userID).Scan(
+	err := row.Scan(
 		&record.Device.InstallationID, &record.Device.Platform, &record.QueueID, &record.TrackIDs,
 		&record.CurrentIndex, &record.PositionMS, &record.OccurredAt, &record.State, &record.PauseID, &record.Revision, &record.Claimed,
 	)

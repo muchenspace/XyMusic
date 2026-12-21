@@ -251,8 +251,6 @@ func firstRunHTTPDefaults() (config.HTTP, httpserver.CORSConfig, []string) {
 		IPv4Port: firstRunListenerPort,
 		IPv6Host: firstRunIPv6Host,
 		IPv6Port: firstRunListenerPort,
-		Host:     firstRunIPv4Host,
-		Port:     firstRunListenerPort,
 	}, httpserver.UnrestrictedCORSConfig(), nil
 }
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { ArrowLeft, Disc3, FileAudio, GitMerge, RefreshCw } from "lucide-vue-next";
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AlbumMergeDialog from "@/components/AlbumMergeDialog.vue";
 import AppButton from "@/components/AppButton.vue";
@@ -25,33 +26,34 @@ const musicAdmin = useMusicAdmin();
 const ui = useUiStore();
 const albumId = computed(() => String(route.params.id));
 const mergeOpen = ref(false);
-const mergeLoading = ref(false);
+const mergeRequest = ref<AbortController>();
 const mergeCandidates = ref<AlbumSummary[]>([]);
-const { page: trackPage, pageSize: trackPageSize, cursor: trackCursor, reset: resetTrackPaging, changePage: changeTrackPage, changePageSize: changeTrackPageSize } = useCursorPagination({
+const { page: trackPage, pageSize: trackPageSize, cursor: trackCursor, changePage: changeTrackPage, changePageSize: changeTrackPageSize } = useCursorPagination({
   initialPageSize: DEFAULT_CATALOG_PAGE_SIZE,
   isFetching: () => query.isFetching.value,
   nextCursor: () => query.data.value?.nextCursor,
+  filters: [albumId],
 });
 const query = useQuery({
   queryKey: computed(() => musicQueryKeys.album(albumId.value, { page: trackPage.value, pageSize: trackPageSize.value, cursor: trackCursor.value })),
   queryFn: ({ signal, queryKey: [, , id, params] }) => musicAdmin.getAlbum(id, { ...params, cursor: params.cursor || undefined }, signal),
 });
-const duplicatesQuery = useQuery({
-  queryKey: computed(() => musicQueryKeys.albumDuplicateGroup(albumId.value)),
-  queryFn: ({ signal, queryKey: [, , , { albumId }] }) => musicAdmin.getAlbumDuplicates({ page: 1, pageSize: 1, albumId }, signal),
-});
-const duplicateGroup = computed(() => duplicatesQuery.data.value?.groups[0]);
-
-watch(albumId, () => { resetTrackPaging(); mergeCandidates.value = []; mergeOpen.value = false; });
+function clearMerge(): void {
+  mergeRequest.value?.abort();
+  mergeRequest.value = undefined;
+  mergeCandidates.value = [];
+  mergeOpen.value = false;
+}
+watch(albumId, clearMerge, { flush: "sync" });
+onBeforeUnmount(clearMerge);
 
 async function openMerge(): Promise<void> {
-  if (!duplicateGroup.value) {
-    ui.notify("info", "当前没有可合并的同名专辑");
-    return;
-  }
-  mergeLoading.value = true;
+  if (mergeRequest.value) return;
+  const request = new AbortController();
+  mergeRequest.value = request;
   try {
-    const group = await musicAdmin.getCompleteAlbumDuplicateGroup(albumId.value);
+    const group = await musicAdmin.getCompleteAlbumDuplicateGroup(albumId.value, request.signal);
+    if (request.signal.aborted) return;
     if (!group) {
       ui.notify("info", "当前没有可合并的同名专辑");
       return;
@@ -59,9 +61,10 @@ async function openMerge(): Promise<void> {
     mergeCandidates.value = group.albums;
     mergeOpen.value = true;
   } catch (error) {
+    if (request.signal.aborted) return;
     ui.notify("error", error instanceof Error ? error.message : "无法完整加载同名专辑组");
   } finally {
-    mergeLoading.value = false;
+    if (mergeRequest.value === request) mergeRequest.value = undefined;
   }
 }
 
@@ -88,7 +91,7 @@ function trackPosition(discNumber: number, trackNumber: number | null): string {
     <PageHeader :title="query.data.value?.title ?? '专辑详情'" description="查看专辑资料及全部曲目。">
       <template #eyebrow>音乐资料库</template>
       <template #actions>
-        <AppButton :loading="duplicatesQuery.isFetching.value || mergeLoading" @click="openMerge">
+        <AppButton :loading="Boolean(mergeRequest)" @click="openMerge">
           <template #icon><GitMerge :size="16" /></template>合并同名专辑
         </AppButton>
         <AppButton :loading="query.isFetching.value" @click="query.refetch()">
@@ -135,7 +138,7 @@ function trackPosition(discNumber: number, trackNumber: number | null): string {
           <template #default="{ item: track }">
 <tr>
                 <td class="font-mono text-xs">{{ trackPosition(track.discNumber, track.trackNumber) }}</td>
-                <td><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center overflow-hidden rounded-[6px] bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="track.artwork.url" class="h-full w-full object-cover" alt="封面" width="40" height="40" loading="lazy" decoding="async" /><FileAudio v-else :size="17" /></span><div class="min-w-0"><p class="max-w-md truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-md truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
+                <td><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center overflow-hidden rounded-[6px] bg-[var(--surface-muted)]"><img v-if="track.artwork" :src="artworkThumbnailUrl(track.artwork.url, 128)" class="h-full w-full object-cover" alt="封面" width="40" height="40" loading="lazy" decoding="async" /><FileAudio v-else :size="17" /></span><div class="min-w-0"><p class="max-w-md truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 max-w-md truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div></div></td>
                 <td><p class="font-mono text-xs">{{ formatDuration(track.durationMs) }}</p><p class="text-[10px] text-[var(--muted)]">{{ track.source?.format ?? '—' }}</p></td>
                 <td><AudioStatusBadge :status="track.audioStatus" :source-status="track.source?.status" /></td>
               </tr>

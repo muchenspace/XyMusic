@@ -146,11 +146,9 @@ func runCreate(arguments []string) (resultErr error) {
 	isolated.HTTP.IPv4Port = *port
 	isolated.HTTP.IPv6Host = "::1"
 	isolated.HTTP.IPv6Port = *port
-	isolated.HTTP.Host = isolated.HTTP.IPv4Host
-	isolated.HTTP.Port = isolated.HTTP.IPv4Port
 	isolated.Database.URL = databaseURL
 	isolated.Database.MaxConnections = min(isolated.Database.MaxConnections, 10)
-	isolated.MediaStorage.AssetDirectory = filepath.Join(output, "assets")
+	isolated.Paths.MediaAssetDirectory = filepath.Join(output, "assets")
 	isolated.Media = resolved.Media
 	isolated.Scraping = resolved.Scraping
 	isolated.LocalLibrary.Name = "Isolated integration library"
@@ -176,7 +174,7 @@ func runCreate(arguments []string) (resultErr error) {
 	if err := os.MkdirAll(isolated.Paths.LocalMusicDirectory, 0o755); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(isolated.MediaStorage.AssetDirectory, 0o755); err != nil {
+	if err := os.MkdirAll(isolated.Paths.MediaAssetDirectory, 0o755); err != nil {
 		return err
 	}
 
@@ -208,11 +206,11 @@ func runCreate(arguments []string) (resultErr error) {
 	if err := writeTestCredentials(credentialsPath, credentialsDocument); err != nil {
 		return err
 	}
-		databaseCreated = false
+	databaseCreated = false
 	createdDirectory = false
 	fmt.Println(environmentPath)
 	fmt.Println("database=" + databaseName)
-	fmt.Println("assets=" + isolated.MediaStorage.AssetDirectory)
+	fmt.Println("assets=" + resolvedIsolated.MediaStorage.AssetDirectory)
 	fmt.Println("base=http://127.0.0.1:" + strconv.Itoa(*port))
 	fmt.Println("credentials=" + credentialsPath)
 	return nil

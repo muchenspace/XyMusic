@@ -139,7 +139,7 @@ export class PlaybackHandoff {
     const request = new CancellationSource();
     this.read = request;
     try {
-      const snapshot = await this.remote.readSnapshot(request.signal);
+      const snapshot = await this.remote.readSnapshot(request.signal, account.progress);
       if (request.aborted || this.account !== account || !snapshot || snapshot.state !== "PAUSED" || !snapshot.pauseId
         || snapshot.revision <= account.progress.handledRevision
         || snapshot.pauseId === account.progress.handledPauseId

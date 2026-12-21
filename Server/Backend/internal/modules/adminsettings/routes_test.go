@@ -75,6 +75,7 @@ func TestSettingsMutationRequiresContractAndIdempotencyKey(t *testing.T) {
 	for _, body := range []string{
 		`{"expectedVersion":0,"registration":{"enabled":true}}`,
 		`{"expectedVersion":1}`,
+		`{"expectedVersion":1,"http":{"host":"127.0.0.1","port":3000}}`,
 	} {
 		request := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/settings", strings.NewReader(body))
 		request.Header.Set("Authorization", "Bearer admin")
@@ -104,7 +105,7 @@ func TestSettingsMutationRequiresContractAndIdempotencyKey(t *testing.T) {
 	unknown.Header.Set("Idempotency-Key", "settings-key-unknown")
 	unknownResponse := httptest.NewRecorder()
 	engine.ServeHTTP(unknownResponse, unknown)
-	if unknownResponse.Code != http.StatusOK || api.calls != 1 {
+	if unknownResponse.Code != http.StatusBadRequest || api.calls != 0 {
 		t.Fatalf("unknown field status/calls = %d/%d body=%s", unknownResponse.Code, api.calls, unknownResponse.Body.String())
 	}
 }

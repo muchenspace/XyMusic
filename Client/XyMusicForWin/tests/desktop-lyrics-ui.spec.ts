@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import DesktopLyricsApp from "../src/desktop-lyrics/DesktopLyricsApp.vue";
+import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
 import type { DesktopLyricsBridge } from "../src/application/ports/DesktopLyricsBridge";
 import type { DesktopLyricsClockPayload, DesktopLyricsStatePayload } from "../src/desktop-lyrics/protocol";
 
@@ -30,6 +31,7 @@ describe("desktop lyrics window UI", () => {
       expect(animationFrames).toHaveLength(0);
 
       clockListener({
+        positionDiscontinuityVersion: 0,
         version: 4,
         transportEpoch: TEST_TRANSPORT_EPOCH,
         revision: 2,
@@ -82,6 +84,7 @@ describe("desktop lyrics window UI", () => {
       await flushPromises();
 
       clockListener({
+        positionDiscontinuityVersion: 0,
         version: 4,
         transportEpoch: TEST_TRANSPORT_EPOCH,
         revision: 2,
@@ -123,6 +126,7 @@ describe("desktop lyrics window UI", () => {
       await flushPromises();
 
       clockListener({
+        positionDiscontinuityVersion: 0,
         version: 4,
         transportEpoch: TEST_TRANSPORT_EPOCH,
         revision: 2,
@@ -242,6 +246,7 @@ describe("desktop lyrics window UI", () => {
       const node = wrapper.get(".desktop-lyric-line-current").element;
       for (let i = 1; i <= 20; i++) {
         clockListener({
+      positionDiscontinuityVersion: 0,
           version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: i + 1, trackId: "track-1",
           isPlaying: false, positionSeconds: 0.5 + i / 60, anchoredAtMs: 100 + i,
         });
@@ -274,18 +279,21 @@ describe("desktop lyrics window UI", () => {
     const wrapper = mount(DesktopLyricsApp, { props: { bridge, initialState: snapshot } });
     try {
       await flushPromises();
-      const word = wrapper.get(".desktop-lyric-word");
-      expect(word.attributes("style")).toContain("25%");
+      const line = wrapper.getComponent(WordByWordLyricText);
+      const getProgresses = line.props("getProgresses");
+      expect(getProgresses()).toEqual([0.25]);
       stateListener({ ...snapshot, renderActive: false, revision: 2 });
       clockListener({
+        positionDiscontinuityVersion: 0,
         version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 3, trackId: "track-1",
         isPlaying: false, positionSeconds: 1.5, anchoredAtMs: 300,
       });
       await nextTick();
-      expect(word.attributes("style")).toContain("25%");
+      expect(getProgresses()).toEqual([0.25]);
       stateListener({ ...snapshot, renderActive: true, positionSeconds: 1.5, anchoredAtMs: 300, revision: 4 });
       await nextTick();
-      expect(word.attributes("style")).toContain("75%");
+      expect(wrapper.getComponent(WordByWordLyricText).props("getProgresses")).toBe(getProgresses);
+      expect(getProgresses()).toEqual([0.75]);
     } finally {
       wrapper.unmount();
     }
@@ -509,7 +517,7 @@ describe("desktop lyrics window UI", () => {
     expect(emitAction).toHaveBeenCalledWith(expect.objectContaining({ version: 4, action: "ready" }));
 
     stateListener({
-      version: 4,
+      ...desktopLyricsState(),
       transportEpoch: TEST_TRANSPORT_EPOCH,
       track: { id: "track-1", title: "Song", artist: "Artist" },
       lyrics: {
@@ -535,16 +543,16 @@ describe("desktop lyrics window UI", () => {
     expect(wrapper.text()).toContain("second line");
     expect(wrapper.findAll(".desktop-lyric-fill")).toHaveLength(0);
 
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, trackId: "other", isPlaying: false, positionSeconds: 4.5, anchoredAtMs: Date.now() });
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 2, trackId: "other", isPlaying: false, positionSeconds: 4.5, anchoredAtMs: Date.now() });
     await nextTick();
     expect(wrapper.text()).toContain("first line");
 
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, trackId: "track-1", isPlaying: false, positionSeconds: 2.5, anchoredAtMs: Date.now() });
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 3, trackId: "track-1", isPlaying: false, positionSeconds: 2.5, anchoredAtMs: Date.now() });
     await nextTick();
     expect(wrapper.text()).toContain("second line");
     expect(wrapper.text()).toContain("third line");
 
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, trackId: "track-1", isPlaying: false, positionSeconds: 8, anchoredAtMs: Date.now() });
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 4, trackId: "track-1", isPlaying: false, positionSeconds: 8, anchoredAtMs: Date.now() });
     await nextTick();
     expect(wrapper.text()).toContain("third line");
     expect(wrapper.findAll(".desktop-lyric-fill")).toHaveLength(0);
@@ -573,11 +581,11 @@ describe("desktop lyrics window UI", () => {
     await flushPromises();
 
     stateListener(desktopLyricsState({ revision: 1, positionSeconds: 0.5, anchoredAtMs: 100 }));
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 3, trackId: "track-1", isPlaying: false, positionSeconds: 4.5, anchoredAtMs: 300 });
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 3, trackId: "track-1", isPlaying: false, positionSeconds: 4.5, anchoredAtMs: 300 });
     await nextTick();
     expect(wrapper.get(".desktop-lyric-line-current").text()).toContain("third line");
 
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 2, trackId: "track-1", isPlaying: false, positionSeconds: 2.5, anchoredAtMs: 200 });
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 2, trackId: "track-1", isPlaying: false, positionSeconds: 2.5, anchoredAtMs: 200 });
     await nextTick();
 
     expect(wrapper.get(".desktop-lyric-line-current").text()).toContain("third line");
@@ -596,7 +604,7 @@ describe("desktop lyrics window UI", () => {
     await flushPromises();
 
     stateListener(desktopLyricsState({ revision: 1, positionSeconds: 0.5, anchoredAtMs: 100 }));
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 3, trackId: "track-1", isPlaying: false, positionSeconds: 4.5, anchoredAtMs: 300 });
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 3, trackId: "track-1", isPlaying: false, positionSeconds: 4.5, anchoredAtMs: 300 });
     await nextTick();
     expect(wrapper.get(".desktop-lyric-line-current").text()).toContain("third line");
 
@@ -619,7 +627,7 @@ describe("desktop lyrics window UI", () => {
     await flushPromises();
 
     stateListener({
-      version: 4,
+      ...desktopLyricsState(),
       transportEpoch: TEST_TRANSPORT_EPOCH,
       track: { id: "track-1", title: "Song", artist: "Artist" },
       lyrics: {
@@ -647,11 +655,15 @@ describe("desktop lyrics window UI", () => {
 
     expect(wrapper.findAll(".desktop-lyric-progress")).toHaveLength(0);
     expect(wrapper.findAll(".desktop-lyric-words")).toHaveLength(1);
-    expect(wrapper.findAll(".desktop-lyric-word.is-sung")).toHaveLength(1);
-    expect(wrapper.findAll(".desktop-lyric-word")[0]?.attributes("style")).toContain("--desktop-lyric-word-progress: 40%;");
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, trackId: "track-1", isPlaying: false, positionSeconds: 2, anchoredAtMs: Date.now() });
+    const getProgresses = wrapper.getComponent(WordByWordLyricText).props("getProgresses");
+    const firstWord = wrapper.get(".desktop-lyric-word");
+    expect(firstWord.attributes("data-tauri-drag-region")).toBeDefined();
+    expect(getProgresses()[0]).toBeCloseTo(0.4);
+    expect(getProgresses()[1]).toBe(0);
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 2, trackId: "track-1", isPlaying: false, positionSeconds: 2, anchoredAtMs: Date.now() + 1 });
     await nextTick();
-    expect(wrapper.findAll(".desktop-lyric-word.is-sung")).toHaveLength(2);
+    expect(getProgresses()).toEqual([1, 0.5]);
+    expect(wrapper.get(".desktop-lyric-word").element).toBe(firstWord.element);
     wrapper.unmount();
   });
 
@@ -697,12 +709,14 @@ describe("desktop lyrics window UI", () => {
     await flushPromises();
 
     stateListener(desktopLyricsState({ revision: 10, positionSeconds: 0.5, anchoredAtMs: 100 }));
-    clockListener({ version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, trackId: "track-1", isPlaying: false, positionSeconds: 2.5, anchoredAtMs: 200 });
+    clockListener({ positionDiscontinuityVersion: 0, version: 4, transportEpoch: TEST_TRANSPORT_EPOCH, revision: 11, trackId: "track-1", isPlaying: false, positionSeconds: 2.5, anchoredAtMs: 200 });
     await nextTick();
     expect(wrapper.get(".desktop-lyric-line-current").text()).toContain("second line");
 
     clockListener({
+      positionDiscontinuityVersion: 0,
       version: 2 as DesktopLyricsClockPayload["version"],
+      revision: 12,
       transportEpoch: TEST_TRANSPORT_EPOCH,
       trackId: "track-1",
       isPlaying: false,
@@ -734,7 +748,7 @@ describe("desktop lyrics window UI", () => {
 
     // 模拟主窗口刷新前：歌词窗口已收到 revision 较大的旧快照（track-1）
     stateListener({
-      version: 4,
+      ...desktopLyricsState(),
       transportEpoch: "main-before-restart",
       revision: 1_000_000_005,
       track: { id: "track-1", title: "Old Song", artist: "Old Artist" },
@@ -751,7 +765,7 @@ describe("desktop lyrics window UI", () => {
 
     // 主窗口刷新后换用新 epoch，低 revision 也应作为新的传输流被接受。
     stateListener({
-      version: 4,
+      ...desktopLyricsState(),
       transportEpoch: "main-after-restart",
       revision: 1,
       track: { id: "track-1", title: "New Song", artist: "New Artist" },
@@ -769,6 +783,7 @@ describe("desktop lyrics window UI", () => {
     expect(wrapper.find(".lucide-pause").exists()).toBe(true);
 
     clockListener({
+      positionDiscontinuityVersion: 0,
       version: 4,
       transportEpoch: "main-before-restart",
       revision: 1_000_000_006,
@@ -778,7 +793,7 @@ describe("desktop lyrics window UI", () => {
       anchoredAtMs: Date.now(),
     });
     stateListener({
-      version: 4,
+      ...desktopLyricsState(),
       transportEpoch: "main-before-restart",
       revision: 1_000_000_007,
       track: { id: "track-1", title: "Old Song Replay", artist: "Old Artist" },
@@ -863,6 +878,10 @@ function desktopLyricsState(overrides: Partial<DesktopLyricsStatePayload> = {}):
     version: 4,
     transportEpoch: TEST_TRANSPORT_EPOCH,
     revision: 1,
+    renderActive: true,
+    positionDiscontinuityVersion: 0,
+    textColor: "#f4f5f7",
+    highlightColor: "#cf9437",
     track: { id: "track-1", title: "Song", artist: "Artist" },
     lyrics: {
       trackId: "track-1",

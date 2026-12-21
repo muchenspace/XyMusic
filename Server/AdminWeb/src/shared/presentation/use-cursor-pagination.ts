@@ -1,4 +1,4 @@
-import { ref, type Ref } from "vue";
+import { ref, watch, type Ref, type WatchSource } from "vue";
 import { isPageSizeOption } from "./pagination";
 
 /**
@@ -18,6 +18,7 @@ export interface CursorPaginationOptions {
   nextCursor: () => string | undefined;
   /** Extra side effects after a successful page change (for example resetting dependent pagination). */
   onPageChanged?: () => void;
+  filters?: WatchSource[];
 }
 
 export interface CursorPagination {
@@ -33,26 +34,24 @@ export function useCursorPagination(options: CursorPaginationOptions): CursorPag
   const page = ref(1);
   const pageSize = ref(options.initialPageSize);
   const cursor = ref("");
-  const cursorHistory = ref(new Map<number, string>());
+  const cursorHistory = new Map<number, string>();
 
   function reset(): void {
     page.value = 1;
     cursor.value = "";
-    cursorHistory.value = new Map([[1, ""]]);
+    cursorHistory.clear();
   }
 
   function changePage(nextPage: number): void {
     if (options.isFetching() || !Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage === page.value) return;
-    const next = new Map(cursorHistory.value);
     if (nextPage < page.value) {
-      cursor.value = next.get(nextPage) ?? "";
+      cursor.value = cursorHistory.get(nextPage) ?? "";
     } else {
       const nextCursor = options.nextCursor();
       if (!nextCursor) return;
-      next.set(nextPage, nextCursor);
+      cursorHistory.set(nextPage, nextCursor);
       cursor.value = nextCursor;
     }
-    cursorHistory.value = next;
     page.value = nextPage;
     options.onPageChanged?.();
   }
@@ -63,5 +62,6 @@ export function useCursorPagination(options: CursorPaginationOptions): CursorPag
     reset();
   }
 
+  if (options.filters?.length) watch(options.filters, reset, { flush: "sync" });
   return { page, pageSize, cursor, reset, changePage, changePageSize };
 }

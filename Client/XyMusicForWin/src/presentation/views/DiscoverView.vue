@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RefreshCw } from "@lucide/vue";
-import type { Album, HomeFeed, Playlist, Track } from "../../domain/music";
+import type { Album, Playlist, Track } from "../../domain/music";
 import AlbumRow from "../components/AlbumRow.vue";
 import PlaylistRow from "../components/PlaylistRow.vue";
 import RandomTrackGrid from "../components/RandomTrackGrid.vue";
@@ -8,7 +8,9 @@ import EmptyState from "../components/ui/EmptyState.vue";
 import LoadingSkeleton from "../components/ui/LoadingSkeleton.vue";
 
 defineProps<{
-  feed: HomeFeed;
+  playlists: Playlist[];
+  playlistsLoading?: boolean;
+  playlistsError?: string;
   randomAlbums: Album[];
   randomTracks: Track[];
   randomAlbumsLoading: boolean;
@@ -34,6 +36,7 @@ defineEmits<{
   openPlaylist: [playlist: Playlist];
   retryRandomAlbums: [];
   retryRandomTracks: [];
+  retryPlaylists: [];
   refreshRandomAlbums: [];
   refreshRandomTracks: [];
 }>();
@@ -105,7 +108,8 @@ defineEmits<{
   </section>
 
   <PlaylistRow
-    :playlists="feed.playlists"
+    v-if="playlists.length"
+    :playlists="playlists"
     :play-loading-id="playlistPlayLoadingId"
     :current-playlist-id="currentPlaylistId"
     :is-playing="isPlaying"
@@ -113,4 +117,11 @@ defineEmits<{
     @open="$emit('openPlaylist', $event)"
     @toggle="$emit('toggle')"
   />
+  <section v-else-if="playlistsLoading || playlistsError" class="content-section" aria-label="我的歌单">
+    <div class="section-heading"><h2>我的歌单</h2></div>
+    <LoadingSkeleton v-if="playlistsLoading" :count="3" label="正在加载歌单" compact />
+    <EmptyState v-else title="歌单加载失败" :description="playlistsError" compact>
+      <template #actions><button type="button" class="secondary-button" @click="$emit('retryPlaylists')">重试</button></template>
+    </EmptyState>
+  </section>
 </template>

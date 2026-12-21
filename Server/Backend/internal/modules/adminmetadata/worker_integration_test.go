@@ -104,7 +104,7 @@ func TestProductionWritebackWorker(t *testing.T) {
 	}
 
 	var actorID, artistID, albumID, artworkAssetID, trackID, rootID, sourceID string
-	artworkObjectKey := "integration/writeback-artwork-" + suffix + ".jpg"
+	artworkStoragePath := "integration/writeback-artwork-" + suffix + ".jpg"
 	if err := pool.QueryRow(ctx, `
 		insert into users (username, normalized_username, password_hash, role)
 		values ($1, $1, $2, 'ADMIN') returning id::text`, username, passwordHash).Scan(&actorID); err != nil {
@@ -122,7 +122,7 @@ func TestProductionWritebackWorker(t *testing.T) {
 		if artworkAssetID != "" {
 			_, _ = pool.Exec(cleanupContext, `delete from media_assets where id = $1`, artworkAssetID)
 		}
-		_ = objects.DeleteAsset(artworkObjectKey)
+		_ = objects.DeleteAsset(artworkStoragePath)
 		if artistID != "" {
 			_, _ = pool.Exec(cleanupContext, `delete from artists where id = $1
 				and not exists (select 1 from track_artists where artist_id = artists.id)
@@ -134,13 +134,13 @@ func TestProductionWritebackWorker(t *testing.T) {
 		_, _ = pool.Exec(cleanupContext, `delete from users where id = $1`, actorID)
 	}
 	t.Cleanup(cleanup)
-	if _, err := objects.UploadFile(ctx, artworkObjectKey, artworkPath, "image/jpeg", hex.EncodeToString(artworkDigest[:])); err != nil {
+	if _, err := objects.UploadFile(ctx, artworkStoragePath, artworkPath, "image/jpeg", hex.EncodeToString(artworkDigest[:])); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `
 		insert into media_assets (uploader_id,storage_path,kind,mime_type,size_bytes,checksum_sha256,status)
 		values ($1,$2,'ARTWORK','image/jpeg',$3,$4,'READY') returning id::text`,
-		actorID, artworkObjectKey, len(artworkBytes), hex.EncodeToString(artworkDigest[:])).Scan(&artworkAssetID); err != nil {
+		actorID, artworkStoragePath, len(artworkBytes), hex.EncodeToString(artworkDigest[:])).Scan(&artworkAssetID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `

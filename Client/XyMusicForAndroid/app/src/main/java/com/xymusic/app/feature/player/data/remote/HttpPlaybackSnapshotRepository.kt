@@ -72,7 +72,16 @@ constructor(
     override suspend fun latest(owner: SnapshotOwner): PlaybackSnapshot? = withContext(ioDispatcher) {
         runCatchingPreservingCancellation {
             val context = requestContext(owner) ?: return@withContext null
-            val response = api.latest(context)
+            val response = api.latest(
+                context = context,
+                afterRevision = handledRevision(owner).takeIf { it in 1..MAX_SAFE_JSON_INTEGER },
+                afterOccurredAt = lastLocalEvent(owner).takeIf { it > 0 }
+                    ?.let { Instant.ofEpochMilli(it).toString() },
+                excludePauseId = handledPauseId(owner)?.takeIf { value ->
+                    runCatching { UUID.fromString(value).toString().equals(value, ignoreCase = true) }
+                        .getOrDefault(false)
+                },
+            )
             if (!response.isSuccessful) {
                 response.errorBody()?.close()
                 return@withContext null
@@ -165,6 +174,7 @@ constructor(
 
     private companion object {
         const val CACHE_BATCH_SIZE = 500
+        const val MAX_SAFE_JSON_INTEGER = 9_007_199_254_740_991L
     }
 }
 

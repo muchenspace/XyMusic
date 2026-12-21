@@ -2,12 +2,18 @@ package httpserver
 
 import (
 	"compress/gzip"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 )
+
+var jsonCompressorPool = sync.Pool{
+	New: func() any { return gzip.NewWriter(io.Discard) },
+}
 
 // GzipJSON compresses JSON responses when the client advertises gzip. Admin
 // list pages can contain thousands of rows, so this reduces transfer time and
@@ -96,6 +102,8 @@ func (writer *gzipJSONWriter) Flush() {
 func (writer *gzipJSONWriter) close() {
 	if writer.gzipWriter != nil {
 		_ = writer.gzipWriter.Close()
+		writer.gzipWriter.Reset(io.Discard)
+		jsonCompressorPool.Put(writer.gzipWriter)
 		writer.gzipWriter = nil
 	}
 	if writer.wrote && !writer.headerWritten {
@@ -109,7 +117,8 @@ func (writer *gzipJSONWriter) start(status int) {
 	header.Del("Content-Length")
 	header.Set("Content-Encoding", "gzip")
 	appendVary(header, "Accept-Encoding")
-	writer.gzipWriter = gzip.NewWriter(writer.ResponseWriter)
+	writer.gzipWriter = jsonCompressorPool.Get().(*gzip.Writer)
+	writer.gzipWriter.Reset(writer.ResponseWriter)
 	writer.compressed = true
 	writer.ResponseWriter.WriteHeader(status)
 	writer.headerWritten = true

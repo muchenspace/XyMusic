@@ -1,7 +1,7 @@
 package com.xymusic.app.feature.player.domain
 
 class PlaybackQueueUseCases(private val store: PlaybackQueueStore) {
-    fun observe() = store.observe()
+    suspend fun hasItems() = store.hasItems()
 
     suspend fun replace(ownerUserId: String, items: List<StoredPlaybackQueueItem>) = store.replace(ownerUserId, items)
 

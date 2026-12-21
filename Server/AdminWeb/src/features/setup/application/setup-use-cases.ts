@@ -1,6 +1,6 @@
 import type { SetupGateway } from "@/features/setup/application/setup-gateway";
 import type {
-  ObjectStorageConfig,
+  MediaStorageConfig,
   SetupCompleteInput,
   SetupCompletion,
   SetupStatus,
@@ -30,7 +30,7 @@ export class SetupUseCases {
     return this.gateway.testDatabase(input);
   }
 
-  testStorage(input: ObjectStorageConfig): Promise<SetupValidationResult> {
+  testStorage(input: MediaStorageConfig): Promise<SetupValidationResult> {
     return this.gateway.testStorage(input);
   }
 

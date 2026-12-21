@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -109,6 +110,25 @@ func TestPlaybackSnapshotRoutesUseAuthenticatedDevice(t *testing.T) {
 	if empty.Body.String() != `{"snapshot":null}` || api.device != expected || empty.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("empty snapshot = %s for %#v", empty.Body.String(), api.device)
 	}
+	filtered := func(query string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/library/playback-snapshot?"+query, nil)
+		request.Header.Set("Authorization", "Bearer library-token")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		return response
+	}
+	const pauseID = "00000000-0000-0000-0000-000000000088"
+	response := filtered("afterRevision=7&afterOccurredAt=2026-07-16T08:00:00.123Z&excludePauseId=" + pauseID)
+	wantTime := time.Date(2026, 7, 16, 8, 0, 0, 123_000_000, time.UTC)
+	if response.Code != http.StatusOK || api.snapshotFilter.AfterRevision != 7 ||
+		!api.snapshotFilter.AfterOccurredAt.Equal(wantTime) || api.snapshotFilter.ExcludePauseID != pauseID {
+		t.Fatalf("filter = %#v, status %d", api.snapshotFilter, response.Code)
+	}
+	for _, query := range []string{"afterRevision=0", "afterRevision=9007199254740992", "afterOccurredAt=bad", "excludePauseId=bad"} {
+		if response := filtered(query); response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid query %q status = %d", query, response.Code)
+		}
+	}
 	const full = `{
 		"queueId":"00000000-0000-0000-0000-000000000099",
 		"trackIds":["00000000-0000-0000-0000-000000000010","00000000-0000-0000-0000-000000000010"],
@@ -151,12 +171,12 @@ func TestPlaybackSnapshotRoutesUseAuthenticatedDevice(t *testing.T) {
 	auth.err = apperror.Unauthorized(apperror.CodeAuthenticationRequired, "Authentication is required")
 	call(http.MethodGet, "", http.StatusUnauthorized)
 	call(http.MethodPut, full, http.StatusUnauthorized)
-	if api.calls["getPlaybackSnapshot"] != 2 || api.calls["savePlaybackSnapshot"] != 2 {
+	if api.calls["getPlaybackSnapshot"] != 3 || api.calls["savePlaybackSnapshot"] != 2 {
 		t.Fatalf("unauthorized requests reached the service: %#v", api.calls)
 	}
 }
 
-func TestRecordPlaybackRouteIgnoresUnknownJSONFieldsLikeLegacyRuntime(t *testing.T) {
+func TestRecordPlaybackRouteRejectsUnknownJSONFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &libraryAPIStub{calls: make(map[string]int)}
 	auth := &libraryAuthStub{userID: "user-1"}
@@ -175,10 +195,10 @@ func TestRecordPlaybackRouteIgnoresUnknownJSONFieldsLikeLegacyRuntime(t *testing
 	request.Header.Set("Idempotency-Key", "unknown-field-key")
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
+	if response.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
-	if api.calls["recordPlayback"] != 1 || api.playbackInput.Event != PlaybackEventStarted || api.playbackInput.PositionMS != 100 {
+	if api.calls["recordPlayback"] != 0 {
 		t.Fatalf("record call/input = %d/%#v", api.calls["recordPlayback"], api.playbackInput)
 	}
 }
@@ -346,6 +366,7 @@ type libraryAPIStub struct {
 	playbackInput  RecordPlaybackInput
 
 	device           PlaybackDevice
+	snapshotFilter   PlaybackSnapshotFilter
 	snapshotInput    SavePlaybackSnapshotInput
 	snapshotResponse PlaybackSnapshotResponse
 	snapshotError    error
@@ -356,9 +377,10 @@ func (api *libraryAPIStub) ConfirmPlayback(_ context.Context, device PlaybackDev
 	return input.Claim && input.Revision == 3 && input.PauseID == api.snapshotInput.PauseID, nil
 }
 
-func (api *libraryAPIStub) GetPlaybackSnapshot(_ context.Context, device PlaybackDevice) (PlaybackSnapshotResponse, error) {
+func (api *libraryAPIStub) GetPlaybackSnapshot(_ context.Context, device PlaybackDevice, filter PlaybackSnapshotFilter) (PlaybackSnapshotResponse, error) {
 	api.calls["getPlaybackSnapshot"]++
 	api.device = device
+	api.snapshotFilter = filter
 	return api.snapshotResponse, nil
 }
 

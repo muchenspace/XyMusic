@@ -104,7 +104,11 @@ export class LibraryBrowserService {
     if (!isCacheableView(view)) return;
     const key = listCacheKey(view, favoriteSort, playlistSort);
     this.listCache.delete(key);
-    this.listCache.set(key, snapshot);
+    this.listCache.set(key, {
+      tracks: snapshot.tracks.slice(),
+      playlists: snapshot.playlists?.slice(),
+      nextCursor: snapshot.nextCursor,
+    });
     while (this.listCache.size > MAX_LIST_CACHE_ENTRIES) this.listCache.delete(this.listCache.keys().next().value!);
   }
 

@@ -120,7 +120,7 @@ func TestListFavoritesFavoritedDescCursorUsesTimestampAndDescendingTieBreaker(t 
 	}
 }
 
-func TestAddAndRemoveFavoriteKeepLegacyIdempotencyAndNotFoundRules(t *testing.T) {
+func TestAddAndRemoveFavoriteIdempotencyAndNotFoundRules(t *testing.T) {
 	favoritedAt := time.Date(2026, 7, 15, 4, 5, 6, 789_000_000, time.UTC)
 	addCalls := 0
 	removeCalls := 0
@@ -217,36 +217,35 @@ func TestListHistoryPaginatesByStoredRowsAndOmitsUnpresentableTracks(t *testing.
 	}
 }
 
-func TestLibraryTimeCursorsAcceptLegacyMilliseconds(t *testing.T) {
+func TestLibraryTimeCursorsRoundTripTimestamps(t *testing.T) {
 	service := newLibraryTestService(t, &libraryStoreStub{}, &trackPresenterStub{}, &passthroughIdempotency{})
 	want := time.Date(2026, 7, 16, 1, 2, 3, 456_000_000, time.UTC)
-	const legacyTimestamp = "2026-07-16T01:02:03.456Z"
 
 	t.Run("favorite", func(t *testing.T) {
 		const scope = "favorites:user-1:FAVORITED_DESC"
-		legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
-			"trackId": "track-1", "createdAt": legacyTimestamp,
+		encoded, err := service.encodeFavoriteCursor(scope, FavoriteSortFavoritedDesc, FavoriteRecord{
+			TrackID: "track-1", FavoritedAt: want,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		decoded, err := service.decodeFavoriteCursor(scope, FavoriteSortFavoritedDesc, legacy)
+		decoded, err := service.decodeFavoriteCursor(scope, FavoriteSortFavoritedDesc, encoded)
 		if err != nil || decoded == nil || decoded.TrackID != "track-1" || decoded.CreatedAt == nil || !decoded.CreatedAt.Equal(want) {
-			t.Fatalf("decode legacy favorite cursor = %#v, %v", decoded, err)
+			t.Fatalf("decode favorite cursor = %#v, %v", decoded, err)
 		}
 	})
 
 	t.Run("history", func(t *testing.T) {
 		const scope = "history:user-1"
-		legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
-			"trackId": "track-1", "lastPlayedAt": legacyTimestamp,
+		encoded, err := pagination.EncodeCursor(service.cursors, scope, historyCursorValue{
+			TrackID: "track-1", LastPlayedAt: want.UTC().Format(time.RFC3339Nano),
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		decoded, err := service.decodeHistoryCursor(scope, legacy)
+		decoded, err := service.decodeHistoryCursor(scope, encoded)
 		if err != nil || decoded == nil || decoded.TrackID != "track-1" || !decoded.LastPlayedAt.Equal(want) {
-			t.Fatalf("decode legacy history cursor = %#v, %v", decoded, err)
+			t.Fatalf("decode history cursor = %#v, %v", decoded, err)
 		}
 	})
 }
@@ -334,9 +333,9 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 			}
 			return current, nil
 		},
-		getSnapshot: func(_ context.Context, userID string) (*PlaybackSnapshotRecord, error) {
-			if userID != device.UserID {
-				t.Fatalf("snapshot owner = %q", userID)
+		getSnapshot: func(_ context.Context, receiver PlaybackDevice, filter PlaybackSnapshotFilter) (*PlaybackSnapshotRecord, error) {
+			if receiver != device || filter != (PlaybackSnapshotFilter{}) {
+				t.Fatalf("snapshot owner/filter = %#v / %#v", receiver, filter)
 			}
 			return stored, nil
 		},
@@ -348,7 +347,7 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 	service := newLibraryTestService(t, store, presenter, &passthroughIdempotency{})
 	assertEmpty := func() {
 		t.Helper()
-		result, err := service.GetPlaybackSnapshot(ctx, device)
+		result, err := service.GetPlaybackSnapshot(ctx, device, PlaybackSnapshotFilter{})
 		if err != nil || result.Snapshot != nil {
 			t.Fatalf("expected no resumable snapshot, got %#v, %v", result, err)
 		}
@@ -374,7 +373,7 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 	stored.State, stored.Claimed = SnapshotPaused, true
 	assertEmpty()
 	stored.Claimed = false
-	response, err := service.GetPlaybackSnapshot(ctx, device)
+	response, err := service.GetPlaybackSnapshot(ctx, device, PlaybackSnapshotFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,16 +536,16 @@ type libraryStoreStub struct {
 	removeFavorite      func(context.Context, string, string) error
 	listHistory         func(context.Context, ListHistoryQuery) ([]HistoryRecord, error)
 	upsertPlayback      func(context.Context, PlaybackWrite) (HistoryRecord, error)
-	getSnapshot         func(context.Context, string) (*PlaybackSnapshotRecord, error)
+	getSnapshot         func(context.Context, PlaybackDevice, PlaybackSnapshotFilter) (*PlaybackSnapshotRecord, error)
 	upsertSnapshot      func(context.Context, PlaybackSnapshotWrite) error
 	confirmPlayback     func(context.Context, PlaybackDevice, ConfirmPlaybackInput) (bool, error)
 }
 
-func (store *libraryStoreStub) GetPlaybackSnapshot(ctx context.Context, userID string) (*PlaybackSnapshotRecord, error) {
+func (store *libraryStoreStub) GetPlaybackSnapshot(ctx context.Context, device PlaybackDevice, filter PlaybackSnapshotFilter) (*PlaybackSnapshotRecord, error) {
 	if store.getSnapshot == nil {
 		return nil, errors.New("unexpected GetPlaybackSnapshot call")
 	}
-	return store.getSnapshot(ctx, userID)
+	return store.getSnapshot(ctx, device, filter)
 }
 
 func (store *libraryStoreStub) ConfirmPlayback(ctx context.Context, device PlaybackDevice, input ConfirmPlaybackInput) (bool, error) {

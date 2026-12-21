@@ -119,8 +119,7 @@ func (repository *Repository) ListUsers(
 		createdAtPosition := appendAdminArgument(&arguments, query.After.CreatedAt)
 		idPosition := appendAdminArgument(&arguments, query.After.ID)
 		conditions = append(conditions, fmt.Sprintf(
-			`(u.created_at < $%d::timestamptz OR (u.created_at = $%d::timestamptz AND u.id < $%d))`,
-			createdAtPosition, createdAtPosition, idPosition,
+			`(u.created_at, u.id) < ($%d::timestamptz, $%d)`, createdAtPosition, idPosition,
 		))
 		where = " WHERE " + strings.Join(conditions, " AND ")
 	}

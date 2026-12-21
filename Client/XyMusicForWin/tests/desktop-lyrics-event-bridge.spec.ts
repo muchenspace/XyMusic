@@ -192,7 +192,7 @@ describe("desktop lyrics event adapter", () => {
     const placementAdapterSource = readSource("src/infrastructure/windows/TauriDesktopLyricsWindowPlacement.ts");
     const desktopLyricsAdapterSource = readSource("src/infrastructure/windows/TauriDesktopLyrics.ts");
     const mainSource = readSource("src/main.ts");
-    const containerSource = readSource("src/infrastructure/container.ts");
+    const lyricsEntry = readSource("src/bootstrapDesktopLyricsWindow.ts");
 
     expect(placementSource).not.toContain("@tauri-apps/api/window");
     expect(placementSource).not.toContain("localStorage");
@@ -204,11 +204,9 @@ describe("desktop lyrics event adapter", () => {
     expect(desktopLyricsAdapterSource).not.toContain("xy-music://desktop-lyrics/state");
     expect(placementAdapterSource).toContain('@tauri-apps/api/window');
     expect(placementAdapterSource).toContain("localStorage");
-    expect(mainSource).toContain("createDesktopLyricsWindowServices");
-    expect(containerSource).toContain('import("./desktop/TauriDesktopLyricsEventBridge")');
-    expect(containerSource).toContain('import("./windows/TauriDesktopLyricsWindowPlacement")');
-    expect(containerSource).toContain("bridge: new TauriDesktopLyricsEventBridge()");
-    expect(containerSource).toContain("placement: new TauriDesktopLyricsWindowPlacement()");
+    expect(mainSource).toContain('bootstrapDesktopLyricsWindow("#app")');
+    expect(lyricsEntry).toContain("bridge: new TauriDesktopLyricsEventBridge()");
+    expect(lyricsEntry).toContain("placement: new TauriDesktopLyricsWindowPlacement()");
   });
 });
 
@@ -217,6 +215,10 @@ function desktopLyricsState(overrides: Partial<DesktopLyricsStatePayload> = {}):
     version: 4,
     transportEpoch: "test-main-window",
     revision: 1,
+    positionDiscontinuityVersion: 0,
+    renderActive: true,
+    textColor: "#f4f5f7",
+    highlightColor: "#cf9437",
     track: null,
     lyrics: null,
     isPlaying: false,
@@ -233,6 +235,8 @@ function desktopLyricsClock(): DesktopLyricsClockPayload {
   return {
     version: 4,
     transportEpoch: "test-main-window",
+    revision: 2,
+    positionDiscontinuityVersion: 0,
     trackId: null,
     isPlaying: false,
     positionSeconds: 0,

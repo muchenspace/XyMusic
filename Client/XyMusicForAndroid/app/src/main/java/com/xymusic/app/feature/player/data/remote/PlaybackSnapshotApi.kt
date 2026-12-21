@@ -8,11 +8,17 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Query
 import retrofit2.http.Tag
 
 interface PlaybackSnapshotApi {
     @GET("api/v1/library/playback-snapshot")
-    suspend fun latest(@Tag context: SessionRequestContext): Response<PlaybackSnapshotResponseDto>
+    suspend fun latest(
+        @Tag context: SessionRequestContext,
+        @Query("afterRevision") afterRevision: Long?,
+        @Query("afterOccurredAt") afterOccurredAt: String?,
+        @Query("excludePauseId") excludePauseId: String?,
+    ): Response<PlaybackSnapshotResponseDto>
 
     @POST("api/v1/library/playback-snapshot/confirm")
     suspend fun confirm(

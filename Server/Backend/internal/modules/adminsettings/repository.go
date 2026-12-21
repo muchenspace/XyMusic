@@ -3,7 +3,6 @@ package adminsettings
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -30,18 +29,12 @@ func (repository *Repository) ServerVersion(ctx context.Context) (string, error)
 }
 
 func (repository *Repository) MigrationInformation(ctx context.Context) string {
-	var count int
-	var latest *string
-	err := repository.database.QueryRow(ctx, `
-		select count(*)::int, max(created_at)::text from public.schema_migrations
-	`).Scan(&count, &latest)
+	var version string
+	err := repository.database.QueryRow(ctx, "SELECT created_at::text FROM public.schema_migrations").Scan(&version)
 	if err != nil {
 		return "not initialized"
 	}
-	if latest == nil {
-		return fmt.Sprintf("%d applied", count)
-	}
-	return fmt.Sprintf("%d applied, latest %s", count, *latest)
+	return version
 }
 
 func (repository *Repository) QueueInformation(ctx context.Context) (QueueDTO, error) {

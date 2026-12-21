@@ -17,21 +17,21 @@ export interface DesktopLyricsSnapshot {
   version: typeof DESKTOP_LYRICS_PROTOCOL_VERSION;
   /** Stable for one main-window renderer lifetime; changes after a restart. */
   transportEpoch: string;
-  revision?: number;
+  revision: number;
   track: DesktopLyricsTrack | null;
   lyrics: Lyrics | null;
   isPlaying: boolean;
   /** False when the lyric window is hidden and should not keep a render loop alive. */
-  renderActive?: boolean;
+  renderActive: boolean;
   positionSeconds: number;
   anchoredAtMs: number;
   /** Mirrors the playback session's explicit seek/item discontinuity generation. */
-  positionDiscontinuityVersion?: number;
+  positionDiscontinuityVersion: number;
   secondaryLyricsMode: SecondaryLyricsMode;
   locked: boolean;
   fontScale: number;
-  textColor?: string;
-  highlightColor?: string;
+  textColor: string;
+  highlightColor: string;
 }
 
 export interface DesktopLyricsClock {
@@ -39,12 +39,12 @@ export interface DesktopLyricsClock {
   /** Matches the snapshot transport epoch that established this clock's state. */
   transportEpoch: string;
   /** Shared transport order with snapshots; used to reject delayed IPC samples. */
-  revision?: number;
+  revision: number;
   trackId: string | null;
   isPlaying: boolean;
   positionSeconds: number;
   anchoredAtMs: number;
-  positionDiscontinuityVersion?: number;
+  positionDiscontinuityVersion: number;
 }
 
 interface DesktopLyricsActionBase {

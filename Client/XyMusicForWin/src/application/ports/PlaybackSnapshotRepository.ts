@@ -31,7 +31,7 @@ export interface PlaybackSnapshotWrite {
 }
 
 export interface PlaybackSnapshotRepository {
-  readSnapshot(signal: AbortSignal): Promise<PlaybackSnapshot | null>;
+  readSnapshot(signal: AbortSignal, progress: HandoffProgress): Promise<PlaybackSnapshot | null>;
   confirmPlayback(snapshot: PlaybackSnapshot, claim: boolean, signal: AbortSignal): Promise<boolean>;
   writeSnapshot(snapshot: PlaybackSnapshotWrite, signal: AbortSignal): Promise<"saved" | "queue-conflict">;
 }

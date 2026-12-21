@@ -11,7 +11,6 @@ import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.database.entity.PlaylistEntity
 import com.xymusic.app.core.database.entity.PlaylistEntryEntity
 import com.xymusic.app.core.database.entity.TrackEntity
-import com.xymusic.app.core.database.model.SyncTargetType
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.AppSessionState
@@ -159,7 +158,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         val stored = database.playlistDao().playlist(OWNER_ID, PLAYLIST_ID)
         assertThat(stored?.name).isEqualTo("Original")
         assertThat(stored?.version).isEqualTo(1)
-        assertThat(pendingForPlaylist()).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -338,11 +337,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         assertThat(remote.addCalls).isEqualTo(0)
         assertThat(remote.reorderCalls).isEqualTo(1)
         assertThat(database.playlistDao().entries(OWNER_ID, PLAYLIST_ID)).isEmpty()
-        assertThat(
-            database
-                .pendingSyncOperationDao()
-                .forTarget(OWNER_ID, SyncTargetType.PLAYLIST, PLAYLIST_ID),
-        ).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -379,7 +374,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         assertThat(stored.trackCount).isEqualTo(3)
         assertThat(database.playlistDao().entries(OWNER_ID, PLAYLIST_ID)).isEmpty()
         assertThat(repository.observePlaylist(PLAYLIST_ID).first()).isNull()
-        assertThat(pendingForPlaylist()).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -503,7 +498,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         assertThat(repository.delete(PLAYLIST_ID, 5)).isInstanceOf(PlaylistResult.Success::class.java)
         assertThat(database.playlistDao().playlist(OWNER_ID, PLAYLIST_ID)).isNull()
         assertThat(database.playlistDao().entries(OWNER_ID, PLAYLIST_ID)).isEmpty()
-        assertThat(pendingForPlaylist()).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -525,7 +520,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         assertThat(mutation.isCancelled).isTrue()
         assertThat(database.playlistDao().entries(OWNER_ID, PLAYLIST_ID)).isEmpty()
         assertThat(database.playlistDao().playlist(OWNER_ID, PLAYLIST_ID)?.version).isEqualTo(1)
-        assertThat(pendingForPlaylist()).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -546,7 +541,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         assertThat(database.playlistDao().playlist(OWNER_ID, PLAYLIST_ID)?.version).isEqualTo(1)
         assertThat(database.playlistDao().entries(OWNER_ID, PLAYLIST_ID).map { it.id })
             .containsExactly(FIRST_ENTRY_ID)
-        assertThat(pendingForPlaylist()).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -572,7 +567,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
         assertThat(database.playlistDao().entries(OWNER_ID, PLAYLIST_ID).map { it.id })
             .containsExactly(FIRST_ENTRY_ID)
         assertThat(database.playlistDao().playlist(OWNER_ID, PLAYLIST_ID)?.version).isEqualTo(1)
-        assertThat(pendingForPlaylist()).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -603,7 +598,7 @@ class DefaultPlaylistRepositoryConcurrencyTest {
             .containsExactly(FIRST_ENTRY_ID, SECOND_ENTRY_ID)
             .inOrder()
         assertThat(database.playlistDao().playlist(OWNER_ID, PLAYLIST_ID)?.version).isEqualTo(1)
-        assertThat(pendingForPlaylist()).isEmpty()
+        assertThat(pendingOperations()).isEmpty()
     }
 
     @Test
@@ -658,13 +653,14 @@ class DefaultPlaylistRepositoryConcurrencyTest {
             assertThat(database.playlistDao().entries(OWNER_ID, PLAYLIST_ID).map { it.id })
                 .containsExactly(FIRST_ENTRY_ID, SECOND_ENTRY_ID)
                 .inOrder()
-            assertThat(pendingForPlaylist()).isEmpty()
+            assertThat(pendingOperations()).isEmpty()
         }
     }
 
-    private suspend fun pendingForPlaylist() = database
+    private suspend fun pendingOperations() = database
         .pendingSyncOperationDao()
-        .forTarget(OWNER_ID, SyncTargetType.PLAYLIST, PLAYLIST_ID)
+        .observeAll(OWNER_ID)
+        .first()
 
     private fun repository(
         remote: PlaylistRemoteDataSource,

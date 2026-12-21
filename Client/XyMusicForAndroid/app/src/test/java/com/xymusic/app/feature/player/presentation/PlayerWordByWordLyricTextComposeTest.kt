@@ -103,15 +103,18 @@ class PlayerWordByWordLyricTextComposeTest {
             }
         }
         composeRule.waitForIdle()
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
         fun render(time: Float): IntArray {
             composeRule.runOnIdle { position.floatValue = time }
             return composeRule.runOnIdle {
-                bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-                view.draw(canvas)
-                IntArray(bitmap.width * bitmap.height).also {
-                    bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                // Wrapping changes the root view height. Capture all rows on every layout.
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                try {
+                    view.draw(Canvas(bitmap))
+                    IntArray(bitmap.width * bitmap.height).also {
+                        bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    }
+                } finally {
+                    bitmap.recycle()
                 }
             }
         }
@@ -126,7 +129,6 @@ class PlayerWordByWordLyricTextComposeTest {
         assertThat(render(1_400f)).isEqualTo(wrapped)
         composeRule.runOnIdle { width.floatValue = 220f }
         assertThat(render(1_400f)).isEqualTo(first)
-        bitmap.recycle()
     }
 
     @Test

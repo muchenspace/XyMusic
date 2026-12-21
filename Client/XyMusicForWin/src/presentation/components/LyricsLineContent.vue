@@ -22,6 +22,7 @@ if (!playbackPosition) throw new Error("LyricsLineContent requires a playback po
 const highlighting = computed(() => props.lineEmphasisState.value > 0.001);
 const sampleWords = computed(() => createLyricWordProgressSampler(props.line.words ?? [], props.nextLineTime));
 const wordProgresses = computed(() => sampleWords.value(playbackPosition.value));
+const getWordProgresses = () => wordProgresses.value;
 
 const secondaryText = computed(() => resolveSecondaryLyricText(props.line, props.activeSecondaryTrack));
 
@@ -36,7 +37,7 @@ const secondaryText = computed(() => resolveSecondaryLyricText(props.line, props
       v-if="highlighting"
       :text="line.text"
       :words="line.words"
-      :progresses="wordProgresses"
+      :get-progresses="getWordProgresses"
       container-class="lyric-line-words"
       highlight-color="color-mix(in srgb, var(--playback-lyric-highlight) calc(var(--lyric-line-emphasis, 0) * 100%), transparent)"
     />

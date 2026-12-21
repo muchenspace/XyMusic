@@ -26,18 +26,11 @@ constructor(
     private val payloadCodec: PendingSyncPayloadCodec,
     private val libraryStore: LibraryPendingSyncStore,
 ) : PendingSyncOperationHandler {
-    override val supportedOperationTypes: Set<SyncOperationType> = setOf(
-        SyncOperationType.ADD_FAVORITE,
-        SyncOperationType.REMOVE_FAVORITE,
-        SyncOperationType.RECORD_PLAYBACK,
-    )
-
     override suspend fun execute(operation: PendingSyncOperationEntity): PendingExecutionOutcome = try {
         when (operation.operationType) {
             SyncOperationType.ADD_FAVORITE -> addFavorite(operation)
             SyncOperationType.REMOVE_FAVORITE -> removeFavorite(operation)
             SyncOperationType.RECORD_PLAYBACK -> recordPlayback(operation)
-            else -> PendingExecutionOutcome.Success
         }
     } catch (failure: CancellationException) {
         throw failure

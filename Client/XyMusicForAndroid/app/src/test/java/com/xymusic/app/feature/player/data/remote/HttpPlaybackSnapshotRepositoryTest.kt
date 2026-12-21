@@ -121,6 +121,18 @@ class HttpPlaybackSnapshotRepositoryTest {
     }
 
     @Test
+    fun sendsServerFiltersForHandledPauseAndLocalPlayback() = runTest {
+        val owner = checkNotNull(repository.activeOwner())
+        repository.latest(owner)
+        assertThat(api.latestFilter).isEqualTo(SnapshotFilter(null, null, null))
+
+        repository.markLocalEvent(owner, Instant.parse(OCCURRED).toEpochMilli())
+        repository.markHandled(owner, 7, PAUSE)
+        assertThat(repository.latest(owner)).isNull()
+        assertThat(api.latestFilter).isEqualTo(SnapshotFilter(7, OCCURRED, PAUSE))
+    }
+
+    @Test
     fun nullInvalidCompletedOrOlderSnapshotDoesNotReplaceLocalState() = runTest {
         val owner = checkNotNull(repository.activeOwner())
         val valid = checkNotNull(api.snapshot)
@@ -149,8 +161,11 @@ class HttpPlaybackSnapshotRepositoryTest {
         assertThat(json).contains("\"currentIndex\":1")
     }
 
+    private data class SnapshotFilter(val revision: Long?, val occurredAt: String?, val pauseId: String?)
+
     private class RecordingApi : PlaybackSnapshotApi {
         val writes = mutableListOf<PlaybackSnapshotWriteDto>()
+        var latestFilter: SnapshotFilter? = null
         var context: SessionRequestContext? = null
         var conflict = false
         var beforeResponse: () -> Unit = {}
@@ -166,7 +181,13 @@ class HttpPlaybackSnapshotRepositoryTest {
             pauseId = PAUSE,
         )
 
-        override suspend fun latest(context: SessionRequestContext): Response<PlaybackSnapshotResponseDto> {
+        override suspend fun latest(
+            context: SessionRequestContext,
+            afterRevision: Long?,
+            afterOccurredAt: String?,
+            excludePauseId: String?,
+        ): Response<PlaybackSnapshotResponseDto> {
+            latestFilter = SnapshotFilter(afterRevision, afterOccurredAt, excludePauseId)
             beforeResponse()
             return Response.success(PlaybackSnapshotResponseDto(snapshot))
         }

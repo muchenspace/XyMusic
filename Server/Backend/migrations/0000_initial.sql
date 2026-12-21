@@ -2,6 +2,10 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 --> statement-breakpoint
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 --> statement-breakpoint
+CREATE TABLE schema_migrations (
+  created_at bigint PRIMARY KEY
+);
+--> statement-breakpoint
 CREATE TYPE role AS ENUM ('USER', 'ADMIN');
 --> statement-breakpoint
 CREATE TYPE user_status AS ENUM ('ACTIVE', 'SUSPENDED', 'DELETED');
@@ -379,6 +383,23 @@ CREATE TABLE play_history (
 --> statement-breakpoint
 CREATE INDEX play_history_user_time_index ON play_history (user_id, last_played_at, track_id);
 --> statement-breakpoint
+CREATE TABLE playback_snapshots (
+  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  installation_id uuid NOT NULL,
+  source_platform varchar(20) NOT NULL CHECK (source_platform IN ('ANDROID', 'WINDOWS', 'WEB')),
+  queue_id uuid NOT NULL,
+  track_ids uuid[] NOT NULL CHECK (cardinality(track_ids) > 0),
+  current_index integer NOT NULL CHECK (current_index >= 0 AND current_index < cardinality(track_ids)),
+  position_ms bigint NOT NULL CHECK (position_ms BETWEEN 0 AND 9007199254740991),
+  playback_state varchar(12) NOT NULL CHECK (playback_state IN ('PLAYING', 'PAUSED', 'COMPLETED', 'INACTIVE')),
+  pause_id uuid,
+  claimed boolean NOT NULL DEFAULT false,
+  occurred_at timestamptz NOT NULL,
+  revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+  CONSTRAINT playback_snapshots_pause CHECK ((playback_state = 'PAUSED') = (pause_id IS NOT NULL)),
+  CONSTRAINT playback_snapshots_claim CHECK (NOT claimed OR pause_id IS NOT NULL)
+);
+--> statement-breakpoint
 CREATE TABLE library_roots (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name varchar(120) NOT NULL,
@@ -437,6 +458,8 @@ CREATE INDEX library_scan_runs_claim_index ON library_scan_runs(status, created_
 CREATE INDEX library_scan_runs_claim_order_index ON library_scan_runs (status, created_at, id) WHERE status IN ('PENDING', 'RUNNING');
 --> statement-breakpoint
 CREATE INDEX library_scan_runs_root_time_index ON library_scan_runs(root_id, created_at);
+--> statement-breakpoint
+CREATE INDEX library_scan_runs_updated_at_index ON library_scan_runs (updated_at);
 --> statement-breakpoint
 CREATE INDEX library_scan_runs_root_status_lease_index ON library_scan_runs (root_id, status, locked_until, created_at);
 --> statement-breakpoint
@@ -558,6 +581,8 @@ CREATE INDEX metadata_writeback_jobs_claim_index ON metadata_writeback_jobs (sta
 CREATE INDEX metadata_writeback_jobs_claim_order_index ON metadata_writeback_jobs (status, next_attempt_at, created_at, id) WHERE status IN ('PENDING', 'PROCESSING');
 --> statement-breakpoint
 CREATE INDEX metadata_writeback_jobs_created_at_index ON metadata_writeback_jobs (created_at DESC, id DESC);
+--> statement-breakpoint
+CREATE INDEX metadata_writeback_jobs_updated_at_index ON metadata_writeback_jobs (updated_at);
 --> statement-breakpoint
 CREATE INDEX metadata_writeback_jobs_track_latest_index ON metadata_writeback_jobs (track_id, created_at DESC, id DESC);
 --> statement-breakpoint

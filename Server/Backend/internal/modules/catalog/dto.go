@@ -109,8 +109,6 @@ type ListTracksInput struct {
 	Sort     TrackSort
 }
 
-type GetTrackInput struct{}
-
 type ListArtistsInput struct {
 	Cursor string
 	Limit  *int

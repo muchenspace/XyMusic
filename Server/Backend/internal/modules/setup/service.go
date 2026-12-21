@@ -760,8 +760,6 @@ func (s *Service) buildConfig(input SetupInput) (config.Config, error) {
 			IPv4Port:              ipv4Listener.Port,
 			IPv6Host:              ipv6Listener.Host,
 			IPv6Port:              ipv6Listener.Port,
-			Host:                  ipv4Listener.Host,
-			Port:                  ipv4Listener.Port,
 			TrustedProxyAddresses: trimmedStrings(input.HTTP.TrustedProxyAddresses),
 		},
 		Database: databaseValue,
@@ -951,12 +949,6 @@ func databaseConfig(input DatabaseInput) (config.Database, error) {
 }
 
 func databaseInputValidation(field, detail string) error {
-	// Keep a stable, field-specific prefix even when the detailed localized
-	// message is supplied by an older configuration layer. The admin UI uses
-	// this to distinguish database input errors from connectivity failures.
-	if !strings.Contains(detail, "\u6570\u636e\u5e93") {
-		detail = "\u6570\u636e\u5e93\uff1a" + detail
-	}
 	return apperror.Validation(detail, map[string][]string{field: {detail}})
 }
 

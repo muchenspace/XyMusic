@@ -143,6 +143,28 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	if _, err := repository.SearchAlbums(ctx, trigramSearch); err != nil {
 		t.Fatalf("SearchAlbums trigram cursor: %v", err)
 	}
+	// Both fixture tracks match the album artist. The first also has two direct
+	// credits for that artist and must occupy just one slot in a one-row page.
+	if _, err := pool.Exec(ctx, `INSERT INTO track_artists(track_id, artist_id, role, sort_order)
+		VALUES ($1,$2,'PRIMARY',0), ($1,$2,'COMPOSER',1)`, firstTrackID, artistID); err != nil {
+		t.Fatal(err)
+	}
+	byArtist := SearchQuery{UserID: userID, Pattern: "%catalog fixture artist%", Limit: 1}
+	seen := make(map[string]bool)
+	for range 2 {
+		matches, err := repository.SearchTracks(ctx, byArtist)
+		if err != nil || len(matches) != 1 || seen[matches[0].ID] {
+			t.Fatalf("artist match with cursor %+v: %+v, %v", byArtist.After, matches, err)
+		}
+		seen[matches[0].ID] = true
+		byArtist.After = &SearchCursor{Value: matches[0].NormalizedTitle, ID: matches[0].ID}
+	}
+	if !seen[firstTrackID] || !seen[secondTrackID] {
+		t.Fatalf("missing track or album credit matches: %v", seen)
+	}
+	if matches, err := repository.SearchTracks(ctx, byArtist); err != nil || len(matches) != 0 {
+		t.Fatalf("end of artist matches = %+v, %v", matches, err)
+	}
 }
 
 func insertCatalogFixtures(t *testing.T, ctx context.Context, pool *database.Pool) (artistID, albumID, firstTrackID, secondTrackID string) {

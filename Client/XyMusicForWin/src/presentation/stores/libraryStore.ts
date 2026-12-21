@@ -288,10 +288,10 @@ export const useLibraryStore = defineStore("library-view", () => {
     if (detailOpen.value || loading.value) return;
     const view = activeView.value;
     const snapshot: LibraryListSnapshot = {
-      tracks: [...tracks.value],
+      tracks: tracks.value,
       nextCursor: nextCursor.value,
     };
-    if (view === "playlists") snapshot.playlists = [...playlists.value];
+    if (view === "playlists") snapshot.playlists = playlists.value;
     libraryBrowser.cacheList(view, favoriteSort.value, playlistSort.value, snapshot);
   }
 

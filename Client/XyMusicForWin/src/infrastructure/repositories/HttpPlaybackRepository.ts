@@ -1,5 +1,5 @@
 import type { PlaybackEvent, PlaybackRepository } from "../../application/ports/PlaybackRepository";
-import type { PlaybackSnapshot, PlaybackSnapshotRepository, PlaybackSnapshotWrite } from "../../application/ports/PlaybackSnapshotRepository";
+import type { HandoffProgress, PlaybackSnapshot, PlaybackSnapshotRepository, PlaybackSnapshotWrite } from "../../application/ports/PlaybackSnapshotRepository";
 import type { PlaybackGrant } from "../../domain/music";
 import { ApiClient } from "../http/ApiClient";
 import { ApiError } from "../http/ApiError";
@@ -12,8 +12,20 @@ type SnapshotDto = Omit<PlaybackSnapshot, "tracks"> & { tracks: TrackDto[] };
 export class HttpPlaybackRepository implements PlaybackRepository, PlaybackSnapshotRepository {
   constructor(private readonly api: ApiClient) {}
 
-  async readSnapshot(signal: AbortSignal): Promise<PlaybackSnapshot | null> {
-    const { snapshot } = await this.api.request<{ snapshot: SnapshotDto | null }>(SNAPSHOT_PATH, { signal });
+  async readSnapshot(signal: AbortSignal, progress: HandoffProgress): Promise<PlaybackSnapshot | null> {
+    const filters = new URLSearchParams();
+    if (Number.isSafeInteger(progress.handledRevision) && progress.handledRevision > 0) {
+      filters.set("afterRevision", String(progress.handledRevision));
+    }
+    const occurredAt = new Date(progress.lastLocalEventMs);
+    if (progress.lastLocalEventMs > 0 && Number.isFinite(occurredAt.getTime())) {
+      filters.set("afterOccurredAt", occurredAt.toISOString());
+    }
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(progress.handledPauseId)) {
+      filters.set("excludePauseId", progress.handledPauseId);
+    }
+    const path = filters.size ? `${SNAPSHOT_PATH}?${filters}` : SNAPSHOT_PATH;
+    const { snapshot } = await this.api.request<{ snapshot: SnapshotDto | null }>(path, { signal });
     if (snapshot === null) return null;
     if (!snapshot || !Array.isArray(snapshot.tracks)
       || !snapshot.tracks.every((track) => typeof track?.id === "string" && track.id && typeof track.title === "string")

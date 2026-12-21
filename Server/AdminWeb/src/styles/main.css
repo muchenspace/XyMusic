@@ -104,7 +104,9 @@ body {
 }
 .progress-fill {
   transform-origin: left center;
-  transition: width var(--motion-data) var(--motion-ease-out), background-color var(--motion-fast) ease;
+  width: 100%;
+  transform: scaleX(var(--progress, 0));
+  transition: transform var(--motion-data) var(--motion-ease-out), background-color var(--motion-fast) ease;
 }
 
 @keyframes xy-page-in {

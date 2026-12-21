@@ -55,7 +55,6 @@ export class PlaybackSession implements PlaybackSessionPort {
   private readonly removeAudioEnded: () => void;
   private readonly removeAudioError: () => void;
   private readonly removePageHide: () => void;
-  private readonly hasStoredCrossfade: boolean;
   private stateValue: PlaybackSessionState;
   private loadRequest = 0;
   private playbackSessionId: string;
@@ -101,7 +100,6 @@ export class PlaybackSession implements PlaybackSessionPort {
     private readonly sessionIds: SessionIdGenerator,
   ) {
     const preferences = playbackPreferences.read();
-    this.hasStoredCrossfade = preferences.hasCrossfadePreference;
     this.stateValue = Object.freeze({
       queue: EMPTY_QUEUE,
       queueVersion: 0,
@@ -216,10 +214,9 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.playbackSessionStarted = false;
     const restored = this.playbackPersistence.restore(ownerKey);
     if (restored) {
-      // Old sequential snapshots were displayed as list repeat even with repeat off.
       this.updateState({
         shuffled: restored.shuffled,
-        repeatMode: !restored.shuffled && restored.repeatMode === "off" ? "all" : restored.repeatMode,
+        repeatMode: restored.repeatMode,
       });
     }
     if (!restored?.queue.length) {
@@ -234,16 +231,13 @@ export class PlaybackSession implements PlaybackSessionPort {
     const queue = this.ownQueue(restored.queue);
     const track = queue[restored.currentIndex]!;
     const restoredPosition = normalizeResumePosition(restored.position, track.duration);
-    const crossfadeSeconds = this.hasStoredCrossfade
-      ? this.stateValue.crossfadeSeconds
-      : this.playbackPreferences.setCrossfadeSeconds(restored.crossfadeSeconds);
     this.pendingResumeTrackId = track.id;
     this.pendingResumePosition = restoredPosition;
     this.pendingResumeWasExplicitSeek = false;
     this.updateState({
       queue,
       queueVersion: this.advanceQueueRevision(),
-      source: this.resolveNextSource(restored.source ?? null),
+      source: this.resolveNextSource(restored.source),
       positionDiscontinuityVersion: this.nextPositionDiscontinuityVersion(),
       currentIndex: restored.currentIndex,
       isPlaying: false,
@@ -251,7 +245,6 @@ export class PlaybackSession implements PlaybackSessionPort {
       progress: track.duration > 0 ? restoredPosition / track.duration * 100 : 0,
       currentTime: restoredPosition,
       duration: track.duration,
-      crossfadeSeconds,
       error: "",
     });
     this.playbackPersistence.setRestoredPosition(restoredPosition, restored.savedAt);
@@ -1297,7 +1290,6 @@ export class PlaybackSession implements PlaybackSessionPort {
       position: this.stateValue.currentTime,
       shuffled: this.stateValue.shuffled,
       repeatMode: this.stateValue.repeatMode,
-      crossfadeSeconds: this.stateValue.crossfadeSeconds,
       source: this.stateValue.source,
     };
   }
@@ -1341,7 +1333,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     return Object.freeze(tracks.map(ownTrack));
   }
 
-  private resolveNextSource(source: PlaybackSource | null | undefined): PlaybackSource | null {
+  private resolveNextSource(source: PlaybackSource | null): PlaybackSource | null {
     const normalized = ownPlaybackSource(source);
     const current = this.stateValue.source;
     if (current && normalized && current.kind === normalized.kind && current.id === normalized.id) {
@@ -1362,7 +1354,7 @@ function ownTrack(track: ReadonlyTrack): ReadonlyTrack {
   return Object.freeze({ ...track, artistIds: Object.freeze([...track.artistIds]) });
 }
 
-function ownPlaybackSource(source: PlaybackSource | null | undefined): PlaybackSource | null {
+function ownPlaybackSource(source: PlaybackSource | null): PlaybackSource | null {
   if (!source) return null;
   const id = source.id.trim();
   if (!id) return null;

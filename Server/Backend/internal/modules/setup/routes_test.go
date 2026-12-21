@@ -83,8 +83,8 @@ func TestRegisterRoutesPreservesNineEndpointContract(t *testing.T) {
 	}
 
 	response = performRawJSON(engine, "/api/setup/paths/test", []byte(`{"migrationsDirectory":"migrations","adminWebDirectory":"admin","unknown":true}`))
-	if response.Code != http.StatusOK {
-		t.Fatalf("legacy runtime ignores unknown request fields, got %d: %s", response.Code, response.Body.String())
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("expected rejection of unknown setup fields, got %d: %s", response.Code, response.Body.String())
 	}
 	for _, expectedCall := range []string{"status", "http", "paths", "database", "storage", "media", "source", "administrator"} {
 		if !containsString(api.calls, expectedCall) {
@@ -161,7 +161,7 @@ func TestDatabaseRoutePublishesSpecificSafeProblem(t *testing.T) {
 	}
 }
 
-func TestSetupPostRoutesReturnLegacyDetailForMalformedJSON(t *testing.T) {
+func TestSetupPostRoutesRejectMalformedJSON(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	paths := []string{
 		"/api/setup/http/test",

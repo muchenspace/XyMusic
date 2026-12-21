@@ -105,7 +105,7 @@ onUnmounted(() => window.removeEventListener("keydown", focusSearch));
           :title="playlist.title"
           @click="emit('playlist', playlist)"
         >
-          <ArtworkImage class="playlist-cover" :src="playlist.coverUrl" :alt="`${playlist.title}歌单封面`" kind="playlist" />
+          <ArtworkImage class="playlist-cover" :src="playlist.coverUrl" :alt="`${playlist.title}歌单封面`" kind="playlist" :edge="128" />
           <span>{{ playlist.title }}</span>
         </button>
       </div>

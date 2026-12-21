@@ -15,14 +15,11 @@ class PendingSyncOperationExecutor
 @Inject
 constructor(
     private val ownerGuard: PendingSyncOwnerGuard,
-    private val handlers: Set<@JvmSuppressWildcards PendingSyncOperationHandler>,
+    private val handler: PendingSyncOperationHandler,
 ) {
     suspend fun execute(operation: PendingSyncOperationEntity): PendingExecutionOutcome = try {
         ownerGuard.ensureActive(operation.ownerUserId)
-        handlers
-            .firstOrNull { operation.operationType in it.supportedOperationTypes }
-            ?.execute(operation)
-            ?: PendingExecutionOutcome.Success
+        handler.execute(operation)
     } catch (failure: CancellationException) {
         throw failure
     } catch (failure: Exception) {

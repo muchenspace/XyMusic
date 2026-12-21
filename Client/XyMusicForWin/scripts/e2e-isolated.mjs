@@ -69,7 +69,7 @@ page.on("requestfinished", (request) => {
 page.on("response", (response) => {
   const url = new URL(response.url());
   if (isServerUrl(url)) {
-    report.apiResponses.push(`${response.request().method()} ${url.pathname}${url.search} ${response.status()}`);
+    report.apiResponses.push(`${response.request().method()} ${url.pathname} ${response.status()}`);
   }
   else if (url.origin !== new URL(appUrl).origin) {
     report.externalResponses.push(`${response.request().method()} ${url.origin}${url.pathname} ${response.status()}`);
@@ -201,11 +201,11 @@ try {
   });
 
   await step("queue-and-lyrics", async () => {
-    await page.locator(".player-extras > button").nth(2).click();
+    await page.getByRole("button", { name: "播放队列", exact: true }).click();
     const queue = page.locator(".queue-panel");
     await queue.waitFor();
     if (await queue.locator(".queue-item").count() < 2) throw new Error("playback queue did not retain the source list");
-    await queue.locator("header .icon-button").nth(1).click();
+    await queue.getByRole("button", { name: "关闭队列" }).click();
     await queue.waitFor({ state: "hidden" });
 
     const lyricsResponse = waitForApiPattern("GET", /^\/api\/v1\/tracks\/[^/]+$/);
@@ -221,7 +221,7 @@ try {
   await step("favorite-and-recent-history", async () => {
     const currentTitle = (await page.locator(".now-playing strong").textContent())?.trim() ?? "";
     const favorite = waitForApiPattern("PUT", /^\/api\/v1\/library\/favorites\/[^/]+$/);
-    await page.locator(".player-extras > button").nth(0).click();
+    await page.getByRole("button", { name: "收藏当前歌曲", exact: true }).click();
     assertStatusOneOf(await favorite, [200, 204], "favorite track");
 
     const favoritesPage = waitForApi("GET", "/api/v1/library/favorites");
@@ -390,7 +390,7 @@ try {
   await step("logout-current-device", async () => {
     await login(username, password);
     const response = waitForApi("POST", "/api/v1/auth/logout");
-    await page.locator(".profile-logout").click();
+    await page.getByRole("button", { name: "退出登录", exact: true }).click();
     assertStatus(await response, 204, "logout");
     await page.locator(".login-card").waitFor();
   });
@@ -416,7 +416,7 @@ try {
     await openSettings();
     const response = waitForApi("POST", "/api/v1/auth/logout-all");
     page.once("dialog", (dialog) => dialog.accept());
-    await page.locator(".danger-zone .danger-button").click();
+    await page.getByRole("button", { name: "全部退出", exact: true }).click();
     assertStatus(await response, 204, "logout all");
     await page.locator(".login-card").waitFor();
   });
@@ -452,9 +452,20 @@ async function login(name, secret) {
   await fillServer(currentHost || serverUrl.hostname);
   await page.locator('input[autocomplete="username"]').fill(name);
   await page.locator('input[autocomplete="current-password"]').fill(secret);
-  const response = waitForApi("POST", "/api/v1/auth/login");
-  await page.locator("button.login-submit").click();
-  assertStatus(await response, 200, "login");
+  // The shell appears before its independent requests finish. A logout at
+  // that point intentionally aborts pending requests from the signed-in user.
+  const [response, playlists, albums, tracks] = await Promise.all([
+    waitForApi("POST", "/api/v1/auth/login"),
+    waitForApi("GET", "/api/v1/playlists"),
+    waitForApi("POST", "/api/v1/albums/random"),
+    waitForApi("POST", "/api/v1/tracks/random"),
+    page.locator("button.login-submit").click(),
+  ]);
+  assertStatus(response, 200, "login");
+  for (const section of [playlists, albums, tracks]) {
+    assertStatus(section, 200, "home section");
+    await section.finished();
+  }
   await page.locator(".sidebar").waitFor({ timeout: 20_000 });
   await page.locator(".page-content").waitFor({ state: "visible", timeout: 20_000 });
 }
@@ -512,7 +523,8 @@ function waitForMediaResponse() {
   return page.waitForResponse((candidate) => {
     const url = new URL(candidate.url());
     return candidate.request().resourceType() === "media"
-      && !isServerUrl(url)
+      && isServerUrl(url)
+      && url.pathname.startsWith("/api/v1/playback/streams/")
       && [200, 206].includes(candidate.status());
   }, { timeout: 30_000 });
 }

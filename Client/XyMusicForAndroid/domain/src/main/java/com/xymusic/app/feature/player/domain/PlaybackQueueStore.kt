@@ -21,6 +21,8 @@ data class StoredPlaybackQueueItem(
 interface PlaybackQueueStore {
     fun observe(): Flow<List<StoredPlaybackQueueItem>>
 
+    suspend fun hasItems(): Boolean
+
     suspend fun replace(ownerUserId: String, items: List<StoredPlaybackQueueItem>): PlayerResult<Unit>
 
     suspend fun updatePosition(ownerUserId: String, queueItemId: String, positionMs: Long): PlayerResult<Unit>

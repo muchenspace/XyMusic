@@ -142,19 +142,18 @@ function apiResourceOrigin(): string {
  * that were rewritten before continue to be rewritten; only relative API
  * paths are affected and other strings pass through unchanged.
  */
-export function resolveApiResourceUrls<T>(value: T): T {
+function resolveApiResourceUrls(value: unknown, origin = apiResourceOrigin()): unknown {
   if (typeof value === "string") {
-    return (value.startsWith("/api/v1/")
-      ? new URL(value, apiResourceOrigin()).toString()
-      : value) as T;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => resolveApiResourceUrls(item)) as T;
+    return value.startsWith("/api/v1/") ? new URL(value, origin).toString() : value;
   }
   if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, resolveApiResourceUrls(item)]),
-    ) as T;
+    // This is the freshly parsed response, so its containers can be reused.
+    const object = value as Record<string, unknown>;
+    for (const key of Object.keys(object)) {
+      const item = object[key];
+      const resolved = resolveApiResourceUrls(item, origin);
+      if (item !== resolved) object[key] = resolved;
+    }
   }
   return value;
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { AlertTriangle, ChevronRight, Clock3, Folder, FolderOpen, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
-import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useDocumentVisibility } from "@vueuse/core";
+import { computed, defineComponent, h, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { z } from "zod";
 import { scanCachePort } from "@/app/query-client";
 import { useHealth } from "@/app/services/health";
@@ -31,8 +32,9 @@ const health = useHealth();
 const readinessQuery = useQuery({
   queryKey: appQueryKeys.serviceReadiness,
   queryFn: ({ signal }) => health.execute(signal),
-  refetchInterval: 5_000,
-  retry: 1,
+  // The enclosing layout owns the readiness poll and shares its cache.
+  refetchInterval: false,
+  retry: false,
 });
 const workerAvailable = computed<boolean | null>(() =>
   readinessQuery.isError.value ? null : readinessQuery.data.value?.worker?.available ?? null,
@@ -74,7 +76,6 @@ const fieldErrors = ref<Record<string, string>>({});
 const actionError = ref("");
 const patternText = reactive({ include: "", exclude: "" });
 const form = reactive<Omit<LibrarySourceInput, "scanIntervalMinutes"> & { scanIntervalMinutes: number | null | ""; id: string; expectedVersion: number }>({ id: "", expectedVersion: 0, name: "", path: "", mode: "READ_ONLY", enabled: true, scanOnStartup: true, scanIntervalMinutes: null, includePatterns: [], excludePatterns: [] });
-let scanClock: number | undefined;
 const scanNow = ref(Date.now());
 const scanActivity = createScanActivity({
   gateway: sourceAdmin,
@@ -91,7 +92,7 @@ let allowDeleteClose = false;
 
 const sourcesQuery = useQuery({
   queryKey: computed(() => sourceQueryKeys.list({ page: sourcePage.value, pageSize: sourcePageSize.value, cursor: sourceCursor.value })),
-  queryFn: ({ signal }) => sourceAdmin.list({ page: sourcePage.value, pageSize: sourcePageSize.value, cursor: sourceCursor.value || undefined }, signal),
+  queryFn: ({ signal, queryKey: [, , , params] }) => sourceAdmin.list({ ...params, cursor: params.cursor || undefined }, signal),
   refetchInterval: (query) => query.state.data?.items.some((source) => source.status === "SCANNING") ? 5_000 : 60_000,
 });
 function resetSourcePaging(): void {
@@ -111,18 +112,18 @@ watch(() => sourcesQuery.data.value?.items, (items) => {
     resetScanPaging();
   }
 }, { immediate: true });
-const scansQuery = useQuery({
-  queryKey: computed(() => sourceQueryKeys.scans(historySourceId.value, { page: page.value, pageSize: pageSize.value, cursor: scanCursor.value })),
-  queryFn: ({ signal }) => sourceAdmin.listScans(historySourceId.value, { page: page.value, pageSize: pageSize.value, cursor: scanCursor.value || undefined }, signal),
-  enabled: computed(() => Boolean(historySourceId.value)),
-  placeholderData: (previousData, previousQuery) => previousQuery?.queryKey[2] === historySourceId.value
-    ? keepPreviousData(previousData)
-    : undefined,
-  refetchInterval: (query) => sourceScanRefetchInterval(
-    scanActivity.subscribedSourceId(),
-    historySourceId.value,
-    query.state.data?.items,
-  ),
+const scansQuery = useQuery(() => {
+  const subscribedSourceId = scanActivity.subscribedSourceId();
+  const viewedSourceId = historySourceId.value;
+  return {
+    queryKey: sourceQueryKeys.scans(viewedSourceId, { page: page.value, pageSize: pageSize.value, cursor: scanCursor.value }),
+    queryFn: ({ signal, queryKey: [, , sourceId, , params] }) => sourceAdmin.listScans(sourceId, { ...params, cursor: params.cursor || undefined }, signal),
+    enabled: Boolean(viewedSourceId),
+    placeholderData: (previousData, previousQuery) => previousQuery?.queryKey[2] === viewedSourceId
+      ? keepPreviousData(previousData)
+      : undefined,
+    refetchInterval: (query) => sourceScanRefetchInterval(subscribedSourceId, viewedSourceId, query.state.data?.items),
+  };
 });
 const activeScan = computed(() => scansQuery.data.value?.items.find((scan) =>
   scan.status === "PENDING" || scan.status === "RUNNING",
@@ -167,7 +168,7 @@ const saveMutation = useMutation({ mutationFn: () => sourceAdmin.save(form.id ||
 function save(): void { if (validate()) { actionError.value = ""; saveMutation.mutate(); } }
 const browseQuery = useQuery({
   queryKey: computed(() => sourceQueryKeys.browse(browseRequestPath.value, { page: browsePage.value, pageSize: directoryPageSize.value, cursor: browseCursor.value })),
-  queryFn: ({ signal }) => sourceAdmin.browse(browseRequestPath.value, { page: browsePage.value, pageSize: directoryPageSize.value, cursor: browseCursor.value || undefined }, signal),
+  queryFn: ({ signal, queryKey: [, , , path, params] }) => sourceAdmin.browse(path, { ...params, cursor: params.cursor || undefined }, signal),
   enabled: computed(() => browseOpen.value),
 });
 function browse(): void { resetBrowsePaging(); browseRequestPath.value = browsePath.value.trim(); }
@@ -179,14 +180,17 @@ watch(deleteOpen, (value) => { if (!value && deleteMutation.isPending.value && !
 watch(() => scansQuery.data.value?.items, (items) => {
   scanActivity.syncScanList(historySourceId.value, items);
 });
-onMounted(() => {
-  scanClock = window.setInterval(() => { scanNow.value = Date.now(); }, 5_000);
-});
+const visibility = useDocumentVisibility();
+const scanClockNeeded = computed(() => visibility.value === "visible" && (
+  livePipelineVisible.value || scansQuery.data.value?.items.some((scan) => scan.status === "PENDING")
+));
+watch(scanClockNeeded, (needed, _, cleanup) => {
+  if (!needed) return;
+  scanNow.value = Date.now();
+  const timer = window.setInterval(() => { scanNow.value = Date.now(); }, 5_000);
+  cleanup(() => window.clearInterval(timer));
+}, { immediate: true });
 onBeforeUnmount(() => {
-  if (scanClock !== undefined) {
-    window.clearInterval(scanClock);
-    scanClock = undefined;
-  }
   scanActivity.close();
 });
 const scanMutation = useMutation({
@@ -304,7 +308,7 @@ const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue:
           <div v-else-if="currentSubmission?.phase === 'FAILED'" class="flex gap-3 rounded-[8px] bg-rose-500/10 p-4 text-sm text-[var(--danger)]"><AlertTriangle :size="18" class="shrink-0" /><div><p class="font-bold">扫描提交失败</p><p class="mt-1 text-xs">{{ currentSubmission.error }}</p></div></div>
           <div v-else-if="visibleScan" class="space-y-4">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><p class="font-bold">{{ scanStatusLabel(visibleScan) }}</p><StatusBadge :status="scanHealth(visibleScan).status" :label="scanHealth(visibleScan).label ?? undefined" dot /></div><p class="mt-1 text-xs text-[var(--muted)]">已处理 {{ visibleScan.processedFiles }} / {{ visibleScan.discoveredFiles }} 个文件 · 失败 {{ visibleScan.failedFiles }} · 已用时 {{ elapsed(visibleScan.startedAt ?? visibleScan.createdAt, visibleScan.completedAt) }}</p></div><span class="text-2xl font-extrabold text-[var(--primary)]">{{ progress(visibleScan) }}%</span></div>
-            <div class="h-2 overflow-hidden rounded-full bg-[var(--surface-solid)]"><div class="progress-fill h-full rounded-full bg-[var(--primary)]" :class="visibleScan.status === 'RUNNING' ? 'animate-pulse' : ''" :style="{ width: Math.max(visibleScan.status === 'PENDING' ? 4 : 0, progress(visibleScan)) + '%' }" /></div>
+            <div class="h-2 overflow-hidden rounded-full bg-[var(--surface-solid)]"><div class="progress-fill h-full rounded-full bg-[var(--primary)]" :class="visibleScan.status === 'RUNNING' ? 'animate-pulse' : ''" :style="{ '--progress': (Math.max(visibleScan.status === 'PENDING' ? 4 : 0, progress(visibleScan))) / 100 }" /></div>
             <p v-if="scanHealth(visibleScan).warning" class="text-xs text-[var(--danger)]">{{ scanHealth(visibleScan).warning }}</p>
           </div>
         </div>
@@ -324,7 +328,7 @@ const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue:
 <tr><th>状态</th><th>进度</th><th>发现文件</th><th>失败文件</th><th>开始时间</th><th>操作</th></tr>
             </template>
             <template #default="{ item: scan }">
-<tr><td class="max-w-64"><StatusBadge :status="scanHealth(scan).status" :label="scanHealth(scan).label ?? undefined" dot /><p v-if="scanHealth(scan).warning" class="mt-1 text-[10px] leading-4 text-[var(--danger)]">{{ scanHealth(scan).warning }}</p></td><td class="w-56"><div class="flex items-center gap-3"><div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full bg-[var(--primary)]" :style="{ width: `${progress(scan)}%` }" /></div><span class="text-xs font-semibold">{{ progress(scan) }}%</span></div></td><td>{{ scan.processedFiles }} / {{ scan.discoveredFiles }}</td><td :class="scan.failedFiles > 0 ? 'text-[var(--danger)] font-semibold' : undefined">{{ scan.failedFiles }}</td><td class="text-xs text-[var(--muted)]">{{ formatDate(scan.startedAt ?? scan.createdAt) }}</td><td><button v-if="['PENDING','RUNNING'].includes(scan.status)" class="btn btn-danger" type="button" :disabled="cancelMutation.isPending.value" @click="cancelMutation.mutate(scan)"><Square :size="13" />取消</button><span v-else class="text-xs text-[var(--muted)]">—</span></td></tr>
+<tr><td class="max-w-64"><StatusBadge :status="scanHealth(scan).status" :label="scanHealth(scan).label ?? undefined" dot /><p v-if="scanHealth(scan).warning" class="mt-1 text-[10px] leading-4 text-[var(--danger)]">{{ scanHealth(scan).warning }}</p></td><td class="w-56"><div class="flex items-center gap-3"><div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full bg-[var(--primary)]" :style="{ '--progress': (progress(scan)) / 100 }" /></div><span class="text-xs font-semibold">{{ progress(scan) }}%</span></div></td><td>{{ scan.processedFiles }} / {{ scan.discoveredFiles }}</td><td :class="scan.failedFiles > 0 ? 'text-[var(--danger)] font-semibold' : undefined">{{ scan.failedFiles }}</td><td class="text-xs text-[var(--muted)]">{{ formatDate(scan.startedAt ?? scan.createdAt) }}</td><td><button v-if="['PENDING','RUNNING'].includes(scan.status)" class="btn btn-danger" type="button" :disabled="cancelMutation.isPending.value" @click="cancelMutation.mutate(scan)"><Square :size="13" />取消</button><span v-else class="text-xs text-[var(--muted)]">—</span></td></tr>
             </template>
           </VirtualTable>
         </div><AppPagination :page="page" :page-size="pageSize" :total="scansQuery.data.value.total" :total-pages="scansQuery.data.value.totalPages" @change="changeScanPage" @page-size-change="changeScanPageSize" /></template></section>

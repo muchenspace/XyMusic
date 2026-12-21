@@ -189,6 +189,7 @@ func decodeContractJSON(c *gin.Context, destination any) error {
 		return routeValidationError()
 	}
 	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
 		var maximumBytesError *http.MaxBytesError
 		if errors.As(err, &maximumBytesError) {

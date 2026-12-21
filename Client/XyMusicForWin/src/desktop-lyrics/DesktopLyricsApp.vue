@@ -48,7 +48,6 @@ const props = defineProps<{
 
 interface LocalDesktopLyricsClock extends DesktopLyricsClockPayload {
   sourceAnchoredAtMs: number;
-  sourceRevision: number | null;
 }
 
 interface DesktopPlaybackPositionCorrection {
@@ -70,7 +69,7 @@ let wakeTimer: number | null = null;
 let readyRetryTimer: number | null = null;
 let readyRetryDelay = READY_RETRY_INITIAL_DELAY_MS;
 let playbackScheduleGeneration = 0;
-let stateRevision = initialState ? finiteRevision(initialState.revision) ?? 0 : -1;
+let stateRevision = initialState?.revision ?? -1;
 let latestTimelineSample: LocalDesktopLyricsClock | null = clock.value;
 let activeTransportEpoch: string | null = initialState?.transportEpoch ?? null;
 const retiredTransportEpochs = new Set<string>();
@@ -81,7 +80,7 @@ let lastRenderedPlaybackSeconds = clock.value?.positionSeconds ?? 0;
 
 const locked = computed(() => Boolean(state.value?.locked || optimisticLocked.value));
 const isPlaying = computed(() => Boolean(clock.value?.isPlaying ?? state.value?.isPlaying));
-const renderActive = computed(() => state.value?.renderActive !== false);
+const renderActive = computed(() => state.value?.renderActive === true);
 const fontScale = computed(() => clamp(optimisticFontScale.value ?? state.value?.fontScale ?? 1, 0.75, 1.5));
 const rootStyle = computed<Record<string, string | number>>(() => ({
   "--desktop-lyric-scale": fontScale.value,
@@ -127,6 +126,7 @@ const wordSampler = computed(() => {
 });
 const emptyProgress: readonly number[] = [];
 const wordProgresses = computed(() => wordSampler.value?.(displayedSeconds.value) ?? emptyProgress);
+const getWordProgresses = () => wordProgresses.value;
 
 const activeStyle = { "--desktop-lyric-line-emphasis": 1, "--desktop-lyric-word-emphasis": 1 };
 const upcomingStyle = { "--desktop-lyric-line-emphasis": 0, "--desktop-lyric-word-emphasis": 0 };
@@ -171,11 +171,9 @@ function applyState(payload: DesktopLyricsStatePayload): void {
     clearProtocolState();
     return;
   }
-  const transportEpoch = transportEpochFrom(payload.transportEpoch);
-  if (!transportEpoch || !acceptTransportEpoch(transportEpoch)) return;
-  const incomingRevision = finiteRevision(payload.revision) ?? 0;
-  if (incomingRevision < stateRevision) return;
-  stateRevision = incomingRevision;
+  if (!isSupportedState(payload) || !acceptTransportEpoch(payload.transportEpoch)) return;
+  if (payload.revision <= stateRevision) return;
+  stateRevision = payload.revision;
   state.value = payload;
   stateHandshakeComplete = true;
   stopReadyRetries();
@@ -197,8 +195,7 @@ function applyClock(payload: DesktopLyricsClockPayload): void {
     clearProtocolState();
     return;
   }
-  const transportEpoch = transportEpochFrom(payload.transportEpoch);
-  if (!transportEpoch || transportEpoch !== activeTransportEpoch) return;
+  if (!validTimelineSample(payload) || payload.transportEpoch !== activeTransportEpoch) return;
   const expectedTrackId = state.value?.track?.id ?? state.value?.lyrics?.trackId ?? null;
   if (payload.trackId !== expectedTrackId) return;
   const nextClock = localClock(payload);
@@ -414,34 +411,16 @@ function localClock(clock: DesktopLyricsClockPayload): LocalDesktopLyricsClock {
   return {
     ...clock,
     anchoredAtMs: monotonicNow(),
-    sourceAnchoredAtMs: finiteTimestamp(clock.anchoredAtMs),
-    sourceRevision: finiteRevision(clock.revision),
+    sourceAnchoredAtMs: clock.anchoredAtMs,
   };
 }
 
 function claimTimelineSample(next: LocalDesktopLyricsClock): boolean {
   const previous = latestTimelineSample;
-  if (!previous) {
-    latestTimelineSample = next;
-    return true;
-  }
-  if (sameDesktopPlaybackSample(previous, next)) {
-    // A newer state envelope can repeat the exact clock sample while changing
-    // only lyric preferences. Advance the transport watermark without
-    // starting a playback-position correction.
-    if ((next.sourceRevision ?? -1) >= (previous.sourceRevision ?? -1)) latestTimelineSample = next;
-    return false;
-  }
-  if (next.sourceRevision !== null && previous.sourceRevision !== null) {
-    if (next.sourceRevision > previous.sourceRevision) {
-      latestTimelineSample = next;
-      return true;
-    }
-    if (next.sourceRevision < previous.sourceRevision) return false;
-  }
-  if (next.sourceAnchoredAtMs <= previous.sourceAnchoredAtMs) return false;
+  if (previous && next.revision <= previous.revision) return false;
+  // Preference changes can carry the same playback sample in a newer envelope.
   latestTimelineSample = next;
-  return true;
+  return !previous || !sameDesktopPlaybackSample(previous, next);
 }
 
 function sameDesktopPlaybackSample(
@@ -455,23 +434,20 @@ function sameDesktopPlaybackSample(
     && current.positionDiscontinuityVersion === next.positionDiscontinuityVersion;
 }
 
-function finiteTimestamp(value: number): number {
-  return Number.isFinite(value) ? value : 0;
-}
-
-function finiteRevision(value: number | undefined): number | null {
-  return Number.isFinite(value) ? Math.max(0, value!) : null;
+function validTimelineSample(value: DesktopLyricsClockPayload | DesktopLyricsStatePayload): boolean {
+  return Number.isSafeInteger(value.revision) && value.revision > 0
+    && Number.isSafeInteger(value.positionDiscontinuityVersion) && value.positionDiscontinuityVersion >= 0
+    && Number.isFinite(value.anchoredAtMs) && Number.isFinite(value.positionSeconds);
 }
 
 function isSupportedState(
   value: DesktopLyricsStatePayload | null | undefined,
 ): value is DesktopLyricsStatePayload {
   return value?.version === DESKTOP_LYRICS_PROTOCOL_VERSION
-    && transportEpochFrom(value.transportEpoch) !== null;
-}
-
-function transportEpochFrom(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
+    && typeof value.transportEpoch === "string" && value.transportEpoch.trim().length > 0
+    && typeof value.renderActive === "boolean"
+    && typeof value.textColor === "string" && typeof value.highlightColor === "string"
+    && validTimelineSample(value);
 }
 
 function requestPlaybackFrame(callback: FrameRequestCallback): number {
@@ -555,21 +531,19 @@ function monotonicNow(): number {
         >
           <p class="desktop-lyric-primary" data-tauri-drag-region>
             <WordByWordLyricText
-              v-if="state?.lyrics?.timing === 'WORD' && (activeSlot === 'top' || activeSlot === null) && wordProgresses.length"
+              v-if="state?.lyrics?.timing === 'WORD' && (activeSlot === 'top' || activeSlot === null) && wordSampler"
               :text="topLine.line.text"
               :words="topLine.line.words ?? []"
-              :progresses="wordProgresses"
+              :get-progresses="getWordProgresses"
               container-class="desktop-lyric-words"
               highlight-color="color-mix(in srgb, var(--desktop-lyric-highlight) calc(var(--desktop-lyric-word-emphasis, 0) * 100%), var(--desktop-lyric-idle))"
             >
               <span
                 v-for="(word, wordIndex) in topLine.line.words"
                 :key="`${word.time}-${wordIndex}`"
-                v-memo="[word, wordProgresses[wordIndex]]"
+                v-memo="[word]"
                 class="desktop-lyric-word"
                 dir="auto"
-                :class="{ 'is-sung': wordProgresses[wordIndex] > 0, 'is-current': wordProgresses[wordIndex] > 0 && wordProgresses[wordIndex] < 1 }"
-                :style="{ '--desktop-lyric-word-progress': `${wordProgresses[wordIndex] * 100}%` }"
                 data-tauri-drag-region
               >{{ word.text }}</span>
             </WordByWordLyricText>
@@ -596,21 +570,19 @@ function monotonicNow(): number {
         >
           <p class="desktop-lyric-primary" data-tauri-drag-region>
             <WordByWordLyricText
-              v-if="state?.lyrics?.timing === 'WORD' && activeSlot === 'bottom' && wordProgresses.length"
+              v-if="state?.lyrics?.timing === 'WORD' && activeSlot === 'bottom' && wordSampler"
               :text="bottomLine.line.text"
               :words="bottomLine.line.words ?? []"
-              :progresses="wordProgresses"
+              :get-progresses="getWordProgresses"
               container-class="desktop-lyric-words"
               highlight-color="color-mix(in srgb, var(--desktop-lyric-highlight) calc(var(--desktop-lyric-word-emphasis, 0) * 100%), var(--desktop-lyric-idle))"
             >
               <span
                 v-for="(word, wordIndex) in bottomLine.line.words"
                 :key="`${word.time}-${wordIndex}`"
-                v-memo="[word, wordProgresses[wordIndex]]"
+                v-memo="[word]"
                 class="desktop-lyric-word"
                 dir="auto"
-                :class="{ 'is-sung': wordProgresses[wordIndex] > 0, 'is-current': wordProgresses[wordIndex] > 0 && wordProgresses[wordIndex] < 1 }"
-                :style="{ '--desktop-lyric-word-progress': `${wordProgresses[wordIndex] * 100}%` }"
                 data-tauri-drag-region
               >{{ word.text }}</span>
             </WordByWordLyricText>

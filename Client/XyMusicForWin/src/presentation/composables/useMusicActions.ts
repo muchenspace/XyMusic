@@ -49,16 +49,14 @@ export function useMusicActions() {
   }
 
   function playVisible(track: Track): void {
-    const detailOpen = ["album", "artist", "playlist"].includes(navigation.current.kind);
     const tracks = navigation.current.kind === "search"
       ? home.searchResults?.tracks ?? []
-      : detailOpen ? library.tracks
-        : library.tracks.length ? library.tracks : home.feed?.tracks ?? [];
+      : library.tracks;
     play(track, tracks);
   }
 
   function playDiscoveryTrack(track: Track): void {
-    play(track, home.randomTracks.length ? home.randomTracks : home.feed?.tracks ?? []);
+    play(track, home.randomTracks.length ? home.randomTracks : [track]);
   }
 
   async function playAlbum(album: Album, seed?: CollectionSeed): Promise<void> {

@@ -201,6 +201,19 @@ class LocalApi:
             self._json(route, {"items": [], "nextCursor": None})
             return
 
+        if path == "/api/v1/library/playback-snapshot":
+            if method == "GET":
+                if set(query) - {"afterRevision", "afterOccurredAt", "excludePauseId"}:
+                    self.contract_failures.append(f"Unexpected playback snapshot filters: {query}")
+                self._json(route, {"snapshot": None})
+                return
+            if method == "PUT":
+                body = self._json_body(request, "playback snapshot")
+                if not body.get("queueId") or body.get("state") not in {"PLAYING", "PAUSED", "COMPLETED", "INACTIVE"}:
+                    self.contract_failures.append("Playback snapshot needs a queue and a valid state")
+                route.fulfill(status=204)
+                return
+
         if method == "POST" and path == "/api/v1/albums/random":
             if self._json_body(request, "random albums").get("limit") != 5:
                 self.contract_failures.append("Random albums request did not ask for five items")

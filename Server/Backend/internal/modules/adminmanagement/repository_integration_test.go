@@ -13,6 +13,7 @@ import (
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/testsupport"
 )
 
@@ -54,7 +55,7 @@ func TestAdminManagementProductionLifecycle(t *testing.T) {
 	repository := NewRepository(pool.Pool)
 	service, err := NewServiceWithOptions(ServiceDependencies{
 		Store: repository, Artworks: managementArtworkStub{}, Passwords: identity.SecurityPasswordManager{},
-	}, nil)
+	}, pagination.NewCursorCodec(cfg.Security.CursorSigningSecret))
 	if err != nil {
 		t.Fatal(err)
 	}

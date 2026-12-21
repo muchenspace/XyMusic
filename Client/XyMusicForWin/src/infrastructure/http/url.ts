@@ -22,22 +22,39 @@ export function resolveApiUrl(path: string, serverUrl: string): URL {
 }
 
 export function resolveServerResourceUrls<T>(value: T, serverUrl: string): T {
-  if (typeof value === "string") {
-    // API responses intentionally use relative resource URLs so the server
-    // can sit behind a reverse proxy. Resolve every API resource (artwork and
-    // on-demand playback/media streams) against the configured server instead of
-    // the Tauri/webview origin.
-    return (value.startsWith("/api/v1/")
-      ? new URL(value, `${normalizeServerUrl(serverUrl)}/`).toString()
-      : value) as T;
+  let base: URL | undefined;
+  function resolve(item: unknown): unknown {
+    if (typeof item === "string" && item.startsWith("/api/v1/")) {
+      base ??= new URL(`${normalizeServerUrl(serverUrl)}/`);
+      return new URL(item, base).toString();
+    }
+    if (Array.isArray(item)) {
+      let copy: unknown[] | undefined;
+      for (let index = 0; index < item.length; index++) {
+        const previous: unknown = item[index];
+        const next = resolve(previous);
+        if (next !== previous) {
+          copy ??= item.slice();
+          copy[index] = next;
+        }
+      }
+      return copy ?? item;
+    }
+    if (item && typeof item === "object") {
+      const properties = item as Record<string, unknown>;
+      let copy: Record<string, unknown> | undefined;
+      for (const key of Object.keys(properties)) {
+        const previous = properties[key];
+        const next = resolve(previous);
+        if (next !== previous) {
+          copy ??= { ...properties };
+          // Using a data property preserves JSON keys such as __proto__.
+          Object.defineProperty(copy, key, { value: next, writable: true, enumerable: true, configurable: true });
+        }
+      }
+      return copy ?? item;
+    }
+    return item;
   }
-  if (Array.isArray(value)) {
-    return value.map((item) => resolveServerResourceUrls(item, serverUrl)) as T;
-  }
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, resolveServerResourceUrls(item, serverUrl)]),
-    ) as T;
-  }
-  return value;
+  return resolve(value) as T;
 }

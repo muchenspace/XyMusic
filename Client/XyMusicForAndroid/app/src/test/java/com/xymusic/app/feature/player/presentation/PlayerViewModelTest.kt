@@ -689,6 +689,8 @@ private fun lyricsSource(repository: CatalogRepository): LyricsSource = object :
 private object EmptyPlaybackQueueStore : PlaybackQueueStore {
     override fun observe(): Flow<List<StoredPlaybackQueueItem>> = flowOf(emptyList())
 
+    override suspend fun hasItems(): Boolean = false
+
     override suspend fun replace(ownerUserId: String, items: List<StoredPlaybackQueueItem>): PlayerResult<Unit> =
         PlayerResult.Success(Unit)
 

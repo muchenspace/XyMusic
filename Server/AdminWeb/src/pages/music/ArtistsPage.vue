@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { Check, Mic2, Pencil, RefreshCw, Search, Sparkles, X } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
@@ -30,10 +31,11 @@ const ui = useUiStore();
 const musicAdmin = useMusicAdmin();
 const search = ref("");
 const debounced = refDebounced(search, 300);
-const { page, pageSize, cursor, reset: resetPaging, changePage, changePageSize } = useCursorPagination({
+const { page, pageSize, cursor, changePage, changePageSize } = useCursorPagination({
   initialPageSize: DEFAULT_CATALOG_PAGE_SIZE,
   isFetching: () => query.isFetching.value,
   nextCursor: () => query.data.value?.nextCursor,
+  filters: [debounced],
 });
 const selected = ref<ArtistSummary>();
 const selectedArtists = ref(new Map<string, ArtistSummary>());
@@ -54,8 +56,6 @@ const query = useQuery<MusicPage<ArtistSummary>, Error, MusicPage<ArtistSummary>
   },
   placeholderData: keepPreviousData,
 });
-
-watch(debounced, () => resetPaging());
 
 const pageArtists = computed(() => query.data.value?.items ?? []);
 const pageSelected = computed(() => pageArtists.value.length > 0 && pageArtists.value.every((artist) => selectedIds.value.has(artist.id)));
@@ -229,7 +229,7 @@ watch(editorOpen, (value) => {
         </label>
         <div class="relative max-w-lg flex-1">
           <Search :size="16" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
-          <input v-model="search" class="ui-input !pl-10" type="search" placeholder="搜索艺术家名称或简介" @input="resetPaging()" />
+          <input v-model="search" class="ui-input !pl-10" type="search" placeholder="搜索艺术家名称或简介" />
         </div>
       </div>
     </template>
@@ -266,7 +266,7 @@ watch(editorOpen, (value) => {
               />
             </label>
             <span class="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--primary-soft)] text-[var(--primary)]">
-              <img v-if="artist.artwork" :src="artist.artwork.url" :alt="artist.name" class="media-artwork h-full w-full object-cover" width="64" height="64" decoding="async" />
+              <img v-if="artist.artwork" :src="artworkThumbnailUrl(artist.artwork.url, 128)" :alt="artist.name" class="media-artwork h-full w-full object-cover" width="64" height="64" loading="lazy" decoding="async" />
               <Mic2 v-else :size="23" />
             </span>
             <div class="min-w-0 flex-1">

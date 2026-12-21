@@ -121,7 +121,17 @@ onBeforeUnmount(() => {
 .track-disc { position: relative; width: 34px; height: 34px; flex: none; border-radius: 9999px; background: repeating-radial-gradient(circle, transparent 0 2px, rgb(255 255 255 / .12) 3px 4px), var(--disc-color); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18), 0 2px 8px rgb(15 23 42 / .18); transition: transform var(--motion-fast) var(--motion-ease-out), box-shadow var(--motion-fast) ease; }
 .track-disc:hover, .track-disc:focus-visible { transform: rotate(6deg) scale(1.04); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .23), 0 3px 11px rgb(15 23 42 / .24); outline: none; }
 .track-disc--ready { --disc-color: #10b981; }
-.track-disc--processing { --disc-color: #3b82f6; animation: disc-pulse 2s ease-in-out infinite; }
+.track-disc--processing { --disc-color: #3b82f6; }
+.track-disc--processing::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: white;
+  opacity: 0;
+  animation: disc-pulse 2s ease-in-out infinite;
+  pointer-events: none;
+}
 .track-disc--error { --disc-color: #f43f5e; }
 .track-disc--archived { --disc-color: #64748b; }
 .track-disc__groove { position: absolute; inset: 6px; border: 1px solid rgb(255 255 255 / .28); border-radius: 9999px; }
@@ -130,6 +140,6 @@ onBeforeUnmount(() => {
 .disc-tooltip-leave-active { transition: opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease-out); transform-origin: top center; }
 .disc-tooltip-enter-from,
 .disc-tooltip-leave-to { opacity: 0; transform: translate3d(0, -4px, 0) scale(.985); }
-@keyframes disc-pulse { 50% { filter: brightness(1.12); } }
-@media (prefers-reduced-motion: reduce) { .track-disc { animation: none; transition: none; } }
+@keyframes disc-pulse { 50% { opacity: .12; } }
+@media (prefers-reduced-motion: reduce) { .track-disc, .track-disc--processing::before { animation: none; transition: none; } }
 </style>

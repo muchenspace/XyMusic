@@ -65,7 +65,7 @@ export type { DashboardData } from "@/features/dashboard/domain/models";
 export type { AdminProfile, AdminSession } from "@/features/auth/domain/models";
 export type {
   BootstrapAdminInput,
-  ObjectStorageConfig,
+  MediaStorageConfig,
   SetupCompleteInput,
   SetupDatabaseConfig,
   SetupSourceInput,

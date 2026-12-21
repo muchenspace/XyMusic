@@ -28,6 +28,7 @@ import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.support.MainDispatcherRule
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +57,7 @@ class CatalogPlaybackViewModelTest {
             )
         val viewModel =
             CatalogPlaybackViewModel(
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 playerUseCases = PlayerUseCases(repository),
                 catalogUseCases = CatalogUseCases(FakeAlbumCatalogRepository()),
             )
@@ -76,6 +79,7 @@ class CatalogPlaybackViewModelTest {
         val repository = RecordingPlayerRepository()
         val viewModel =
             CatalogPlaybackViewModel(
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 playerUseCases = PlayerUseCases(repository),
                 catalogUseCases = CatalogUseCases(FakeAlbumCatalogRepository()),
             )
@@ -102,6 +106,7 @@ class CatalogPlaybackViewModelTest {
             )
         val viewModel =
             CatalogPlaybackViewModel(
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 playerUseCases = PlayerUseCases(playerRepository),
                 catalogUseCases = CatalogUseCases(catalogRepository),
             )
@@ -118,10 +123,36 @@ class CatalogPlaybackViewModelTest {
     }
 
     @Test
+    fun repeatedAlbumTapSharesOneLoadAndANewSelectionSupersedesIt() = runTest {
+        val player = RecordingPlayerRepository()
+        val resumeAlbum = CompletableDeferred<Unit>()
+        val catalog = FakeAlbumCatalogRepository(
+            CatalogResult.Success(listOf(domainTrack("old", 1))),
+            resumeAlbum,
+        )
+        val viewModel = CatalogPlaybackViewModel(
+            playerUseCases = PlayerUseCases(player),
+            catalogUseCases = CatalogUseCases(catalog),
+            defaultDispatcher = mainDispatcherRule.dispatcher,
+        )
+        viewModel.playAlbum("album-1")
+        runCurrent()
+        viewModel.playAlbum("album-1")
+        runCurrent()
+        assertThat(catalog.requestedAlbumIds).containsExactly("album-1")
+        viewModel.playNow(track("selected"))
+        resumeAlbum.complete(Unit)
+        advanceUntilIdle()
+        assertThat(viewModel.loadingAlbumId.value).isNull()
+        assertThat(player.lastSetQueueRequest?.items?.single()?.trackId).isEqualTo("selected")
+    }
+
+    @Test
     fun playAlbumEmitsEmptyMessageWhenAlbumHasNoTracks() = runTest {
         val playerRepository = RecordingPlayerRepository()
         val viewModel =
             CatalogPlaybackViewModel(
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 playerUseCases = PlayerUseCases(playerRepository),
                 catalogUseCases = CatalogUseCases(FakeAlbumCatalogRepository(CatalogResult.Success(emptyList()))),
             )
@@ -139,6 +170,7 @@ class CatalogPlaybackViewModelTest {
         val playerRepository = RecordingPlayerRepository()
         val viewModel =
             CatalogPlaybackViewModel(
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 playerUseCases = PlayerUseCases(playerRepository),
                 catalogUseCases =
                 CatalogUseCases(
@@ -184,6 +216,7 @@ class CatalogPlaybackViewModelTest {
         val catalogRepository = FakeAlbumCatalogRepository()
         val viewModel =
             CatalogPlaybackViewModel(
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 playerUseCases = PlayerUseCases(playerRepository),
                 catalogUseCases = CatalogUseCases(catalogRepository),
             )
@@ -229,6 +262,7 @@ class CatalogPlaybackViewModelTest {
             )
         val viewModel =
             CatalogPlaybackViewModel(
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 playerUseCases = PlayerUseCases(playerRepository),
                 catalogUseCases = CatalogUseCases(catalogRepository),
             )
@@ -246,11 +280,13 @@ class CatalogPlaybackViewModelTest {
 
 private class FakeAlbumCatalogRepository(
     private val albumTracksResult: CatalogResult<List<Track>> = CatalogResult.Success(emptyList()),
+    private val resumeAlbum: CompletableDeferred<Unit>? = null,
 ) : CatalogRepository {
     val requestedAlbumIds = mutableListOf<String>()
 
     override suspend fun albumTracks(albumId: String): CatalogResult<List<Track>> {
         requestedAlbumIds += albumId
+        resumeAlbum?.await()
         return albumTracksResult
     }
 

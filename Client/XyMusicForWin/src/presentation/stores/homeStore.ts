@@ -1,31 +1,29 @@
-import { computed, onScopeDispose, ref, type Ref } from "vue";
+import { onScopeDispose, ref, type Ref } from "vue";
 import { defineStore } from "pinia";
-import type { Album, HomeFeed, Playlist, SearchResults, SearchScope, Track } from "../../domain/music";
+import type { Album, Playlist, SearchResults, SearchScope, Track } from "../../domain/music";
 import type { FeedRequestOutcome, SearchProjection } from "../../application/services/HomeFeedService";
 import { useApplicationServices } from "../services";
 import { errorMessage } from "../utils/errorMessage";
 
 export const useHomeStore = defineStore("home", () => {
   const { homeFeed } = useApplicationServices();
-  const feed = ref<HomeFeed | null>(null);
+  const playlists = ref<Playlist[]>([]);
   const randomAlbums = ref<Album[]>([]);
   const randomTracks = ref<Track[]>([]);
   const search = ref("");
   const searchResults = ref<SearchResults | null>(null);
   const searchResultsQuery = ref("");
-  const loading = ref(false);
+  const playlistsLoading = ref(false);
   const randomAlbumsLoading = ref(false);
   const randomTracksLoading = ref(false);
   const searching = ref(false);
   const searchLoadingScope = ref<SearchScope | null>(null);
-  const feedError = ref("");
+  const playlistsError = ref("");
   const randomAlbumsError = ref("");
   const randomTracksError = ref("");
   const searchError = ref("");
-  const error = computed(() => search.value.trim() ? searchError.value : feedError.value);
   const favoriteOverrides = new Map<string, boolean>();
-
-  const filteredTracks = computed(() => searchResults.value?.tracks ?? (search.value.trim() ? [] : feed.value?.tracks ?? []));
+  let playlistsRevision = 0;
 
   const projection: SearchProjection = {
     query: () => search.value.trim(),
@@ -51,18 +49,18 @@ export const useHomeStore = defineStore("home", () => {
   async function load() {
     void loadRandomAlbums();
     void loadRandomTracks();
-    loading.value = true;
-    feedError.value = "";
-    const outcome = await homeFeed.loadHome();
-    if (outcome.kind === "stale") return;
-    if (outcome.kind === "error") {
-      feedError.value = errorMessage(outcome.cause, "加载失败");
-      loading.value = false;
-      return;
-    }
-    applyFavoriteOverrides(outcome.value.tracks);
-    feed.value = outcome.value;
-    loading.value = false;
+    await loadPlaylists();
+  }
+
+  async function loadPlaylists(): Promise<void> {
+    const revision = ++playlistsRevision;
+    playlistsLoading.value = true;
+    playlistsError.value = "";
+    const outcome = await homeFeed.loadPlaylists();
+    if (outcome.kind === "stale" || revision !== playlistsRevision) return;
+    if (outcome.kind === "success") playlists.value = outcome.value;
+    else playlistsError.value = errorMessage(outcome.cause, "歌单加载失败");
+    playlistsLoading.value = false;
   }
 
   async function loadRandomSection<T>(
@@ -131,30 +129,33 @@ export const useHomeStore = defineStore("home", () => {
       const track = tracks.find((item) => item.id === trackId);
       if (track) track.liked = favorite;
     };
-    if (feed.value) update(feed.value.tracks);
     update(randomTracks.value);
     if (searchResults.value) update(searchResults.value.tracks);
     homeFeed.updateCachedFavorites(trackId, favorite);
   }
 
-  function setPlaylists(playlists: Playlist[]) {
-    if (feed.value) feed.value.playlists = [...playlists];
+  function setPlaylists(value: Playlist[]) {
+    playlistsRevision += 1;
+    playlistsError.value = "";
+    playlistsLoading.value = false;
+    playlists.value = [...value];
   }
 
   function reset() {
+    playlistsRevision += 1;
     cancelPendingRequests();
-    feed.value = null;
+    playlists.value = [];
     randomAlbums.value = [];
     randomTracks.value = [];
     search.value = "";
     searchResults.value = null;
     searchResultsQuery.value = "";
-    loading.value = false;
+    playlistsLoading.value = false;
     randomAlbumsLoading.value = false;
     randomTracksLoading.value = false;
     searching.value = false;
     searchLoadingScope.value = null;
-    feedError.value = "";
+    playlistsError.value = "";
     randomAlbumsError.value = "";
     randomTracksError.value = "";
     searchError.value = "";
@@ -175,5 +176,9 @@ export const useHomeStore = defineStore("home", () => {
     }
   }
 
-  return { feed, randomAlbums, randomTracks, search, searchResults, searchResultsQuery, loading, randomAlbumsLoading, randomTracksLoading, searching, searchLoadingScope, feedError, randomAlbumsError, randomTracksError, searchError, error, filteredTracks, load, loadRandomAlbums, loadRandomTracks, updateSearch, retrySearch, loadMoreSearch, setFavorite, setPlaylists, reset };
+  return {
+    playlists, playlistsLoading, playlistsError, randomAlbums, randomTracks, search, searchResults, searchResultsQuery,
+    randomAlbumsLoading, randomTracksLoading, searching, searchLoadingScope, randomAlbumsError, randomTracksError, searchError,
+    load, loadPlaylists, loadRandomAlbums, loadRandomTracks, updateSearch, retrySearch, loadMoreSearch, setFavorite, setPlaylists, reset,
+  };
 });

@@ -139,19 +139,6 @@ class PendingSyncOperationExecutorTest {
             .isEqualTo(PendingExecutionOutcome.Conflict("INVALID_PENDING_PAYLOAD"))
     }
 
-    @Test
-    fun legacyPlaylistOperationIsDiscardedWithoutRemoteDispatch() = runTest {
-        val operation =
-            pendingOperation(
-                operationType = SyncOperationType.ADD_PLAYLIST_ENTRY,
-                targetType = SyncTargetType.PLAYLIST,
-                targetId = UUID.randomUUID().toString(),
-                requestPayloadJson = "not-needed",
-            )
-
-        assertThat(executor().execute(operation)).isEqualTo(PendingExecutionOutcome.Success)
-    }
-
     private fun executor(
         libraryRemote: LibraryRemoteDataSource = ProtocolFailingLibraryRemote,
         sessionProvider: AppSessionProvider = SignedInSessionProvider,
@@ -175,7 +162,7 @@ class PendingSyncOperationExecutorTest {
                 payloadCodec = PendingSyncPayloadCodec(json),
                 libraryStore = libraryStore,
             )
-        return PendingSyncOperationExecutor(ownerGuard, setOf(libraryHandler))
+        return PendingSyncOperationExecutor(ownerGuard, libraryHandler)
     }
 
     private fun pendingOperation(

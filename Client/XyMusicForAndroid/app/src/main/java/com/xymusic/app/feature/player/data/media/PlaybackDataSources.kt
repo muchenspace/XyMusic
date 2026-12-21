@@ -153,7 +153,7 @@ private class LazyGrantUpstreamDataSource(
         val identity = sessionIdentityProvider.activeIdentity()
             ?: throw IOException("Playback session is unavailable")
         closeUpstream()
-        val trackId = resolveTrackId(dataSpec) ?: throw IOException("Unsupported playback media URI")
+        val trackId = PlaybackCacheKeys.trackId(dataSpec.key) ?: throw IOException("Invalid playback cache key")
         canonicalUri = PlaybackMediaUri.forTrack(trackId)
         boundIdentity = identity
         return try {
@@ -231,9 +231,6 @@ private class LazyGrantUpstreamDataSource(
             throw InterruptedIOException("Playback grant resolution interrupted").apply { initCause(interrupted) }
         }
     }
-
-    private fun resolveTrackId(dataSpec: DataSpec): String? =
-        PlaybackCacheKeys.trackId(dataSpec.key) ?: runCatching { PlaybackMediaUri.trackId(dataSpec.uri) }.getOrNull()
 
     private fun requireCurrentIdentity(expectedIdentity: ActiveSessionIdentity) {
         if (sessionIdentityProvider.activeIdentity() != expectedIdentity) {

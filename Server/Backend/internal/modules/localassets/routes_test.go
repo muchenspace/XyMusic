@@ -1,7 +1,12 @@
 package localassets
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,6 +103,13 @@ func TestServeAssetSuccess(t *testing.T) {
 		t.Fatalf("body mismatch")
 	}
 
+	timestampURL := "/api/v1/assets/" + assetID + "/" + AssetVersion(nil, now)
+	wrongVersion := httptest.NewRecorder()
+	engine.ServeHTTP(wrongVersion, httptest.NewRequest(http.MethodGet, timestampURL, nil))
+	if wrongVersion.Code != http.StatusNotFound {
+		t.Fatalf("noncanonical artwork version status = %d", wrongVersion.Code)
+	}
+
 	// Test HEAD
 	headReq := httptest.NewRequest(http.MethodHead, "/api/v1/assets/"+assetID+"/"+checksum, nil)
 	headRec := httptest.NewRecorder()
@@ -124,5 +136,66 @@ func TestServeAssetNotFoundOrMismatch(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestServeArtworkVariantKeepsAspectRatioAndHasItsOwnCacheIdentity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	assetDir := t.TempDir()
+	mediaStore, err := localmedia.NewStore(assetDir, 10*1024*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "artwork.png"
+	source := image.NewRGBA(image.Rect(0, 0, 800, 400))
+	for y := range source.Bounds().Dy() {
+		for x := range source.Bounds().Dx() {
+			source.SetRGBA(x, y, color.RGBA{R: uint8(x * 71), G: uint8(y * 47), B: uint8(x * y), A: 255})
+		}
+	}
+	var original bytes.Buffer
+	if err := png.Encode(&original, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assetDir, path), original.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assetID, version := uuid.NewString(), "example-version"
+	record := &AssetRecord{ID: assetID, Kind: "ARTWORK", MimeType: "image/png", StoragePath: path, ChecksumSHA256: &version}
+	routes, err := NewRoutes(&mockStore{assets: map[string]*AssetRecord{assetID: record}}, mediaStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gin.New()
+	routes.Register(engine)
+	request := func(method, query, cacheTag string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/v1/assets/"+assetID+"/"+version+query, nil)
+		req.Header.Set("If-None-Match", cacheTag)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+	full := request(http.MethodGet, "", "")
+	reduced := request(http.MethodGet, "?size=128", full.Header().Get("ETag"))
+	config, err := jpeg.DecodeConfig(bytes.NewReader(reduced.Body.Bytes()))
+	if reduced.Code != http.StatusOK || err != nil || config.Width != 128 || config.Height != 64 ||
+		reduced.Header().Get("ETag") == full.Header().Get("ETag") ||
+		reduced.Header().Get("Content-Type") != "image/jpeg" || reduced.Body.Len() >= full.Body.Len()/4 {
+		t.Fatalf("thumbnail: status %d, dimensions %dx%d, bytes %d vs original %d, headers %#v, error %v",
+			reduced.Code, config.Width, config.Height, reduced.Body.Len(), full.Body.Len(), reduced.Header(), err)
+	}
+	if !bytes.Equal(full.Body.Bytes(), original.Bytes()) {
+		t.Fatal("original artwork response changed")
+	}
+	t.Logf("800×400 PNG %d bytes, 128×64 thumbnail %d bytes", full.Body.Len(), reduced.Body.Len())
+	if cached := request(http.MethodGet, "?size=128", reduced.Header().Get("ETag")); cached.Code != http.StatusNotModified {
+		t.Fatalf("revalidated thumbnail status = %d", cached.Code)
+	}
+	if head := request(http.MethodHead, "?size=128", ""); head.Code != http.StatusOK || head.Body.Len() != 0 ||
+		head.Header().Get("Content-Length") != reduced.Header().Get("Content-Length") {
+		t.Fatalf("HEAD response: status=%d, body=%q, headers=%v", head.Code, head.Body, head.Header())
+	}
+	if invalid := request(http.MethodGet, "?size=129", ""); invalid.Code != http.StatusBadRequest {
+		t.Fatalf("unsupported size status = %d", invalid.Code)
 	}
 }

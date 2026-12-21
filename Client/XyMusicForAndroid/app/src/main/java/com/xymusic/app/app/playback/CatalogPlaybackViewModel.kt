@@ -4,23 +4,28 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xymusic.app.R
+import com.xymusic.app.core.common.DefaultDispatcher
+import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.core.ui.media.toPlayerQueueItem
-import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.CatalogUseCases
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.PlayerUseCases
+import com.xymusic.app.feature.player.domain.toPlayerQueueItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface CatalogPlaybackUiEffect {
     data class ShowMessage(@param:StringRes val messageRes: Int) : CatalogPlaybackUiEffect
@@ -32,10 +37,11 @@ class CatalogPlaybackViewModel
 constructor(
     private val playerUseCases: PlayerUseCases,
     private val catalogUseCases: CatalogUseCases,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val mutableLoadingAlbumId = MutableStateFlow<String?>(null)
     private val mutableEffects = Channel<CatalogPlaybackUiEffect>(Channel.BUFFERED)
-    private var albumPlaybackJob: Job? = null
+    private var queueJob: Job? = null
 
     val loadingAlbumId: StateFlow<String?> = mutableLoadingAlbumId.asStateFlow()
     val effects = mutableEffects.receiveAsFlow()
@@ -45,16 +51,14 @@ constructor(
     }
 
     fun playQueue(tracks: List<CatalogTrackUi>, startTrack: CatalogTrackUi, startPositionMs: Long = 0L) {
-        val queueItems = tracks.map(CatalogTrackUi::toPlayerQueueItem)
-        val startQueueItemId =
-            queueItems
-                .firstOrNull { queueItem -> queueItem.trackId == startTrack.id }
-                ?.queueItemId
-                ?: return
-        viewModelScope.launch {
+        if (tracks.isEmpty()) return
+        cancelQueueRequest()
+        queueJob = viewModelScope.launch {
+            val queueItems = withContext(defaultDispatcher) { tracks.map(CatalogTrackUi::toPlayerQueueItem) }
+            val startItem = queueItems.firstOrNull { it.trackId == startTrack.id } ?: return@launch
             playerUseCases.setQueue(
                 items = queueItems,
-                startQueueItemId = startQueueItemId,
+                startQueueItemId = startItem.queueItemId,
                 startPositionMs = startPositionMs.coerceAtLeast(0L),
                 playWhenReady = true,
             )
@@ -65,7 +69,7 @@ constructor(
         if (albumId.isBlank()) return
         val currentAlbumId = playerUseCases.state.value.currentItem?.albumId
         if (currentAlbumId == albumId) {
-            albumPlaybackJob?.cancel()
+            cancelQueueRequest()
             viewModelScope.launch {
                 if (playerUseCases.togglePlayback() is PlayerResult.Failure) {
                     sendMessage(R.string.player_command_failed)
@@ -78,13 +82,15 @@ constructor(
 
     fun playAlbum(albumId: String) {
         if (albumId.isBlank()) return
-        albumPlaybackJob?.cancel()
+        if (mutableLoadingAlbumId.value == albumId) return
+        cancelQueueRequest()
         mutableLoadingAlbumId.value = albumId
-        albumPlaybackJob =
+        queueJob =
             viewModelScope.launch {
                 try {
-                    when (val result = catalogUseCases.albumTracks(albumId)) {
-                        is CatalogResult.Success -> startAlbumQueue(result.value.map { track -> track.toUi() })
+                    val result = withContext(defaultDispatcher) { catalogUseCases.albumTracks(albumId) }
+                    when (result) {
+                        is CatalogResult.Success -> startAlbumQueue(result.value)
                         is CatalogResult.Failure -> sendMessage(R.string.catalog_album_play_failed)
                     }
                 } catch (cancellation: CancellationException) {
@@ -92,7 +98,7 @@ constructor(
                 } catch (_: Exception) {
                     sendMessage(R.string.catalog_album_play_failed)
                 } finally {
-                    if (mutableLoadingAlbumId.value == albumId) {
+                    if (isActive) {
                         mutableLoadingAlbumId.value = null
                     }
                 }
@@ -105,12 +111,17 @@ constructor(
         }
     }
 
-    private suspend fun startAlbumQueue(tracks: List<CatalogTrackUi>) {
+    private fun cancelQueueRequest() {
+        queueJob?.cancel()
+        mutableLoadingAlbumId.value = null
+    }
+
+    private suspend fun startAlbumQueue(tracks: List<Track>) {
         if (tracks.isEmpty()) {
             sendMessage(R.string.catalog_album_play_empty)
             return
         }
-        val queueItems = tracks.map(CatalogTrackUi::toPlayerQueueItem)
+        val queueItems = withContext(defaultDispatcher) { tracks.map(Track::toPlayerQueueItem) }
         val result =
             playerUseCases.setQueue(
                 items = queueItems,

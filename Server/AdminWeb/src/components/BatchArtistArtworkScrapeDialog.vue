@@ -198,7 +198,7 @@ async function retry(): Promise<void> {
           <span>{{ job.processed }} / {{ job.total }}</span>
         </div>
         <div class="mt-3 h-2 overflow-hidden rounded bg-[var(--surface-solid)]">
-          <div class="progress-fill h-full bg-[var(--primary)]" :style="{ width: `${job.total ? job.processed / job.total * 100 : 0}%` }" />
+          <div class="progress-fill h-full bg-[var(--primary)]" :style="{ '--progress': (job.total ? job.processed / job.total * 100 : 0) / 100 }" />
         </div>
         <p class="mt-2 text-xs text-[var(--muted)]">条件排除 {{ conditionExcluded }} · 成功 {{ job.succeeded }} · 已跳过 {{ job.skipped }} · 失败 {{ job.failed }}</p>
         <p class="mt-1 text-[10px] text-[var(--muted)]">共选择 {{ submittedCount }} 位，{{ job.total }} 位进入头像刮削任务</p>

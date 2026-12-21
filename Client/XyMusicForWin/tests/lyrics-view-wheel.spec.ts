@@ -520,12 +520,12 @@ describe("playback lyrics wheel controls", () => {
       expect(mounted.wrapper.findAll(".lyric-line-fill")).toHaveLength(0);
       expect(mounted.wrapper.findAll(".lyric-word")).toHaveLength(2);
       const line = mounted.wrapper.getComponent(WordByWordLyricText);
-      expect(line.props("progresses")).toEqual([0, 0]);
+      expect(line.props("getProgresses")()).toEqual([0, 0]);
 
       mounted.playbackSession.update({ currentTime: 1.2 });
       await nextTick();
-      expect(line.props("progresses")[0]).toBe(1);
-      expect(line.props("progresses")[1]).toBeCloseTo(0.2);
+      expect(line.props("getProgresses")()[0]).toBe(1);
+      expect(line.props("getProgresses")()[1]).toBeCloseTo(0.2);
     } finally {
       mounted.wrapper.unmount();
     }
@@ -559,21 +559,21 @@ describe("playback lyrics wheel controls", () => {
     try {
       expect(mounted.player.isPlaying).toBe(false);
       const first = mounted.wrapper.getComponent(WordByWordLyricText);
-      expect(first.props("progresses")[1]).toBeCloseTo(0.2);
+      expect(first.props("getProgresses")()[1]).toBeCloseTo(0.2);
       expect(mounted.wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
 
       mounted.playbackSession.update({ currentTime: 3.2 });
       await nextTick();
       await nextTick();
 
-      expect(first.props("progresses")).toEqual([1, 1]);
+      expect(first.props("getProgresses")()).toEqual([1, 1]);
       expect(mounted.wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
 
       animationFrames.shift()?.(16);
       await nextTick();
       const transitioning = mounted.wrapper.findAllComponents(WordByWordLyricText);
       expect(transitioning).toHaveLength(2);
-      expect(transitioning[1]!.props("progresses")[0]).toBeCloseTo(0.2);
+      expect(transitioning[1]!.props("getProgresses")()[0]).toBeCloseTo(0.2);
 
       for (let frame = 0; frame < 80 && animationFrames.length; frame += 1) {
         animationFrames.shift()?.(32 + frame * 16);
@@ -581,7 +581,7 @@ describe("playback lyrics wheel controls", () => {
       }
       await nextTick();
       expect(mounted.wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
-      expect(mounted.wrapper.getComponent(WordByWordLyricText).props("progresses")[0]).toBeCloseTo(0.2);
+      expect(mounted.wrapper.getComponent(WordByWordLyricText).props("getProgresses")()[0]).toBeCloseTo(0.2);
     } finally {
       mounted.wrapper.unmount();
     }

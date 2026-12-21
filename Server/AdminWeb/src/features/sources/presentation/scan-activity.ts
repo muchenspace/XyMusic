@@ -53,12 +53,12 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
   const completedScanIds = new Set<string>();
   const initializedScanSources = new Set<string>();
   let events: SourceScanSubscription | undefined;
-  let eventSourceId: string | undefined;
+  const eventSourceId = ref<string>();
 
   function close(): void {
     events?.close();
     events = undefined;
-    eventSourceId = undefined;
+    eventSourceId.value = undefined;
   }
 
   function beginSubmission(source: LibrarySource): void {
@@ -92,7 +92,7 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
 
   function connect(sourceId: string, scanId: string): void {
     close();
-    eventSourceId = sourceId;
+    eventSourceId.value = sourceId;
     events = options.gateway.watchScan(sourceId, scanId, (scan) => {
       options.cache.upsertScan(sourceId, scan);
       if (submission.value?.sourceId === sourceId) {
@@ -139,7 +139,7 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
 
   return {
     submission,
-    subscribedSourceId: () => eventSourceId,
+    subscribedSourceId: () => eventSourceId.value,
     beginSubmission,
     markQueued,
     markFailed,

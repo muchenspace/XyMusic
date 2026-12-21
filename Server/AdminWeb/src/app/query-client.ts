@@ -158,9 +158,9 @@ export async function invalidateAdminJobQueries(): Promise<void> {
 /** Marks job list, writeback list and dashboard queries stale (SSE refresh path). */
 export async function invalidateAdminJobEventQueries(): Promise<void> {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] }),
-    queryClient.invalidateQueries({ queryKey: ["admin", "metadata-writeback-jobs"] }),
-    queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
+    queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] }, { cancelRefetch: false }),
+    queryClient.invalidateQueries({ queryKey: ["admin", "metadata-writeback-jobs"] }, { cancelRefetch: false }),
+    queryClient.invalidateQueries({ queryKey: ["admin", "dashboard"] }, { cancelRefetch: false }),
   ]);
 }
 
@@ -168,15 +168,18 @@ export async function invalidateAdminJobEventQueries(): Promise<void> {
 export function upsertCachedScan(sourceId: string, scan: SourceScan): void {
   queryClient.setQueriesData<SourceScanPage>({ queryKey: ["admin", "sources", sourceId, "scans"] }, (current) => {
     if (!current) return current;
-    const found = current.items.some((item) => item.id === scan.id);
+    const index = current.items.findIndex((item) => item.id === scan.id);
+    if (index < 0 && current.page !== 1) return undefined;
+    // A long-running scan may have moved off the first page. Its subsequent
+    // SSE samples need not insert it ahead of newer runs.
+    const oldest = current.items.at(-1);
+    if (index < 0 && oldest && current.items.length === current.pageSize && scan.createdAt < oldest.createdAt) return undefined;
+    const items = index < 0 ? [scan, ...current.items].slice(0, current.pageSize) : current.items.slice();
+    if (index >= 0) items[index] = scan;
     return {
       ...current,
-      items: found
-        ? current.items.map((item) => item.id === scan.id ? scan : item)
-        : current.page === 1
-          ? [scan, ...current.items].slice(0, current.pageSize)
-          : current.items,
-      total: found || current.page !== 1 ? current.total : current.total + 1,
+      items,
+      total: index >= 0 ? current.total : current.total + 1,
     };
   });
 }

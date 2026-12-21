@@ -117,27 +117,15 @@ class PendingSyncOperationDaoTest {
             .isEqualTo("position-3")
     }
 
-    private fun operation(
-        owner: String,
-        id: String,
-        key: String,
-        targetType: SyncTargetType = SyncTargetType.FAVORITE,
-        targetId: String? = "track-1",
-        status: SyncOperationStatus = SyncOperationStatus.PENDING,
-    ) = PendingSyncOperationEntity(
+    private fun operation(owner: String, id: String, key: String) = PendingSyncOperationEntity(
         ownerUserId = owner,
         id = id,
-        operationType =
-        if (targetType == SyncTargetType.PLAYLIST) {
-            SyncOperationType.UPDATE_PLAYLIST
-        } else {
-            SyncOperationType.ADD_FAVORITE
-        },
-        targetType = targetType,
-        targetId = targetId,
+        operationType = SyncOperationType.ADD_FAVORITE,
+        targetType = SyncTargetType.FAVORITE,
+        targetId = "track-1",
         requestPayloadJson = null,
         idempotencyKey = key,
-        status = status,
+        status = SyncOperationStatus.PENDING,
         attemptCount = 0,
         createdAtEpochMs = 1_000,
         updatedAtEpochMs = 1_000,

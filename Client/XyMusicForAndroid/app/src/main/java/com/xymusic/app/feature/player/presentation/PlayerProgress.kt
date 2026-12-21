@@ -68,7 +68,8 @@ internal fun rememberPlaybackPositionState(
             playerFlow.collect { player ->
                 val discontinuity = hasPlaybackSampleDiscontinuity(latest, player)
                 latest = player
-                if (!player.isPlaying) {
+                // Without a time anchor only the next player sample can advance the clock.
+                if (!player.isPlaying || player.positionAnchorElapsedRealtimeMs == null) {
                     ticker?.cancel()
                     ticker = null
                     position.floatValue = player.positionMs.toFloat()
@@ -81,23 +82,25 @@ internal fun rememberPlaybackPositionState(
                         )
                         // Keep routine samples that arrive during suspension for the next
                         // correction. A seek or track change takes effect on this very frame.
-                        val render: (Long) -> Unit = {
-                            position.floatValue = loop.renderFrame(
-                                sampled, latest, position.floatValue, SystemClock.elapsedRealtimeNanos(),
+                        fun render() {
+                            val now = SystemClock.elapsedRealtimeNanos()
+                            val rendered = loop.renderFrame(
+                                sampled, latest, position.floatValue, now,
                             )
-                        }
-                        while (isActive) {
-                            if (highFrequency) {
-                                withFrameNanos(render)
-                            } else {
-                                delay(LOW_FREQUENCY_TICK_MS)
-                                render(SystemClock.elapsedRealtimeNanos())
-                            }
                             if (sampled !== latest) {
                                 sampled = latest
-                                position.floatValue = loop.synchronizePlayerSample(
-                                    sampled, position.floatValue, SystemClock.elapsedRealtimeNanos(),
-                                )
+                                position.floatValue = loop.synchronizePlayerSample(sampled, rendered, now)
+                            } else {
+                                position.floatValue = rendered
+                            }
+                        }
+                        val onFrame: (Long) -> Unit = { render() }
+                        while (isActive) {
+                            if (highFrequency) {
+                                withFrameNanos(onFrame)
+                            } else {
+                                delay(LOW_FREQUENCY_TICK_MS)
+                                render()
                             }
                         }
                     }

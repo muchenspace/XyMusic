@@ -65,19 +65,17 @@ func TestListOwnedPresentsSummaryAndUsesOwnerScopedCursor(t *testing.T) {
 	}
 }
 
-func TestPlaylistUpdatedCursorAcceptsLegacyMilliseconds(t *testing.T) {
+func TestPlaylistUpdatedCursorRoundTripsTimestamp(t *testing.T) {
 	service := newPlaylistService(t, &storeStub{})
 	const scope = "playlists:owner-1:UPDATED_DESC"
-	legacy, err := pagination.EncodeCursor(service.cursors, scope, map[string]string{
-		"id": "playlist-1", "updatedAt": "2026-07-16T09:10:11.123Z",
-	})
+	want := time.Date(2026, 7, 16, 9, 10, 11, 123_000_000, time.UTC)
+	encoded, err := service.encodePlaylistCursor(scope, SortUpdatedDesc, PlaylistRecord{ID: "playlist-1", UpdatedAt: want})
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := service.decodePlaylistCursor(scope, SortUpdatedDesc, legacy)
-	want := time.Date(2026, 7, 16, 9, 10, 11, 123_000_000, time.UTC)
+	decoded, err := service.decodePlaylistCursor(scope, SortUpdatedDesc, encoded)
 	if err != nil || decoded == nil || decoded.ID != "playlist-1" || decoded.UpdatedAt == nil || !decoded.UpdatedAt.Equal(want) {
-		t.Fatalf("decode legacy playlist cursor = %#v, %v", decoded, err)
+		t.Fatalf("decode playlist cursor = %#v, %v", decoded, err)
 	}
 }
 

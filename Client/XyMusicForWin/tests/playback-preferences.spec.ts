@@ -44,7 +44,7 @@ function createPreferences(): PlayerPreferences & {
   writeNotificationsEnabled: ReturnType<typeof vi.fn>;
 } {
   return {
-    read: () => ({ volume: 72, crossfadeSeconds: 0, notificationsEnabled: false, hasCrossfadePreference: false }),
+    read: () => ({ volume: 72, crossfadeSeconds: 0, notificationsEnabled: false }),
     writeVolume: vi.fn(),
     writeCrossfadeSeconds: vi.fn(),
     writeNotificationsEnabled: vi.fn(),

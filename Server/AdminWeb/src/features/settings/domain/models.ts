@@ -26,7 +26,7 @@ export interface RuntimeSettings {
     ipv6: { host: string; port: number };
   };
   restartRequiredFields: string[];
-  database: DatabaseSettingsInput & { passwordConfigured: boolean; lockedFields: string[] };
+  database: Required<Omit<DatabaseSettingsInput, "password">> & { passwordConfigured: boolean; lockedFields: string[] };
   storage: {
     assetDirectory: string;
     uploadTtlSeconds: number;

@@ -275,6 +275,8 @@ class PlaybackPersistenceControllerTest {
 
         override fun observe(): Flow<List<StoredPlaybackQueueItem>> = state
 
+        override suspend fun hasItems(): Boolean = state.value.isNotEmpty()
+
         override suspend fun replace(ownerUserId: String, items: List<StoredPlaybackQueueItem>): PlayerResult<Unit> {
             assertThat(ownerUserId).isEqualTo(USER_ID)
             replaceCount += 1
