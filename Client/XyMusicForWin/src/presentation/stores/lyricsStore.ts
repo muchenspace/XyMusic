@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
+import { isConnectionFailure } from "../../application/errors/ApiError";
 import type { LyricsColorScheme } from "../../application/ports/UserInterfacePreferences";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
 import type { Lyrics } from "../../domain/music";
@@ -37,6 +38,7 @@ export const useLyricsStore = defineStore("lyrics", () => {
     light: { ...storedPreferences.colors.light },
   });
   let currentTrackId = "";
+  let interrupted = false;
 
   // Opening either surface reuses the current track, including a confirmed empty result.
   // A track change resets this selection. Explicit loads still refresh from the catalog.
@@ -47,6 +49,7 @@ export const useLyricsStore = defineStore("lyrics", () => {
   async function load(trackId: string) {
     if (lyricsCache.isDuplicate(trackId)) return;
     currentTrackId = trackId;
+    interrupted = false;
     error.value = "";
     const restored = lyricsCache.restore(trackId);
     lyrics.value = restored.value;
@@ -55,11 +58,16 @@ export const useLyricsStore = defineStore("lyrics", () => {
     if (outcome.kind === "stale") return;
     loading.value = false;
     if (outcome.kind === "error") {
-      lyrics.value = null;
+      interrupted = isConnectionFailure(outcome.cause);
+      if (!interrupted) lyrics.value = null;
       error.value = errorMessage(outcome.cause, "歌词加载失败");
       return;
     }
     lyrics.value = outcome.value;
+  }
+
+  function recoverConnection(trackId: string): void {
+    if (interrupted && trackId === currentTrackId) void load(trackId);
   }
 
   function adjustFont(delta: number) {
@@ -102,6 +110,7 @@ export const useLyricsStore = defineStore("lyrics", () => {
   function reset() {
     lyricsCache.reset();
     currentTrackId = "";
+    interrupted = false;
     lyrics.value = null;
     loading.value = false;
     error.value = "";
@@ -119,7 +128,7 @@ export const useLyricsStore = defineStore("lyrics", () => {
 
   return {
     lyrics, loading, error, secondaryLyricsMode, hasTranslation, hasRomanization, hasSecondaryLyrics, ensureLoaded,
-    activeSecondaryTrack, fontScale, colors, load, adjustFont, setFontScale,
+    activeSecondaryTrack, fontScale, colors, load, recoverConnection, adjustFont, setFontScale,
     setSecondaryLyricsMode, cycleSecondaryLyricsMode, setTextColor, setHighlightColor, flushPreferences,
     reset, clearServerCache,
   };

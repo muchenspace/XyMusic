@@ -3,6 +3,7 @@ import { createPinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
+import { ApiError } from "../src/application/errors/ApiError";
 import { buildLyrics } from "../src/infrastructure/lyrics/LyricsParser";
 import type { Lyrics } from "../src/domain/music";
 import { applicationServicesKey } from "../src/presentation/services";
@@ -85,6 +86,25 @@ describe("lyrics store", () => {
     const line = store.lyrics?.lines[0];
     expect(line?.time).toBeCloseTo(1.134, 6);
     expect(line?.words?.[0]?.endTime).toBeCloseTo(1.467, 6);
+  });
+
+  it("keeps a cached timeline during an outage and refreshes only the active track on reconnect", async () => {
+    const getLyrics = vi.fn()
+      .mockResolvedValueOnce(lyrics("LINE"))
+      .mockRejectedValueOnce(new ApiError("离线", 0, "NETWORK_ERROR"))
+      .mockResolvedValueOnce(lyrics("WORD"));
+    const store = mountStore(getLyrics);
+    await store.load("track-1");
+    const original = store.lyrics;
+    await store.load("track-1");
+    expect(store.lyrics).toBe(original);
+    store.recoverConnection("other");
+    expect(getLyrics).toHaveBeenCalledTimes(2);
+    store.recoverConnection("track-1");
+    store.recoverConnection("track-1");
+    await vi.waitFor(() => expect(store.lyrics?.timing).toBe("WORD"));
+    expect(getLyrics).toHaveBeenCalledTimes(3);
+    expect(store.error).toBe("");
   });
 
   it("clears cached lyrics and exposes an error when refreshing the same track fails", async () => {

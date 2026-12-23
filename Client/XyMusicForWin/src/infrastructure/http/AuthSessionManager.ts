@@ -54,6 +54,10 @@ export class AuthSessionManager {
   get revision(): number { return this.sessionRevision; }
   get generation(): number { return this.sessionGeneration; }
   get generationSignal(): AbortSignal { return this.generationController.signal; }
+  get needsRefresh(): boolean {
+    return Boolean(this.session?.refreshToken)
+      && (!this.session?.accessToken || this.refreshRequest?.revision === this.sessionRevision);
+  }
 
   async restore(): Promise<StoredSession | null> {
     if (this.session) return this.session;

@@ -22,6 +22,21 @@ const GREEN_PALETTE: ArtworkPalette = {
 };
 
 describe("artwork palette service", () => {
+  it("promotes a running preview to the active cover without restarting the extraction", async () => {
+    const resolvers: Array<(value: ArtworkPalette) => void> = [];
+    const extract = vi.fn(() => new Promise<ArtworkPalette>(resolve => resolvers.push(resolve)));
+    const service = new ArtworkPaletteService({ extract });
+    const preview = service.prefetch("https://music.test/cover.jpg", "same");
+    const active = service.load("https://music.test/cover.jpg", "same");
+    expect(extract).toHaveBeenCalledOnce();
+    const other = service.prefetch("https://music.test/new.jpg", "other");
+    resolvers[0]!(RED_PALETTE);
+    resolvers[1]!(BLUE_PALETTE);
+    await Promise.all([preview, other]);
+    await expect(active).resolves.toEqual({ kind: "resolved", palette: RED_PALETTE });
+    expect(service.peek("https://music.test/new.jpg", "other")).toBe(BLUE_PALETTE);
+  });
+
   it("caches palettes by stable cacheKey and evicts the least recently used entry", async () => {
     const extract = vi.fn(async (url: string) => {
       if (url.includes("a")) return RED_PALETTE;

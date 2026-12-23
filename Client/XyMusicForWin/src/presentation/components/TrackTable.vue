@@ -102,10 +102,14 @@ const renderedTracks = computed<RenderedTrack[]>(() => {
   return rows;
 });
 
-watch(() => props.entries?.map((entry) => entry.id), (ids = [], previous = []) => {
-  const available = new Set(ids);
-  selectedEntryIds.value = selectedEntryIds.value.filter((id) => available.has(id));
-  if (dragPreview.value && !sameOrder(ids, previous)) {
+const needsEntryOrder = computed(() => Boolean(dragPreview.value || selectedEntryIds.value.length));
+watch(() => needsEntryOrder.value ? props.entries?.map((entry) => entry.id) ?? [] : null, (ids, previous) => {
+  if (!ids) return;
+  if (selectedEntryIds.value.length) {
+    const available = new Set(ids);
+    selectedEntryIds.value = selectedEntryIds.value.filter((id) => available.has(id));
+  }
+  if (dragPreview.value && previous && !sameOrder(ids, previous)) {
     cancelActivePointerDrag();
     dragPreview.value = null;
   }

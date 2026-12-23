@@ -12,6 +12,7 @@ describe("desktop lyrics Tauri configuration", () => {
     const lyricsWindow = config.app.windows.find((window) => window.label === "desktop-lyrics");
 
     expect(lyricsWindow).toMatchObject({
+      create: false,
       url: "index.html?window=desktop-lyrics",
       transparent: true,
       decorations: false,
@@ -21,6 +22,9 @@ describe("desktop lyrics Tauri configuration", () => {
       shadow: false,
     });
     expect(lyricsWindow?.parent).toBeUndefined();
+    const native = readFileSync(path.join(projectRoot, "src-tauri/src/desktop_lyrics.rs"), "utf8");
+    expect(native).toContain("WebviewWindowBuilder::from_config");
+    expect(native).toContain("pub async fn set_desktop_lyrics_visible");
   });
 
   it("grants only the window and event capabilities used by the overlay", () => {

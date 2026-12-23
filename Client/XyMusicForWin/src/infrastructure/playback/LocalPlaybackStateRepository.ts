@@ -44,8 +44,8 @@ export class LocalPlaybackStateRepository implements PlaybackStateRepository, Pl
     if (!snapshot) return null;
     const checkpoint = readCheckpoint(this.storage, ownerKey);
     if (!checkpoint || checkpoint.snapshotSavedAt !== snapshot.savedAt) return snapshot;
-    if (checkpoint.currentIndex !== snapshot.currentIndex || snapshot.queue[checkpoint.currentIndex]?.id !== checkpoint.trackId) return snapshot;
-    return { ...snapshot, position: checkpoint.position };
+    if (snapshot.queue[checkpoint.currentIndex]?.id !== checkpoint.trackId) return snapshot;
+    return { ...snapshot, currentIndex: checkpoint.currentIndex, position: checkpoint.position };
   }
 
   write(state: PersistedPlaybackState): void {

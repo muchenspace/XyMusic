@@ -447,6 +447,10 @@ def measure_transitions(page: Page, actions: list[str], frame_ms: float) -> list
               await new Promise(resolve => setTimeout(resolve, 100));
               if (!document.querySelector(expected[action]) || (action === 'close' && document.querySelector('.lyrics-view')))
                 throw Error(`Did not finish ${action}`);
+              if (action === 'open') {
+                const refs = window.__lyricWindows ??= [];
+                refs.push(new WeakRef(document.querySelector('.lyrics-scroll')));
+              }
               gaps.sort((a, b) => a - b);
               report.push({action, frames: gaps.length, ranges,
                 estimatedMissedFrames: gaps.reduce((n, gap) => n + Math.max(0, Math.round(gap/frameMs) - 1), 0),
@@ -492,6 +496,37 @@ def verify_playback_geometry(page: Page) -> None:
         }""",
         timeout=3_000,
     )
+
+
+def verify_lyric_window(page: Page) -> dict[str, int]:
+    """Check content at both ends and through a window shift, including keyboard focus."""
+    scroll = page.locator(".lyrics-scroll")
+    rows = scroll.locator(".lyric-line")
+    logical = int(scroll.get_attribute("data-line-count") or "0")
+    require(logical == LYRIC_LINE_COUNT, f"Unexpected lyric count: {logical}")
+    rendered = rows.count()
+    require(0 < rendered <= min(80, logical), f"Unbounded lyric DOM: {rendered} of {logical}")
+    if logical <= 80:
+        require(rendered == logical, f"Missing lyric rows: {rendered} of {logical}")
+    else:
+        scroll.focus()
+        page.keyboard.press("End")
+        last = scroll.locator(f'[data-line-index="{logical - 1}"]')
+        page.wait_for_function("() => { const el = document.querySelector('.lyrics-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 1; }", timeout=2_000)
+        last.wait_for(state="attached", timeout=2_000)
+        require(last.inner_text().strip() == "Frame stable while playing", "Last line text changed")
+        require(rows.count() <= 80, "Rendered the entire timeline at the last line")
+        page.keyboard.press("Home")
+        page.wait_for_function("() => document.querySelector('.lyrics-scroll').scrollTop === 0", timeout=2_000)
+        scroll.locator('[data-line-index="0"]').wait_for(state="attached", timeout=2_000)
+        scroll.locator('[data-line-index="32"]').focus()
+        for _ in range(20):
+            page.keyboard.press("Tab")
+        focused = page.evaluate("document.activeElement?.dataset.lineIndex")
+        require(focused == "52", f"Tab lost the lyric position at {focused}")
+        scroll.evaluate("el => { el.scrollTop = 0; }")
+        scroll.locator('[data-line-index="0"]').wait_for(state="attached", timeout=2_000)
+    return {"logicalLines": logical, "renderedLines": rendered}
 
 
 def scroll_virtual_list(page: Page) -> dict[str, object]:
@@ -584,6 +619,13 @@ def main() -> None:
         try:
             context = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
             page = context.new_page()
+            metrics_session = context.new_cdp_session(page)
+            metrics_session.send("Performance.enable")
+
+            def sample_resources() -> dict[str, int | float]:
+                metrics = {item["name"]: item["value"] for item in metrics_session.send("Performance.getMetrics")["metrics"]}
+                return {key: metrics[key] for key in ("Nodes", "JSHeapUsedSize", "TaskDuration", "LayoutDuration", "RecalcStyleDuration")}
+
             if CPU_THROTTLE_RATE > 1:
                 context.new_cdp_session(page).send(
                     "Emulation.setCPUThrottlingRate",
@@ -609,6 +651,9 @@ def main() -> None:
             page.locator('input[autocomplete="current-password"]').fill("performance")
             page.locator("button.login-submit").click()
             page.locator(".random-track-card .random-track-main").first.wait_for(timeout=15_000)
+            report["homeScripts"] = page.evaluate(
+                "() => performance.getEntriesByType('resource').map(r => new URL(r.name).pathname).filter(p => p.endsWith('.js'))"
+            )
 
             require(
                 not page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"),
@@ -636,14 +681,12 @@ def main() -> None:
             assert_frame_data("playback", playback_frames)
             report["metrics"] = {"playbackFrames": playback_frames}
 
+            report["beforeLyrics"] = sample_resources()
             page.locator(".now-playing").click()
             page.locator(".lyrics-view").wait_for(timeout=10_000)
             page.locator(".lyrics-view .lyric-word").first.wait_for(timeout=10_000)
             rendered_lyric_lines = page.locator(".lyrics-view .lyric-line").count()
-            require(
-                rendered_lyric_lines == LYRIC_LINE_COUNT,
-                f"Lyrics view rendered an unexpected number of lines: {rendered_lyric_lines}",
-            )
+            report["afterLyrics"] = sample_resources()
             page.wait_for_selector(".lyric-line.active .word-by-word-lyric-overlay", state="attached", timeout=8_000)
             widths = sample_highlight_widths(page)
             require(
@@ -713,6 +756,12 @@ def main() -> None:
             }
             transitions.extend(measure_transitions(page, ["discover", "recent"] * PAGE_SWITCH_COUNT, frame_ms))
             assert_transitions(transitions, frame_ms)
+            # Only the in-page measurements above own these weak references.
+            # Locator handles can keep removed nodes alive through the test driver.
+            metrics_session.send("HeapProfiler.collectGarbage")
+            retained = page.evaluate("window.__lyricWindows.filter(ref => ref.deref()).length")
+            report["retainedLyricWindows"] = retained
+            require(retained == 0, f"Closed lyric lists still retained: {retained}")
             page.screenshot(path=str(SCREENSHOT_PATH), full_page=True)
             page.locator(".now-playing").click()
             page.wait_for_selector(".lyrics-surface.opaque")
@@ -724,6 +773,7 @@ def main() -> None:
             page.evaluate("document.querySelector('.now-playing').click()")
             page.wait_for_selector(".lyrics-surface.opaque")
             verify_playback_geometry(page)
+            report["lyricWindow"] = verify_lyric_window(page)
             page.keyboard.press("Escape")
             page.locator(".lyrics-view").wait_for(state="detached", timeout=5_000)
 

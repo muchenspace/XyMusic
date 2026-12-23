@@ -25,6 +25,20 @@ import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferenc
 const TEST_TRANSPORT_EPOCH = "test-main-window";
 
 describe("desktop lyrics bridge", () => {
+  it("does not send snapshots or clock samples to an unopened overlay", async () => {
+    const controller = new FakeDesktopLyricsController({ ...visibleState(), visible: false, actuallyVisible: false });
+    const session = new FakePlaybackSession({ state: { queue: [track("one")], currentIndex: 0 } });
+    const { wrapper } = mountBridge(controller, session);
+    try {
+      session.update({ currentTime: 12, isPlaying: true });
+      await settle();
+      expect(controller.requestSnapshot).not.toHaveBeenCalled();
+      expect(controller.sendClock).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("routes playback requests through the player projection and cleans up its subscription", async () => {
     const controller = new FakeDesktopLyricsController(visibleState());
     const playbackSession = new FakePlaybackSession({

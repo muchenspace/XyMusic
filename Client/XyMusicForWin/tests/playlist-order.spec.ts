@@ -34,8 +34,15 @@ describe("playlist newest-first order", () => {
     app.mount(element);
 
     await store.openPlaylist(playlist);
+    const firstPage = store.selectedPlaylist!.entries;
+    const firstRows = store.tracks;
     await store.loadMoreCollection();
 
+    expect(store.selectedPlaylist!.entries).toBe(firstPage);
+    expect(store.tracks).toBe(firstRows);
+    store.setFavorite("track-middle", true);
+    expect(store.selectedPlaylist!.entries[1]!.track.liked).toBe(true);
+    expect(store.tracks[1]).toBe(store.selectedPlaylist!.entries[1]!.track);
     expect(store.selectedPlaylist?.entries.map((item) => item.id))
       .toEqual(["newest", "middle", "oldest"]);
     expect(store.tracks.map((item) => item.id))

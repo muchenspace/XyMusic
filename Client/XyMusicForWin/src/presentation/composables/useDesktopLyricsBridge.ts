@@ -38,31 +38,19 @@ export function useDesktopLyricsBridge(): void {
     positionDiscontinuityVersion: player.positionDiscontinuityVersion,
   });
 
-  controller.requestSnapshot(createSnapshot, true);
-  if (desktopLyrics.actuallyVisible) controller.sendClock(createClock);
-
-  watch([
-    () => player.currentTrack,
-    () => lyricsStore.lyrics,
-    () => lyricsStore.secondaryLyricsMode,
-    () => desktopLyrics.locked,
-    () => desktopLyrics.visible,
-    () => desktopLyrics.actuallyVisible,
-  ], () => {
-    if (desktopLyrics.visible || desktopLyrics.actuallyVisible) controller.requestSnapshot(createSnapshot);
-  }, { immediate: true });
-
-  watch(() => desktopLyrics.actuallyVisible, (visible, previous) => {
+  watch(() => desktopLyrics.actuallyVisible
+    ? [player.currentTrack, lyricsStore.lyrics, lyricsStore.secondaryLyricsMode, desktopLyrics.locked] as const
+    : null, (visible, previous) => {
     if (visible || previous) controller.requestSnapshot(createSnapshot, true);
-    if (!visible) controller.discardPendingClock();
-  });
+    if (!visible && previous) controller.discardPendingClock();
+  }, { immediate: true });
 
   watch([
     () => desktopLyrics.fontScale,
     () => desktopLyrics.textColor,
     () => desktopLyrics.highlightColor,
   ], () => {
-    if (desktopLyrics.visible) controller.scheduleSnapshot(createSnapshot);
+    if (desktopLyrics.actuallyVisible) controller.scheduleSnapshot(createSnapshot);
   });
 
   watch(

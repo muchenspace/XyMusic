@@ -96,7 +96,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="dialog-fade">
+  <Transition name="dialog-fade" appear>
     <div v-if="open" class="dialog-backdrop" @pointerdown.self="dismissible && emit('close')">
       <section
         ref="dialogElement"

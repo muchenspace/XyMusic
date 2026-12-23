@@ -24,11 +24,6 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 window::install_foreground_observer(&window)?;
             }
-            if let Some(window) = app.get_webview_window("desktop-lyrics") {
-                window
-                    .set_ignore_cursor_events(false)
-                    .map_err(|error| error.to_string())?;
-            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -40,10 +35,7 @@ pub fn run() {
                 }
                 if window.label() == "desktop-lyrics" {
                     api.prevent_close();
-                    let _ = desktop_lyrics::set_desktop_lyrics_visible(
-                        window.app_handle().clone(),
-                        false,
-                    );
+                    let _ = desktop_lyrics::hide_desktop_lyrics(window.app_handle());
                     return;
                 }
             }

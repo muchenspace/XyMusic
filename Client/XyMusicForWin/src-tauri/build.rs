@@ -23,4 +23,12 @@ fn main() {
             .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS)),
     )
     .expect("failed to run tauri-build");
+    // Tauri links its Common Controls v6 manifest into binaries. Let the
+    // WebView2 unit-test executable link that same generated resource.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!(
+            "cargo:rustc-link-search=native={}",
+            std::env::var("OUT_DIR").unwrap()
+        );
+    }
 }

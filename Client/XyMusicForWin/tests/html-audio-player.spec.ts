@@ -17,7 +17,69 @@ describe("HTML audio volume normalization", () => {
 });
 
 describe("HTML audio preloading", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("completes a background fade without any animation frames and releases the previous source", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    vi.stubGlobal("requestAnimationFrame", vi.fn());
+    const elements = stubAudio();
+    const player = new HtmlAudioPlayer();
+    const previous = elements[0]!;
+    const next = elements[1]!;
+    previous.readyState = next.readyState = 3;
+    await player.load("first");
+    await player.play();
+    await player.preload("second");
+    const transition = player.activatePreloaded(0.1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(previous.volume).toBeCloseTo(0.52);
+    expect(next.volume).toBeCloseTo(0.48);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await transition).toBe(true);
+    expect(next.volume).toBe(1);
+    expect(previous.src).toBe("");
+    expect(vi.getTimerCount()).toBe(0);
+    player.stop();
+  });
+
+  it("never calls load on an already empty audio source", async () => {
+    const elements = stubAudio();
+    const player = new HtmlAudioPlayer();
+    const loads = elements.map(element => vi.spyOn(element, "load"));
+    for (const audio of elements) audio.readyState = 3;
+    player.clearPreloaded();
+    player.stop();
+    await player.load("first");
+    await player.play();
+    player.clearPreloaded();
+    await player.preload("second");
+    for (const load of loads) expect(load).toHaveBeenCalledOnce();
+    player.stop();
+    player.stop();
+    for (const load of loads) expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a late activation failure on an element that has been reused", async () => {
+    const elements = stubAudio();
+    const player = new HtmlAudioPlayer();
+    const next = elements[1]!;
+    next.readyState = 3;
+    await player.preload("old");
+    let reject!: (cause: Error) => void;
+    vi.spyOn(next, "play").mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }));
+    const stale = player.activatePreloaded(0);
+    await player.preload("replacement");
+    reject(new Error("superseded"));
+    await expect(stale).resolves.toBe(false);
+    expect(next.src).toBe("replacement");
+    await expect(player.activatePreloaded(0)).resolves.toBe(true);
+    player.stop();
+  });
 
   it("keeps the new media source when the superseded preload rejects", async () => {
     const audioElements = stubAudio();
@@ -57,8 +119,32 @@ describe("HTML audio preloading", () => {
 
 describe("HTML audio progress updates", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("uses the desktop clock cadence while hidden and resynchronizes on return", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const audio = stubAudio();
+    const player = new HtmlAudioPlayer();
+    const update = vi.fn();
+    const unsubscribe = player.onUpdate(update);
+    await player.play();
+    update.mockClear();
+    for (let i = 1; i <= 100; i++) {
+      audio[0]!.currentTime = i / 100;
+      vi.advanceTimersByTime(10);
+    }
+    expect(update).toHaveBeenCalledTimes(4);
+    hidden.mockReturnValue(false);
+    audio[0]!.currentTime = 1.05;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ currentTime: 1.05 }));
+    unsubscribe();
+    expect(vi.getTimerCount()).toBe(0);
+    player.stop();
   });
 
   it("coalesces dense native timeupdate events with the synthetic progress loop", async () => {

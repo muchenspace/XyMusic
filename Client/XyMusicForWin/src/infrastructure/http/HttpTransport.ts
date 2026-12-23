@@ -6,7 +6,7 @@ export interface ApiRequestInit extends RequestInit {
 }
 
 export interface BufferedHttpResponse {
-  body: ArrayBuffer;
+  body: string;
   headers: Headers;
   ok: boolean;
   status: number;
@@ -61,7 +61,7 @@ export class HttpTransport {
   }
 
   async parse<T>(response: BufferedHttpResponse): Promise<T> {
-    const text = response.body.byteLength ? new TextDecoder().decode(response.body).replace(/^\uFEFF/, "") : "";
+    const text = response.body;
     if (response.ok) {
       if (response.status === 204 || response.status === 205 || !text.trim()) return undefined as T;
       try {
@@ -83,14 +83,18 @@ export class HttpTransport {
   }
 }
 
-async function readResponseBody(response: Response, maximumBytes: number): Promise<ArrayBuffer> {
+async function readResponseBody(response: Response, maximumBytes: number): Promise<string> {
   const limit = Number.isFinite(maximumBytes) && maximumBytes > 0 ? Math.floor(maximumBytes) : MAX_RESPONSE_BYTES;
   const declaredLength = Number(response.headers.get("Content-Length"));
-  if (Number.isFinite(declaredLength) && declaredLength > limit) throw responseTooLarge(limit);
-  if (!response.body) return new ArrayBuffer(0);
+  if (Number.isFinite(declaredLength) && declaredLength > limit) {
+    void response.body?.cancel().catch(() => undefined);
+    throw responseTooLarge(limit);
+  }
+  if (!response.body) return "";
 
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = "";
   let total = 0;
   try {
     while (true) {
@@ -98,22 +102,16 @@ async function readResponseBody(response: Response, maximumBytes: number): Promi
       if (done) break;
       total += value.byteLength;
       if (total > limit) {
-        await reader.cancel().catch(() => undefined);
+        void reader.cancel().catch(() => undefined);
         throw responseTooLarge(limit);
       }
-      chunks.push(value);
+      // Preserve split UTF-8 sequences without retaining a second full byte buffer.
+      text += decoder.decode(value, { stream: true });
     }
+    return text + decoder.decode();
   } finally {
     reader.releaseLock();
   }
-
-  const body = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body.buffer;
 }
 
 function responseTooLarge(limit: number): ApiError {

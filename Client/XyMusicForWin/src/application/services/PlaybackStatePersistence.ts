@@ -15,7 +15,7 @@ export class PlaybackStatePersistence {
   private activeOwnerKey = "";
   private snapshotDirty = false;
   private snapshotPriority: "normal" | "background" | undefined;
-  private lastSnapshotSavedAt = "";
+  private saved: PersistedPlaybackState | null = null;
   private lastPersistedPosition = -1;
   private cancelSnapshotDelay: (() => void) | undefined;
   private cancelSnapshotIdle: (() => void) | undefined;
@@ -39,28 +39,29 @@ export class PlaybackStatePersistence {
   }
 
   get hasSnapshot(): boolean {
-    return Boolean(this.lastSnapshotSavedAt);
+    return this.saved !== null;
   }
 
   restore(ownerKey: string): PersistedPlaybackState | null {
     this.cancelScheduledWork();
     this.activeOwnerKey = ownerKey;
     this.snapshotDirty = false;
-    this.lastSnapshotSavedAt = "";
+    this.saved = null;
     this.lastPersistedPosition = -1;
     return this.playbackState.restore(ownerKey);
   }
 
-  setRestoredPosition(position: number, savedAt: string): void {
-    this.lastPersistedPosition = position;
-    this.lastSnapshotSavedAt = savedAt;
+  setRestoredSnapshot(state: PersistedPlaybackState): void {
+    if (state.ownerKey !== this.activeOwnerKey) return;
+    this.saved = state;
+    this.lastPersistedPosition = state.position;
   }
 
   detach(): void {
     this.cancelScheduledWork();
     this.activeOwnerKey = "";
     this.snapshotDirty = false;
-    this.lastSnapshotSavedAt = "";
+    this.saved = null;
     this.lastPersistedPosition = -1;
   }
 
@@ -68,7 +69,7 @@ export class PlaybackStatePersistence {
     this.cancelScheduledWork();
     if (this.activeOwnerKey) this.playbackState.clear(this.activeOwnerKey);
     this.snapshotDirty = false;
-    this.lastSnapshotSavedAt = "";
+    this.saved = null;
     this.lastPersistedPosition = -1;
   }
 
@@ -99,7 +100,7 @@ export class PlaybackStatePersistence {
   }
 
   scheduleCheckpoint(createCheckpoint: () => PlaybackProgressCheckpointInput | null): void {
-    if (!this.activeOwnerKey || this.snapshotDirty || !this.lastSnapshotSavedAt) return;
+    if (!this.activeOwnerKey || this.snapshotDirty || !this.saved) return;
     this.createPendingCheckpoint = createCheckpoint;
     const checkpoint = createCheckpoint();
     if (!checkpoint) return;
@@ -138,20 +139,33 @@ export class PlaybackStatePersistence {
 
   private persistSnapshot(snapshot: PlaybackStateSnapshotInput): void {
     if (!this.activeOwnerKey || snapshot.ownerKey !== this.activeOwnerKey) return;
+    const previous = this.saved;
+    const currentTrack = snapshot.queue[snapshot.currentIndex];
+    // Queue and source are immutable. A track change within that queue only
+    // needs an occurrence index and a position, even for duplicate track IDs.
+    if (previous && currentTrack && previous.queue === snapshot.queue
+      && previous.source === snapshot.source && previous.shuffled === snapshot.shuffled
+      && previous.repeatMode === snapshot.repeatMode && this.writeProgress(previous, {
+        ownerKey: snapshot.ownerKey, currentIndex: snapshot.currentIndex,
+        trackId: currentTrack.id, position: snapshot.position,
+      })) {
+      this.snapshotDirty = false;
+      return;
+    }
     const savedAt = new Date().toISOString();
     const persisted = { ...snapshot, savedAt };
     try {
       this.playbackState.save(persisted);
       this.snapshotDirty = false;
-      this.lastSnapshotSavedAt = savedAt;
+      this.saved = persisted;
       this.lastPersistedPosition = snapshot.position;
     } catch (cause) {
-      const currentTrack = snapshot.queue[snapshot.currentIndex];
       if (currentTrack && isQuotaExceededError(cause)) {
         try {
-          this.playbackState.save({ ...persisted, queue: [currentTrack], currentIndex: 0 });
+          const compact = { ...persisted, queue: [currentTrack], currentIndex: 0 };
+          this.playbackState.save(compact);
           this.snapshotDirty = false;
-          this.lastSnapshotSavedAt = savedAt;
+          this.saved = compact;
           this.lastPersistedPosition = snapshot.position;
           this.diagnostics.warn("playback-state", "Playback queue exceeded local storage quota; saved the current track only");
           return;
@@ -164,16 +178,29 @@ export class PlaybackStatePersistence {
   }
 
   private persistCheckpoint(checkpoint: PlaybackProgressCheckpointInput): void {
-    if (!this.activeOwnerKey || checkpoint.ownerKey !== this.activeOwnerKey || this.snapshotDirty || !this.lastSnapshotSavedAt) return;
+    const saved = this.saved;
+    if (!saved || this.snapshotDirty || checkpoint.ownerKey !== saved.ownerKey
+      || checkpoint.currentIndex !== saved.currentIndex || saved.queue[saved.currentIndex]?.id !== checkpoint.trackId) return;
+    this.writeProgress(saved, checkpoint);
+  }
+
+  private writeProgress(saved: PersistedPlaybackState, checkpoint: PlaybackProgressCheckpointInput): boolean {
+    if (checkpoint.currentIndex === saved.currentIndex && checkpoint.position === saved.position) {
+      this.lastPersistedPosition = saved.position;
+      return true;
+    }
     try {
       this.playbackState.checkpoint({
         ...checkpoint,
         savedAt: new Date().toISOString(),
-        snapshotSavedAt: this.lastSnapshotSavedAt,
+        snapshotSavedAt: saved.savedAt,
       });
+      this.saved = { ...saved, currentIndex: checkpoint.currentIndex, position: checkpoint.position };
       this.lastPersistedPosition = checkpoint.position;
+      return true;
     } catch (cause) {
       this.diagnostics.warn("playback-state", `Could not persist playback progress: ${describeError(cause)}`);
+      return false;
     }
   }
 

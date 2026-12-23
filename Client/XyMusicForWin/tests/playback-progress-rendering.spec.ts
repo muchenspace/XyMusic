@@ -13,6 +13,29 @@ import { usePlayerStore } from "../src/presentation/stores/playerStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 
 describe("playback progress rendering", () => {
+  it("leaves hidden controls untouched and restores the latest sample on return", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const playbackSession = session();
+    playbackSession.update({ currentTime: 18, progress: 10 });
+    const wrapper = mount(PlaybackProgress, { global: mountOptions(playbackSession, PlaybackProgress, vi.fn()) });
+    try {
+      const input = wrapper.get<HTMLInputElement>("input");
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await nextTick();
+      playbackSession.update({ currentTime: 90, progress: 50 });
+      await nextTick();
+      expect(input.element.value).toBe("10");
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await nextTick();
+      expect(input.element.value).toBe("50");
+    } finally {
+      wrapper.unmount();
+      hidden.mockRestore();
+    }
+  });
+
   it.each([true, false])("aligns visual motion with playback and releases both animations, showTimes=%s", async (showTimes) => {
     const playbackSession = session();
     playbackSession.update({ isPlaying: true, currentTime: 18, progress: 10 });

@@ -32,9 +32,12 @@ import { useToastStore } from "./presentation/stores/toastStore";
 const SettingsView = defineAsyncComponent(() => import("./presentation/components/SettingsView.vue"));
 const DiscoverView = defineAsyncComponent(() => import("./presentation/views/DiscoverView.vue"));
 const SearchView = defineAsyncComponent(() => import("./presentation/views/SearchView.vue"));
-const CollectionView = defineAsyncComponent(() => import("./presentation/views/CollectionView.vue"));
-const TracksView = defineAsyncComponent(() => import("./presentation/views/TracksView.vue"));
-const PlaylistsView = defineAsyncComponent(() => import("./presentation/views/PlaylistsView.vue"));
+const loadCollection = () => import("./presentation/views/CollectionView.vue");
+const loadTracks = () => import("./presentation/views/TracksView.vue");
+const loadPlaylists = () => import("./presentation/views/PlaylistsView.vue");
+const CollectionView = defineAsyncComponent(loadCollection);
+const TracksView = defineAsyncComponent(loadTracks);
+const PlaylistsView = defineAsyncComponent(loadPlaylists);
 const PlaylistDialog = defineAsyncComponent(() => import("./presentation/components/PlaylistDialog.vue"));
 const AddToPlaylistDialog = defineAsyncComponent(() => import("./presentation/components/AddToPlaylistDialog.vue"));
 const QueuePanel = defineAsyncComponent(() => import("./presentation/components/QueuePanel.vue"));
@@ -134,6 +137,15 @@ const {
 const lyricsTextColor = computed(() => lyrics.colors[theme.theme].textColor);
 const lyricsHighlightColor = computed(() => lyrics.colors[theme.theme].highlightColor);
 const pageLoading = computed(() => currentEntry.value.kind !== "search" && library.loading);
+// Load the requested view alongside its first API page, while the skeleton is visible.
+watch(currentEntry, entry => {
+  if (!pageLoading.value) return;
+  const load = detailOpen.value ? loadCollection
+    : entry.kind === "library" && entry.view === "playlists" ? loadPlaylists : loadTracks;
+  void load().catch(() => {
+    // The async component owns error reporting when mounted.
+  });
+});
 const initialPageError = computed(() => {
   if (currentEntry.value.kind === "search") return home.searchError && !home.searchResults ? home.searchError : "";
   if (!library.error || !library.retryAvailable) return "";
@@ -161,12 +173,21 @@ const detailPlayAllLoading = computed(() => {
   if (currentEntry.value.kind === "playlist") return effectivePlaylistPlayLoadingId.value === currentEntry.value.playlist.id;
   return false;
 });
-const currentPlaylistEntryId = computed(() => {
-  const entries = library.selectedPlaylist?.entries;
-  if (!entries || player.queue.length !== library.tracks.length) return undefined;
-  if (!player.queue.every((track, index) => track.id === library.tracks[index]?.id)) return undefined;
-  return entries[player.currentIndex]?.id;
+// Queue membership changes much less often than playback position or selection.
+const playlistMatchesQueue = computed(() => {
+  if (!library.selectedPlaylist) return false;
+  const tracks = library.tracks;
+  return player.queue.length === tracks.length && player.queue.every((track, index) => track.id === tracks[index]?.id);
 });
+const currentPlaylistEntryId = computed(() => playlistMatchesQueue.value
+  ? library.selectedPlaylist?.entries[player.currentIndex]?.id
+  : undefined);
+
+// Keep each overlay mounted after its first use so its leave transition and
+// focus restoration can finish without loading all three chunks on sign-in.
+const queueMounted = computed<boolean>(mounted => mounted || player.queueOpen);
+const editorMounted = computed<boolean>(mounted => mounted || playlistDialogOpen.value);
+const pickerMounted = computed<boolean>(mounted => mounted || Boolean(addTrack.value));
 
 function retryCurrentPage(): void {
   clearActionError();
@@ -445,9 +466,9 @@ function playCurrentCollectionTrack(index: number): void {
           />
         </template>
         <template #overlays>
-          <QueuePanel />
-          <PlaylistDialog :open="playlistDialogOpen" :playlist="editingPlaylist" :busy="dialogBusy" :error="dialogError" @close="playlistDialogOpen = false" @save="savePlaylist" />
-          <AddToPlaylistDialog :track="addTrack" :playlists="addPlaylists" :busy="dialogBusy" :loading="addPlaylistsLoading" :retry-available="addPlaylistsRetryAvailable" :has-more="addPlaylistsHasMore" :error="addDialogError" @close="closeAddToPlaylist" @load-more="loadMoreAddPlaylists" @retry="retryAddPlaylists" @select="addToPlaylist" />
+          <QueuePanel v-if="queueMounted" />
+          <PlaylistDialog v-if="editorMounted" :open="playlistDialogOpen" :playlist="editingPlaylist" :busy="dialogBusy" :error="dialogError" @close="playlistDialogOpen = false" @save="savePlaylist" />
+          <AddToPlaylistDialog v-if="pickerMounted" :track="addTrack" :playlists="addPlaylists" :busy="dialogBusy" :loading="addPlaylistsLoading" :retry-available="addPlaylistsRetryAvailable" :has-more="addPlaylistsHasMore" :error="addDialogError" @close="closeAddToPlaylist" @load-more="loadMoreAddPlaylists" @retry="retryAddPlaylists" @select="addToPlaylist" />
           <ToastHost :toasts="toast.messages" @dismiss="id => toast.dismiss(String(id))" />
         </template>
       </DesktopShell>

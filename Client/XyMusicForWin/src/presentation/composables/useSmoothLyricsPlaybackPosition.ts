@@ -26,7 +26,8 @@ interface PlaybackPositionCorrection {
 }
 
 export function useSmoothLyricsPlaybackPosition(source: PlaybackSource) {
-  const isActive = source.isActive ?? (() => true);
+  const pageVisible = ref(document.visibilityState !== "hidden");
+  const isActive = () => pageVisible.value && (source.isActive?.() ?? true);
   const displayedPosition = ref(normalizePosition(source.currentTime()));
   let lastKnownNow = monotonicNow();
   let clock: LyricPlaybackClock = createClock(source, now());
@@ -142,11 +143,8 @@ export function useSmoothLyricsPlaybackPosition(source: PlaybackSource) {
   }, { immediate: true });
 
   const handleVisibilityChange = () => {
-    if (document.visibilityState === "hidden") {
-      stop();
-      return;
-    }
-    reanchor();
+    pageVisible.value = document.visibilityState !== "hidden";
+    if (!pageVisible.value) stop();
   };
 
   onMounted(() => document.addEventListener("visibilitychange", handleVisibilityChange));
@@ -160,10 +158,7 @@ export function useSmoothLyricsPlaybackPosition(source: PlaybackSource) {
   return displayedPosition;
 
   function canUpdate(): boolean {
-    return !disposed
-      && isActive()
-      && clock.isPlaying
-      && (typeof document === "undefined" || document.visibilityState !== "hidden");
+    return !disposed && isActive() && clock.isPlaying;
   }
 
   function renderedPositionAt(nowMs: number): number {

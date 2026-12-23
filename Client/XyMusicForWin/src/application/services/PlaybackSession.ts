@@ -30,6 +30,7 @@ import {
   selectTrack,
 } from "../../domain/playbackQueue";
 import { errorMessage } from "../errors/errorMessage";
+import { ApiError, isConnectionFailure } from "../errors/ApiError";
 import type { PlaybackUseCases } from "../use-cases/PlaybackUseCases";
 import type { PlaybackGrantCache } from "./PlaybackGrantCache";
 import type { PlaybackDesktopIntegration, PlaybackDesktopStatus } from "./PlaybackDesktopIntegration";
@@ -247,7 +248,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       duration: track.duration,
       error: "",
     });
-    this.playbackPersistence.setRestoredPosition(restoredPosition, restored.savedAt);
+    this.playbackPersistence.setRestoredSnapshot({ ...restored, queue, position: restoredPosition, source: this.stateValue.source });
     return true;
   }
 
@@ -368,6 +369,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       }
       if (request === this.loadRequest && !controller.aborted && !isAbortError(cause) && this.currentTrack === track) {
         try {
+          if (!isRetryableLoadError(cause)) throw cause;
           await this.reloadAndPlayCurrentTrack(track, sessionId, resumePosition, controller, request);
           return;
         } catch (retryCause) {
@@ -587,7 +589,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   }
 
   setPlayMode(mode: PlayMode): void {
-    if (this.disposed) return;
+    if (this.disposed || this.playMode === mode) return;
     const { repeatMode, shuffled } = splitPlayMode(mode);
     this.updateState({ repeatMode, shuffled });
     this.schedulePersistState();
@@ -607,7 +609,6 @@ export class PlaybackSession implements PlaybackSessionPort {
   setCrossfadeSeconds(value: number): void {
     if (this.disposed) return;
     this.updateState({ crossfadeSeconds: this.playbackPreferences.setCrossfadeSeconds(value) });
-    this.schedulePersistState();
   }
 
   setNotificationsEnabled(value: boolean): void {
@@ -1091,7 +1092,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     request: number,
   ): Promise<void> {
     let lastError: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt += 1) {
       if (request !== this.loadRequest || controller.aborted) throw cancellationReason(controller);
       try {
         const grant = await this.playbackGrants.get(
@@ -1107,7 +1108,8 @@ export class PlaybackSession implements PlaybackSessionPort {
         lastError = cause;
         this.diagnostics.warn("playback", `${track.title}: playback attempt ${attempt + 1} failed`);
         this.playbackGrants.invalidate(track.id);
-        if (attempt < 2) await this.retryDelay(RETRY_DELAYS[attempt]!, controller);
+        if (!isRetryableLoadError(cause)) break;
+        if (attempt < RETRY_DELAYS.length) await this.retryDelay(RETRY_DELAYS[attempt]!, controller);
       }
     }
     throw lastError;
@@ -1359,6 +1361,11 @@ function ownPlaybackSource(source: PlaybackSource | null): PlaybackSource | null
   const id = source.id.trim();
   if (!id) return null;
   return Object.freeze({ kind: source.kind, id });
+}
+
+function isRetryableLoadError(cause: unknown): boolean {
+  if (!(cause instanceof ApiError)) return true;
+  return isConnectionFailure(cause) || cause.status === 408 || [500, 502, 503, 504].includes(cause.status);
 }
 
 function isAbortError(cause: unknown): boolean {

@@ -10,3 +10,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+export function isConnectionFailure(cause: unknown): boolean {
+  return cause instanceof ApiError && (cause.code === "NETWORK_ERROR" || cause.code === "REQUEST_TIMEOUT");
+}

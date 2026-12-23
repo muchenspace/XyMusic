@@ -2,6 +2,7 @@ import { onScopeDispose, ref, type Ref } from "vue";
 import { defineStore } from "pinia";
 import type { Album, Playlist, SearchResults, SearchScope, Track } from "../../domain/music";
 import type { FeedRequestOutcome, SearchProjection } from "../../application/services/HomeFeedService";
+import { isConnectionFailure } from "../../application/errors/ApiError";
 import { useApplicationServices } from "../services";
 import { errorMessage } from "../utils/errorMessage";
 
@@ -23,7 +24,14 @@ export const useHomeStore = defineStore("home", () => {
   const randomTracksError = ref("");
   const searchError = ref("");
   const favoriteOverrides = new Map<string, boolean>();
+  const interrupted = new Set<Ref<string>>();
   let playlistsRevision = 0;
+
+  function showFailure(target: Ref<string>, cause: unknown, fallback: string): void {
+    if (isConnectionFailure(cause)) interrupted.add(target);
+    else interrupted.delete(target);
+    target.value = errorMessage(cause, fallback);
+  }
 
   const projection: SearchProjection = {
     query: () => search.value.trim(),
@@ -41,7 +49,7 @@ export const useHomeStore = defineStore("home", () => {
     setLoadingScope: (scope) => { searchLoadingScope.value = scope; },
     isSearching: () => searching.value,
     loadingScope: () => searchLoadingScope.value,
-    showError: (cause, fallback) => { searchError.value = errorMessage(cause, fallback); },
+    showError: (cause, fallback) => showFailure(searchError, cause, fallback),
     clearError: () => { searchError.value = ""; },
     applyFavoriteOverrides: (tracks) => applyFavoriteOverrides(tracks),
   };
@@ -59,7 +67,7 @@ export const useHomeStore = defineStore("home", () => {
     const outcome = await homeFeed.loadPlaylists();
     if (outcome.kind === "stale" || revision !== playlistsRevision) return;
     if (outcome.kind === "success") playlists.value = outcome.value;
-    else playlistsError.value = errorMessage(outcome.cause, "歌单加载失败");
+    else showFailure(playlistsError, outcome.cause, "歌单加载失败");
     playlistsLoading.value = false;
   }
 
@@ -77,10 +85,9 @@ export const useHomeStore = defineStore("home", () => {
     const outcome = await fetchItems();
     if (outcome.kind === "stale") return "";
     if (outcome.kind === "error") {
-      const message = errorMessage(outcome.cause, fallbackError);
-      if (!hadItems) errorRef.value = message;
+      if (!hadItems) showFailure(errorRef, outcome.cause, fallbackError);
       loadingRef.value = false;
-      return hadItems ? message : "";
+      return hadItems ? errorMessage(outcome.cause, fallbackError) : "";
     }
     afterLoad?.(outcome.value);
     target.value = outcome.value;
@@ -117,6 +124,15 @@ export const useHomeStore = defineStore("home", () => {
 
   function retrySearch(): void {
     homeFeed.retrySearch(projection);
+  }
+
+  async function recoverConnection(searchActive: boolean): Promise<boolean> {
+    if (randomAlbumsError.value && interrupted.has(randomAlbumsError)) void loadRandomAlbums();
+    if (randomTracksError.value && interrupted.has(randomTracksError)) void loadRandomTracks();
+    if (searchActive && searchError.value && interrupted.has(searchError)) retrySearch();
+    if (!playlistsError.value || !interrupted.has(playlistsError)) return false;
+    await loadPlaylists();
+    return !playlistsLoading.value && !playlistsError.value;
   }
 
   async function loadMoreSearch(scope: SearchScope): Promise<void> {
@@ -161,6 +177,7 @@ export const useHomeStore = defineStore("home", () => {
     searchError.value = "";
     homeFeed.clearSearchCache();
     favoriteOverrides.clear();
+    interrupted.clear();
   }
 
   function cancelPendingRequests(): void {
@@ -179,6 +196,6 @@ export const useHomeStore = defineStore("home", () => {
   return {
     playlists, playlistsLoading, playlistsError, randomAlbums, randomTracks, search, searchResults, searchResultsQuery,
     randomAlbumsLoading, randomTracksLoading, searching, searchLoadingScope, randomAlbumsError, randomTracksError, searchError,
-    load, loadPlaylists, loadRandomAlbums, loadRandomTracks, updateSearch, retrySearch, loadMoreSearch, setFavorite, setPlaylists, reset,
+    load, loadPlaylists, loadRandomAlbums, loadRandomTracks, updateSearch, retrySearch, recoverConnection, loadMoreSearch, setFavorite, setPlaylists, reset,
   };
 });

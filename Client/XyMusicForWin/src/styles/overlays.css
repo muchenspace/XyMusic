@@ -116,6 +116,7 @@
   mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
 }
 .lyrics-scroll {
+  overflow-anchor: none;
   --playback-lyric-text: var(--playback-lyric-text-dark, var(--text-muted));
   --playback-lyric-highlight: var(--playback-lyric-highlight-dark, var(--text));
   width: 100%;

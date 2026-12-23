@@ -12,11 +12,18 @@ const filterId = `glass-${useId()}`;
 const surface = ref<HTMLSpanElement>();
 const size = ref({ width: 0, height: 0 });
 const lens = ref("");
+const opaque = window.matchMedia("(prefers-reduced-transparency: reduce), (forced-colors: active)");
 let observer: ResizeObserver | undefined;
 let timer: number | undefined;
 
-onMounted(() => {
-  if (!surface.value) return;
+function syncLens(): void {
+  observer?.disconnect();
+  window.clearTimeout(timer);
+  if (!surface.value || opaque.matches) {
+    lens.value = "";
+    size.value = { width: 0, height: 0 };
+    return;
+  }
   observer = new ResizeObserver(([entry]) => {
     const width = Math.round(entry.contentRect.width);
     const height = Math.round(entry.contentRect.height);
@@ -29,8 +36,14 @@ onMounted(() => {
     else timer = window.setTimeout(render, 100);
   });
   observer.observe(surface.value);
+}
+
+onMounted(() => {
+  opaque.addEventListener("change", syncLens);
+  syncLens();
 });
 onBeforeUnmount(() => {
+  opaque.removeEventListener("change", syncLens);
   window.clearTimeout(timer);
   observer?.disconnect();
 });

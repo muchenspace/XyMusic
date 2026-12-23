@@ -107,6 +107,19 @@ describe("optional browser storage resilience", () => {
     repository.clear("owner-2");
     expect(repository.read("owner-1")?.position).toBe(56);
 
+    const repeated = ownerOneState.queue[0]!;
+    repository.write({ ...ownerOneState, queue: [repeated, { ...repeated, id: "other" }, repeated] });
+    const checkpoint = {
+      ownerKey: "owner-1", currentIndex: 2, trackId: repeated.id, position: 9,
+      savedAt: "2026-08-01T00:02:00.000Z", snapshotSavedAt: savedAt,
+    };
+    repository.writeCheckpoint(checkpoint);
+    expect(repository.read("owner-1")).toMatchObject({ currentIndex: 2, position: 9 });
+    for (const invalid of [{ currentIndex: 3 }, { currentIndex: 1 }, { snapshotSavedAt: "obsolete" }, { ownerKey: "other" }]) {
+      repository.writeCheckpoint({ ...checkpoint, ...invalid });
+      expect(repository.read("owner-1")).toMatchObject({ currentIndex: 0, position: 24 });
+    }
+    repository.writeCheckpoint(checkpoint);
     repository.clear("owner-1");
     expect(repository.read("owner-1")).toBeNull();
     expect(localStorage.getItem("xymusic.desktop.playback-state.snapshot.v2")).toBeNull();

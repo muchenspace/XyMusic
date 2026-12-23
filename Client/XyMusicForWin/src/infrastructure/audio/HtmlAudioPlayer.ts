@@ -51,7 +51,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
   private readonly emitProgressUpdate = () => {
     if (!this.updateListeners.size || this.audio.paused) return;
     const now = performance.now();
-    if (now - this.lastProgressUpdateAt < UPDATE_INTERVAL_MS) return;
+    if (now - this.lastProgressUpdateAt < progressInterval()) return;
     this.lastProgressUpdateAt = now;
     this.emitSnapshot();
   };
@@ -207,6 +207,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
     try {
       await nextAudio.play();
     } catch {
+      if (this.transitionController !== controller) return false;
       nextAudio.pause();
       this.clearSource(nextAudio);
       nextAudio.volume = this.configuredVolume;
@@ -214,13 +215,10 @@ export class HtmlAudioPlayer implements AudioPlayer {
       if (this.transitionController === controller) this.transitionController = null;
       return false;
     }
-    if (controller.signal.aborted
-      || this.transitionSequence !== transition
-      || !nextAudio.hasAttribute("src")) {
-      nextAudio.pause();
-      this.clearSource(nextAudio);
-      nextAudio.volume = this.configuredVolume;
-      if (this.transitionGains === gains) this.transitionGains = null;
+    // The same element may already belong to a newer preload.
+    if (this.transitionController !== controller) return false;
+    if (!nextAudio.hasAttribute("src")) {
+      this.releaseTransitionAudio();
       return false;
     }
 
@@ -356,11 +354,8 @@ export class HtmlAudioPlayer implements AudioPlayer {
 
   private clearSource(audio: HTMLAudioElement = this.audio): void {
     this.knownDurations.delete(audio);
-    try {
-      audio.currentTime = 0;
-    } catch {
-      // Some engines reject seeking while no media is attached.
-    }
+    if (!audio.hasAttribute("src")) return;
+    // load() resets the position. Seeking first can start a redundant range request.
     audio.removeAttribute("src");
     try {
       audio.load();
@@ -391,19 +386,30 @@ export class HtmlAudioPlayer implements AudioPlayer {
 
   private startUpdateLoop(): void {
     if (this.updateTimer !== null || this.audio.paused || !this.updateListeners.size) return;
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
     this.lastProgressUpdateAt = performance.now();
     const tick = () => {
       this.updateTimer = null;
-      if (this.audio.paused || !this.updateListeners.size) return;
       this.emitProgressUpdate();
-      if (this.audio.paused || !this.updateListeners.size) return;
-      const remaining = Math.max(1, UPDATE_INTERVAL_MS - (performance.now() - this.lastProgressUpdateAt));
+      if (this.audio.paused || !this.updateListeners.size) {
+        this.stopUpdateLoop();
+        return;
+      }
+      if (this.updateTimer !== null) return;
+      const remaining = Math.max(1, Math.ceil(progressInterval() - (performance.now() - this.lastProgressUpdateAt)));
       this.updateTimer = window.setTimeout(tick, remaining);
     };
-    this.updateTimer = window.setTimeout(tick, UPDATE_INTERVAL_MS);
+    this.updateTimer = window.setTimeout(tick, Math.ceil(progressInterval()));
   }
 
+  private readonly handleVisibilityChange = () => {
+    this.stopUpdateLoop();
+    this.emitImmediateUpdate();
+    this.startUpdateLoop();
+  };
+
   private stopUpdateLoop(): void {
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
     if (this.updateTimer !== null) window.clearTimeout(this.updateTimer);
     this.updateTimer = null;
   }
@@ -441,8 +447,11 @@ function abortError(): DOMException {
 const HAVE_FUTURE_DATA = 3;
 const HAVE_METADATA = 1;
 const AUDIO_LOAD_TIMEOUT_MS = 30_000;
-const UPDATE_INTERVAL_MS = 1_000 / 15;
 const MIN_REBUFFER_POSITION_SECONDS = 3;
+
+function progressInterval(): number {
+  return document.hidden ? 250 : 1_000 / 15;
+}
 
 async function waitUntilPlayable(
   audio: HTMLAudioElement,
@@ -465,15 +474,12 @@ async function waitUntilPlayable(
       cleanup();
       action();
     };
-    const rejectAndClear = (cause: unknown) => settle(() => {
-      audio.pause();
-      audio.removeAttribute("src");
-      reject(cause);
-    });
+    // The owner detaches the source only while this preload is still current.
+    const fail = (cause: unknown) => settle(() => reject(cause));
     const ready = () => settle(resolve);
-    const failed = () => rejectAndClear(new Error(audio.error?.message || "下一首预加载失败"));
-    const aborted = () => rejectAndClear(signal?.reason ?? abortError());
-    const timer = window.setTimeout(() => rejectAndClear(new Error("下一首预加载超时，请重试")), AUDIO_LOAD_TIMEOUT_MS);
+    const failed = () => fail(new Error(audio.error?.message || "下一首预加载失败"));
+    const aborted = () => fail(signal?.reason ?? abortError());
+    const timer = window.setTimeout(() => fail(new Error("下一首预加载超时，请重试")), AUDIO_LOAD_TIMEOUT_MS);
     audio.addEventListener("loadedmetadata", ready, { once: true });
     audio.addEventListener("canplay", ready, { once: true });
     audio.addEventListener("error", failed, { once: true });
@@ -483,7 +489,7 @@ async function waitUntilPlayable(
       startSource();
       if (audio.readyState >= HAVE_METADATA) ready();
     } catch (cause) {
-      rejectAndClear(cause);
+      fail(cause);
     }
   });
 }
@@ -496,41 +502,32 @@ async function crossfadeVolume(
   if (signal.aborted) return false;
   const startedAt = performance.now();
   return await new Promise<boolean>((resolve) => {
-    let frame: number | null = null;
+    // Audio continues when a hidden WebView stops issuing animation frames.
+    // Sample elapsed time so a delayed timer never extends the gain ramp.
+    let timer: number | undefined;
     let settled = false;
     const finish = (completed: boolean) => {
       if (settled) return;
       settled = true;
-      if (frame !== null) cancelFrame(frame);
+      window.clearTimeout(timer);
       signal.removeEventListener("abort", aborted);
       resolve(completed);
     };
     const aborted = () => finish(false);
-    const step = (now: number) => {
-      frame = null;
+    const step = () => {
       if (signal.aborted) { finish(false); return; }
-      const progress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
+      const elapsed = performance.now() - startedAt;
+      const progress = Math.max(0, Math.min(1, elapsed / durationMs));
       update(progress);
       if (progress >= 1) finish(true);
-      else frame = requestFrame(step);
+      else timer = window.setTimeout(step, Math.min(16, Math.ceil(durationMs - elapsed)));
     };
     signal.addEventListener("abort", aborted, { once: true });
-    frame = requestFrame(step);
+    step();
   });
 }
 
 export function normalizedAudioVolume(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
-}
-
-function requestFrame(callback: FrameRequestCallback): number {
-  return typeof window.requestAnimationFrame === "function"
-    ? window.requestAnimationFrame(callback)
-    : window.setTimeout(() => callback(performance.now()), UPDATE_INTERVAL_MS);
-}
-
-function cancelFrame(frame: number): void {
-  if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(frame);
-  else window.clearTimeout(frame);
 }

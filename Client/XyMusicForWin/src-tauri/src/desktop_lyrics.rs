@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
 const MAIN_WINDOW: &str = "main";
 const LYRICS_WINDOW: &str = "desktop-lyrics";
@@ -63,22 +63,10 @@ struct DesktopLyricsManagerState {
     applying: bool,
 }
 
-pub struct DesktopLyricsManager(Mutex<DesktopLyricsManagerState>);
-
-impl Default for DesktopLyricsManager {
-    fn default() -> Self {
-        Self(Mutex::new(DesktopLyricsManagerState::default()))
-    }
-}
-
-struct ApplyingReset<'a>(&'a Mutex<DesktopLyricsManagerState>);
-
-impl Drop for ApplyingReset<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut guard) = self.0.lock() {
-            guard.applying = false;
-        }
-    }
+#[derive(Default)]
+pub struct DesktopLyricsManager {
+    state: Mutex<DesktopLyricsManagerState>,
+    visibility: tauri::async_runtime::Mutex<()>,
 }
 
 fn public_state(state: DesktopLyricsState, revision: u64) -> DesktopLyricsWindowState {
@@ -131,10 +119,7 @@ fn native_apply_plan(
 }
 
 fn apply(app: &AppHandle, plan: NativeApplyPlan) -> Result<(), String> {
-    if plan.ignore_cursor_events.is_some() || plan.visible.is_some() {
-        let window = app
-            .get_webview_window(LYRICS_WINDOW)
-            .ok_or_else(|| "desktop lyrics window is unavailable".to_string())?;
+    if let Some(window) = app.get_webview_window(LYRICS_WINDOW) {
         if let Some(locked) = plan.ignore_cursor_events {
             window
                 .set_ignore_cursor_events(locked)
@@ -155,6 +140,8 @@ fn apply(app: &AppHandle, plan: NativeApplyPlan) -> Result<(), String> {
                 window.hide().map_err(|error| error.to_string())?;
             }
         }
+    } else if plan.visible == Some(true) {
+        return Err("desktop lyrics window is unavailable".into());
     }
     if let Some(state) = plan.state_event {
         app.emit(WINDOW_STATE_EVENT, state)
@@ -170,7 +157,7 @@ fn update(
     let manager = app.state::<DesktopLyricsManager>();
     let response = {
         let mut manager_state = manager
-            .0
+            .state
             .lock()
             .map_err(|_| "desktop lyrics state lock is poisoned")?;
         let mut desired = manager_state.desired;
@@ -187,11 +174,10 @@ fn update(
         response
     };
 
-    let _applying_reset = ApplyingReset(&manager.0);
     loop {
         let next = {
             let mut manager_state = manager
-                .0
+                .state
                 .lock()
                 .map_err(|_| "desktop lyrics state lock is poisoned")?;
             let desired = manager_state.desired;
@@ -202,11 +188,15 @@ fn update(
             }
             (desired, plan)
         };
-        apply(app, next.1)?;
+        let result = apply(app, next.1);
         let mut manager_state = manager
-            .0
+            .state
             .lock()
             .map_err(|_| "desktop lyrics state lock is poisoned")?;
+        if let Err(error) = result {
+            manager_state.applying = false;
+            return Err(error);
+        }
         manager_state.applied = Some(next.0);
     }
 
@@ -214,6 +204,18 @@ fn update(
 }
 
 pub fn synchronize_fullscreen(app: &AppHandle) -> Result<DesktopLyricsWindowState, String> {
+    let manager = app.state::<DesktopLyricsManager>();
+    {
+        let current = manager
+            .state
+            .lock()
+            .map_err(|_| "desktop lyrics state lock is poisoned")?;
+        if current.desired.fullscreen_behavior == FullscreenBehavior::Show
+            && current.applied == Some(current.desired)
+        {
+            return Ok(public_state(current.desired, current.revision));
+        }
+    }
     let fullscreen = app
         .get_webview_window(MAIN_WINDOW)
         .and_then(|window| window.is_fullscreen().ok())
@@ -229,19 +231,61 @@ pub fn get_desktop_lyrics_window_state(app: AppHandle) -> Result<DesktopLyricsWi
     synchronize_fullscreen(&app)
 }
 
-#[tauri::command]
-pub fn set_desktop_lyrics_visible(
-    app: AppHandle,
-    visible: bool,
+// WebView2 creation must run outside synchronous window event handlers.
+// Never hold the state lock while building: native events can re-enter update().
+async fn change_visibility(
+    app: &AppHandle,
+    requested: Option<bool>,
 ) -> Result<DesktopLyricsWindowState, String> {
-    update(&app, |state| state.requested_visible = visible)
+    let manager = app.state::<DesktopLyricsManager>();
+    let _visibility = manager.visibility.lock().await;
+    let visible = match requested {
+        Some(value) => value,
+        None => !manager
+            .state
+            .lock()
+            .map_err(|_| "desktop lyrics state lock is poisoned")?
+            .desired
+            .requested_visible,
+    };
+    if visible && app.get_webview_window(LYRICS_WINDOW).is_none() {
+        let config = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == LYRICS_WINDOW)
+            .ok_or_else(|| "desktop lyrics window configuration is missing".to_string())?;
+        WebviewWindowBuilder::from_config(app, config)
+            .and_then(|builder| builder.build())
+            .map_err(|error| error.to_string())?;
+        // Lock and fullscreen preferences may have changed before the first show.
+        manager
+            .state
+            .lock()
+            .map_err(|_| "desktop lyrics state lock is poisoned")?
+            .applied = None;
+    }
+    update(app, |state| state.requested_visible = visible)
+}
+
+pub fn hide_desktop_lyrics(app: &AppHandle) -> Result<DesktopLyricsWindowState, String> {
+    update(app, |state| state.requested_visible = false)
 }
 
 #[tauri::command]
-pub fn toggle_desktop_lyrics_visible(app: AppHandle) -> Result<DesktopLyricsWindowState, String> {
-    update(&app, |state| {
-        state.requested_visible = !state.requested_visible
-    })
+pub async fn set_desktop_lyrics_visible(
+    app: AppHandle,
+    visible: bool,
+) -> Result<DesktopLyricsWindowState, String> {
+    change_visibility(&app, Some(visible)).await
+}
+
+#[tauri::command]
+pub async fn toggle_desktop_lyrics_visible(
+    app: AppHandle,
+) -> Result<DesktopLyricsWindowState, String> {
+    change_visibility(&app, None).await
 }
 
 #[tauri::command]
@@ -273,6 +317,71 @@ mod tests {
     use super::{
         DesktopLyricsState, FullscreenBehavior, NativeApplyPlan, native_apply_plan, public_state,
     };
+
+    #[cfg(target_env = "msvc")]
+    #[link(name = "resource", kind = "static", modifiers = "-bundle")]
+    unsafe extern "C" {}
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Requires Windows WebView2 and a desktop event loop"]
+    fn lazy_overlay_uses_one_hidden_webview_and_restores_lock() {
+        use super::{DesktopLyricsManager, LYRICS_WINDOW, change_visibility, update};
+        use tauri::Manager;
+
+        async fn exercise(app: &tauri::AppHandle) -> Result<bool, String> {
+            update(app, |state| {
+                state.locked = true;
+                state.fullscreen_behavior = FullscreenBehavior::Hide;
+                state.hidden_by_fullscreen = true;
+            })?;
+            change_visibility(app, Some(false)).await?;
+            if app.get_webview_window(LYRICS_WINDOW).is_some() {
+                return Ok(false);
+            }
+            let state = change_visibility(app, Some(true)).await?;
+            let Some(window) = app.get_webview_window(LYRICS_WINDOW) else {
+                return Ok(false);
+            };
+            let first = window.hwnd().map_err(|error| error.to_string())?.0 as usize;
+            change_visibility(app, Some(false)).await?;
+            change_visibility(app, None).await?;
+            let Some(reused) = app.get_webview_window(LYRICS_WINDOW) else {
+                return Ok(false);
+            };
+            Ok(state.requested_visible
+                && state.locked
+                && !state.visible
+                && !reused.is_visible().map_err(|error| error.to_string())?
+                && reused.hwnd().map_err(|error| error.to_string())?.0 as usize == first)
+        }
+
+        // No main window, account access, plugins or external network traffic.
+        let mut context = tauri::generate_context!();
+        let config = context.config_mut();
+        config.identifier = "com.xymusic.test.overlay".into();
+        config
+            .app
+            .windows
+            .retain(|window| window.label == LYRICS_WINDOW);
+        config.app.windows[0].url = tauri::WebviewUrl::External("about:blank".parse().unwrap());
+        let (send, receive) = std::sync::mpsc::channel();
+        let app = tauri::Builder::default()
+            .any_thread()
+            .manage(DesktopLyricsManager::default())
+            .setup(move |app| {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = send.send(exercise(&handle).await);
+                    handle.exit(0);
+                });
+                Ok(())
+            })
+            .build(context)
+            .unwrap();
+        app.run_return(|_, _| {});
+        assert_eq!(receive.recv().unwrap(), Ok(true));
+    }
 
     #[test]
     fn fullscreen_hiding_preserves_requested_visibility() {

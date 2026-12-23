@@ -6,6 +6,47 @@ import type { PlaybackStateUseCases } from "../src/application/use-cases/Playbac
 import { PlaybackStatePersistence } from "../src/application/services/PlaybackStatePersistence";
 
 describe("playback state persistence", () => {
+  it("saves only a checkpoint for a new occurrence in the same immutable queue", () => {
+    const scheduler = new ManualTaskScheduler();
+    const state = createPlaybackState();
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    persistence.restore("owner-1");
+    const first = { ...snapshot(35), queue: [track("same"), track("other"), track("same")] };
+    const next = { ...first, currentIndex: 2, position: 1 };
+    for (const value of [first, next, next]) {
+      persistence.scheduleSnapshot(() => value);
+      scheduler.runDelayed();
+      scheduler.runIdle();
+    }
+    expect(state.save).toHaveBeenCalledOnce();
+    expect(state.checkpoint).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      currentIndex: 2, trackId: "same", position: 1, snapshotSavedAt: state.save.mock.calls[0]![0].savedAt,
+    }));
+    persistence.scheduleSnapshot(() => ({ ...next, repeatMode: "one" }));
+    scheduler.runDelayed();
+    scheduler.runIdle();
+    expect(state.save).toHaveBeenCalledTimes(2);
+    persistence.scheduleSnapshot(() => ({ ...next, repeatMode: "one", queue: [...next.queue, track("more")] }));
+    scheduler.runDelayed();
+    scheduler.runIdle();
+    expect(state.save).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls back to a full save if a selection checkpoint cannot be written", () => {
+    const scheduler = new ManualTaskScheduler();
+    const state = createPlaybackState();
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    persistence.restore("owner-1");
+    const previous = { ...snapshot(5), queue: [track("first"), track("next")], savedAt: "2026-08-01T00:00:00Z" };
+    persistence.setRestoredSnapshot(previous);
+    state.checkpoint.mockImplementationOnce(() => { throw new Error("unavailable"); });
+    const next = { ...previous, currentIndex: 1, position: 2 };
+    persistence.scheduleSnapshot(() => next);
+    persistence.flush(() => next, () => null);
+    expect(state.checkpoint).toHaveBeenCalledOnce();
+    expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ currentIndex: 1, position: 2 }));
+  });
+
   it("coalesces snapshot work and persists the latest state only after idle time", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();

@@ -14,11 +14,12 @@ import { useApplicationServices } from "../services";
  */
 export const usePlayerStore = defineStore("player", () => {
   const session = useApplicationServices().playbackSession;
-  const playbackState = shallowReactive({ ...session.state() });
+  let previous = session.state();
+  const playbackState = shallowReactive({ ...previous });
+  const fields = Object.keys(previous) as Array<keyof typeof previous>;
   const favoriteOverrides = new Map<string, boolean>();
   let projectedBySource = new WeakMap<ReadonlyTrack, Track>();
-  let queueSource = playbackState.queue;
-  const queue = shallowRef<readonly Track[]>(Object.freeze(queueSource.map(projectTrack)));
+  const queue = shallowRef<readonly Track[]>(Object.freeze(previous.queue.map(projectTrack)));
   const queueOpen = ref(false);
   const lyricsOpen = ref(false);
   const queueVersion = toRef(playbackState, "queueVersion");
@@ -56,17 +57,24 @@ export const usePlayerStore = defineStore("player", () => {
   const error = toRef(playbackState, "error");
 
   const unsubscribe = session.subscribe((state) => {
+    const queueSource = previous.queue;
     if (state.queue !== queueSource) {
       // The session only appends when a queue grows without changing its revision.
-      const appended = state.queueVersion === playbackState.queueVersion && state.queue.length > queueSource.length;
+      const appended = state.queueVersion === previous.queueVersion && state.queue.length > queueSource.length;
       const projected = appended
         ? queue.value.concat(state.queue.slice(queueSource.length).map(projectTrack))
         : state.queue.map(projectTrack);
-      queueSource = state.queue;
       queue.value = Object.freeze(projected);
     }
-    Object.assign(playbackState, state);
+    for (const key of fields) {
+      if (!Object.is(previous[key], state[key])) updateField(key, state[key]);
+    }
+    previous = state;
   });
+
+  function updateField<K extends keyof typeof playbackState>(key: K, value: typeof playbackState[K]): void {
+    playbackState[key] = value;
+  }
 
   function setFavorite(trackId: string, favorite: boolean): void {
     favoriteOverrides.set(trackId, favorite);

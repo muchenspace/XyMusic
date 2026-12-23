@@ -25,6 +25,7 @@
       },
       {
         "label": "desktop-lyrics",
+        "create": false,
         "title": "XyMusic 桌面歌词",
         "url": "index.html?window=desktop-lyrics",
         "width": 900,

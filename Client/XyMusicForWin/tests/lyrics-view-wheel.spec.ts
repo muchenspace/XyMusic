@@ -35,6 +35,40 @@ describe("playback lyrics wheel controls", () => {
     else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
 
+  it("bounds long timelines and targets the original line across seeks, reopening and timeline replacement", async () => {
+    const lines = Array.from({ length: 2_000 }, (_, index) => ({
+      time: index / 16, text: `line ${index}`, translation: index % 2 ? "副歌词" : undefined,
+    }));
+    const mounted = await mountLyricsView({ timing: "LINE", lines, currentTime: 100 });
+    try {
+      const { wrapper, playbackSession, player, lyrics } = mounted;
+      const active = () => wrapper.get(".lyric-line.active").attributes("data-line-index");
+      expect(wrapper.findAll(".lyric-line").length).toBeLessThan(80);
+      expect(active()).toBe("1600");
+      playbackSession.seekTo(120);
+      await nextTick();
+      await nextTick();
+      expect(active()).toBe("1920");
+      expect(wrapper.get(".lyric-line.active").text()).toBe("line 1920");
+      player.lyricsOpen = false;
+      await nextTick();
+      player.lyricsOpen = true;
+      await nextTick();
+      await nextTick();
+      expect(active()).toBe("1920");
+      playbackSession.seekTo(1);
+      await nextTick();
+      await nextTick();
+      expect(active()).toBe("16");
+      lyrics.lyrics = { ...lyrics.lyrics!, lines: lines.slice(0, 30) };
+      await nextTick();
+      expect(wrapper.findAll(".lyric-line")).toHaveLength(30);
+      expect(active()).toBe("16");
+    } finally {
+      mounted.wrapper.unmount();
+    }
+  });
+
   it("prevents Ctrl+wheel defaults while coalescing font-size persistence", async () => {
     vi.useFakeTimers();
     const mounted = await mountLyricsView({ timing: "LINE" });

@@ -3,6 +3,7 @@ import type { LibraryView } from "../navigation";
 import type { FavoriteSort, PlaylistSort } from "../../domain/pagination";
 import type { PlaylistUseCases } from "../use-cases/PlaylistUseCases";
 import { CancellationSource } from "../ports/Cancellation";
+import { isConnectionFailure } from "../errors/ApiError";
 
 export interface LibraryListSnapshot {
   tracks: Track[];
@@ -41,7 +42,7 @@ export interface PlaylistMutationHost {
 export class LibraryBrowserService {
   private requestGeneration = 0;
   private requestController: CancellationSource | null = null;
-  private retryAction: (() => Promise<void>) | null = null;
+  private retryAction: { run: () => Promise<void>; connectionFailed: boolean } | null = null;
   private readonly listCache = new Map<string, LibraryListSnapshot>();
 
   constructor(private readonly playlists: PlaylistUseCases) {}
@@ -69,7 +70,7 @@ export class LibraryBrowserService {
       if (request.isCurrent()) options.apply(value);
     } catch (cause) {
       if (request.isCurrent()) {
-        this.retryAction = options.retry;
+        this.retryAction = { run: options.retry, connectionFailed: isConnectionFailure(cause) };
         options.onError(cause);
       }
     } finally {
@@ -86,14 +87,11 @@ export class LibraryBrowserService {
     this.requestController = null;
   }
 
-  setRetry(action: () => Promise<void>): void {
-    this.retryAction = action;
-  }
-
-  takeRetry(): (() => Promise<void>) | null {
+  takeRetry(onReconnect = false): (() => Promise<void>) | null {
     const action = this.retryAction;
+    if (!action || (onReconnect && !action.connectionFailed)) return null;
     this.retryAction = null;
-    return action;
+    return action.run;
   }
 
   clearRetry(): void {

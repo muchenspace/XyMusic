@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackSnapshot } from "../src/application/ports/PlaybackSnapshotRepository";
 import type { ApplicationServices } from "../src/application/services";
 import { HomeFeedService } from "../src/application/services/HomeFeedService";
+import { ApiError } from "../src/application/errors/ApiError";
 import { LibraryBrowserService } from "../src/application/services/LibraryBrowserService";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
 import type { Track } from "../src/domain/music";
@@ -22,6 +23,53 @@ describe("session workspace restoration", () => {
     localStorage.clear();
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it("recovers only interrupted reads on reconnect and removes the listener on teardown", async () => {
+    const services = createServices(() => null);
+    const offline = new ApiError("离线", 0, "NETWORK_ERROR");
+    vi.mocked(services.session.restore).mockResolvedValueOnce({
+      kind: "success", current: true,
+      value: { user: { id: "user-1", username: "user", displayName: "User", role: "USER", bio: null, version: 1 } },
+    });
+    vi.mocked(services.catalog.homePlaylists).mockRejectedValueOnce(offline).mockResolvedValueOnce([]);
+    vi.mocked(services.catalog.randomAlbums).mockRejectedValueOnce(new ApiError("禁止", 403));
+    vi.mocked(services.catalog.randomTracks).mockRejectedValueOnce(offline);
+    const favorites = vi.fn().mockRejectedValueOnce(offline).mockResolvedValueOnce({ items: [], nextCursor: null });
+    services.library.favorites = favorites;
+    const app = createApp(defineComponent({
+      setup() {
+        useSessionLifecycle(() => undefined, () => undefined);
+        return () => h("div");
+      },
+    }));
+    const pinia = createPinia();
+    app.use(pinia);
+    app.provide(applicationServicesKey, services);
+    app.mount(document.createElement("div"));
+    const home = useHomeStore(pinia);
+    const recover = vi.spyOn(home, "recoverConnection");
+    try {
+      await flushPromises();
+      const library = useLibraryStore(pinia);
+      await library.navigate("favorites");
+      expect(library.retryAvailable).toBe(true);
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("online"));
+      await flushPromises();
+      expect(services.catalog.homePlaylists).toHaveBeenCalledTimes(2);
+      expect(services.catalog.randomTracks).toHaveBeenCalledTimes(2);
+      expect(services.catalog.randomAlbums).toHaveBeenCalledOnce();
+      expect(favorites).toHaveBeenCalledTimes(2);
+      expect(library.retryAvailable).toBe(false);
+      expect(home.randomTracksError).toBe("");
+      expect(home.randomAlbumsError).toBe("禁止");
+    } finally {
+      app.unmount();
+    }
+    recover.mockClear();
+    window.dispatchEvent(new Event("online"));
+    expect(recover).not.toHaveBeenCalled();
+  });
 
   it("checks once when a restored account gains native window focus even if document.hasFocus() is false, and only acknowledges its completed entrance", async () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false);

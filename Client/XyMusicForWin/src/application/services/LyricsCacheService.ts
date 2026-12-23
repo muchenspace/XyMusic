@@ -1,6 +1,7 @@
 import type { Lyrics } from "../../domain/music";
 import type { CatalogRepository } from "../ports/CatalogRepository";
 import { CancellationSource } from "../ports/Cancellation";
+import { isConnectionFailure } from "../errors/ApiError";
 
 export type LyricsLoadOutcome =
   | { readonly kind: "success"; readonly value: Lyrics | null }
@@ -56,7 +57,7 @@ export class LyricsCacheService {
       return { kind: "success", value };
     } catch (cause) {
       if (request !== this.request || controller.aborted) return { kind: "stale" };
-      this.cache.delete(trackId);
+      if (!isConnectionFailure(cause)) this.cache.delete(trackId);
       return { kind: "error", cause };
     } finally {
       if (request === this.request) this.controller = null;

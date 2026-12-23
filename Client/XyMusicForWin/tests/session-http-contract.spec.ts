@@ -20,6 +20,62 @@ describe("desktop authentication API contract", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("restores connectivity with one shared refresh and no unauthenticated requests", async () => {
+    const credentials = new MemoryCredentialStore();
+    credentials.value = persistedCredential();
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(jsonResponse(authResponse()))
+      .mockImplementation(async () => jsonResponse({ items: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = new ApiClient({ credentialStore: credentials as SessionCredentialStore });
+    await new HttpSessionRepository(api).restore();
+    fetchMock.mockClear();
+
+    await Promise.all(["playlists", "tracks", "albums", "artists"].map(path => api.request(`api/v1/${path}`)));
+    const [refresh, ...requests] = fetchMock.mock.calls.map(requestCall);
+    expect(refresh.url).toMatch(/\/auth\/refresh$/u);
+    expect(requests).toHaveLength(4);
+    for (const { init } of requests) expect(new Headers(init.headers).get("Authorization")).toBe("Bearer access-token");
+  });
+
+  it("cancels an individual refresh waiter without cancelling the other view", async () => {
+    const credentials = new MemoryCredentialStore();
+    credentials.value = persistedCredential();
+    let finish!: (response: Response) => void;
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(jsonResponse({ items: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = new ApiClient({ credentialStore: credentials as SessionCredentialStore });
+    await api.restoreSession();
+    const obsolete = new AbortController();
+    const cancelled = api.request("api/v1/albums", { signal: obsolete.signal });
+    const current = api.request("api/v1/tracks");
+    obsolete.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    finish(jsonResponse(authResponse()));
+    await expect(current).resolves.toEqual({ items: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(requestCall(fetchMock.mock.calls[1]!).url).toMatch(/\/tracks$/u);
+  });
+
+  it("never dispatches a waiting request under a replacement account", async () => {
+    const credentials = new MemoryCredentialStore();
+    credentials.value = persistedCredential();
+    let finish!: (response: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = new ApiClient({ credentialStore: credentials as SessionCredentialStore });
+    await api.restoreSession();
+    const obsolete = api.request("api/v1/playlists");
+    await api.setSession({ ...storedSession(), user: currentUser({ id: "other" }) });
+    finish(jsonResponse(authResponse()));
+    await expect(obsolete).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("logs in, updates the profile, and revokes all sessions with the expected credentials", async () => {
     const credentials = new MemoryCredentialStore();
     const fetchMock = vi.fn()

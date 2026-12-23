@@ -16,7 +16,10 @@ const duration = computed(() => {
   return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
 });
 const draftProgress = ref<number | null>(null);
-const displayedProgress = computed(() => draftProgress.value ?? clampProgress(player.progress));
+const visible = ref(!document.hidden);
+const displayedProgress = computed<number>((previous) => visible.value
+  ? draftProgress.value ?? clampProgress(player.progress)
+  : previous ?? 0);
 const wholeSeconds = computed(() => Math.floor(duration.value * displayedProgress.value / 100));
 const elapsedLabel = computed(() => formatTime(wholeSeconds.value));
 const durationLabel = computed(() => formatTime(duration.value));
@@ -55,13 +58,17 @@ function checkSamples(): void {
 }
 
 function syncMotion(): void {
+  if (!visible.value) {
+    stopMotion();
+    return;
+  }
   const percent = displayedProgress.value;
   if (input.value) {
     input.value.value = String(percent);
     if (forcedColors.matches) input.value.style.setProperty("--range-progress", `${percent}%`);
   }
   const durationMs = duration.value * 1_000;
-  if (!fill.value || !thumb.value || !player.isPlaying || player.loading || document.hidden
+  if (!fill.value || !thumb.value || !player.isPlaying || player.loading
     || staticMotion.matches || !durationMs || draftProgress.value !== null || percent >= 100) {
     paintSample();
     return;
@@ -85,6 +92,10 @@ function syncMotion(): void {
   if (sampleTimer === null) sampleTimer = window.setTimeout(checkSamples, SAMPLE_TIMEOUT_MS);
 }
 
+function syncVisibility(): void {
+  visible.value = !document.hidden;
+}
+
 const playbackBoundary = [
   () => player.currentTrack?.id,
   () => player.currentIndex,
@@ -94,16 +105,16 @@ watch(playbackBoundary, () => {
   draftProgress.value = null;
   stopMotion();
 });
-watch([...playbackBoundary, displayedProgress, duration, draftProgress, () => player.isPlaying, () => player.loading],
+watch([...playbackBoundary, visible, displayedProgress, duration, draftProgress, () => player.isPlaying, () => player.loading],
   syncMotion, { flush: "post" });
 onMounted(() => {
-  document.addEventListener("visibilitychange", syncMotion);
+  document.addEventListener("visibilitychange", syncVisibility);
   staticMotion.addEventListener("change", syncMotion);
   forcedColors.addEventListener("change", syncMotion);
   syncMotion();
 });
 onBeforeUnmount(() => {
-  document.removeEventListener("visibilitychange", syncMotion);
+  document.removeEventListener("visibilitychange", syncVisibility);
   staticMotion.removeEventListener("change", syncMotion);
   forcedColors.removeEventListener("change", syncMotion);
   stopMotion();

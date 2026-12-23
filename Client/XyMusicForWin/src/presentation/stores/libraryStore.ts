@@ -70,12 +70,11 @@ export const useLibraryStore = defineStore("library-view", () => {
       apply: (page) => applyLibraryPage(view, page),
       onError: (cause) => {
         error.value = errorMessage(cause);
-        setRetry(() => navigate(view, true, false));
+        retryAvailable.value = true;
       },
       retry: () => navigate(view, true, false),
       onSettled: () => {
         loading.value = false;
-        if (!error.value) cacheCurrentList();
       },
     });
   }
@@ -120,12 +119,11 @@ export const useLibraryStore = defineStore("library-view", () => {
       apply: (page) => appendLibraryPage(view, page),
       onError: (cause) => {
         error.value = errorMessage(cause);
-        setRetry(loadMore);
+        retryAvailable.value = true;
       },
       retry: loadMore,
       onSettled: () => {
         loadingMore.value = false;
-        if (!error.value) cacheCurrentList();
       },
     });
   }
@@ -173,7 +171,7 @@ export const useLibraryStore = defineStore("library-view", () => {
       },
       onError: (cause) => {
         error.value = errorMessage(cause);
-        setRetry(() => openPlaylist(playlist));
+        retryAvailable.value = true;
       },
       retry: () => openPlaylist(playlist),
       onSettled: () => { loading.value = false; },
@@ -193,7 +191,7 @@ export const useLibraryStore = defineStore("library-view", () => {
       apply: (page) => applyCollectionPage(source, page),
       onError: (cause) => {
         error.value = errorMessage(cause);
-        setRetry(loadMoreCollection);
+        retryAvailable.value = true;
       },
       retry: loadMoreCollection,
       onSettled: () => { detailLoadingMore.value = false; },
@@ -268,8 +266,8 @@ export const useLibraryStore = defineStore("library-view", () => {
 
   function setFavorite(trackId: string, favorite: boolean): void {
     favoriteOverrides.set(trackId, favorite);
+    // The table and the selected playlist share the same track instances.
     updateFavorite(tracks.value, trackId, favorite);
-    if (selectedPlaylist.value) updateFavorite(selectedPlaylist.value.entries.map((entry) => entry.track), trackId, favorite);
     libraryBrowser.setCachedFavorite(trackId, favorite);
     libraryBrowser.invalidateList("favorites");
   }
@@ -325,7 +323,7 @@ export const useLibraryStore = defineStore("library-view", () => {
       },
       onError: (cause) => {
         error.value = errorMessage(cause);
-        setRetry(() => loadTrackCollection(title, source, loader));
+        retryAvailable.value = true;
       },
       retry: () => loadTrackCollection(title, source, loader),
       onSettled: () => { loading.value = false; },
@@ -388,16 +386,24 @@ export const useLibraryStore = defineStore("library-view", () => {
       return;
     }
     if (selectedPlaylist.value?.id !== source.id) return;
-    const entries = page.detail.entries.map((entry) => ({ ...entry, track: applyFavoriteOverride(entry.track) }));
-    const mergedEntries = sortPlaylistEntriesNewestFirst([...selectedPlaylist.value.entries, ...entries]);
+    const entries = applyPlaylistFavoriteOverrides(page.detail).entries;
+    const current = selectedPlaylist.value.entries;
+    const last = current[current.length - 1];
+    if (last && entries[0] && entries[0].position > last.position) {
+      // Concurrent edits can shift positions across a page boundary.
+      const merged = sortPlaylistEntriesNewestFirst([...current, ...entries]);
+      selectedPlaylist.value = { ...selectedPlaylist.value, entries: merged };
+      tracks.value = merged.map(entry => entry.track);
+    } else {
+      current.push(...entries);
+      tracks.value.push(...entries.map(entry => entry.track));
+    }
     selectedPlaylist.value = {
       ...selectedPlaylist.value,
       version: page.detail.version,
       trackCount: page.detail.trackCount,
-      entries: mergedEntries,
       nextCursor: page.detail.nextCursor,
     };
-    tracks.value = mergedEntries.map((entry) => entry.track);
     detailNextCursor.value = page.detail.nextCursor ?? null;
   }
 
@@ -410,17 +416,12 @@ export const useLibraryStore = defineStore("library-view", () => {
 
   onScopeDispose(cancelPending);
 
-  async function retry(): Promise<void> {
-    const action = libraryBrowser.takeRetry();
+  async function retry(onReconnect = false): Promise<void> {
+    const action = libraryBrowser.takeRetry(onReconnect);
     if (!action) return;
     retryAvailable.value = false;
     error.value = "";
     await action();
-  }
-
-  function setRetry(action: () => Promise<void>): void {
-    libraryBrowser.setRetry(action);
-    retryAvailable.value = true;
   }
 
   function clearRetry(): void {
@@ -485,6 +486,7 @@ type CollectionPage =
   | { kind: "playlist"; detail: PlaylistDetail };
 
 function sortPlaylistEntriesNewestFirst(entries: PlaylistEntry[]): PlaylistEntry[] {
+  if (entries.every((entry, index) => index === 0 || entries[index - 1]!.position >= entry.position)) return entries;
   return [...entries].sort((left, right) => right.position - left.position);
 }
 

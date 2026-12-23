@@ -56,6 +56,14 @@ export class ApiClient {
     if (authenticated && isOneShotBody(init.body)) {
       throw new ApiError("认证请求不支持一次性流式请求体", 0, "UNREPLAYABLE_REQUEST_BODY");
     }
+    // Offline restore can retain the profile without an access token. Join the
+    // shared refresh before dispatching concurrent requests for this account.
+    if (authenticated && this.sessions.needsRefresh) {
+      const generation = this.sessions.generation;
+      await this.waitForRefresh(this.sessions.revision, init.signal);
+      throwIfAborted(init.signal);
+      if (generation !== this.sessions.generation || !this.storedSession?.accessToken) throw sessionChangedError();
+    }
     const first = await this.send(path, init, authenticated);
     if (authenticated) this.throwIfSessionChanged(first);
     if (first.response.status !== 401 || !authenticated || !this.storedSession?.refreshToken) {
@@ -65,7 +73,7 @@ export class ApiClient {
     throwIfAborted(init.signal);
     this.throwIfSessionChanged(first);
     if (!this.sessions.changedSince(first.sessionRevision, first.accessToken)) {
-      await this.sessions.refresh(first.sessionRevision);
+      await this.waitForRefresh(first.sessionRevision, init.signal);
     }
     if (!this.storedSession) throw new ApiError("登录已失效，请重新登录", 401, "SESSION_EXPIRED");
 
@@ -78,6 +86,23 @@ export class ApiClient {
       throw new ApiError("登录已失效，请重新登录", 401, "SESSION_EXPIRED");
     }
     return this.parseResponse<T>(retried);
+  }
+
+  private async waitForRefresh(revision: number, signal?: AbortSignal | null): Promise<void> {
+    throwIfAborted(signal);
+    const refresh = this.sessions.refresh(revision);
+    if (!signal) return refresh;
+    // Leaving a view cancels only its waiter. Other requests still need the refresh.
+    let abort!: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      await Promise.race([refresh, cancelled]);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   async requestFrom<T>(serverUrl: string, path: string, init: ApiRequestInit = {}): Promise<T> {

@@ -107,18 +107,36 @@ export function useSessionLifecycle(resetDialogs: () => void, clearActionError: 
     attachedOwner = ownerKey;
     syncForeground();
     await home.load();
+    syncHomePlaylists(ownerKey);
+  });
+
+  function syncHomePlaylists(ownerKey: string): void {
     if (sessionOwner.value !== ownerKey) return;
     if (library.activeView !== "playlists" && !library.playlists.length && !home.playlistsError) {
       library.setPlaylists(home.playlists);
     }
-  });
+  }
+
+  // Retry only reads interrupted by the network, never edits or playback commands.
+  async function recoverConnection(): Promise<void> {
+    const ownerKey = attachedOwner;
+    if (!ownerKey || ownerKey !== sessionOwner.value) return;
+    const searchActive = navigation.current.kind === "search";
+    if (!searchActive && library.retryAvailable) void library.retry(true);
+    if (player.currentTrack && (player.lyricsOpen || desktopLyrics.actuallyVisible)) {
+      lyrics.recoverConnection(player.currentTrack.id);
+    }
+    if (await home.recoverConnection(searchActive)) syncHomePlaylists(ownerKey);
+  }
 
   onMounted(() => {
     document.addEventListener("visibilitychange", syncForeground);
+    window.addEventListener("online", recoverConnection);
     void session.restore();
   });
   onUnmounted(() => {
     document.removeEventListener("visibilitychange", syncForeground);
+    window.removeEventListener("online", recoverConnection);
     handoff.detach();
   });
 

@@ -39,6 +39,7 @@ watch(() => player.queueOpen, async (open) => {
   if (open) {
     previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     await nextTick();
+    if (!player.queueOpen) return;
     revealCurrent(true);
     virtualRows.refresh();
     panel.value?.focus();
@@ -46,7 +47,7 @@ watch(() => player.queueOpen, async (open) => {
     previouslyFocused?.focus();
     previouslyFocused = null;
   }
-});
+}, { immediate: true });
 
 watch(() => player.currentIndex, async () => {
   if (!player.queueOpen) return;
@@ -72,7 +73,7 @@ onBeforeUnmount(() => previouslyFocused?.focus());
 </script>
 
 <template>
-  <Transition name="queue">
+  <Transition name="queue" appear>
     <aside v-if="player.queueOpen" ref="panel" class="queue-panel" aria-label="播放队列" tabindex="-1" @keydown="onKeydown">
       <GlassSurface :diffusion="18" />
       <header>
@@ -88,7 +89,6 @@ onBeforeUnmount(() => previouslyFocused?.focus());
           <div
             v-for="{ track, index, key } in renderedQueue"
             :key="key"
-            v-memo="[track, track.title, track.artist, track.coverUrl, index, player.queue.length, index === player.currentIndex, index === player.currentIndex ? player.isPlaying : false]"
             class="queue-item"
             :aria-current="player.currentIndex === index || undefined"
             role="listitem"
@@ -97,7 +97,7 @@ onBeforeUnmount(() => previouslyFocused?.focus());
           >
             <button type="button" class="queue-item-main" :aria-label="`播放《${track.title}》`" @click="player.playAt(index)">
               <ArtworkImage :src="track.coverUrl" :alt="`${track.title}封面`" kind="track" />
-              <TrackLabel :track="track" :current="player.currentIndex === index" :playing="player.isPlaying" />
+              <TrackLabel :track="track" :current="player.currentIndex === index" :playing="player.currentIndex === index && player.isPlaying" />
             </button>
             <button v-if="player.currentIndex !== index" type="button" class="queue-remove" :title="`从队列移除《${track.title}》`" :aria-label="`从队列移除《${track.title}》`" @click="player.removeFromQueueAt(index)"><X :size="16" /></button>
           </div>

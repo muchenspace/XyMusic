@@ -9,6 +9,7 @@ import {
   resolveLyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
 import { usePlaybackBackdrop } from "../composables/usePlaybackBackdrop";
+import { useLyricRows } from "../composables/useLyricRows";
 import { useSmoothLyricsPlaybackPosition } from "../composables/useSmoothLyricsPlaybackPosition";
 import { useLyricsStore } from "../stores/lyricsStore";
 import { usePlayerStore } from "../stores/playerStore";
@@ -186,6 +187,12 @@ provide(lyricsPlaybackPositionKey, displayedPlaybackTime);
 const windowControls = useDesktopWindowStore();
 const lyricsScrollElement = ref<HTMLElement | null>(null);
 const lineElements: Array<HTMLElement | undefined> = [];
+const lyricRows = useLyricRows(
+  () => surfaceContent.value?.lyrics?.lines,
+  lyricsScrollElement,
+  index => lineElements[index],
+  shiftLyricCoordinates,
+);
 const lineEmphasisStates: Ref<number>[] = [];
 const lyricsMenuElement = ref<HTMLElement | null>(null);
 const lyricsMenu = ref({ open: false, x: 0, y: 0 });
@@ -402,6 +409,16 @@ function setLineElement(index: number, element: unknown): void {
   }
 }
 
+function shiftLyricCoordinates(delta: number): void {
+  for (const transition of [sharedTransition, alignmentCorrection]) {
+    if (!transition) continue;
+    transition.startScrollTop += delta;
+    transition.targetScrollTop += delta;
+  }
+  if (scrollPointerId !== null) scrollPointerStartTop += delta;
+  if (pendingManualScrollTop !== null) pendingManualScrollTop += delta;
+}
+
 function setLineElementActivity(element: HTMLElement | undefined, active: boolean): void {
   if (!element) return;
   element.classList.toggle("active", active);
@@ -443,6 +460,7 @@ watch(
 
 async function scrollToActiveLine(index = activeIndex.value, forceAnimation = false): Promise<void> {
   if (!player.lyricsOpen || index < 0) return;
+  if (!autoFollowPaused) lyricRows.reveal(index);
   await nextTick();
   if (!player.lyricsOpen || index !== activeIndex.value) return;
   if (explicitLyricSeek || lyricLayoutStabilization) return;
@@ -784,6 +802,7 @@ function refreshLineTransitionActivity(): void {
 }
 
 async function beginExplicitSeekLayoutStabilization(targetIndex: number): Promise<void> {
+  lyricRows.reveal(targetIndex);
   await nextTick();
   const seek = explicitLyricSeek;
   const stabilization = lyricLayoutStabilization;
@@ -989,6 +1008,13 @@ function handleLyricsWheel(event: WheelEvent): void {
   event.preventDefault();
   if (event.deltaY === 0) return;
   lyricsStore.adjustFont(event.deltaY < 0 ? 0.1 : -0.1);
+}
+
+function handleLyricNavigation(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (["Tab", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown"].includes(event.key)) {
+    pauseAutoFollow();
+  }
 }
 
 function resetAutoFollow(): void {
@@ -1210,19 +1236,23 @@ function monotonicNow(): number {
               }"
               tabindex="0"
               aria-label="歌词，右键可调整显示设置"
+              :data-line-count="surfaceContent.lyrics.lines.length"
               @wheel="handleLyricsWheel"
+              @keydown="handleLyricNavigation"
               @pointerdown="beginManualScroll"
               @contextmenu.capture.prevent="openLyricsMenu"
             >
+              <div v-if="lyricRows.before.value" aria-hidden="true" :style="{ height: `${lyricRows.before.value}px` }"></div>
               <button
-                v-for="(line, index) in surfaceContent.lyrics.lines"
+                v-for="{ line, index } in lyricRows.rows.value"
                 :key="`${surfaceContent.lyrics.trackId}-${line.time ?? 'plain'}-${index}`"
-                v-memo="[line, lineTimelineRevision, surfaceContent.secondary, surfaceContent.lyrics.timing]"
                 :ref="(element) => setLineElement(index, element)"
                 type="button"
                 class="lyric-line"
+                :data-line-index="index"
                 :disabled="line.time === null"
                 :aria-label="line.time === null ? line.text : `${line.text}，跳转到${formatTime(line.time)}`"
+                @focus="lyricRows.onFocus(index)"
                 @click="seek(line, index, $event)"
               >
                 <LyricsLineContent
@@ -1233,6 +1263,7 @@ function monotonicNow(): number {
                   :timing="surfaceContent.lyrics.timing"
                 />
               </button>
+              <div v-if="lyricRows.after.value" aria-hidden="true" :style="{ height: `${lyricRows.after.value}px` }"></div>
             </div>
           </div>
           <div v-else class="lyrics-empty" role="status"><Languages :size="30" /><p>{{ surfaceContent.error || "这首歌曲暂无歌词" }}</p></div>

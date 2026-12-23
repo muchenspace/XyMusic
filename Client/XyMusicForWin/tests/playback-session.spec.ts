@@ -17,8 +17,35 @@ import type { PlaybackDesktopIntegration } from "../src/application/services/Pla
 import type { PlaybackPreferences } from "../src/application/services/PlaybackPreferences";
 import type { PlaybackStatePersistence } from "../src/application/services/PlaybackStatePersistence";
 import { PlaybackSession } from "../src/application/services/PlaybackSession";
+import { ApiError } from "../src/application/errors/ApiError";
 
 describe("playback session", () => {
+  it.each([403, 404, 429])("does not repeatedly request a rejected grant (%i)", async (status) => {
+    const { session, audio, grants } = createHarness();
+    grants.get.mockRejectedValue(new ApiError("不可用", status));
+    await session.play(track("unavailable"));
+    expect(grants.get).toHaveBeenCalledOnce();
+    expect(audio.load).not.toHaveBeenCalled();
+    expect(session.state()).toMatchObject({ loading: false, isPlaying: false, error: "不可用" });
+    session.dispose();
+  });
+
+  it("recovers from a transient grant failure", async () => {
+    const { session, audio, grants } = createHarness();
+    grants.get.mockRejectedValueOnce(new ApiError("稍后重试", 503));
+    await session.play(track("available"));
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(session.state()).toMatchObject({ isPlaying: true, error: "" });
+    session.dispose();
+  });
+
+  it("does not rewrite the queue for preference updates that leave its contents unchanged", () => {
+    const { session, persistence } = createHarness();
+    session.setCrossfadeSeconds(3);
+    session.setPlayMode("repeat-all");
+    expect(persistence.scheduleSnapshot).not.toHaveBeenCalled();
+    session.dispose();
+  });
   it("restores a remote occurrence silently without loading audio or publishing the restoration", async () => {
     const { session, audio, persistence } = createHarness();
     const checkpoint = vi.fn();
@@ -1105,7 +1132,7 @@ function createHarness(options: {
     persistedPosition: -1,
     ownerKey: "",
     restore: vi.fn(options.restore ?? (() => null)),
-    setRestoredPosition: vi.fn(),
+    setRestoredSnapshot: vi.fn(),
     detach: vi.fn(),
     clear: vi.fn(),
     prioritizePendingSnapshot: vi.fn(),
