@@ -284,9 +284,14 @@ class PlaybackHandoffViewModelTest {
         }
 
         override suspend fun confirm(owner: SnapshotOwner, snapshot: PlaybackSnapshot, claim: Boolean): Boolean {
-            if (claimed || owner != this.owner || this.snapshot.state != SnapshotState.PAUSED ||
-                snapshot.pauseId != this.snapshot.pauseId || snapshot.revision != this.snapshot.revision
-            ) return false
+            if (claimed ||
+                owner != this.owner ||
+                this.snapshot.state != SnapshotState.PAUSED ||
+                snapshot.pauseId != this.snapshot.pauseId ||
+                snapshot.revision != this.snapshot.revision
+            ) {
+                return false
+            }
             claimed = claim
             return true
         }

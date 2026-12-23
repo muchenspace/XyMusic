@@ -19,6 +19,7 @@ import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.TreeSet
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -133,9 +134,12 @@ constructor(
     override suspend fun clear() = withContext(ioDispatcher) {
         clearMutex.withLock {
             evictor.clearPins()
-            cache.keys.toList().forEach { key ->
-                cache.removeResource(key)
-                if (key in cache.keys) {
+            // SimpleCache copies its key set on each read. Check residual holes in a
+            // second pass instead of copying the entire set for every removed song.
+            val originalKeys = cache.keys
+            originalKeys.forEach(cache::removeResource)
+            cache.keys.forEach { key ->
+                if (key in originalKeys) {
                     val holeSpan =
                         checkNotNull(cache.startReadWriteNonBlocking(key, 0, 1)) {
                             "Playback cache resource is still in use: $key"
@@ -160,6 +164,7 @@ constructor(
 @UnstableApi
 internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
     private val entriesByKey = mutableMapOf<String, KeyEntry>()
+    private val streamingByAge = TreeSet(compareBy<KeyEntry> { it.lastTouchTimestamp }.thenBy { it.key })
     private var streamingSizeBytes = 0L
     private var maxBytes = Long.MAX_VALUE
     private var evictionEnabled = false
@@ -177,11 +182,23 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
     fun updatePolicy(maxBytes: Long, persistentPins: Set<String>) {
         require(maxBytes > 0) { "Cache limit must be positive" }
         this.maxBytes = maxBytes
-        persistentPinnedKeys.clear()
-        persistentPinnedKeys.addAll(persistentPins)
-        optimisticPersistentPinnedKeys.removeAll(persistentPins)
         evictionEnabled = true
-        recomputeStreamingSizeBytes()
+        if (persistentPinnedKeys == persistentPins) return
+        // Room publishes all offline keys even for a single download. Only entries
+        // whose pin status changed need to move in or out of the streaming index.
+        val existing = persistentPinnedKeys.iterator()
+        while (existing.hasNext()) {
+            val key = existing.next()
+            if (key !in persistentPins) updatePins(key) { existing.remove() }
+        }
+        for (key in persistentPins) {
+            if (key !in persistentPinnedKeys) {
+                updatePins(key) {
+                    persistentPinnedKeys.add(key)
+                    optimisticPersistentPinnedKeys.remove(key)
+                }
+            }
+        }
     }
 
     /** Applies the policy recorded before the cache existed and evicts down to it. */
@@ -199,36 +216,29 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
         optimisticPersistentPinnedKeys.clear()
         downloadPinCounts.clear()
         activePlaybackPinCounts.clear()
-        recomputeStreamingSizeBytes()
+        rebuildStreamingIndex()
     }
 
     @Synchronized
-    fun pin(key: String) {
+    fun pin(key: String) = updatePins(key) {
         downloadPinCounts[key] = (downloadPinCounts[key] ?: 0) + 1
-        recomputeStreamingSizeBytes()
     }
 
     @Synchronized
-    fun unpin(key: String) {
+    fun unpin(key: String) = updatePins(key) {
         val next = (downloadPinCounts[key] ?: 0) - 1
         if (next > 0) downloadPinCounts[key] = next else downloadPinCounts.remove(key)
-        recomputeStreamingSizeBytes()
     }
 
     @Synchronized
-    fun promotePin(key: String) {
+    fun promotePin(key: String) = updatePins(key) {
         if (key !in persistentPinnedKeys) optimisticPersistentPinnedKeys += key
-        recomputeStreamingSizeBytes()
     }
 
     @Synchronized
     fun pinActivePlayback(key: String, touchedAtMs: Long) {
         activePlaybackPinCounts[key] = (activePlaybackPinCounts[key] ?: 0) + 1
-        entriesByKey[key]?.let { entry ->
-            if (touchedAtMs > entry.lastTouchTimestamp) {
-                entry.lastTouchTimestamp = touchedAtMs
-            }
-        }
+        entriesByKey[key]?.let { entry -> touch(entry, touchedAtMs) }
     }
 
     @Synchronized
@@ -238,12 +248,11 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
     }
 
     @Synchronized
-    fun removeAllPins(key: String) {
+    fun removeAllPins(key: String) = updatePins(key) {
         persistentPinnedKeys -= key
         optimisticPersistentPinnedKeys -= key
         downloadPinCounts.remove(key)
         activePlaybackPinCounts.remove(key)
-        recomputeStreamingSizeBytes()
     }
 
     override fun requiresCacheSpanTouches(): Boolean = true
@@ -277,7 +286,7 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
     }
 
     private fun evict(cache: Cache, incomingLength: Long, protectedKey: String?) {
-        val skippedKeys = mutableSetOf<String>()
+        var skippedKeys: Set<String> = emptySet()
         while (true) {
             val candidate =
                 synchronized(this) {
@@ -302,10 +311,9 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
             return null
         }
         val victim =
-            entriesByKey.values
-                .asSequence()
-                .filter { entry -> isEvictableLocked(entry, protectedKey, skippedKeys) }
-                .minWithOrNull(compareBy<KeyEntry> { it.lastTouchTimestamp }.thenBy { it.key })
+            streamingByAge.firstOrNull { entry ->
+                entry.key != protectedKey && entry.key !in skippedKeys && !isActivePlaybackPinned(entry.key)
+            }
                 ?: return null
         return EvictionCandidate(
             key = victim.key,
@@ -314,23 +322,27 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
         )
     }
 
-    private fun isEvictableLocked(entry: KeyEntry, protectedKey: String?, skippedKeys: Set<String>): Boolean =
-        entry.spans.isNotEmpty() && !isProtectedFromEvictionLocked(entry.key, protectedKey, skippedKeys)
-
-    private fun isProtectedFromEvictionLocked(key: String, protectedKey: String?, skippedKeys: Set<String>): Boolean =
-        key == protectedKey || key in skippedKeys || isOfflinePinned(key) || isActivePlaybackPinned(key)
-
     private fun addSpanLocked(span: CacheSpan) {
-        val entry = entriesByKey.getOrPut(span.key) { KeyEntry(span.key) }
+        val entry = entriesByKey.getOrPut(span.key) {
+            KeyEntry(span.key, span.lastTouchTimestamp).also {
+                if (!isOfflinePinned(span.key)) streamingByAge.add(it)
+            }
+        }
         if (entry.spans.add(span)) {
             entry.totalBytes += span.length
             if (!isOfflinePinned(span.key)) {
                 streamingSizeBytes += span.length
             }
         }
-        if (span.lastTouchTimestamp > entry.lastTouchTimestamp) {
-            entry.lastTouchTimestamp = span.lastTouchTimestamp
-        }
+        touch(entry, span.lastTouchTimestamp)
+    }
+
+    private fun touch(entry: KeyEntry, timestamp: Long) {
+        if (timestamp <= entry.lastTouchTimestamp) return
+        // A sorted key must be removed before its ordering field is changed.
+        val indexed = streamingByAge.remove(entry)
+        entry.lastTouchTimestamp = timestamp
+        if (indexed) streamingByAge.add(entry)
     }
 
     private fun removeSpanLocked(span: CacheSpan) {
@@ -342,13 +354,30 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
         }
         if (entry.spans.isEmpty()) {
             entriesByKey.remove(span.key)
+            streamingByAge.remove(entry)
         }
     }
 
-    private fun recomputeStreamingSizeBytes() {
+    private inline fun updatePins(key: String, update: () -> Unit) {
+        val wasPinned = isOfflinePinned(key)
+        update()
+        val entry = entriesByKey[key] ?: return
+        if (wasPinned == isOfflinePinned(key)) return
+        if (wasPinned) {
+            streamingSizeBytes += entry.totalBytes
+            streamingByAge.add(entry)
+        } else {
+            streamingSizeBytes -= entry.totalBytes
+            streamingByAge.remove(entry)
+        }
+    }
+
+    private fun rebuildStreamingIndex() {
+        streamingByAge.clear()
         var total = 0L
         entriesByKey.values.forEach { entry ->
             if (!isOfflinePinned(entry.key)) {
+                streamingByAge.add(entry)
                 total += entry.totalBytes
             }
         }
@@ -361,10 +390,9 @@ internal class AdjustableLeastRecentlyUsedCacheEvictor : CacheEvictor {
 
     private fun isActivePlaybackPinned(key: String): Boolean = (activePlaybackPinCounts[key] ?: 0) > 0
 
-    private class KeyEntry(val key: String) {
+    private class KeyEntry(val key: String, var lastTouchTimestamp: Long) {
         val spans = linkedSetOf<CacheSpan>()
         var totalBytes: Long = 0L
-        var lastTouchTimestamp: Long = Long.MIN_VALUE
     }
 
     private data class EvictionCandidate(val key: String, val spans: List<CacheSpan>, val previousBytes: Long)

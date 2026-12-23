@@ -204,15 +204,15 @@ private fun NavigationItem(
         )
 
     val target = modifier
-            .testTag(MainNavigationTestTags.forDestination(destination))
-            .pressScale(interactionSource, pressedScale = 0.92f)
-            .selectable(
-                selected = selected,
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick,
-            ).semantics(mergeDescendants = true) {}
+        .testTag(MainNavigationTestTags.forDestination(destination))
+        .pressScale(interactionSource, pressedScale = 0.92f)
+        .selectable(
+            selected = selected,
+            interactionSource = interactionSource,
+            indication = null,
+            role = Role.Tab,
+            onClick = onClick,
+        ).semantics(mergeDescendants = true) {}
 
     val content: @Composable () -> Unit = {
         Box(

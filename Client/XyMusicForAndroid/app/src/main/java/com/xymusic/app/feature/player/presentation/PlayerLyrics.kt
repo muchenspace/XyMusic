@@ -121,17 +121,14 @@ internal fun LyricsContent(
         uiState.synchronizedLyrics,
         displayPosition,
     ) {
+        if (!uiState.synchronizedLyrics || uiState.lyrics.isEmpty()) return@LaunchedEffect
+        var previousIndex = currentLyricIndex
         snapshotFlow {
-            if (uiState.synchronizedLyrics) {
-                playbackLyricIndex(uiState.lyrics, displayPosition.value.toLong())
-            } else {
-                -1
-            }
+            playbackLyricIndex(uiState.lyrics, displayPosition.value.toLong(), previousIndex)
+        }.collect { index ->
+            previousIndex = index
+            currentLyricIndex = index
         }
-            .distinctUntilChanged()
-            .collect { index ->
-                currentLyricIndex = index
-            }
     }
     var autoFollow by rememberSaveable(
         uiState.player.currentItem?.trackId,
@@ -1157,7 +1154,7 @@ internal fun lyricSeekBaselineIndex(sourceIndex: Int, targetIndex: Int, currentI
 /** Playback resolves equal timestamps to the last line, so clicks use that same canonical target. */
 internal fun canonicalLyricTargetIndex(lines: List<PlayerLyricLineUi>, requestedIndex: Int): Int {
     val requestedTime = lines.getOrNull(requestedIndex)?.timeMs ?: return requestedIndex
-    return lines.indexOfLast { line -> line.timeMs == requestedTime }.takeIf { it >= 0 } ?: requestedIndex
+    return playbackLyricIndex(lines, requestedTime, requestedIndex).takeIf { it >= 0 } ?: requestedIndex
 }
 
 /**

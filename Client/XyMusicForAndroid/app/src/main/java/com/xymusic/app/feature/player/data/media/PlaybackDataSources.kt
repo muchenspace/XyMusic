@@ -1,6 +1,7 @@
 package com.xymusic.app.feature.player.data.media
 
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -204,7 +205,7 @@ private class LazyGrantUpstreamDataSource(
         networkPolicy.requireStreamingAllowed()
         val grant = resolveGrantBlocking(trackId, forceRefresh)
         requireCurrentIdentity(identity)
-        val authorizedSpec = dataSpec.buildUpon().setUri(Uri.parse(grant.streamUrl)).build()
+        val authorizedSpec = dataSpec.buildUpon().setUri(grant.streamUrl.toUri()).build()
         val candidate =
             networkFactory.createDataSource().also { source ->
                 transferListeners.forEach(source::addTransferListener)

@@ -239,8 +239,7 @@ private fun actionRowColors() = ListItemDefaults.colors(
     leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
-@Composable
-private fun actionIconModifier() = Modifier
+private val actionIconModifier = Modifier
     .size(24.dp)
     .padding(1.dp)
 
@@ -275,7 +274,7 @@ private fun FavoriteAction(uiState: TrackActionsUiState, onClick: () -> Unit) {
                     Icons.Outlined.FavoriteBorder
                 },
                 contentDescription = null,
-                modifier = actionIconModifier(),
+                modifier = actionIconModifier,
                 tint =
                 if (uiState.selectedIsFavorite) {
                     MaterialTheme.xyColors.favoriteAccent
@@ -314,7 +313,7 @@ private fun DownloadAction(uiState: TrackActionsUiState, onDownload: () -> Unit,
                     else -> Icons.Outlined.DownloadDone
                 },
                 contentDescription = null,
-                modifier = actionIconModifier(),
+                modifier = actionIconModifier,
                 tint = if (uiState.selectedIsDownloaded) {
                     MaterialTheme.colorScheme.error
                 } else {
@@ -347,7 +346,7 @@ private fun CreatePlaylistAction(uiState: TrackActionsUiState, onClick: () -> Un
     ListItem(
         colors = actionRowColors(),
         headlineContent = { Text(stringResource(R.string.playlist_create_and_add)) },
-        leadingContent = { Icon(Icons.Default.Add, contentDescription = null, modifier = actionIconModifier()) },
+        leadingContent = { Icon(Icons.Default.Add, contentDescription = null, modifier = actionIconModifier) },
         modifier = Modifier
             .clip(MaterialTheme.shapes.medium)
             .clickable(enabled = !uiState.isMutating, onClick = onClick),
@@ -361,7 +360,7 @@ private fun EmptyPlaylistsAction() {
         headlineContent = { Text(stringResource(R.string.playlist_empty_title)) },
         supportingContent = { Text(stringResource(R.string.playlist_empty_message)) },
         leadingContent = {
-            Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, modifier = actionIconModifier())
+            Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, modifier = actionIconModifier)
         },
     )
 }

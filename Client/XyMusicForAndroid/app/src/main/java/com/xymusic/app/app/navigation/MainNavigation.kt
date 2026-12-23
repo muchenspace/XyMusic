@@ -60,9 +60,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -219,11 +217,11 @@ fun MainNavigation(
             }
         }
     }
-    LaunchedEffect(playerViewModel, trackActionsViewModel) {
-        playerViewModel.structuralUiState
-            .map { state -> state.player.currentItem?.trackId }
-            .distinctUntilChanged()
-            .collect { trackId -> trackActionsViewModel.setPlayerTrack(trackId) }
+    // Reuse the lifecycle-aware subscription above. A second permanent collector
+    // would keep lyric requests and parsing alive while the activity is stopped.
+    val playerTrackId = playerUiState.player.currentItem?.trackId
+    LaunchedEffect(playerTrackId, trackActionsViewModel) {
+        trackActionsViewModel.setPlayerTrack(playerTrackId)
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -297,7 +295,7 @@ fun MainNavigation(
                 layoutConfig = layoutConfig,
                 chromeInsets = chromeInsets,
                 playback = CatalogPlayback(
-                    activeTrackId = playerUiState.player.currentItem?.trackId,
+                    activeTrackId = playerTrackId,
                     animateTrack = playerUiState.player.isPlaying && !playerPresented,
                     playingAlbumId = playerUiState.player.currentItem?.albumId
                         ?.takeIf { playerUiState.player.shouldPauseOnToggle },

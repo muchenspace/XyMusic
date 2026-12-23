@@ -19,11 +19,14 @@ data class PlayerState(
     val sleepTimerRemainingMs: Long? = null,
     val failure: PlayerFailure? = null,
     val playWhenReady: Boolean = false,
+    private val currentIndexHint: Int = -1,
 ) {
-    // Resolved once per state instance. Composing call sites read this several
-    // times per recomposition, so a computed getter would rescan the whole queue
-    // on every read.
-    val currentItem: PlayerQueueItem? = queue.firstOrNull { it.queueItemId == currentQueueItemId }
+    // Position-only copies retain the index. While an edited queue is being mapped
+    // asynchronously it may still reference the old order, so always verify the ID.
+    val currentItem: PlayerQueueItem? = currentQueueItemId?.let { id ->
+        queue.getOrNull(currentIndexHint)?.takeIf { it.queueItemId == id }
+            ?: queue.firstOrNull { it.queueItemId == id }
+    }
 
     val shouldPauseOnToggle: Boolean
         get() = playbackState.shouldPauseOnToggle(playWhenReady)

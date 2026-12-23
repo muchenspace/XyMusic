@@ -27,6 +27,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -49,8 +51,7 @@ internal class PlaybackPersistenceController(
 ) {
     private val persistenceMutex = Mutex()
     private val persistenceJobs = Collections.synchronizedSet(mutableSetOf<Job>())
-    private val enqueuedAtByQueueItemId = mutableMapOf<String, Long>()
-    private val queueRestorer = PlaybackQueueRestorer(player)
+    private var enqueuedAtByQueueItemId = mutableMapOf<String, Long>()
 
     private var checkpointJob: Job? = null
     private var structuralPersistenceJob: Job? = null
@@ -99,20 +100,23 @@ internal class PlaybackPersistenceController(
         activeUserId = nextUserId
     }
 
-    suspend fun restoreQueue() {
+    suspend fun restoreQueue() = coroutineScope {
         val generation = persistenceGeneration
-        val mode = modeStore.read()
+        val modeRead = async { modeStore.read() }
         val storedItems = queueStore.observe().first()
-        if (generation != persistenceGeneration) return
+        val prepared = withContext(ioDispatcher) { preparePlaybackQueue(storedItems) }
+        val mode = modeRead.await()
+        if (generation != persistenceGeneration) return@coroutineScope
         player.repeatMode = mode.repeatMode.toMedia3RepeatMode()
         player.shuffleModeEnabled = mode.shuffleEnabled
-        queueRestorer.restore(storedItems) { stored ->
-            enqueuedAtByQueueItemId[stored.queueItemId] = stored.enqueuedAtEpochMillis
+        if (prepared != null) {
+            enqueuedAtByQueueItemId = prepared.enqueuedAt
+            player.setMediaItems(prepared.mediaItems, prepared.currentIndex, prepared.startPositionMs)
+            player.playWhenReady = false
         }
-        val restored = List(player.mediaItemCount, player::getMediaItemAt)
         // Invalid stored entries are skipped by the restorer. Do not treat a
         // filtered queue as persisted until it has been saved successfully.
-        persistedMediaItems = restored.takeIf { it.size == storedItems.size }
+        persistedMediaItems = prepared?.mediaItems.orEmpty().takeIf { it.size == storedItems.size }
         suppressPersistence = false
     }
 
@@ -568,11 +572,19 @@ internal class PlaybackPersistenceController(
                     return
                 }
                 if (activePlaybackSessionId == null || player.playbackState == Player.STATE_ENDED) return
-                val userPause = !timer && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                val userPause = !timer &&
+                    (
+                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST ||
+                            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE
+                        )
                 activePauseId = if (userPause) activePauseId ?: UUID.randomUUID().toString() else null
-                if (lastCheckpoint?.event != PlaybackEventType.PAUSED) scheduleCurrentCheckpoint(PlaybackEventType.PAUSED)
-                else currentCheckpoint(PlaybackEventType.PAUSED)
+                if (lastCheckpoint?.event !=
+                    PlaybackEventType.PAUSED
+                ) {
+                    scheduleCurrentCheckpoint(PlaybackEventType.PAUSED)
+                } else {
+                    currentCheckpoint(PlaybackEventType.PAUSED)
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

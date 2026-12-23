@@ -170,7 +170,6 @@ fun AlbumDetailScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        val loadedTracks = pagingItems.itemSnapshotList.items
                         CatalogPagedList(
                             items = pagingItems,
                             emptyTitle = stringResource(R.string.catalog_tracks_empty_title),
@@ -180,11 +179,11 @@ fun AlbumDetailScreen(
                             itemContent = { track ->
                                 CatalogTrackRow(
                                     track = track,
-                                    onClick = { onTrackPlay?.invoke(loadedTracks, track) },
+                                    onClick = { onTrackPlay?.invoke(pagingItems.itemSnapshotList.items, track) },
                                     showArtwork = false,
                                     onPlayClick =
                                     onTrackPlay?.let { play ->
-                                        { play(loadedTracks, track) }
+                                        { play(pagingItems.itemSnapshotList.items, track) }
                                     },
                                     onMoreClick = { onTrackMore(track.id) },
                                 )
@@ -342,7 +341,6 @@ private fun ArtistDetailCollection(
         ArtistDetailTab.Tracks -> {
             val pagingItems = tracks.collectAsLazyPagingItems()
             SideEffect { onActiveRefreshChanged(pagingItems::refresh) }
-            val loadedTracks = pagingItems.itemSnapshotList.items
             CatalogPagedList(
                 items = pagingItems,
                 emptyTitle = stringResource(R.string.catalog_tracks_empty_title),
@@ -352,10 +350,10 @@ private fun ArtistDetailCollection(
                 itemContent = { track ->
                     CatalogTrackRow(
                         track = track,
-                        onClick = { onTrackPlay?.invoke(loadedTracks, track) },
+                        onClick = { onTrackPlay?.invoke(pagingItems.itemSnapshotList.items, track) },
                         onPlayClick =
                         onTrackPlay?.let { play ->
-                            { play(loadedTracks, track) }
+                            { play(pagingItems.itemSnapshotList.items, track) }
                         },
                         onMoreClick = { onTrackMore(track.id) },
                     )

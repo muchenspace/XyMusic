@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -14,6 +15,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -75,34 +77,7 @@ internal fun rememberPlaybackPositionState(
                     position.floatValue = player.positionMs.toFloat()
                 } else if (ticker == null) {
                     ticker = launch(start = CoroutineStart.UNDISPATCHED) {
-                        val loop = PlaybackPositionLoopState()
-                        var sampled = latest
-                        position.floatValue = loop.synchronizePlayerSample(
-                            sampled, position.floatValue, SystemClock.elapsedRealtimeNanos(),
-                        )
-                        // Keep routine samples that arrive during suspension for the next
-                        // correction. A seek or track change takes effect on this very frame.
-                        fun render() {
-                            val now = SystemClock.elapsedRealtimeNanos()
-                            val rendered = loop.renderFrame(
-                                sampled, latest, position.floatValue, now,
-                            )
-                            if (sampled !== latest) {
-                                sampled = latest
-                                position.floatValue = loop.synchronizePlayerSample(sampled, rendered, now)
-                            } else {
-                                position.floatValue = rendered
-                            }
-                        }
-                        val onFrame: (Long) -> Unit = { render() }
-                        while (isActive) {
-                            if (highFrequency) {
-                                withFrameNanos(onFrame)
-                            } else {
-                                delay(LOW_FREQUENCY_TICK_MS)
-                                render()
-                            }
-                        }
+                        tickPlaybackPosition(position, highFrequency) { latest }
                     }
                 } else if (discontinuity) {
                     position.floatValue = anchoredPlaybackPositionMsPrecise(player, SystemClock.elapsedRealtimeNanos())
@@ -113,6 +88,42 @@ internal fun rememberPlaybackPositionState(
     return position
 }
 
+private suspend fun CoroutineScope.tickPlaybackPosition(
+    position: MutableFloatState,
+    highFrequency: Boolean,
+    latest: () -> PlayerState,
+) {
+    val loop = PlaybackPositionLoopState()
+    var sampled = latest()
+    position.floatValue = loop.synchronizePlayerSample(sampled, position.floatValue, SystemClock.elapsedRealtimeNanos())
+    fun render() {
+        val now = SystemClock.elapsedRealtimeNanos()
+        val current = latest()
+        val rendered = loop.renderFrame(sampled, current, position.floatValue, now)
+        position.floatValue = if (sampled !== current) {
+            sampled = current
+            loop.synchronizePlayerSample(current, rendered, now)
+        } else {
+            rendered
+        }
+    }
+    if (highFrequency) {
+        val onFrame: (Long) -> Unit = { render() }
+        while (isActive) withFrameNanos(onFrame)
+    } else {
+        while (isActive) {
+            delay(LOW_FREQUENCY_TICK_MS)
+            render()
+        }
+    }
+}
+
+private fun PlayerState.hasSameClockAs(other: PlayerState): Boolean = !hasPlaybackSampleDiscontinuity(this, other) &&
+    positionAnchorElapsedRealtimeMs == other.positionAnchorElapsedRealtimeMs &&
+    positionMs == other.positionMs &&
+    playbackSpeed == other.playbackSpeed &&
+    durationMs == other.durationMs
+
 internal class PlaybackPositionLoopState {
     private var previousPlayer: PlayerState? = null
     private var correctionOffsetMs = 0f
@@ -121,13 +132,7 @@ internal class PlaybackPositionLoopState {
     fun synchronizePlayerSample(player: PlayerState, displayedPositionMs: Float, nowNanos: Long): Float {
         val previous = previousPlayer
         previousPlayer = player
-        if (previous != null && !hasPlaybackSampleDiscontinuity(previous, player) &&
-            previous.positionAnchorElapsedRealtimeMs == player.positionAnchorElapsedRealtimeMs &&
-            previous.positionMs == player.positionMs && previous.playbackSpeed == player.playbackSpeed &&
-            previous.durationMs == player.durationMs
-        ) {
-            return displayedPositionMs
-        }
+        if (previous?.hasSameClockAs(player) == true) return displayedPositionMs
         val target = anchoredPlaybackPositionMsPrecise(player, nowNanos)
         val snap = shouldSnapPlaybackPosition(
             previousSample = previous?.let { PlaybackPositionClockSample.from(it) },
@@ -141,7 +146,12 @@ internal class PlaybackPositionLoopState {
         return if (snap) target else displayedPositionMs.clampPlaybackPosition(player.durationMs)
     }
 
-    fun renderFrame(sampledPlayer: PlayerState, latestPlayer: PlayerState, displayedPositionMs: Float, nowNanos: Long): Float {
+    fun renderFrame(
+        sampledPlayer: PlayerState,
+        latestPlayer: PlayerState,
+        displayedPositionMs: Float,
+        nowNanos: Long,
+    ): Float {
         if (hasPlaybackSampleDiscontinuity(sampledPlayer, latestPlayer)) {
             correctionOffsetMs = 0f
             return anchoredPlaybackPositionMsPrecise(latestPlayer, nowNanos)
@@ -210,8 +220,8 @@ internal data class PlaybackPositionClockSample(
     }
 }
 
-internal fun hasPlaybackSampleDiscontinuity(current: PlayerState, latest: PlayerState): Boolean =
-    current !== latest && (
+internal fun hasPlaybackSampleDiscontinuity(current: PlayerState, latest: PlayerState): Boolean = current !== latest &&
+    (
         current.currentQueueItemId != latest.currentQueueItemId ||
             current.positionDiscontinuitySequence != latest.positionDiscontinuitySequence ||
             current.isPlaying != latest.isPlaying
@@ -241,7 +251,16 @@ internal fun monotonicPlaybackPosition(previousPositionMs: Float, candidatePosit
 internal fun renderedPlaybackPosition(previousPositionMs: Float, candidatePositionMs: Float): Float =
     monotonicPlaybackPosition(previousPositionMs, candidatePositionMs)
 
-internal fun playbackLyricIndex(lines: List<PlayerLyricLineUi>, positionMs: Long): Int {
+internal fun playbackLyricIndex(lines: List<PlayerLyricLineUi>, positionMs: Long, previousIndex: Int = -1): Int {
+    // Almost every display frame lies inside the same lyric interval. The upper
+    // bound is exclusive so duplicate timestamps still resolve to the last line.
+    val start = lines.getOrNull(previousIndex)?.timeMs
+    if (start != null &&
+        positionMs >= start &&
+        (previousIndex == lines.lastIndex || positionMs < (lines[previousIndex + 1].timeMs ?: return -1))
+    ) {
+        return previousIndex
+    }
     var low = 0
     var high = lines.lastIndex
     var result = -1

@@ -111,8 +111,9 @@ internal suspend fun PlaylistSnapshot.toDomain(catalogDao: CatalogDao): Playlist
         }
     return PlaylistDetail(
         playlist = playlist.toDomain(),
+        // PlaylistDao.snapshot reads the unique positions in ascending order.
         entries =
-        entries.sortedByDescending(PlaylistEntryEntity::position).mapNotNull { entry ->
+        entries.asReversed().mapNotNull { entry ->
             tracks[entry.trackId]?.let { track ->
                 PlaylistEntry(
                     id = entry.id,

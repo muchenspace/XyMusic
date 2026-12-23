@@ -118,31 +118,15 @@ class Media3PlayerRepositoryTest {
     }
 
     @Test
-    fun positionSamplingRunsOnlyForActiveMediaPlayback() {
-        assertThat(
-            shouldSamplePlaybackPosition(
-                isPlaying = true,
-                hasCurrentMediaItem = true,
-            ),
-        ).isTrue()
-        assertThat(
-            shouldSamplePlaybackPosition(
-                isPlaying = false,
-                hasCurrentMediaItem = true,
-            ),
-        ).isFalse()
-        assertThat(
-            shouldSamplePlaybackPosition(
-                isPlaying = true,
-                hasCurrentMediaItem = false,
-            ),
-        ).isFalse()
-        assertThat(
-            shouldSamplePlaybackPosition(
-                isPlaying = false,
-                hasCurrentMediaItem = false,
-            ),
-        ).isFalse()
+    fun positionSamplingRunsOnlyForVisibleActivePlayback() {
+        for (visible in listOf(true, false)) {
+            for (playing in listOf(true, false)) {
+                for (hasItem in listOf(true, false)) {
+                    assertThat(shouldSamplePlaybackPosition(visible, playing, hasItem))
+                        .isEqualTo(visible && playing && hasItem)
+                }
+            }
+        }
     }
 
     @Test
@@ -351,6 +335,44 @@ class Media3PlayerRepositoryTest {
         assertThat(remainingSleepTimerMs(70_000L, 70_000L)).isNull()
         assertThat(remainingSleepTimerMs(70_000L, 80_000L)).isNull()
         assertThat(remainingSleepTimerMs(null, 25_000L)).isNull()
+    }
+
+    @Test
+    fun sleepTimerWakesOnlyWhenTheDisplayedMinuteChanges() {
+        assertThat(nextSleepTimerLabelDelayMs(60_001L)).isEqualTo(1L)
+        assertThat(nextSleepTimerLabelDelayMs(45_000L)).isEqualTo(45_000L)
+        var remaining = 3_600_000L
+        var wakeups = 0
+        while (remaining > 0) {
+            remaining -= nextSleepTimerLabelDelayMs(remaining)
+            wakeups++
+        }
+        assertThat(wakeups).isEqualTo(60)
+    }
+
+    @Test
+    fun progressSamplesUseOneQueueReadAndVerifyTheIndexAfterReordering() {
+        val trackId = "00000000-0000-0000-0000-000000000001"
+        val last = queueItem("last", trackId)
+        val other = queueItem("other", trackId)
+        var reads = 0
+        val queue = object : AbstractList<PlayerQueueItem>() {
+            override val size = 10_000
+
+            override fun get(index: Int): PlayerQueueItem {
+                reads++
+                return if (index == lastIndex) last else other
+            }
+        }
+        val player = PlayerState(queue = queue, currentQueueItemId = "last", currentIndexHint = queue.lastIndex)
+        reads = 0
+        repeat(100) {
+            val sample = playerStateWithProgressSample(player, it.toLong(), 500L, 1_000L, 2_000L)
+            assertThat(sample.currentItem).isSameInstanceAs(last)
+        }
+        assertThat(reads).isEqualTo(100)
+        assertThat(player.copy(queue = listOf(last, other)).currentItem).isSameInstanceAs(last)
+        assertThat(player.copy(currentQueueItemId = "other").currentItem).isSameInstanceAs(other)
     }
 
     @Test

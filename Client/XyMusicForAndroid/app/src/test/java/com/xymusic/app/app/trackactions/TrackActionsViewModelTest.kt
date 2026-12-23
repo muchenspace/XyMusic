@@ -76,9 +76,28 @@ class TrackActionsViewModelTest {
         assertThat(viewModel.uiState.value.isFavoriteMutating).isFalse()
     }
 
-    private fun viewModel(library: FakeLibraryRepository) = TrackActionsViewModel(
+    @Test
+    fun playlistsAreObservedOnlyWhileTheActionsSheetIsVisible() = runTest {
+        val playlists = FakePlaylistRepository()
+        val viewModel = viewModel(FakeLibraryRepository(), playlists)
+        backgroundScope.launch { viewModel.uiState.collect() }
+        viewModel.setPlayerTrack(TRACK_ID)
+        runCurrent()
+        assertThat(playlists.rows.subscriptionCount.value).isEqualTo(0)
+        viewModel.open(TRACK_ID)
+        runCurrent()
+        assertThat(playlists.rows.subscriptionCount.value).isEqualTo(1)
+        viewModel.dismiss()
+        runCurrent()
+        assertThat(playlists.rows.subscriptionCount.value).isEqualTo(0)
+    }
+
+    private fun viewModel(
+        library: FakeLibraryRepository,
+        playlists: FakePlaylistRepository = FakePlaylistRepository(),
+    ) = TrackActionsViewModel(
         libraryUseCases = LibraryUseCases(library),
-        playlistUseCases = PlaylistUseCases(FakePlaylistRepository),
+        playlistUseCases = PlaylistUseCases(playlists),
         offlineTrackUseCases = OfflineTrackUseCases(FakeOfflineTrackRepository),
     )
 
@@ -124,8 +143,10 @@ private class FakeLibraryRepository : LibraryRepository {
         favoriteStates.getOrPut(trackId) { MutableStateFlow(false) }
 }
 
-private object FakePlaylistRepository : PlaylistRepository {
-    override fun observePlaylists(): Flow<List<PlaylistSummary>> = flowOf(emptyList())
+private class FakePlaylistRepository : PlaylistRepository {
+    val rows = MutableStateFlow<List<PlaylistSummary>>(emptyList())
+
+    override fun observePlaylists(): Flow<List<PlaylistSummary>> = rows
 
     override fun observePlaylist(playlistId: String): Flow<PlaylistDetail?> = flowOf(null)
 

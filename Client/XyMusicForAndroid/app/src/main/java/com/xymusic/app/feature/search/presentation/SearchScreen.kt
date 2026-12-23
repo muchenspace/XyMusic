@@ -417,7 +417,6 @@ fun SearchContent(
 
                             SearchResultMode.Tracks -> {
                                 val pagingItems = tracks.collectAsLazyPagingItems()
-                                val loadedTracks = pagingItems.itemSnapshotList.items
                                 CatalogPagedList(
                                     items = pagingItems,
                                     emptyTitle = stringResource(R.string.search_no_results_title),
@@ -427,8 +426,8 @@ fun SearchContent(
                                     itemContent = { track ->
                                         CatalogTrackRow(
                                             track = track,
-                                            onClick = { onTrackPlay(loadedTracks, track) },
-                                            onPlayClick = { onTrackPlay(loadedTracks, track) },
+                                            onClick = { onTrackPlay(pagingItems.itemSnapshotList.items, track) },
+                                            onPlayClick = { onTrackPlay(pagingItems.itemSnapshotList.items, track) },
                                             onMoreClick = { onTrackMore(track.id) },
                                         )
                                     },

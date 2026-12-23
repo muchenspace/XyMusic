@@ -4,6 +4,7 @@ import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.size.Dimension
 import coil3.size.Size
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal object ArtworkSizeInterceptor : Interceptor {
@@ -30,13 +31,15 @@ internal fun artworkVariant(source: String, size: Size): ArtworkVariant? {
     val height = (size.height as? Dimension.Pixels)?.px ?: return null
     val requestedEdge = maxOf(width, height)
     val edge = ARTWORK_VARIANT_EDGES.firstOrNull { it >= requestedEdge } ?: return null
-    val url = source.toHttpUrlOrNull() ?: return null
-    if (url.query != null || url.fragment != null) return null
-    val path = url.pathSegments
-    if (path.size != 5 || path[0] != "api" || path[1] != "v1" || path[2] != "assets" ||
-        path[3].isBlank() || path[4].isBlank()
-    ) return null
-    return ArtworkVariant(url.newBuilder().addQueryParameter("size", edge.toString()).build().toString(), edge)
+    val url = source.toHttpUrlOrNull()?.takeIf { it.isResizableAsset() } ?: return null
+    // OkHttp has already normalized the URL and we have ruled out a query or fragment.
+    return ArtworkVariant("$url?size=$edge", edge)
+}
+
+private fun HttpUrl.isResizableAsset(): Boolean {
+    if (query != null || fragment != null || pathSize != 5) return false
+    val path = pathSegments
+    return path[0] == "api" && path[1] == "v1" && path[2] == "assets" && path[3].isNotBlank() && path[4].isNotBlank()
 }
 
 private val ARTWORK_VARIANT_EDGES = intArrayOf(128, 256, 512, 1024)

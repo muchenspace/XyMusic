@@ -136,7 +136,12 @@ class HttpPlaybackSnapshotRepositoryTest {
     fun nullInvalidCompletedOrOlderSnapshotDoesNotReplaceLocalState() = runTest {
         val owner = checkNotNull(repository.activeOwner())
         val valid = checkNotNull(api.snapshot)
-        for (invalid in listOf(null, valid.copy(currentIndex = 2), valid.copy(state = "COMPLETED"), valid.copy(state = "PLAYING"))) {
+        for (invalid in listOf(
+            null,
+            valid.copy(currentIndex = 2),
+            valid.copy(state = "COMPLETED"),
+            valid.copy(state = "PLAYING"),
+        )) {
             api.snapshot = invalid
             assertThat(repository.latest(owner)).isNull()
         }
@@ -195,8 +200,9 @@ class HttpPlaybackSnapshotRepositoryTest {
         override suspend fun confirm(
             context: SessionRequestContext,
             request: ConfirmPlaybackDto,
-        ): Response<PlaybackConfirmationDto> =
-            Response.success(PlaybackConfirmationDto(request.pauseId == PAUSE && request.revision == 7L && request.claim))
+        ): Response<PlaybackConfirmationDto> = Response.success(
+            PlaybackConfirmationDto(request.pauseId == PAUSE && request.revision == 7L && request.claim),
+        )
 
         override suspend fun publish(
             context: SessionRequestContext,

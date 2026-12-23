@@ -6,9 +6,14 @@ import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.DnsSettings
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import okhttp3.Dns
@@ -109,6 +114,66 @@ class AppDnsTest {
         appDns.lookup("nocache.test")
 
         assertThat(systemCallCount.get()).isEqualTo(2)
+    }
+
+    @Test
+    fun settingsChangeInvalidatesCachedHostsButUnrelatedSettingsDoNot() {
+        val calls = AtomicInteger()
+        val settings = DnsSettings(customDnsEnabled = false)
+        val dns = createAppDns(FakeAppSettingsRepository(AppSettings(dnsSettings = settings))) {
+            listOf(InetAddress.getByName("10.0.0.${calls.incrementAndGet()}"))
+        }
+
+        val first = dns.lookup("server.test")
+        dns.updateSettings(settings.copy())
+        assertThat(dns.lookup("server.test")).isEqualTo(first)
+        dns.updateSettings(settings.copy(dnsServer = "10.0.0.9"))
+        assertThat(dns.lookup("server.test")).isNotEqualTo(first)
+        assertThat(calls.get()).isEqualTo(2)
+    }
+
+    @Test
+    fun lateAnswerCannotRepopulateCacheAfterNetworkSwitch() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val dns = AppDns(
+            appSettingsRepository = FakeAppSettingsRepository(AppSettings(dnsSettings = DnsSettings(false))),
+            ioDispatcher = testDispatcher,
+            networkChanges = changes,
+            systemDns = Dns {
+                val index = calls.incrementAndGet()
+                if (index == 1) {
+                    started.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                }
+                listOf(InetAddress.getByName("10.0.0.$index"))
+            },
+        )
+        val old = FutureTask { dns.lookup("server.test") }
+        thread { old.run() }
+        try {
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue()
+            assertThat(changes.tryEmit(Unit)).isTrue()
+            assertThat(dns.lookup("server.test").single().hostAddress).isEqualTo("10.0.0.2")
+        } finally {
+            release.countDown()
+        }
+        old.get(5, TimeUnit.SECONDS)
+        assertThat(dns.lookup("server.test").single().hostAddress).isEqualTo("10.0.0.2")
+        assertThat(calls.get()).isEqualTo(2)
+    }
+
+    @Test
+    fun failedQueryCanBeRetriedOnNextRequest() {
+        val calls = AtomicInteger()
+        val dns = createAppDns(FakeAppSettingsRepository(AppSettings(dnsSettings = DnsSettings(false)))) {
+            if (calls.incrementAndGet() == 1) throw UnknownHostException(it)
+            listOf(InetAddress.getByName("10.0.0.2"))
+        }
+        assertThrows(UnknownHostException::class.java) { dns.lookup("server.test") }
+        assertThat(dns.lookup("server.test").single().hostAddress).isEqualTo("10.0.0.2")
     }
 
     private fun createAppDns(repository: AppSettingsRepository, systemDns: Dns = Dns.SYSTEM): AppDns = AppDns(

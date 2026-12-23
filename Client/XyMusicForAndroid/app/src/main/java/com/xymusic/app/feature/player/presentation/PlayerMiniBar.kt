@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -265,7 +266,8 @@ private fun MiniBarProgress(positionMs: State<Float>, durationMs: Long, modifier
         modifier =
         modifier
             .fillMaxWidth()
-            .height(2.dp),
+            .height(2.dp)
+            .graphicsLayer(),
     ) {
         val radius = CornerRadius(size.height / 2)
         drawRoundRect(trackColor, cornerRadius = radius)

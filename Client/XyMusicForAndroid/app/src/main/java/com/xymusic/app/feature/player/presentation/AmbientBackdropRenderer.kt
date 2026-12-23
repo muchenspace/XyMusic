@@ -39,6 +39,7 @@ internal class AmbientBackdropDrawState {
     var highlightColor: Color = Color.Black
 
     fun updateLinearEndpoints(width: Float, height: Float, angleDeg: Float) {
+        if (this.width == width && this.height == height && this.angleDeg == angleDeg) return
         this.width = width
         this.height = height
         this.angleDeg = angleDeg
@@ -71,16 +72,26 @@ internal class AgslAmbientBackdropRenderer : AmbientBackdropRenderer {
     private val shader = RuntimeShader(AMBIENT_BACKDROP_AGSL)
     private val paint = Paint(Paint.DITHER_FLAG)
     private val softwareRenderer by lazy(LazyThreadSafetyMode.NONE) { ShaderMatrixAmbientBackdropRenderer() }
+    private val bound = AmbientBackdropDrawState().apply {
+        width = Float.NaN
+        orb1Radius = Float.NaN
+        orb2Radius = Float.NaN
+        orbAlpha = Float.NaN
+        startColor = Color.Unspecified
+        centerColor = Color.Unspecified
+        endColor = Color.Unspecified
+        highlightColor = Color.Unspecified
+    }
 
     override fun draw(drawScope: DrawScope, state: AmbientBackdropDrawState) {
         if (state.width <= 0f || state.height <= 0f) return
-        bindUniforms(state)
         drawScope.drawIntoCanvas { canvas ->
             val nativeCanvas = canvas.nativeCanvas
             if (!nativeCanvas.isHardwareAccelerated) {
                 softwareRenderer.draw(drawScope, state)
                 return@drawIntoCanvas
             }
+            bindUniforms(state)
             // Re-binding the shader snapshots the updated uniforms onto the recording canvas.
             paint.shader = shader
             nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
@@ -88,41 +99,47 @@ internal class AgslAmbientBackdropRenderer : AmbientBackdropRenderer {
     }
 
     private fun bindUniforms(state: AmbientBackdropDrawState) {
-        shader.setFloatUniform("uStartPt", state.startX, state.startY)
-        shader.setFloatUniform("uEndPt", state.endX, state.endY)
-        shader.setFloatUniform(
-            "uStartColor",
-            state.startColor.red,
-            state.startColor.green,
-            state.startColor.blue,
-            state.startColor.alpha,
-        )
-        shader.setFloatUniform(
-            "uCenterColor",
-            state.centerColor.red,
-            state.centerColor.green,
-            state.centerColor.blue,
-            state.centerColor.alpha,
-        )
-        shader.setFloatUniform(
-            "uEndColor",
-            state.endColor.red,
-            state.endColor.green,
-            state.endColor.blue,
-            state.endColor.alpha,
-        )
-        shader.setFloatUniform(
-            "uHighlightColor",
-            state.highlightColor.red,
-            state.highlightColor.green,
-            state.highlightColor.blue,
-            state.highlightColor.alpha,
-        )
+        // During steady playback only the two centers move. Avoid re-uploading the
+        // gradient, colors and radii on each draw, including on high refresh panels.
+        if (bound.width != state.width || bound.height != state.height || bound.angleDeg != state.angleDeg) {
+            shader.setFloatUniform("uStartPt", state.startX, state.startY)
+            shader.setFloatUniform("uEndPt", state.endX, state.endY)
+            bound.width = state.width
+            bound.height = state.height
+            bound.angleDeg = state.angleDeg
+        }
+        if (bound.startColor != state.startColor) {
+            setColor("uStartColor", state.startColor)
+            bound.startColor = state.startColor
+        }
+        if (bound.centerColor != state.centerColor) {
+            setColor("uCenterColor", state.centerColor)
+            bound.centerColor = state.centerColor
+        }
+        if (bound.endColor != state.endColor) {
+            setColor("uEndColor", state.endColor)
+            bound.endColor = state.endColor
+        }
+        if (bound.highlightColor != state.highlightColor) {
+            setColor("uHighlightColor", state.highlightColor)
+            bound.highlightColor = state.highlightColor
+        }
+        if (bound.orb1Radius != state.orb1Radius || bound.orb2Radius != state.orb2Radius) {
+            shader.setFloatUniform("uOrb1Radius", state.orb1Radius.coerceAtLeast(1f))
+            shader.setFloatUniform("uOrb2Radius", state.orb2Radius.coerceAtLeast(1f))
+            bound.orb1Radius = state.orb1Radius
+            bound.orb2Radius = state.orb2Radius
+        }
+        if (bound.orbAlpha != state.orbAlpha) {
+            shader.setFloatUniform("uOrbAlpha", state.orbAlpha)
+            bound.orbAlpha = state.orbAlpha
+        }
         shader.setFloatUniform("uOrb1Center", state.orb1X, state.orb1Y)
-        shader.setFloatUniform("uOrb1Radius", state.orb1Radius.coerceAtLeast(1f))
         shader.setFloatUniform("uOrb2Center", state.orb2X, state.orb2Y)
-        shader.setFloatUniform("uOrb2Radius", state.orb2Radius.coerceAtLeast(1f))
-        shader.setFloatUniform("uOrbAlpha", state.orbAlpha)
+    }
+
+    private fun setColor(name: String, color: Color) {
+        shader.setFloatUniform(name, color.red, color.green, color.blue, color.alpha)
     }
 }
 

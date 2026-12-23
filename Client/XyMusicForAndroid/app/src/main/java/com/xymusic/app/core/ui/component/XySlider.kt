@@ -22,8 +22,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,7 @@ fun XySlider(
     val thumbColor = if (enabled) resolvedActive else resolvedActive.copy(alpha = 0.38f)
     val range = valueRange.endInclusive - valueRange.start
     val interactionSource = remember(compact) { MutableInteractionSource() }
+    val thumbRadius = with(LocalDensity.current) { thumbSize.dp.toPx() / 2f }
     val strokeWidth = with(LocalDensity.current) { 0.75.dp.toPx() }
     val thumbBorder = remember(strokeWidth) { Stroke(strokeWidth) }
     Slider(
@@ -92,50 +95,51 @@ fun XySlider(
                     Modifier
                         .align(Alignment.Center)
                         .fillMaxWidth()
-                        .height(trackHeight.dp),
+                        .height(trackHeight.dp)
+                        .graphicsLayer(),
                 ) {
-                    val trackWidth = size.width
-                    val resolvedTrackHeight = size.height
-                    val cornerRadius = resolvedTrackHeight / 2
-                    drawRoundRect(
-                        color = resolvedInactive,
-                        topLeft = Offset.Zero,
-                        size = Size(trackWidth, resolvedTrackHeight),
-                        cornerRadius = CornerRadius(cornerRadius, cornerRadius),
-                        style = Fill,
+                    val rendered = visualValue?.value ?: value
+                    drawSliderTrack(
+                        fraction = if (range > 0f) ((rendered - valueRange.start) / range).coerceIn(0f, 1f) else 0f,
+                        active = thumbColor,
+                        inactive = resolvedInactive,
+                        drawThumb = visualValue != null,
+                        radius = thumbRadius,
+                        border = thumbBorder,
+                        highlight = glass.highlight,
                     )
-                    val renderedValue = visualValue?.value ?: value
-                    val fraction =
-                        if (range > 0f) {
-                            ((renderedValue - valueRange.start) / range).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                    val progressWidth = trackWidth * fraction
-                    val fromRight = visualValue != null && layoutDirection == LayoutDirection.Rtl
-                    val thumbX = if (fromRight) trackWidth - progressWidth else progressWidth
-                    if (progressWidth > 0f) {
-                        drawRoundRect(
-                            color = thumbColor,
-                            topLeft = if (fromRight) Offset(thumbX, 0f) else Offset.Zero,
-                            size = Size(progressWidth, resolvedTrackHeight),
-                            cornerRadius = CornerRadius(cornerRadius, cornerRadius),
-                            style = Fill,
-                        )
-                    }
-                    if (visualValue != null) {
-                        val center = Offset(thumbX, size.height / 2f)
-                        val radius = thumbSize.dp.toPx() / 2f
-                        drawCircle(thumbColor, radius, center)
-                        drawCircle(
-                            color = glass.highlight,
-                            radius = (radius - strokeWidth / 2f).coerceAtLeast(0f),
-                            center = center,
-                            style = thumbBorder,
-                        )
-                    }
                 }
             }
         },
     )
+}
+
+private fun DrawScope.drawSliderTrack(
+    fraction: Float,
+    active: Color,
+    inactive: Color,
+    drawThumb: Boolean,
+    radius: Float,
+    border: Stroke,
+    highlight: Color,
+) {
+    val corner = CornerRadius(size.height / 2f)
+    drawRoundRect(color = inactive, cornerRadius = corner, style = Fill)
+    val progressWidth = size.width * fraction
+    val fromRight = drawThumb && layoutDirection == LayoutDirection.Rtl
+    val thumbX = if (fromRight) size.width - progressWidth else progressWidth
+    if (progressWidth > 0f) {
+        drawRoundRect(
+            color = active,
+            topLeft = if (fromRight) Offset(thumbX, 0f) else Offset.Zero,
+            size = Size(progressWidth, size.height),
+            cornerRadius = corner,
+            style = Fill,
+        )
+    }
+    if (drawThumb) {
+        val center = Offset(thumbX, size.height / 2f)
+        drawCircle(active, radius, center)
+        drawCircle(highlight, (radius - border.width / 2f).coerceAtLeast(0f), center, style = border)
+    }
 }

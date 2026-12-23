@@ -19,6 +19,7 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.network.ServerGeneration
 import com.xymusic.app.core.session.ActiveSessionIdentity
 import com.xymusic.app.core.session.SessionIdentityProvider
+import com.xymusic.app.data.network.DefaultNetworkMonitor
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.MobileDataPolicy
@@ -247,7 +248,10 @@ class GrantResolvingDataSourceTest {
     ): DataSource.Factory {
         val networkPolicy =
             PlaybackNetworkPolicy(
-                context = ApplicationProvider.getApplicationContext(),
+                networkMonitor = DefaultNetworkMonitor(
+                    ApplicationProvider.getApplicationContext(),
+                    Dispatchers.Unconfined,
+                ),
                 settingsRepository = StaticSettingsRepository(
                     AppSettings(mobileDataPolicy = MobileDataPolicy.ALLOW_STREAMING),
                 ),

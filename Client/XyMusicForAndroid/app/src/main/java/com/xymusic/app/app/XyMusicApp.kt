@@ -77,13 +77,11 @@ fun XyMusicApp(
             val serverEndpoint = uiState.serverEndpoint
             when {
                 uiState.serverSwitchState is ServerSwitchState.Switching -> LoadingState()
-                uiState.sessionState == AppSessionState.Loading && serverEndpoint == null -> LoadingState()
+                // The system splash covers restoration. Avoid creating an auth navigation
+                // graph and its ViewModel just to dispose them when a valid session arrives.
+                uiState.sessionState == AppSessionState.Loading -> LoadingState()
                 serverEndpoint == null -> ServerSetupContent(onSave = onServerEndpointChanged)
-                // MainActivity keeps the system splash up while the session is loading. Compose
-                // the eventual auth destination behind it so the first visible auth frame is
-                // not also the first composition of the form tree.
-                uiState.sessionState == AppSessionState.Loading ||
-                    uiState.sessionState == AppSessionState.SignedOut ->
+                uiState.sessionState == AppSessionState.SignedOut ->
                     AuthContent(
                         snackbarHostState = snackbarHostState,
                         serverEndpoint = serverEndpoint,

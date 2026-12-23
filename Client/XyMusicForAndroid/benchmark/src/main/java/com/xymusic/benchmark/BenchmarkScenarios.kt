@@ -7,6 +7,7 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import org.junit.Assume.assumeTrue
 
 internal const val PACKAGE_NAME = "com.xymusic.app"
 
@@ -84,6 +85,24 @@ private fun UiDevice.exerciseSignedOutJourney() {
 }
 
 private fun UiDevice.exerciseSignedInJourney() {
+    exerciseHomeNavigation()
+    if (hasAppResource(PLAYER_MINI_BAR_TAG)) exercisePlayerNavigation()
+}
+
+internal fun MacrobenchmarkScope.prepareHomeNavigation(requireQueue: Boolean) {
+    startActivityAndWaitForInteractiveContent()
+    assumeTrue("Navigation measurement requires a signed-in home screen", device.hasAppResource(HOME_SEARCH_TAG))
+    if (requireQueue) {
+        assumeTrue(
+            "Player measurement requires a restored queue in portrait orientation",
+            device.displayHeight > device.displayWidth &&
+                device.wait(Until.hasObject(appResourceIdSelector(PLAYER_MINI_BAR_TAG)), UI_TIMEOUT_MILLIS) == true,
+        )
+    }
+    device.waitForIdle()
+}
+
+internal fun UiDevice.exerciseHomeNavigation() {
     findObject(appScrollableSelector())?.scroll(Direction.DOWN, 0.6f)
     findObject(appScrollableSelector())?.scroll(Direction.UP, 0.6f)
     awaitAppResource(HOME_SEARCH_TAG)
@@ -105,9 +124,10 @@ private fun UiDevice.exerciseSignedInJourney() {
     val homeDestination = findAppObject(appResourceIdSelector(NAVIGATION_HOME_TAG)) ?: return
     homeDestination.clickThroughClickableAncestor()
     awaitAppResource(HOME_SEARCH_TAG)
+}
 
-    val miniPlayer = findAppObject(appResourceIdSelector(PLAYER_MINI_BAR_TAG)) ?: return
-    miniPlayer.clickThroughClickableAncestor()
+internal fun UiDevice.exercisePlayerNavigation() {
+    awaitAppResource(PLAYER_MINI_BAR_TAG).clickThroughClickableAncestor()
     awaitAppResource(PLAYER_TOP_BAR_TAG)
     awaitAppResource(PLAYER_CONTENT_PAGER_TAG).swipe(Direction.LEFT, 0.72f)
     waitForIdle()

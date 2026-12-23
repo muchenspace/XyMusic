@@ -147,6 +147,55 @@ class PlaybackCacheTest {
         assertThat(cache.activeKeys).containsExactly("playing")
     }
 
+    @Test
+    fun releasingTheLastDownloadPinReturnsTheEntryToItsLruPosition() {
+        val evictor = AdjustableLeastRecentlyUsedCacheEvictor()
+        val cache = RecordingCache(evictor)
+        cache.add(cachedSpan("download", 0, 80, 1))
+        cache.add(cachedSpan("other", 0, 80, 2))
+        evictor.pin("download")
+        evictor.pin("download")
+        evictor.updatePolicy(maxBytes = 100, persistentPins = emptySet())
+        evictor.unpin("download")
+        evictor.evictIfNeeded(cache.delegate)
+        assertThat(cache.removedKeys).isEmpty()
+        evictor.unpin("download")
+        evictor.evictIfNeeded(cache.delegate)
+        assertThat(cache.removedKeys).containsExactly("download")
+    }
+
+    @Test
+    fun promotingAndThenRemovingOfflinePinsPreservesAgeAndByteAccounting() {
+        val evictor = AdjustableLeastRecentlyUsedCacheEvictor()
+        val cache = RecordingCache(evictor)
+        cache.add(cachedSpan("download", 0, 60, 1))
+        cache.add(cachedSpan("other", 0, 60, 2))
+        evictor.pin("download")
+        evictor.promotePin("download")
+        evictor.unpin("download")
+        evictor.updatePolicy(maxBytes = 100, persistentPins = setOf("download"))
+        evictor.evictIfNeeded(cache.delegate)
+        assertThat(cache.removedKeys).isEmpty()
+        evictor.pinActivePlayback("download", touchedAtMs = 3)
+        evictor.unpinActivePlayback("download")
+        evictor.updatePolicy(maxBytes = 100, persistentPins = emptySet())
+        evictor.evictIfNeeded(cache.delegate)
+        assertThat(cache.removedKeys).containsExactly("other")
+    }
+
+    @Test
+    fun trimmingLargeCacheRespectsTouchesAndDoesNotEvictOfflineTracks() {
+        val evictor = AdjustableLeastRecentlyUsedCacheEvictor()
+        val cache = RecordingCache(evictor)
+        repeat(1_000) { index -> cache.add(cachedSpan("t$index", 0, 10, index.toLong())) }
+        evictor.updatePolicy(maxBytes = 30, persistentPins = setOf("t2"))
+        evictor.pinActivePlayback("t1", touchedAtMs = 1_001)
+        evictor.unpinActivePlayback("t1")
+        evictor.evictIfNeeded(cache.delegate)
+        assertThat(cache.activeKeys).containsExactly("t1", "t2", "t998", "t999")
+        assertThat(cache.removedKeys).hasSize(996)
+    }
+
     private object EmptySettingsRepository : AppSettingsRepository {
         override val settings: Flow<AppSettings> = emptyFlow()
 

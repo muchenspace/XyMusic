@@ -33,6 +33,7 @@ import com.xymusic.app.feature.player.domain.OfflineTrackRepository
 import com.xymusic.app.feature.player.domain.PlaybackEventSink
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
 import com.xymusic.app.feature.player.domain.PlaybackModeStore
+import com.xymusic.app.feature.player.domain.PlaybackNetworkAvailability
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotTarget
@@ -48,6 +49,9 @@ import okhttp3.OkHttpClient
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class PlaybackBindingModule {
+    @Binds
+    abstract fun bindPlaybackNetworkAvailability(implementation: PlaybackNetworkPolicy): PlaybackNetworkAvailability
+
     @Binds
     @Singleton
     abstract fun bindPlayerRepository(implementation: Media3PlayerRepository): PlayerRepository

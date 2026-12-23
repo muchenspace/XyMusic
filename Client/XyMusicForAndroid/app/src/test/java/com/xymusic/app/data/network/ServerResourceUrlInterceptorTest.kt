@@ -12,7 +12,7 @@ class ServerResourceUrlInterceptorTest {
     fun passesThroughUnchangedJsonAndRecognizesLateEscapedPaths() {
         val server = MockWebServer()
         val prefix = "a".repeat(20_000)
-        val unchanged = """{"title":"$prefix"}"""
+        val unchanged = """{"title":"$prefix / artist","lyrics":"a\nb","artwork":"https://music.example/cover"}"""
         val escaped = """{"title":"$prefix","url":"\u002fapi\/v1\/assets\/id\/version"}"""
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setChunkedBody(unchanged, 4096))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setChunkedBody(escaped, 4096))
@@ -92,7 +92,8 @@ class ServerResourceUrlInterceptorTest {
     @Test
     fun rewritesNestedResourceUrlsWithUnicodeEscapedSlashes() {
         val origin = "https://music.example"
-        val input = """{"items":[{"title":"track"},{"media":[null,"\u002fapi\u002Fv1\u002fassets\u002fasset-2\u002fcover"]}]}"""
+        val input = """{"items":[{"title":"track"},{"media":[null,""" +
+            """"\u002fapi\u002Fv1\u002fassets\u002fasset-2\u002fcover"]}]}"""
 
         assertThat(rewriteResourceUrls(input, origin))
             .isEqualTo("""{"items":[{"title":"track"},{"media":[null,"$origin/api/v1/assets/asset-2/cover"]}]}""")

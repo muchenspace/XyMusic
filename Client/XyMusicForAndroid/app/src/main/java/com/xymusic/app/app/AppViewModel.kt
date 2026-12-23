@@ -13,7 +13,6 @@ import dagger.Lazy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 
 @HiltViewModel
 class AppViewModel
@@ -41,30 +39,18 @@ constructor(
     val uiState = mutableUiState.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            // Let Compose draw the lightweight loading state before touching the application graph.
-            yield()
-            val dependencies = withContext(defaultDispatcher) {
-                val serverConfig = serverConfigUseCases.get()
-                // Do not restore a session until the persisted server context is known.
-                serverConfig.load()
-
-                StartupDependencies(
-                    session = sessionProvider.get(),
-                    settings = appSettingsUseCases.get(),
-                    serverConfig = serverConfig,
-                    serverSwitch = serverSwitchCoordinator.get(),
-                )
-            }
-
-            // Keep this collector in viewModelScope so it survives session restoration and is
-            // cancelled with the ViewModel instead of blocking startup on an infinite Flow.
-            viewModelScope.launch(context = defaultDispatcher, start = CoroutineStart.UNDISPATCHED) {
+        // Load the server alongside the first composition. Session dependencies must be
+        // resolved only after the persisted endpoint is known.
+        viewModelScope.launch(defaultDispatcher) {
+            val serverConfig = serverConfigUseCases.get()
+            serverConfig.load()
+            val session = sessionProvider.get()
+            launch {
                 combine(
-                    dependencies.session.sessionState,
-                    dependencies.settings.settings,
-                    dependencies.serverConfig.endpoint,
-                    dependencies.serverSwitch.state,
+                    session.sessionState,
+                    appSettingsUseCases.get().settings,
+                    serverConfig.endpoint,
+                    serverSwitchCoordinator.get().state,
                 ) { sessionState, appSettings, serverEndpoint, serverSwitchState ->
                     AppUiState(
                         sessionState = sessionState,
@@ -76,14 +62,7 @@ constructor(
                     )
                 }.collect { state -> mutableUiState.value = state }
             }
-            // Publish the loaded endpoint before restoring the session. MainActivity keeps the
-            // splash visible while loading, so the eventual destination can pre-compose before
-            // the session state exposes it.
-            yield()
-            withContext(defaultDispatcher) {
-                dependencies.session.restoreSession()
-                yield()
-            }
+            session.restoreSession()
         }
     }
 
@@ -128,13 +107,6 @@ constructor(
             }
         }
     }
-
-    private data class StartupDependencies(
-        val session: AppSessionProvider,
-        val settings: AppSettingsUseCases,
-        val serverConfig: ServerConfigUseCases,
-        val serverSwitch: ServerSwitchCoordinator,
-    )
 }
 
 sealed interface AppUiEffect {

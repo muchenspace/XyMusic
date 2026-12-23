@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
+import android.graphics.RectF
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -129,7 +130,7 @@ internal data class TimedWordLayout(val timeMs: Long, val endTimeMs: Long?, val 
 internal fun normalizedTimedWordLayouts(text: String, words: List<PlayerLyricWordUi>): List<TimedWordLayout> {
     val validBoundaries = BooleanArray(text.length + 1)
     validBoundaries[0] = true
-    characterFragmentOffsets(text, 0, text.length).forEach { (_, endOffset) ->
+    forEachCharacterFragment(text, 0, text.length) { _, endOffset ->
         validBoundaries[endOffset] = true
     }
     var startOffset = 0
@@ -164,6 +165,7 @@ internal fun normalizedTimedWordLayouts(text: String, words: List<PlayerLyricWor
 
 private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>) {
     private val completedPath = Path()
+    private val selectionRect = RectF()
 
     // Reused per frame to merge completed words, finished fragments, and the
     // active partial fragment into one clip mask and a single highlight drawText pass.
@@ -239,7 +241,8 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
             hasHighlight = true
         }
         var remainingAdvance = currentWord.totalAdvance * clampedFraction
-        for (fragment in currentWord.fragments) {
+        for (index in currentWord.fragments.indices) {
+            val fragment = currentWord.fragments[index]
             if (remainingAdvance >= fragment.advanceWidth) {
                 highlightPath.addPath(fragment.path)
                 hasHighlight = true
@@ -274,6 +277,18 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
             } else {
                 fragment.bounds.left + revealWidth
             }
+        // A single rectangular selection can be clipped arithmetically. Keep the
+        // path intersection for complex shapes such as multi-run selections.
+        if (fragment.rectangularSelection) {
+            highlightPath.asAndroidPath().addRect(
+                revealLeft,
+                fragment.bounds.top,
+                revealRight,
+                fragment.bounds.bottom,
+                android.graphics.Path.Direction.CW,
+            )
+            return true
+        }
         partialRectPath.reset()
         partialRectPath.asAndroidPath().addRect(
             revealLeft,
@@ -312,11 +327,11 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
     ): List<WordHighlightFragment> {
         if (startOffset >= endOffset) return emptyList()
         val fragments = mutableListOf<WordHighlightFragment>()
-        characterFragmentOffsets(
+        forEachCharacterFragment(
             text = layoutResult.layoutInput.text.text,
             startOffset = startOffset,
             endOffset = endOffset,
-        ).forEach { (fragmentStart, fragmentEnd) ->
+        ) { fragmentStart, fragmentEnd ->
             val path = layoutResult.getPathForRange(fragmentStart, fragmentEnd)
             val bounds = characterBounds(layoutResult, fragmentStart, fragmentEnd, path)
             val advanceWidth = characterAdvanceWidth(layoutResult, fragmentStart, fragmentEnd, bounds)
@@ -324,6 +339,8 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
                 WordHighlightFragment(
                     path = path,
                     bounds = bounds,
+                    rectangularSelection = path.asAndroidPath().isRect(selectionRect) &&
+                        selectionRect.contains(bounds.left, bounds.top, bounds.right, bounds.bottom),
                     isRightToLeft = layoutResult.getBidiRunDirection(fragmentStart) == ResolvedTextDirection.Rtl,
                     advanceWidth = advanceWidth,
                 )
@@ -367,17 +384,25 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
 }
 
 /** Keeps a timed word's visual fragments inside its own UTF-16 range, even when it soft-wraps. */
-internal fun characterFragmentOffsets(text: String, startOffset: Int, endOffset: Int): List<Pair<Int, Int>> {
-    if (!text.hasValidFragmentRange(startOffset, endOffset)) return emptyList()
-    val fragments = mutableListOf<Pair<Int, Int>>()
+internal fun characterFragmentOffsets(text: String, startOffset: Int, endOffset: Int): List<Pair<Int, Int>> =
+    buildList {
+        forEachCharacterFragment(text, startOffset, endOffset) { start, end -> add(start to end) }
+    }
+
+private inline fun forEachCharacterFragment(
+    text: String,
+    startOffset: Int,
+    endOffset: Int,
+    visit: (Int, Int) -> Unit,
+) {
+    if (!text.hasValidFragmentRange(startOffset, endOffset)) return
     var fragmentStart = startOffset
     while (fragmentStart < endOffset) {
         val fragmentEnd = text.nextLyricCharacterFragmentEnd(fragmentStart, endOffset)
         if (fragmentEnd <= fragmentStart) break
-        fragments += fragmentStart to fragmentEnd
+        visit(fragmentStart, fragmentEnd)
         fragmentStart = fragmentEnd
     }
-    return fragments
 }
 
 private fun String.hasValidFragmentRange(startOffset: Int, endOffset: Int): Boolean = startOffset < endOffset &&
@@ -514,6 +539,7 @@ private class WordHighlightPath(val fragments: List<WordHighlightFragment>) {
 private data class WordHighlightFragment(
     val path: Path,
     val bounds: Rect,
+    val rectangularSelection: Boolean,
     val isRightToLeft: Boolean,
     val advanceWidth: Float,
 )

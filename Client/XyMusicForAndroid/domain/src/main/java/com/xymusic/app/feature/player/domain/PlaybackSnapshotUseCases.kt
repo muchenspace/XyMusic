@@ -36,16 +36,7 @@ class PlaybackSnapshotUseCases(
         val owner = repository.activeOwner() ?: return null
         val localVersion = localPlaybackChanges.value
         val snapshot = repository.latest(owner) ?: return null
-        val track = snapshot.tracks.getOrNull(snapshot.currentIndex) ?: return null
-        if (snapshot.state != SnapshotState.PAUSED || snapshot.pauseId.isBlank() ||
-            snapshot.pauseId == repository.handledPauseId(owner) ||
-            snapshot.positionMs < 0 || snapshot.revision <= repository.handledRevision(owner)
-        ) {
-            return null
-        }
-        // A user pause in the final second is still resumable.
-        val position = snapshot.positionMs.coerceAtMost(track.durationMs.coerceAtLeast(0))
-        val offer = PlaybackHandoffOffer(owner, snapshot.copy(positionMs = position), localVersion)
+        val offer = prepareOffer(owner, snapshot, localVersion) ?: return null
         if (!isForeground() || !isCurrent(offer)) return null
         return when (mode) {
             PlaybackHandoffMode.CAPSULE -> {
@@ -54,12 +45,27 @@ class PlaybackSnapshotUseCases(
                 offer
             }
             PlaybackHandoffMode.SILENT -> {
-                if (apply(offer, playWhenReady = false, isForeground = isForeground) && repository.activeOwner() == owner) {
+                val applied = apply(offer, playWhenReady = false, isForeground = isForeground)
+                if (applied && repository.activeOwner() == owner) {
                     repository.markHandled(owner, snapshot.revision, snapshot.pauseId)
                 }
                 null
             }
         }
+    }
+
+    private fun prepareOffer(owner: SnapshotOwner, snapshot: PlaybackSnapshot, version: Long): PlaybackHandoffOffer? {
+        val track = snapshot.tracks.getOrNull(snapshot.currentIndex) ?: return null
+        if (snapshot.state != SnapshotState.PAUSED || snapshot.pauseId.isBlank() || snapshot.positionMs < 0) return null
+        if (snapshot.pauseId == repository.handledPauseId(owner) ||
+            snapshot.revision <= repository.handledRevision(owner)
+        ) {
+            return null
+        }
+        // A user pause in the final second is still resumable.
+        val position = snapshot.positionMs.coerceAtMost(track.durationMs.coerceAtLeast(0))
+        val bounded = if (position == snapshot.positionMs) snapshot else snapshot.copy(positionMs = position)
+        return PlaybackHandoffOffer(owner, bounded, version)
     }
 
     suspend fun accept(offer: PlaybackHandoffOffer, isForeground: () -> Boolean): Boolean =
@@ -68,11 +74,11 @@ class PlaybackSnapshotUseCases(
     suspend fun stillAvailable(offer: PlaybackHandoffOffer): Boolean =
         isCurrent(offer) && repository.confirm(offer.owner, offer.snapshot, claim = false) && isCurrent(offer)
 
-    private fun isCurrent(offer: PlaybackHandoffOffer): Boolean =
-        target.state.value.canReceive && localPlaybackChanges.value == offer.localVersion &&
-            repository.activeOwner() == offer.owner &&
-            offer.snapshot.occurredAtEpochMillis > repository.lastLocalEvent(offer.owner) &&
-            repository.handledRevision(offer.owner) <= offer.snapshot.revision
+    private fun isCurrent(offer: PlaybackHandoffOffer): Boolean = target.state.value.canReceive &&
+        localPlaybackChanges.value == offer.localVersion &&
+        repository.activeOwner() == offer.owner &&
+        offer.snapshot.occurredAtEpochMillis > repository.lastLocalEvent(offer.owner) &&
+        repository.handledRevision(offer.owner) <= offer.snapshot.revision
 
     private suspend fun apply(
         offer: PlaybackHandoffOffer,

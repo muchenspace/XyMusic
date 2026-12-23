@@ -27,10 +27,7 @@ interface PlaybackSnapshotApi {
     ): Response<PlaybackConfirmationDto>
 
     @PUT("api/v1/library/playback-snapshot")
-    suspend fun publish(
-        @Tag context: SessionRequestContext,
-        @Body request: PlaybackSnapshotWriteDto,
-    ): Response<Unit>
+    suspend fun publish(@Tag context: SessionRequestContext, @Body request: PlaybackSnapshotWriteDto): Response<Unit>
 }
 
 @Serializable

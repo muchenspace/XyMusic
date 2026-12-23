@@ -253,6 +253,8 @@ internal fun PlayerTransitionOverlay(
         dismissGestureModifier: Modifier,
     ) -> Unit,
 ) {
+    // Hidden navigation pages have no overlay to measure or animate.
+    if (!visible && handoff == null && !motion.shouldCompose) return
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
@@ -271,61 +273,59 @@ internal fun PlayerTransitionOverlay(
         }
 
         val showPlayer = visible || motion.shouldCompose
-        if (handoff != null || showPlayer) {
-            val surfaceColor = MaterialTheme.colorScheme.surface
-            val reveal = remember(handoff, surfaceColor, showPlayer) {
-                handoff?.surface(surfaceColor, showPlayer) ?: Modifier
-            }
-            val dragState = rememberDraggableState { dragDelta -> motion.dragBy(dragDelta, metrics) }
-            val dragModifier =
-                Modifier.draggable(
-                    state = dragState,
-                    orientation = Orientation.Vertical,
-                    enabled = handoff == null && motion.dragEnabled,
-                    startDragImmediately = motion.startDragImmediately,
-                    onDragStarted = { motion.startDrag(scope, metrics) },
-                    onDragStopped = { releaseVelocity ->
-                        motion.stopDrag(
-                            scope = scope,
-                            metrics = metrics,
-                            releaseVelocity = releaseVelocity,
-                            onDismissRequest = onDismissRequest,
-                        )
-                    },
-                )
-            Box(
-                modifier =
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = if (handoff == null) motion.translationY(metrics.dismissTargetOffset) else 0f
-                    }
-                    .then(reveal)
-                    .testTag(PlayerTransitionTestTags.Surface),
-            ) {
-                if (!showPlayer) {
-                    // Premeasure only the viewport. Until a tap, the hidden
-                    // surface must neither own back navigation nor draw pixels.
-                    BackHandler(enabled = handoff?.capturedScale != null, onBack = onDismissRequest)
-                    return@Box
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        val reveal = remember(handoff, surfaceColor, showPlayer) {
+            handoff?.run { Modifier.surface(surfaceColor, showPlayer) } ?: Modifier
+        }
+        val dragState = rememberDraggableState { dragDelta -> motion.dragBy(dragDelta, metrics) }
+        val dragModifier =
+            Modifier.draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                enabled = handoff == null && motion.dragEnabled,
+                startDragImmediately = motion.startDragImmediately,
+                onDragStarted = { motion.startDrag(scope, metrics) },
+                onDragStopped = { releaseVelocity ->
+                    motion.stopDrag(
+                        scope = scope,
+                        metrics = metrics,
+                        releaseVelocity = releaseVelocity,
+                        onDismissRequest = onDismissRequest,
+                    )
+                },
+            )
+        Box(
+            modifier =
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = if (handoff == null) motion.translationY(metrics.dismissTargetOffset) else 0f
                 }
-                CompositionLocalProvider(LocalHandoffTransition provides handoff) {
-                    // The transition records a reference to this live layer.
-                    // Its children can update without rebuilding the reveal.
-                    val page = if (handoff != null) Modifier.graphicsLayer() else Modifier
-                    Box(Modifier.fillMaxSize().then(page)) {
-                        content(
-                            {
-                                motion.requestDismiss(
-                                    scope = scope,
-                                    metrics = metrics,
-                                    releaseVelocity = 0f,
-                                    onDismissRequest = onDismissRequest,
-                                )
-                            },
-                            dragModifier,
-                        )
-                    }
+                .then(reveal)
+                .testTag(PlayerTransitionTestTags.Surface),
+        ) {
+            if (!showPlayer) {
+                // Premeasure only the viewport. Until a tap, the hidden
+                // surface must neither own back navigation nor draw pixels.
+                BackHandler(enabled = handoff?.capturedScale != null, onBack = onDismissRequest)
+                return@Box
+            }
+            CompositionLocalProvider(LocalHandoffTransition provides handoff) {
+                // The transition records a reference to this live layer.
+                // Its children can update without rebuilding the reveal.
+                val page = if (handoff != null) Modifier.graphicsLayer() else Modifier
+                Box(Modifier.fillMaxSize().then(page)) {
+                    content(
+                        {
+                            motion.requestDismiss(
+                                scope = scope,
+                                metrics = metrics,
+                                releaseVelocity = 0f,
+                                onDismissRequest = onDismissRequest,
+                            )
+                        },
+                        dragModifier,
+                    )
                 }
             }
         }

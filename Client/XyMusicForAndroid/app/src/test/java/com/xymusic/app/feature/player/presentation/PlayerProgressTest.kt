@@ -6,6 +6,26 @@ import org.junit.Test
 
 class PlayerProgressTest {
     @Test
+    fun steadyLyricFramesReadOnlyTheCurrentIntervalAndSeeksResolveEqualTimestamps() {
+        var reads = 0
+        val lines = object : AbstractList<PlayerLyricLineUi>() {
+            override val size = 4_096
+
+            override fun get(index: Int): PlayerLyricLineUi {
+                reads++
+                return PlayerLyricLineUi(timeMs = index / 2 * 1_000L, text = "line")
+            }
+        }
+        repeat(120) { frame ->
+            assertThat(playbackLyricIndex(lines, 1_000_000L + frame * 8, 2_001)).isEqualTo(2_001)
+        }
+        assertThat(reads).isEqualTo(240)
+        assertThat(playbackLyricIndex(lines, 1_001_000L, 2_001)).isEqualTo(2_003)
+        assertThat(playbackLyricIndex(lines, 1_000L, 2_001)).isEqualTo(3)
+        assertThat(playbackLyricIndex(lines, -1L, 3)).isEqualTo(-1)
+    }
+
+    @Test
     fun structuralPlayerProjectionIgnoresPositionOnlySamples() {
         val state =
             PlayerUiState(

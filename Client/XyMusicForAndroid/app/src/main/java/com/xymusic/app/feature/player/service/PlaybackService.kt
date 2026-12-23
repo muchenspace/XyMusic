@@ -23,6 +23,7 @@ import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaSourceFactory
 import com.xymusic.app.feature.player.domain.PlaybackEventSink
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
 import com.xymusic.app.feature.player.domain.PlaybackModeStore
+import com.xymusic.app.feature.player.domain.PlaybackNetworkAvailability
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -49,6 +50,9 @@ class PlaybackService : MediaSessionService() {
 
     @Inject
     lateinit var modeStore: PlaybackModeStore
+
+    @Inject
+    lateinit var networkAvailability: PlaybackNetworkAvailability
 
     @Inject
     lateinit var grantRepository: PlaybackGrantRepository
@@ -78,6 +82,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var snapshotPublisher: PlaybackSnapshotPublisher
     private lateinit var sleepTimerController: PlaybackSleepTimerController
     private lateinit var grantRecoveryController: PlaybackGrantRecoveryController
+    private lateinit var networkRecovery: PlaybackNetworkRecoveryController
     private lateinit var artworkBitmapLoader: PlaybackArtworkBitmapLoader
 
     override fun onCreate() {
@@ -134,6 +139,11 @@ class PlaybackService : MediaSessionService() {
                 mediaReloadCoordinator = mediaReloadCoordinator,
             )
         player.addListener(grantRecoveryController)
+        networkRecovery = PlaybackNetworkRecoveryController(player)
+        player.addListener(networkRecovery)
+        serviceScope.launch {
+            networkAvailability.available.collect { networkRecovery.onNetworkAvailable() }
+        }
 
         ensureNotificationChannel()
         setMediaNotificationProvider(
@@ -186,6 +196,7 @@ class PlaybackService : MediaSessionService() {
             sleepTimerController.cancelPendingJob()
         }
         serviceScope.cancel()
+        if (::networkRecovery.isInitialized) player.removeListener(networkRecovery)
         if (::grantRecoveryController.isInitialized && ::player.isInitialized) {
             player.removeListener(grantRecoveryController)
         }
@@ -235,12 +246,14 @@ class PlaybackService : MediaSessionService() {
         when (state) {
             AppSessionState.Loading -> Unit
             AppSessionState.SignedOut -> {
+                networkRecovery.reset()
                 snapshotPublisher.switchUser(null)
                 grantRecoveryController.resetForAccountChange()
                 persistenceController.clearForAccountChange(null)
             }
             is AppSessionState.SignedIn -> {
                 if (persistenceController.isActiveUser(state.userId)) return
+                networkRecovery.reset()
                 snapshotPublisher.switchUser(state.userId)
                 grantRecoveryController.resetForAccountChange()
                 persistenceController.clearForAccountChange(state.userId)

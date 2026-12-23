@@ -25,6 +25,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 
 @Singleton
 class DefaultPlaylistRepository
@@ -39,7 +40,7 @@ constructor(
     sessionMutationCoordinator: SessionMutationCoordinator,
     serverRuntimeCoordinator: ServerRuntimeCoordinator,
     clock: Clock,
-    @IoDispatcher ioDispatcher: CoroutineDispatcher,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : PlaylistRepository {
     private val executionContext =
         PlaylistRepositoryExecutionContext(
@@ -83,9 +84,10 @@ constructor(
             localStore = localStore,
         )
 
-    override fun observePlaylists(): Flow<List<PlaylistSummary>> = queries.observePlaylists()
+    override fun observePlaylists(): Flow<List<PlaylistSummary>> = queries.observePlaylists().flowOn(ioDispatcher)
 
-    override fun observePlaylist(playlistId: String): Flow<PlaylistDetail?> = queries.observePlaylist(playlistId)
+    override fun observePlaylist(playlistId: String): Flow<PlaylistDetail?> =
+        queries.observePlaylist(playlistId).flowOn(ioDispatcher)
 
     override suspend fun refreshPlaylists(sort: PlaylistSort): PlaylistResult<Unit> =
         refreshOperations.refreshPlaylists(sort)

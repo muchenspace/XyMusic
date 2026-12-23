@@ -26,9 +26,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -66,6 +68,7 @@ constructor(
     private val favoriteOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val favoriteMutatingTrackIds = MutableStateFlow<Set<String>>(emptySet())
     private val favoriteMutationJobs = mutableMapOf<String, Job>()
+    private var playlistRefresh: Job? = null
     private val downloadingTrackId = MutableStateFlow<String?>(null)
     private val mutableEffects = MutableSharedFlow<TrackActionsUiEffect>(extraBufferCapacity = 1)
     val effects = mutableEffects.asSharedFlow()
@@ -105,8 +108,13 @@ constructor(
             )
         }
 
+    private val visiblePlaylists = selectedTrackId
+        .map { it != null }
+        .distinctUntilChanged()
+        .flatMapLatest { visible -> if (visible) playlistUseCases.playlists() else flowOf(emptyList()) }
+
     val uiState =
-        combine(baseState, playlistUseCases.playlists()) { state, playlists ->
+        combine(baseState, visiblePlaylists) { state, playlists ->
             state.copy(playlists = playlists)
         }.stateIn(
             scope = viewModelScope,
@@ -116,11 +124,15 @@ constructor(
 
     fun open(trackId: String) {
         selectedTrackId.value = trackId
-        viewModelScope.launch { playlistUseCases.refreshPlaylists() }
+        if (playlistRefresh?.isActive != true) {
+            playlistRefresh = viewModelScope.launch { playlistUseCases.refreshPlaylists() }
+        }
     }
 
     fun dismiss() {
         selectedTrackId.value = null
+        playlistRefresh?.cancel()
+        playlistRefresh = null
     }
 
     fun setPlayerTrack(trackId: String?) {

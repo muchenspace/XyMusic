@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassKind
@@ -40,6 +41,7 @@ import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.glassButtonColors
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.core.ui.media.CatalogArtworkUi
 import com.xymusic.app.ui.theme.spacing
 
 @Composable
@@ -68,35 +70,7 @@ internal fun PlaylistHeader(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 10.dp),
         ) {
-            MediaArtwork(
-                url = detail.cover?.url,
-                cacheKey = detail.cover?.cacheKey,
-                contentDescription = null,
-                fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                shape = if (compact) MaterialTheme.shapes.small else MaterialTheme.shapes.medium,
-                modifier = Modifier.size(coverSize),
-            )
-            Text(
-                text = detail.name,
-                modifier = Modifier.fillMaxWidth(),
-                maxLines = if (landscape) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-                style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            detail.description?.takeIf(String::isNotBlank)?.let { description ->
-                Text(
-                    text = description,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            PlaylistMetadata(detail.cover, detail.name, detail.description, coverSize, compact, landscape)
             PlaylistHeaderActionRow(
                 onEdit = onEdit,
                 onPlayAll = onPlayAll,
@@ -105,6 +79,47 @@ internal fun PlaylistHeader(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }
+    }
+}
+
+// Paging changes the detail's entries but not these display fields.
+@Composable
+private fun PlaylistMetadata(
+    cover: CatalogArtworkUi?,
+    name: String,
+    description: String?,
+    coverSize: Dp,
+    compact: Boolean,
+    landscape: Boolean,
+) {
+    MediaArtwork(
+        url = cover?.url,
+        cacheKey = cover?.cacheKey,
+        contentDescription = null,
+        fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
+        shape = if (compact) MaterialTheme.shapes.small else MaterialTheme.shapes.medium,
+        modifier = Modifier.size(coverSize),
+    )
+    Text(
+        text = name,
+        modifier = Modifier.fillMaxWidth(),
+        maxLines = if (landscape) 1 else 2,
+        overflow = TextOverflow.Ellipsis,
+        style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+    )
+    description?.takeIf(String::isNotBlank)?.let { text ->
+        Text(
+            text = text,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

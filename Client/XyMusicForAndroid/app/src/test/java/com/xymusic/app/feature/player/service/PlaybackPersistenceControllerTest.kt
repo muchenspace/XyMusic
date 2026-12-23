@@ -205,7 +205,9 @@ class PlaybackPersistenceControllerTest {
         controller.pauseForSleepTimer()
         player.mediaItems.reverse()
         player.currentMediaItemIndex = 1
-        player.listeners.forEach { it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) }
+        player.listeners.forEach {
+            it.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
+        }
         advanceUntilIdle()
         assertThat(ids).hasSize(3)
         assertThat(ids.all { it == null }).isTrue()

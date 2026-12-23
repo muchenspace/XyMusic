@@ -5,165 +5,115 @@ import com.xymusic.app.domain.settings.DnsSettings
 import com.xymusic.app.domain.settings.isIpAddress
 import java.net.InetAddress
 import java.net.UnknownHostException
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import okhttp3.Dns
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.dnsoverhttps.DnsOverHttps
 
-@Singleton
-class AppDns @Inject constructor(
-    private val appSettingsRepository: AppSettingsRepository,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+class AppDns(
+    appSettingsRepository: AppSettingsRepository,
+    ioDispatcher: CoroutineDispatcher,
     private val systemDns: Dns = Dns.SYSTEM,
+    networkChanges: Flow<Unit> = emptyFlow(),
+    private val onRoutesChanged: () -> Unit = {},
 ) : Dns {
-    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-
     @Volatile
-    private var currentSettings: DnsSettings = DnsSettings()
-
-    private val cache = ConcurrentHashMap<String, CachedDnsRecord>()
-
-    // Coalesces concurrent lookups for the same host. Cold DoH resolution includes a
-    // TLS handshake, and the first screen fires several requests in parallel.
-    private val inFlight = ConcurrentHashMap<String, InFlightLookup>()
-
-    @Volatile
-    private var cachedDohClient: Pair<String, DnsOverHttps>? = null
+    private var resolver = Resolver(DnsSettings())
 
     init {
+        val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
         scope.launch {
-            appSettingsRepository.settings.collect { appSettings ->
-                updateSettings(appSettings.dnsSettings)
-            }
+            appSettingsRepository.settings.collect { updateSettings(it.dnsSettings) }
         }
+        scope.launch { networkChanges.collect { clearCache() } }
     }
 
+    @Synchronized
     fun updateSettings(settings: DnsSettings) {
-        currentSettings = settings
-        if (settings.disableDnsCache) {
-            clearCache()
-        }
+        if (settings == resolver.settings) return
+        resolver = Resolver(settings)
+        onRoutesChanged()
     }
 
+    @Synchronized
     fun clearCache() {
-        cache.clear()
+        resolver = Resolver(resolver.settings)
+        onRoutesChanged()
     }
 
     override fun lookup(hostname: String): List<InetAddress> {
-        if (hostname.isBlank()) {
-            throw UnknownHostException("Hostname cannot be blank")
-        }
+        if (hostname.isBlank()) throw UnknownHostException("Hostname cannot be blank")
+        if (isIpAddress(hostname)) return listOf(InetAddress.getByName(hostname))
+        return resolver.lookup(hostname)
+    }
 
-        // If hostname is already a numeric IP, return it directly without network queries
-        if (isIpAddress(hostname)) {
-            return listOf(InetAddress.getByName(hostname))
-        }
+    // In-flight queries and the DoH transport belong to the same network and settings snapshot.
+    // A late answer from an old network can only populate that snapshot's cache.
+    private inner class Resolver(val settings: DnsSettings) {
+        private val cache = LinkedHashMap<String, CachedDnsRecord>(16, 0.75f, true)
+        private val inFlight = mutableMapOf<String, FutureTask<List<InetAddress>>>()
+        private val dohUrl by lazy { settings.dohUrl.trim().toHttpUrlOrNull() }
+        private val doh by lazy { dohUrl?.let { createDoh(it, settings) } }
 
-        val settings = currentSettings
-
-        // Check cache if not disabled
-        if (!settings.disableDnsCache) {
-            val cached = cache[hostname]
-            if (cached != null && System.currentTimeMillis() < cached.expiresAt) {
-                return cached.addresses
+        fun lookup(hostname: String): List<InetAddress> {
+            val task = synchronized(cache) {
+                val cached = cache[hostname]
+                if (cached != null && System.nanoTime() - cached.createdNanos < CACHE_TTL_NANOS) {
+                    return cached.addresses
+                }
+                inFlight.getOrPut(hostname) { FutureTask { resolve(hostname) } }
+            }
+            // FutureTask runs once. Concurrent requests also share a failure, preventing a
+            // burst of retries through every fallback resolver when the network is down.
+            task.run()
+            return try {
+                task.get()
+            } catch (failure: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw UnknownHostException(hostname).apply { initCause(failure) }
+            } catch (failure: ExecutionException) {
+                throw failure.cause ?: failure
+            } finally {
+                if (task.isDone) synchronized(cache) { inFlight.remove(hostname, task) }
             }
         }
 
-        return resolveCoalesced(hostname, settings)
-    }
-
-    /**
-     * Shares one resolution between concurrent callers for the same host. DoH
-     * resolution is a cold TLS round trip, so parallel first-screen requests must
-     * not each start their own query. Followers wait for the leader's result; if
-     * the leader fails they resolve directly rather than spinning on the failed
-     * entry.
-     */
-    private fun resolveCoalesced(hostname: String, settings: DnsSettings): List<InetAddress> {
-        val candidate = InFlightLookup()
-        val leader = inFlight.putIfAbsent(hostname, candidate)
-        if (leader != null) {
-            leader.awaitResult()?.let { return it }
-            return resolveUncached(hostname, settings)
-        }
-        return try {
-            val resolved = resolveUncached(hostname, settings)
-            candidate.complete(resolved)
-            resolved
-        } catch (failure: Exception) {
-            candidate.completeWithFailure()
-            throw failure
-        } finally {
-            inFlight.remove(hostname, candidate)
-        }
-    }
-
-    private fun resolveUncached(hostname: String, settings: DnsSettings): List<InetAddress> {
-        val resolved = if (!settings.customDnsEnabled) {
-            systemDns.lookup(hostname)
-        } else {
-            var addresses: List<InetAddress>? = null
-
-            // 1. Try DoH if enabled
-            if (settings.dohEnabled && settings.dohUrl.isNotBlank()) {
-                addresses = tryResolveDoh(hostname, settings)
+        private fun resolve(hostname: String): List<InetAddress> {
+            val addresses = if (settings.customDnsEnabled) {
+                customLookup(hostname) ?: systemDns.lookup(hostname)
+            } else {
+                systemDns.lookup(hostname)
             }
-
-            // 2. Fall back to custom UDP DNS
-            if (addresses.isNullOrEmpty() && settings.dnsServer.isNotBlank()) {
-                addresses = tryResolveUdp(hostname, settings.dnsServer)
+            if (addresses.isEmpty()) throw UnknownHostException("Unable to resolve host: $hostname")
+            if (!settings.disableDnsCache) {
+                synchronized(cache) {
+                    cache[hostname] = CachedDnsRecord(addresses, System.nanoTime())
+                    if (cache.size > MAX_CACHED_HOSTS) cache.remove(cache.keys.first())
+                }
             }
+            return addresses
+        }
 
-            // 3. Fall back to system DNS
-            if (addresses.isNullOrEmpty()) {
-                addresses = runCatching { systemDns.lookup(hostname) }.getOrNull()
+        private fun customLookup(hostname: String): List<InetAddress>? {
+            if (settings.dohEnabled && !hostname.equals(dohUrl?.host, ignoreCase = true)) {
+                val addresses = runCatching { doh?.lookup(hostname) }.getOrNull()
+                if (!addresses.isNullOrEmpty()) return addresses
             }
-
-            addresses ?: throw UnknownHostException("Unable to resolve host: $hostname")
+            return tryResolveUdp(hostname, settings.dnsServer)
         }
-
-        if (resolved.isEmpty()) {
-            throw UnknownHostException("Unable to resolve host: $hostname")
-        }
-
-        if (!settings.disableDnsCache) {
-            cache[hostname] = CachedDnsRecord(
-                addresses = resolved,
-                expiresAt = System.currentTimeMillis() + CACHE_TTL_MS,
-            )
-        }
-
-        return resolved
     }
 
-    private fun tryResolveDoh(hostname: String, settings: DnsSettings): List<InetAddress>? {
-        val dohHost = settings.dohUrl.toHttpUrlOrNull()?.host
-        // Prevent recursive lookup for the DoH server itself
-        if (dohHost != null && hostname.equals(dohHost, ignoreCase = true)) {
-            return null
-        }
-
-        val doh = getOrCreateDoh(settings) ?: return null
-        return runCatching { doh.lookup(hostname) }.getOrNull()
-    }
-
-    private fun getOrCreateDoh(settings: DnsSettings): DnsOverHttps? {
-        val url = settings.dohUrl.trim()
-        val httpUrl = url.toHttpUrlOrNull() ?: return null
-        val existing = cachedDohClient
-        if (existing != null && existing.first == url) {
-            return existing.second
-        }
-
+    private fun createDoh(httpUrl: HttpUrl, settings: DnsSettings): DnsOverHttps? {
         val bootstrapIps = mutableListOf<InetAddress>()
         if (httpUrl.host.contains("alidns")) {
             DnsSettings.ALIYUN_DNS_SERVERS.forEach { ip ->
@@ -179,6 +129,7 @@ class AppDns @Inject constructor(
 
         val bootstrapClient = OkHttpClient.Builder()
             .dns(systemDns)
+            .callTimeout(5, TimeUnit.SECONDS)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .build()
@@ -192,9 +143,7 @@ class AppDns @Inject constructor(
             builder.bootstrapDnsHosts(bootstrapIps)
         }
 
-        val doh = runCatching { builder.build() }.getOrNull() ?: return null
-        cachedDohClient = Pair(url, doh)
-        return doh
+        return runCatching { builder.build() }.getOrNull()
     }
 
     private fun tryResolveUdp(hostname: String, dnsServers: String): List<InetAddress>? {
@@ -215,35 +164,10 @@ class AppDns @Inject constructor(
         return null
     }
 
-    companion object {
-        const val CACHE_TTL_MS = 5 * 60 * 1_000L // 5 minutes
-    }
+    private data class CachedDnsRecord(val addresses: List<InetAddress>, val createdNanos: Long)
 
-    private data class CachedDnsRecord(val addresses: List<InetAddress>, val expiresAt: Long)
-
-    /**
-     * A single in-flight resolution. [awaitResult] returns null when the leader
-     * failed so a waiter can retry instead of observing a synthetic failure.
-     */
-    private class InFlightLookup {
-        private val latch = java.util.concurrent.CountDownLatch(1)
-
-        @Volatile
-        private var result: List<InetAddress>? = null
-
-        fun complete(addresses: List<InetAddress>) {
-            result = addresses
-            latch.countDown()
-        }
-
-        fun completeWithFailure() {
-            result = null
-            latch.countDown()
-        }
-
-        fun awaitResult(): List<InetAddress>? {
-            latch.await()
-            return result
-        }
+    private companion object {
+        const val MAX_CACHED_HOSTS = 128
+        val CACHE_TTL_NANOS = TimeUnit.MINUTES.toNanos(5)
     }
 }

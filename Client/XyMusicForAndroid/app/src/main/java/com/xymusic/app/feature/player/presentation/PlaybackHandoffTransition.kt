@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -14,13 +15,14 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -50,7 +52,7 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
     private var thumbnailPosition: LayoutCoordinates? = null
     private var finished by mutableStateOf(false)
     private var layerOrigin by mutableStateOf(Offset.Zero)
-    private var layerCenterX by mutableStateOf(0f)
+    private var layerCenterX by mutableFloatStateOf(0f)
     private var destination by mutableStateOf(Rect.Zero)
 
     var capturedScale by mutableStateOf<Float?>(null)
@@ -86,7 +88,7 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
 
     // The outline is available before the player exists. Keep it on the same
     // layer as content is added so measuring the page cannot restart the reveal.
-    fun surface(color: Color, showPlayer: Boolean): Modifier = Modifier
+    fun Modifier.surface(color: Color, showPlayer: Boolean): Modifier = this
         .onGloballyPositioned {
             layerOrigin = it.positionInRoot()
             layerCenterX = layerOrigin.x + it.size.width / 2f
@@ -95,7 +97,6 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
             val page = if (showPlayer) obtainGraphicsLayer() else null
             var recorded = false
             val path = Path()
-            val full = Rect(Offset.Zero, size)
             val growX = 9.dp.toPx()
             val growY = 4.dp.toPx()
             onDrawWithContent {
@@ -112,30 +113,46 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
                     drawContent()
                     return@onDrawWithContent
                 }
-                if (page != null) page.alpha = fadeIn(CONTENT_START, CONTENT_OPAQUE)
-                if (capsule.isEmpty) {
-                    if (page != null && time > CONTENT_START) drawLayer(page)
-                    return@onDrawWithContent
-                }
-                val t = Expansion.transform(time)
-                val halfWidth = (capsule.width / 2f + growX * stretch.value).coerceAtMost(size.width / 2f)
-                val halfHeight = capsule.height / 2f + growY * stretch.value
-                val center = Offset(size.width / 2f, capsule.center.y - layerOrigin.y)
-                val extent = Offset(halfWidth, halfHeight)
-                val bounds = lerp(Rect(center - extent, center + extent), full, t)
-                val radius = halfHeight * (1f - t)
-                if (time <= CONTENT_START) {
-                    drawRoundRect(color, bounds.topLeft, bounds.size, CornerRadius(radius))
-                    return@onDrawWithContent
-                }
-                path.reset()
-                path.addRoundRect(RoundRect(bounds, CornerRadius(radius)))
-                clipPath(path) {
-                    if (time < CONTENT_OPAQUE) drawRect(color)
-                    if (page != null) drawLayer(page)
-                }
+                drawReveal(color, time, growX, growY, path, page)
             }
         }
+
+    private fun DrawScope.drawReveal(
+        color: Color,
+        time: Float,
+        growX: Float,
+        growY: Float,
+        path: Path,
+        page: GraphicsLayer?,
+    ) {
+        if (page != null) page.alpha = fadeIn(CONTENT_START, CONTENT_OPAQUE)
+        if (capsule.isEmpty) {
+            if (page != null && time > CONTENT_START) drawLayer(page)
+            return
+        }
+        // Interpolate the four edges directly. A new Rect and RoundRect for every
+        // animation frame would only be converted back to floats by the native path.
+        val remaining = 1f - Expansion.transform(time)
+        val stretchAmount = stretch.value
+        val halfWidth = (capsule.width / 2f + growX * stretchAmount).coerceAtMost(size.width / 2f)
+        val halfHeight = capsule.height / 2f + growY * stretchAmount
+        val centerY = capsule.center.y - layerOrigin.y
+        val left = (size.width / 2f - halfWidth) * remaining
+        val top = (centerY - halfHeight) * remaining
+        val right = size.width - left
+        val bottom = size.height + (centerY + halfHeight - size.height) * remaining
+        val radius = halfHeight * remaining
+        if (time <= CONTENT_START) {
+            drawRoundRect(color, Offset(left, top), Size(right - left, bottom - top), CornerRadius(radius))
+            return
+        }
+        path.reset()
+        path.asAndroidPath().addRoundRect(left, top, right, bottom, radius, radius, android.graphics.Path.Direction.CW)
+        clipPath(path) {
+            if (time < CONTENT_OPAQUE) drawRect(color)
+            if (page != null) drawLayer(page)
+        }
+    }
 
     private fun fadeIn(start: Float, end: Float): Float {
         val t = ((content.value - start) / (end - start)).coerceIn(0f, 1f)

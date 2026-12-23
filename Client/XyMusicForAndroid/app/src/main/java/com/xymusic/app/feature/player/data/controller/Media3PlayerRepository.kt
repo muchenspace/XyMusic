@@ -3,10 +3,13 @@ package com.xymusic.app.feature.player.data.controller
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
@@ -42,11 +45,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -59,7 +65,8 @@ class Media3PlayerRepository
 constructor(
     private val connection: MediaControllerConnection,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
-) : PlayerRepository, PlaybackSnapshotTarget {
+) : PlayerRepository,
+    PlaybackSnapshotTarget {
     private val mutableState = MutableStateFlow(PlayerState())
     private val localChanges = MutableStateFlow(0L)
     override val localPlaybackChanges = localChanges.asStateFlow()
@@ -68,12 +75,16 @@ constructor(
     override val events = mutableEvents.asSharedFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var attachedController: MediaController? = null
+    private var foreground = false
     private var positionUpdateJob: Job? = null
     private var queueMappingJob: Job? = null
-    private var sleepTimerUpdateJob: Job? = null
     private var queueMappingGeneration = 0L
-    private var sleepTimerSyncGeneration = 0L
-    private var sleepTimerDeadlineElapsedRealtimeMs: Long? = null
+    private val sleepTimer = ControllerSleepTimer(scope) { remaining ->
+        val previous = mutableState.value
+        if (previous.sleepTimerRemainingMs != remaining) {
+            mutableState.value = previous.copy(sleepTimerRemainingMs = remaining)
+        }
+    }
     private val pendingRestoredMediaItemSeek = PendingRestoredMediaItemSeek()
 
     private val connectionListener =
@@ -86,7 +97,7 @@ constructor(
                 if (controller !== attachedController) return false
                 return when (command.customAction) {
                     PlaybackSessionCommands.SLEEP_TIMER_CHANGED.customAction -> {
-                        updateSleepTimerDeadline(PlaybackSessionCommands.sleepTimerDeadline(args))
+                        sleepTimer.update(PlaybackSessionCommands.sleepTimerDeadline(args))
                         true
                     }
                     else -> false
@@ -115,9 +126,27 @@ constructor(
 
     init {
         connection.addListener(connectionListener)
+        // The service owns playback and checkpoints. Only the UI needs periodic
+        // position samples. Refresh the anchor immediately when it becomes visible.
+        scope.launch {
+            ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+                .map { it.isAtLeast(Lifecycle.State.STARTED) }
+                .distinctUntilChanged()
+                .collect { visible ->
+                    foreground = visible
+                    attachedController?.let { player ->
+                        if (canSample(player)) updateProgress(player)
+                        syncPositionUpdates(player)
+                    }
+                }
+        }
     }
 
     override suspend fun connect(): PlayerResult<Unit> = withContext(Dispatchers.Main.immediate) {
+        val connected = connection.current()
+        if (connected != null && connected === attachedController) {
+            return@withContext PlayerResult.Success(Unit)
+        }
         mutableState.value =
             mutableState.value.copy(
                 connectionState = PlayerConnectionState.CONNECTING,
@@ -398,7 +427,7 @@ constructor(
                     PlayerFailure.Unexpected("Sleep timer command failed: ${result.resultCode}"),
                 )
             }
-            updateSleepTimerDeadline(
+            sleepTimer.update(
                 PlaybackSessionCommands.sleepTimerDeadline(result.extras),
             )
         }
@@ -446,7 +475,7 @@ constructor(
         attachedController = controller
         controller.addListener(listener)
         updateState(controller, rebuildQueue = true)
-        refreshSleepTimerState(controller)
+        sleepTimer.refresh(controller)
     }
 
     private fun onControllerDisconnected(controller: MediaController) {
@@ -461,7 +490,7 @@ constructor(
         val controller = attachedController
         if (controller == null || controller !== expectedController) return false
         stopPositionUpdates()
-        clearSleepTimerTracking()
+        sleepTimer.clear()
         cancelPendingQueueMapping()
         controller.removeListener(listener)
         attachedController = null
@@ -470,11 +499,11 @@ constructor(
 
     private fun updateProgress(player: Player) {
         val previous = mutableState.value
-        val currentMediaId = player.currentMediaItem?.mediaId
-        if (currentMediaId != null && currentMediaId != previous.currentQueueItemId) return
-        val positionMs = player.globalPlaybackPositionMs(player.currentPosition)
-        val bufferedPositionMs = player.globalPlaybackPositionMs(player.bufferedPosition)
-        val durationMs = player.resolvedDurationMs()
+        val item = player.currentMediaItem ?: return
+        if (item.mediaId != previous.currentQueueItemId) return
+        val positionMs = item.globalPlaybackPositionMs(player.currentPosition)
+        val bufferedPositionMs = item.globalPlaybackPositionMs(player.bufferedPosition)
+        val durationMs = player.resolvedDurationMs(item)
         mutableState.value =
             playerStateWithProgressSample(
                 previous = previous,
@@ -486,11 +515,11 @@ constructor(
     }
 
     private fun applyPendingRestoredMediaItemSeek(player: Player): Long? {
+        val mediaItem = player.currentMediaItem ?: return null
         val positionMs =
             pendingRestoredMediaItemSeek.takeForRestoredItem(
-                queueItemId = player.currentMediaItem?.mediaId,
+                queueItemId = mediaItem.mediaId,
             ) ?: return null
-        val mediaItem = player.currentMediaItem ?: return null
         val localPositionMs = positionMs
         if (player.currentPosition.coerceAtLeast(0) == localPositionMs) return null
         player.seekTo(localPositionMs.coerceAtLeast(0))
@@ -506,12 +535,16 @@ constructor(
         val previous = mutableState.value
         val currentMediaItem = player.currentMediaItem
         val currentQueueItemId = currentMediaItem?.mediaId
+        val currentIndex = player.currentMediaItemIndex
+        val mediaItemCount = player.mediaItemCount
+        val needsCurrentItem = !(rebuildQueue && mediaItemCount <= SYNC_QUEUE_MAP_THRESHOLD) &&
+            previous.queue.getOrNull(currentIndex)?.queueItemId != currentQueueItemId
         val queue =
             resolveQueueSnapshot(
-                mediaItemCount = player.mediaItemCount,
+                mediaItemCount = mediaItemCount,
                 itemAt = { index -> player.getMediaItemAt(index).toPlayerQueueItem() },
                 previousQueue = previous.queue,
-                currentItem = currentMediaItem?.toPlayerQueueItem(),
+                currentItem = if (needsCurrentItem) currentMediaItem?.toPlayerQueueItem() else null,
                 rebuildQueue = rebuildQueue,
                 onSyncRebuild = ::cancelPendingQueueMapping,
                 onAsyncRebuild = { scheduleQueueMapping(player) },
@@ -527,11 +560,12 @@ constructor(
                     playbackState = player.playbackState.toDomainPlaybackState(),
                     queue = queue,
                     currentQueueItemId = currentQueueItemId,
+                    currentIndexHint = currentIndex,
                     isPlaying = isPlaying,
-                    positionMs = player.globalPlaybackPositionMs(player.currentPosition),
+                    positionMs = currentMediaItem.positionOrLocal(player.currentPosition),
                     positionAnchorElapsedRealtimeMs = sampledAtElapsedRealtimeMs,
-                    bufferedPositionMs = player.globalPlaybackPositionMs(player.bufferedPosition),
-                    durationMs = player.resolvedDurationMs(),
+                    bufferedPositionMs = currentMediaItem.positionOrLocal(player.bufferedPosition),
+                    durationMs = player.resolvedDurationMs(currentMediaItem),
                     repeatMode =
                     when (player.repeatMode) {
                         Player.REPEAT_MODE_ONE -> RepeatMode.ONE
@@ -550,107 +584,8 @@ constructor(
         syncPositionUpdates(player)
     }
 
-    private fun Player.globalPlaybackPositionMs(localPositionMs: Long): Long =
-        currentMediaItem?.globalPlaybackPositionMs(localPositionMs) ?: localPositionMs.coerceAtLeast(0)
-
-    private fun refreshSleepTimerState(controller: MediaController) {
-        val generation = sleepTimerSyncGeneration
-        scope.launch {
-            if (!controller.isSessionCommandAvailable(PlaybackSessionCommands.GET_SLEEP_TIMER)) {
-                clearSleepTimerTrackingIfAttached(controller)
-                return@launch
-            }
-            try {
-                val result =
-                    controller
-                        .sendCustomCommand(
-                            PlaybackSessionCommands.GET_SLEEP_TIMER,
-                            Bundle.EMPTY,
-                        ).awaitFuture()
-                applySleepTimerState(controller, generation, result)
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (_: Exception) {
-                clearSleepTimerTrackingIfCurrent(controller, generation)
-            }
-        }
-    }
-
-    private fun applySleepTimerState(controller: MediaController, generation: Long, result: SessionResult) {
-        if (!isCurrentSleepTimerSync(controller, generation)) return
-        if (result.resultCode == SessionResult.RESULT_SUCCESS) {
-            updateSleepTimerDeadline(
-                PlaybackSessionCommands.sleepTimerDeadline(result.extras),
-            )
-        } else {
-            clearSleepTimerTracking()
-        }
-    }
-
-    private fun clearSleepTimerTrackingIfAttached(controller: MediaController) {
-        if (controller === attachedController) clearSleepTimerTracking()
-    }
-
-    private fun clearSleepTimerTrackingIfCurrent(controller: MediaController, generation: Long) {
-        if (isCurrentSleepTimerSync(controller, generation)) clearSleepTimerTracking()
-    }
-
-    private fun isCurrentSleepTimerSync(controller: MediaController, generation: Long): Boolean =
-        controller === attachedController && generation == sleepTimerSyncGeneration
-
-    private fun updateSleepTimerDeadline(deadlineElapsedRealtimeMs: Long?) {
-        if (sleepTimerDeadlineElapsedRealtimeMs == deadlineElapsedRealtimeMs) {
-            publishSleepTimerRemaining()
-            return
-        }
-        sleepTimerSyncGeneration++
-        sleepTimerUpdateJob?.cancel()
-        sleepTimerUpdateJob = null
-        sleepTimerDeadlineElapsedRealtimeMs = deadlineElapsedRealtimeMs
-        publishSleepTimerRemaining()
-        val expectedDeadline = sleepTimerDeadlineElapsedRealtimeMs ?: return
-        sleepTimerUpdateJob =
-            scope.launch {
-                while (isActive && sleepTimerDeadlineElapsedRealtimeMs == expectedDeadline) {
-                    val remainingMs = publishSleepTimerRemaining()
-                    if (remainingMs == null) {
-                        sleepTimerSyncGeneration++
-                        sleepTimerDeadlineElapsedRealtimeMs = null
-                        break
-                    }
-                    delay(minOf(remainingMs, SLEEP_TIMER_UPDATE_INTERVAL_MS))
-                }
-            }
-    }
-
-    private fun publishSleepTimerRemaining(): Long? {
-        val remainingMs =
-            remainingSleepTimerMs(
-                sleepTimerDeadlineElapsedRealtimeMs,
-                SystemClock.elapsedRealtime(),
-            )
-        // The countdown is rendered at minute granularity, so publishing a 1 Hz
-        // value would make the whole player tree recompose every second for a
-        // label that only changes once a minute. Quantize upward so the displayed
-        // minutes stay identical while structural emissions drop to 1/min.
-        val publishedMs = remainingMs?.let(::quantizeSleepTimerRemainingMs)
-        val previous = mutableState.value
-        if (previous.sleepTimerRemainingMs != publishedMs) {
-            mutableState.value = previous.copy(sleepTimerRemainingMs = publishedMs)
-        }
-        return remainingMs
-    }
-
-    private fun clearSleepTimerTracking() {
-        sleepTimerSyncGeneration++
-        sleepTimerUpdateJob?.cancel()
-        sleepTimerUpdateJob = null
-        sleepTimerDeadlineElapsedRealtimeMs = null
-        val previous = mutableState.value
-        if (previous.sleepTimerRemainingMs != null) {
-            mutableState.value = previous.copy(sleepTimerRemainingMs = null)
-        }
-    }
+    private fun MediaItem?.positionOrLocal(localPositionMs: Long): Long =
+        this?.globalPlaybackPositionMs(localPositionMs) ?: localPositionMs.coerceAtLeast(0)
 
     private fun cancelPendingQueueMapping() {
         queueMappingJob?.cancel()
@@ -659,12 +594,18 @@ constructor(
     }
 
     private fun scheduleQueueMapping(player: Player) {
-        val mediaItems = List(player.mediaItemCount, player::getMediaItemAt)
+        // Capture the immutable timeline on the controller thread. Reuse a single window
+        // on the worker instead of collecting thousands of MediaItems on the main thread.
+        val timeline = player.currentTimeline
         val generation = ++queueMappingGeneration
         queueMappingJob?.cancel()
         queueMappingJob =
             scope.launch(defaultDispatcher) {
-                val queue = mediaItems.map(MediaItem::toPlayerQueueItem)
+                val window = Timeline.Window()
+                val queue = List(timeline.windowCount) { index ->
+                    ensureActive()
+                    timeline.getWindow(index, window).mediaItem.toPlayerQueueItem()
+                }
                 withContext(Dispatchers.Main.immediate) {
                     if (generation == queueMappingGeneration && player === attachedController) {
                         mutableState.value = mutableState.value.copy(queue = queue)
@@ -702,32 +643,25 @@ constructor(
         }
     }
 
+    private fun canSample(player: Player): Boolean = player === attachedController &&
+        shouldSamplePlaybackPosition(
+            foreground = foreground,
+            isPlaying = player.isPlaying,
+            hasCurrentMediaItem = player.currentMediaItem != null,
+        )
+
     private fun syncPositionUpdates(player: Player) {
-        if (
-            player !== attachedController ||
-            !shouldSamplePlaybackPosition(
-                isPlaying = player.isPlaying,
-                hasCurrentMediaItem = player.currentMediaItem != null,
-            )
-        ) {
+        if (!canSample(player)) {
             stopPositionUpdates()
             return
         }
         if (positionUpdateJob?.isActive == true) return
         positionUpdateJob =
             scope.launch {
-                while (
-                    isActive &&
-                    player === attachedController &&
-                    shouldSamplePlaybackPosition(
-                        isPlaying = player.isPlaying,
-                        hasCurrentMediaItem = player.currentMediaItem != null,
-                    )
-                ) {
+                while (isActive) {
                     delay(POSITION_UPDATE_INTERVAL_MS)
-                    if (isActive && player === attachedController && player.isPlaying) {
-                        updateProgress(player)
-                    }
+                    if (!canSample(player)) break
+                    updateProgress(player)
                 }
             }
     }
@@ -741,9 +675,9 @@ constructor(
         player.getMediaItemAt(it).mediaId == queueItemId
     } ?: -1
 
-    private fun Player.resolvedDurationMs(): Long {
+    private fun Player.resolvedDurationMs(item: MediaItem?): Long {
         val mediaDurationMs = duration.takeUnless { it == C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
-        return currentMediaItem?.globalPlaybackDurationMs(mediaDurationMs) ?: mediaDurationMs
+        return item?.globalPlaybackDurationMs(mediaDurationMs) ?: mediaDurationMs
     }
 
     private fun invalidQueue(): PlayerResult.Failure = PlayerResult.Failure(PlayerFailure.InvalidQueue)
@@ -751,7 +685,6 @@ constructor(
     private companion object {
         const val POSITION_UPDATE_INTERVAL_MS = 1_000L
         const val SEEK_COMMAND_TIMEOUT_MS = 12_000L
-        const val SLEEP_TIMER_UPDATE_INTERVAL_MS = 1_000L
         const val MIN_PLAYBACK_SPEED = 0.5f
         const val MAX_PLAYBACK_SPEED = 2f
     }
@@ -898,26 +831,11 @@ internal class PendingRestoredMediaItemSeek {
     private data class Request(val expectedQueueItemId: String?, val positionMs: Long)
 }
 
-internal fun shouldSamplePlaybackPosition(isPlaying: Boolean, hasCurrentMediaItem: Boolean): Boolean =
-    isPlaying && hasCurrentMediaItem
-
-internal fun remainingSleepTimerMs(deadlineElapsedRealtimeMs: Long?, nowElapsedRealtimeMs: Long): Long? =
-    deadlineElapsedRealtimeMs
-        ?.takeIf { it > nowElapsedRealtimeMs }
-        ?.minus(nowElapsedRealtimeMs)
-
-/**
- * Rounds up to the next whole minute. The sleep timer label renders
- * `(remaining + 59_999) / 60_000` minutes, so quantizing upward keeps the
- * displayed value identical while collapsing 1 Hz emissions into 1/min.
- */
-internal fun quantizeSleepTimerRemainingMs(remainingMs: Long): Long {
-    if (remainingMs <= 0L) return 0L
-    val minutes = (remainingMs - 1L) / SLEEP_TIMER_MINUTE_MS + 1L
-    return minutes * SLEEP_TIMER_MINUTE_MS
-}
-
-private const val SLEEP_TIMER_MINUTE_MS = 60_000L
+internal fun shouldSamplePlaybackPosition(
+    foreground: Boolean,
+    isPlaying: Boolean,
+    hasCurrentMediaItem: Boolean,
+): Boolean = foreground && isPlaying && hasCurrentMediaItem
 
 internal fun playerStateWithProgressSample(
     previous: PlayerState,

@@ -50,8 +50,13 @@ internal class PlaybackMediaReloadCoordinator(
         return job
     }
 
-    private fun indexOf(queueItemId: String): Int =
-        (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == queueItemId } ?: -1
+    private fun indexOf(queueItemId: String): Int {
+        val current = player.currentMediaItemIndex
+        if (current in 0 until player.mediaItemCount && player.getMediaItemAt(current).mediaId == queueItemId) {
+            return current
+        }
+        return (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == queueItemId } ?: -1
+    }
 
     private fun reloadOrSeek(
         mediaItemIndex: Int,

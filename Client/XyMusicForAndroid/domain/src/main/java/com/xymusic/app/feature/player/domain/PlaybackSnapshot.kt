@@ -4,12 +4,7 @@ import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import kotlinx.coroutines.flow.StateFlow
 
-data class SnapshotOwner(
-    val server: String,
-    val userId: String,
-    val sessionId: String,
-    val serverGeneration: Long,
-)
+data class SnapshotOwner(val server: String, val userId: String, val sessionId: String, val serverGeneration: Long)
 
 enum class SnapshotState { PLAYING, PAUSED, COMPLETED, INACTIVE }
 
@@ -65,9 +60,5 @@ interface PlaybackSnapshotTarget {
     /** User commands can change a paused queue before the next real playback event. */
     val localPlaybackChanges: StateFlow<Long>
 
-    suspend fun applySnapshot(
-        snapshot: PlaybackSnapshot,
-        playWhenReady: Boolean,
-        stillCurrent: () -> Boolean,
-    ): Boolean
+    suspend fun applySnapshot(snapshot: PlaybackSnapshot, playWhenReady: Boolean, stillCurrent: () -> Boolean): Boolean
 }

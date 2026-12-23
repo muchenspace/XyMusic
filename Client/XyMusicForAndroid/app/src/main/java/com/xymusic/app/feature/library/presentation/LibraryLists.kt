@@ -70,7 +70,6 @@ internal fun FavoriteTracks(
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = viewModel.favorites.collectAsLazyPagingItems()
-    val loadedTracks = pagingItems.itemSnapshotList.items
     if (
         refreshFailed &&
         pagingItems.itemCount == 0 &&
@@ -88,8 +87,8 @@ internal fun FavoriteTracks(
         itemContent = { track ->
             CatalogTrackRow(
                 track = track,
-                onClick = { viewModel.playQueue(loadedTracks, track) },
-                onPlayClick = { viewModel.playQueue(loadedTracks, track) },
+                onClick = { viewModel.playQueue(pagingItems.itemSnapshotList.items, track) },
+                onPlayClick = { viewModel.playQueue(pagingItems.itemSnapshotList.items, track) },
                 onMoreClick = { onTrackMore(track.id) },
             )
         },
@@ -261,6 +260,14 @@ internal fun PlaylistRow(
     }
 }
 
+// Capture a single paging snapshot at click time. The queue builder reads its
+// tracks on the background dispatcher without a second list allocation.
+private class HistoryTracks(private val rows: List<LibraryHistoryUi>) : AbstractList<CatalogTrackUi>() {
+    override val size: Int get() = rows.size
+
+    override fun get(index: Int): CatalogTrackUi = rows[index].track
+}
+
 @Composable
 internal fun History(
     history: Flow<PagingData<LibraryHistoryUi>>,
@@ -272,7 +279,6 @@ internal fun History(
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = history.collectAsLazyPagingItems()
-    val loadedTracks = pagingItems.itemSnapshotList.items.map(LibraryHistoryUi::track)
     CatalogPagedList(
         items = pagingItems,
         emptyTitle = stringResource(R.string.library_history_empty_title),
@@ -280,10 +286,13 @@ internal fun History(
         emptyIcon = Icons.Outlined.History,
         itemKey = { item -> item.track.id },
         itemContent = { item ->
+            val play = {
+                onPlay(HistoryTracks(pagingItems.itemSnapshotList.items), item.track, item.resumePositionMs)
+            }
             CatalogTrackRow(
                 track = item.track,
-                onClick = { onPlay(loadedTracks, item.track, item.resumePositionMs) },
-                onPlayClick = { onPlay(loadedTracks, item.track, item.resumePositionMs) },
+                onClick = play,
+                onPlayClick = play,
                 onMoreClick = { onTrackMore(item.track.id) },
             )
         },

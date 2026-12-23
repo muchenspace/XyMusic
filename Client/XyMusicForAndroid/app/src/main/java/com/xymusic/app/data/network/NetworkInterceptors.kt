@@ -24,6 +24,7 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.BufferedSource
 import okio.ByteString.Companion.encodeUtf8
 
 class SessionRequestContextBinder
@@ -175,11 +176,11 @@ constructor() : Interceptor {
         val body = response.body
         val mediaType = body.contentType()
         if (mediaType?.subtype?.contains("json", ignoreCase = true) != true) return response
-        // Peek without consuming the buffered bytes. Any encoded resource path
-        // must contain a slash or a JSON escape, including a Unicode escape.
+        // A relative URL starts at a JSON string boundary. Absolute artwork URLs,
+        // artist separators and escaped newlines in lyrics need no JSON tree.
         if (mediaType.charset(Charsets.UTF_8) == Charsets.UTF_8) {
             try {
-                if (body.source().indexOfElement(RESOURCE_MARKERS) == -1L) return response
+                if (!body.source().mayContainResourcePath()) return response
             } catch (failure: IOException) {
                 response.close()
                 throw failure
@@ -210,6 +211,16 @@ constructor() : Interceptor {
             }
             .body(rewrittenBytes.toResponseBody(mediaType))
             .build()
+    }
+
+    private fun BufferedSource.mayContainResourcePath(): Boolean {
+        var offset = 1L
+        while (true) {
+            val marker = indexOfElement(RESOURCE_MARKERS, offset)
+            if (marker < 0) return false
+            if (buffer[marker - 1] == '"'.code.toByte()) return true
+            offset = marker + 1
+        }
     }
 
     private companion object {

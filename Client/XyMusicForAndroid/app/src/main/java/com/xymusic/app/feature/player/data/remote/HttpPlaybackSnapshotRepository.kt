@@ -87,29 +87,33 @@ constructor(
                 return@withContext null
             }
             val dto = response.body()?.snapshot ?: return@withContext null
-            if (owner != activeOwner() || dto.state != SnapshotState.PAUSED.name ||
-                dto.revision <= handledRevision(owner) || dto.pauseId == handledPauseId(owner)
+            if (owner != activeOwner() ||
+                dto.state != SnapshotState.PAUSED.name ||
+                dto.revision <= handledRevision(owner) ||
+                dto.pauseId == handledPauseId(owner)
             ) {
                 return@withContext null
             }
-            val snapshot = dto.toSnapshot()
-            sessionMutations.mutate {
-                if (owner != activeOwner() || snapshot.occurredAtEpochMillis <= lastLocalEvent(owner)) {
-                    return@mutate null
-                }
-                // A later playback event requires the track to exist in the local catalog.
-                // Deduplicate the cache write only. Repeated queue entries have distinct item IDs.
-                val cachedAt = clock.millis()
-                // Room deletes old credits using one SQL parameter per distinct track.
-                for (batch in dto.tracks.distinctBy(TrackSummaryDto::id).chunked(CACHE_BATCH_SIZE)) {
-                    if (owner != activeOwner()) return@mutate null
-                    catalog.mergeTrackSummaries(batch, cachedAt)
-                }
-                if (owner != activeOwner()) return@mutate null
-                latestRemote = owner to maxOf(latestRemoteEvent(owner), snapshot.occurredAtEpochMillis)
-                snapshot
-            }
+            cacheSnapshot(owner, dto)
         }.getOrNull()
+    }
+
+    private suspend fun cacheSnapshot(owner: SnapshotOwner, dto: PlaybackSnapshotDto): PlaybackSnapshot? {
+        val snapshot = dto.toSnapshot()
+        return sessionMutations.mutate {
+            if (owner != activeOwner() || snapshot.occurredAtEpochMillis <= lastLocalEvent(owner)) return@mutate null
+            // Only the catalog write is deduplicated. Build one SQL batch at a time
+            // so a large handoff does not also allocate a second copy of every page.
+            val cachedAt = clock.millis()
+            val batches = dto.tracks.asSequence().distinctBy(TrackSummaryDto::id).chunked(CACHE_BATCH_SIZE)
+            for (batch in batches) {
+                if (owner != activeOwner()) return@mutate null
+                catalog.mergeTrackSummaries(batch, cachedAt)
+            }
+            if (owner != activeOwner()) return@mutate null
+            latestRemote = owner to maxOf(latestRemoteEvent(owner), snapshot.occurredAtEpochMillis)
+            snapshot
+        }
     }
 
     override suspend fun confirm(owner: SnapshotOwner, snapshot: PlaybackSnapshot, claim: Boolean): Boolean =

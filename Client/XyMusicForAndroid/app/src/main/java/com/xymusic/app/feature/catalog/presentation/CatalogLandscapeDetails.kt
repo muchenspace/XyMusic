@@ -71,7 +71,6 @@ internal fun AlbumLandscapeDetail(
     modifier: Modifier = Modifier,
     onTrackPlay: ((List<CatalogTrackUi>, CatalogTrackUi) -> Unit)? = null,
 ) {
-    val loadedTracks = tracks.itemSnapshotList.items
     Column(modifier = modifier) {
         if (isRefreshing) {
             LinearProgressIndicator(
@@ -101,11 +100,11 @@ internal fun AlbumLandscapeDetail(
                     CatalogTrackRow(
                         track = track,
                         compact = compactLandscape,
-                        onClick = { onTrackPlay?.invoke(loadedTracks, track) },
+                        onClick = { onTrackPlay?.invoke(tracks.itemSnapshotList.items, track) },
                         showArtwork = false,
                         onPlayClick =
                         onTrackPlay?.let { play ->
-                            { play(loadedTracks, track) }
+                            { play(tracks.itemSnapshotList.items, track) }
                         },
                         onMoreClick = { onTrackMore(track.id) },
                         modifier = Modifier.testTag(CatalogDetailTestTags.track(track.id)),
@@ -234,7 +233,6 @@ private fun ArtistLandscapeTracks(
     onTrackMore: (String) -> Unit,
     onTrackPlay: ((List<CatalogTrackUi>, CatalogTrackUi) -> Unit)?,
 ) {
-    val loadedTracks = tracks.itemSnapshotList.items
     CatalogPagedList(
         items = tracks,
         emptyTitle = stringResource(R.string.catalog_tracks_empty_title),
@@ -246,10 +244,10 @@ private fun ArtistLandscapeTracks(
             CatalogTrackRow(
                 track = track,
                 compact = compactLandscape,
-                onClick = { onTrackPlay?.invoke(loadedTracks, track) },
+                onClick = { onTrackPlay?.invoke(tracks.itemSnapshotList.items, track) },
                 onPlayClick =
                 onTrackPlay?.let { play ->
-                    { play(loadedTracks, track) }
+                    { play(tracks.itemSnapshotList.items, track) }
                 },
                 onMoreClick = { onTrackMore(track.id) },
                 modifier = rowModifier,

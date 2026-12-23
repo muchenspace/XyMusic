@@ -82,4 +82,26 @@ class StartupBenchmarks {
     ) {
         startActivityAndWaitForInteractiveContent()
     }
+
+    @Test
+    fun homeScrollingSearchAndSettingsFrames() = rule.measureRepeated(
+        packageName = PACKAGE_NAME,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = CompilationMode.None(),
+        iterations = 5,
+        setupBlock = { prepareHomeNavigation(requireQueue = false) },
+    ) {
+        device.exerciseHomeNavigation()
+    }
+
+    @Test
+    fun playerExpansionLyricsSwipeAndDismissFrames() = rule.measureRepeated(
+        packageName = PACKAGE_NAME,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = CompilationMode.None(),
+        iterations = 5,
+        setupBlock = { prepareHomeNavigation(requireQueue = true) },
+    ) {
+        device.exercisePlayerNavigation()
+    }
 }
