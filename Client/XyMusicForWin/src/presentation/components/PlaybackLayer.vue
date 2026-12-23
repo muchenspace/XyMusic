@@ -172,7 +172,7 @@ function trapFocus(event: KeyboardEvent) {
   inset: 0;
   transform-origin: center;
   border-radius: 8% / 12%;
-  background: linear-gradient(145deg, var(--glass-control), transparent 62%), var(--surface-solid);
+  background: var(--glass-panel);
   will-change: transform, opacity;
   contain: strict;
   animation: handoff-fade 80ms ease-out backwards;

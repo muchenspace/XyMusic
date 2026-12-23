@@ -430,7 +430,6 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
   padding: 4px;
   border-radius: var(--radius-md);
   background: var(--glass-field);
-  box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 3px var(--glass-shade);
 }
 .setting-modes::before {
   content: "";
@@ -438,8 +437,7 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
   inset: 4px auto 4px 4px;
   width: calc((100% - 8px) / var(--count));
   border-radius: var(--radius-sm);
-  background: linear-gradient(145deg, var(--glass-control), transparent 85%), var(--glass-control);
-  box-shadow: var(--control-shadow);
+  background: var(--glass-selection);
   transform: translateX(calc(100% * var(--index)));
   transition: transform var(--motion-page) var(--ease-glide);
 }
@@ -461,7 +459,7 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
   transition: color var(--motion-fast), scale var(--motion-base) var(--ease-glide);
 }
 .setting-modes label:hover > span { color: var(--text); }
-.setting-modes input:checked + span { color: var(--glass-contrast); font-weight: 650; }
+.setting-modes input:checked + span { color: var(--text); font-weight: 650; }
 .setting-modes input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
 .setting-modes label:active > span { scale: .97; }
 .mode-description {

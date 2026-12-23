@@ -65,7 +65,7 @@ function moveFocus(event: KeyboardEvent) {
         @keydown.esc.stop.prevent="close"
         @click="close"
       >
-        <GlassSurface :radius="18" :refraction="14" />
+        <GlassSurface :radius="13" />
         <slot />
       </div>
     </Transition>

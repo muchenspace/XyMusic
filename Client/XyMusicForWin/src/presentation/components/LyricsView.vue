@@ -13,6 +13,7 @@ import { useSmoothLyricsPlaybackPosition } from "../composables/useSmoothLyricsP
 import { useLyricsStore } from "../stores/lyricsStore";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
+import { trackSubtitle } from "../utils/trackSubtitle";
 import LyricsLineContent from "./LyricsLineContent.vue";
 import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 import GlassSurface from "./ui/GlassSurface.vue";
@@ -1178,9 +1179,8 @@ function monotonicNow(): number {
         <div class="lyrics-content">
           <div class="lyrics-album">
             <slot />
-            <p>正在播放</p>
             <h2>{{ player.currentTrack!.title }}</h2>
-            <span>{{ player.currentTrack!.artist }} · {{ player.currentTrack!.album || "未知专辑" }}</span>
+            <span>{{ trackSubtitle(player.currentTrack!, true) }}</span>
           </div>
 
           <div v-if="!surfaceContent" aria-hidden="true"></div>
@@ -1249,7 +1249,7 @@ function monotonicNow(): number {
         @contextmenu.prevent
         @keydown.esc.stop.prevent="closeLyricsMenu()"
       >
-        <GlassSurface :radius="20" :refraction="16" />
+        <GlassSurface :radius="13" />
         <span>歌词显示</span>
         <div class="lyrics-menu-row">
           <span>字号</span>

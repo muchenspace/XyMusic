@@ -84,7 +84,7 @@ onUnmounted(() => window.removeEventListener("keydown", focusSearch));
         :aria-label="item.title"
         @click="emit('navigate', item.view)"
       >
-        <component :is="item.icon" :size="17" aria-hidden="true" />
+        <component :is="item.icon" :size="20" aria-hidden="true" />
         <span>{{ item.title }}</span>
       </button>
     </nav>

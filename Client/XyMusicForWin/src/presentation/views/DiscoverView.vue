@@ -7,6 +7,9 @@ import RandomTrackGrid from "../components/RandomTrackGrid.vue";
 import EmptyState from "../components/ui/EmptyState.vue";
 import LoadingSkeleton from "../components/ui/LoadingSkeleton.vue";
 
+const hour = new Date().getHours();
+const greeting = hour >= 5 && hour < 12 ? "早上好" : hour >= 12 && hour < 18 ? "下午好" : "晚上好";
+
 defineProps<{
   playlists: Playlist[];
   playlistsLoading?: boolean;
@@ -43,6 +46,7 @@ defineEmits<{
 </script>
 
 <template>
+  <h1 class="home-greeting">{{ greeting }}</h1>
   <section v-if="randomAlbumsError && !randomAlbums.length" class="content-section" aria-labelledby="random-albums-heading">
     <div class="section-heading"><div><h2 id="random-albums-heading">今日精选</h2></div></div>
     <EmptyState title="今日精选加载失败" :description="randomAlbumsError" compact>

@@ -58,7 +58,7 @@ function onEscape(event: KeyboardEvent) {
     </button>
     <Transition name="popup">
       <div v-if="open" class="player-popup volume-popup">
-        <GlassSurface :radius="18" :refraction="14" />
+        <GlassSurface :radius="13" />
         <input
           :value="player.volume"
           class="volume-slider"

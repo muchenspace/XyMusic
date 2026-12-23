@@ -92,21 +92,21 @@ describe("rendering style guards", () => {
       .toMatch(/\btransform\s+140ms\s+cubic-bezier\(0\.2,\s*0,\s*0,\s*1\)/u);
   });
 
-  it("keeps play buttons inside each cover and above the floating player", () => {
+  it("keeps play buttons anchored to the corner of their own cover as the grid scrolls", () => {
     expect(declarationsFor(contentStyles, ".cover-frame")).toContain("place-items: end");
     expect(declarationsFor(contentStyles, ".cover-frame .cover-play")).toContain("margin: 10px");
-    const coverPlay = declarationsFor(contentStyles, ".has-player .cover-frame .cover-play");
-    expect(coverPlay).toContain("position: sticky");
-    expect(coverPlay).toContain("bottom: var(--bar-clearance)");
+    expect(declarationsForRelatedSelectors(contentStyles, ".cover-play")).not.toContain("position: sticky");
     expect(declarationsFor(contentStyles, ".collection-card .cover-play")).toBe("");
   });
 
-  it("keeps space for the floating player at the end of scrollable content", () => {
+  it("reserves a separate row for the player so it cannot cover the scrollable content", () => {
     expect(declarationsFor(shellStyles, ".player-dock")).toContain("bottom: var(--bar-bottom)");
     expect(declarationsFor(shellStyles, ".player-dock")).toContain("margin-inline: auto");
     expect(declarationsFor(shellStyles, ".app-shell")).toMatch(/--bar-clearance:.*--bar-height.*--bar-bottom/u);
-    expect(declarationsFor(shellStyles, ".has-player .main-view")).toMatch(/scroll-padding-bottom:.*--bar-clearance/u);
-    expect(declarationsFor(contentStyles, ".has-player .page-content")).toMatch(/padding-bottom:.*--bar-clearance/u);
+    expect(declarationsFor(shellStyles, ".app-shell.has-player"))
+      .toContain("grid-template-rows: var(--titlebar-height) minmax(0, 1fr) var(--bar-clearance)");
+    expect(declarationsFor(shellStyles, ".main-view")).toContain("grid-row: 2");
+    expect(declarationsFor(contentStyles, ".has-player .page-content")).not.toContain("--bar-clearance");
   });
 
   it("fits the playback gradient to the lyrics menu without a neutral glass fill covering it", () => {

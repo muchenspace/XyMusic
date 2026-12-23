@@ -6,7 +6,7 @@ const props = withDefaults(defineProps<{
   radius?: number;
   refraction?: number;
   diffusion?: number;
-}>(), { radius: 9999, refraction: 22, diffusion: 14 });
+}>(), { radius: 18, refraction: 8, diffusion: 14 });
 
 const filterId = `glass-${useId()}`;
 const surface = ref<HTMLSpanElement>();

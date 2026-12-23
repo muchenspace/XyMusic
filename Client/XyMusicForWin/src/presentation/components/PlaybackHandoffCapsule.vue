@@ -75,7 +75,7 @@ const position = computed(() => {
   gap: 4px;
   width: min(360px, calc(100vw - 24px));
   padding: 6px 10px 6px 6px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-lg);
   color: var(--text);
   transform-origin: center;
   contain: layout style;
@@ -87,9 +87,8 @@ const position = computed(() => {
   transform-origin: center;
   pointer-events: none;
   border-radius: inherit;
-  border: 1px solid var(--glass-edge);
-  background: linear-gradient(145deg, var(--glass-control), transparent 62%), color-mix(in srgb, var(--surface-solid) 94%, transparent);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--player-shadow);
+  background: var(--glass-panel);
+  box-shadow: var(--floating-shadow);
 }
 button {
   position: relative;
@@ -119,8 +118,7 @@ button {
   width: 100%;
   height: 100%;
   transform-origin: center;
-  border-radius: 14px;
-  box-shadow: 0 0 0 1px var(--glass-edge), var(--shadow-sm);
+  border-radius: var(--radius-sm);
 }
 .handoff-art .artwork-image { border-radius: inherit; }
 .handoff-copy { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 3px; }
@@ -152,7 +150,6 @@ button {
   padding-left: 2px;
   background: var(--accent);
   color: var(--accent-contrast);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%), var(--shadow-sm);
 }
 .handoff-close { width: 32px; height: 32px; color: var(--text-muted); }
 .handoff-close:hover { background: var(--surface-hover); color: var(--text); }
@@ -172,14 +169,13 @@ button {
 
 @media (prefers-reduced-motion: no-preference) {
   .handoff-capsule:not(.transferring) .handoff-surface {
-    transition: transform var(--motion-base) var(--ease-glide), border-color var(--motion-base);
+    transition: transform var(--motion-base) var(--ease-glide);
   }
   .handoff-capsule:hover:not(.handoff-leave-active, .transferring) .handoff-surface { transform: scale(1.012); }
   .handoff-capsule:has(.handoff-resume:active):not(.transferring) .handoff-surface {
     transform: scale(.975);
     transition-duration: 65ms;
   }
-  .handoff-capsule:hover .handoff-surface { border-color: var(--glass-highlight); }
   .handoff-resume:hover .handoff-play { scale: 1.05; }
   .handoff-resume:active .handoff-play, .handoff-close:active { scale: .9; transition-duration: 85ms; }
 

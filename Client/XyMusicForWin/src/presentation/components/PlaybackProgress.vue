@@ -157,14 +157,14 @@ function clampProgress(value: number): number {
 <style scoped>
 .seek-control {
   --knob: 10px;
-  --rail: 4px;
+  --rail: 3px;
   --edge: 1px;
   position: relative;
   display: grid;
   min-width: 0;
   align-items: center;
 }
-.compact-progress .seek-control { --knob: 12px; --rail: 5px; --edge: 2px; }
+.compact-progress .seek-control { --knob: 10px; --rail: 2px; }
 .seek-control input { opacity: 0; }
 .seek-track, .seek-thumb { position: absolute; left: 0; pointer-events: none; }
 .seek-track {
@@ -185,7 +185,10 @@ function clampProgress(value: number): number {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 1px var(--line-strong);
-  transition: transform var(--motion-fast) var(--ease-emphasized), box-shadow var(--motion-fast);
+  transition: transform var(--motion-fast) var(--ease-emphasized), opacity var(--motion-fast), box-shadow var(--motion-fast);
+}
+@media (hover: hover) {
+  input:not(:hover, :focus-visible, :active) ~ .seek-thumb::before { opacity: 0; }
 }
 input:is(:hover, :focus-visible) ~ .seek-thumb::before { transform: scale(1.08); }
 input:focus-visible ~ .seek-thumb::before { box-shadow: 0 0 0 3px var(--accent-soft), var(--control-shadow); }

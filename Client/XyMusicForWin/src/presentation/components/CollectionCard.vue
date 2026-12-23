@@ -23,11 +23,10 @@ const trackCount = computed(() => `${props.item.trackCount} 首歌曲`);
   <article
     class="collection-card"
     :class="{ current, playing }"
-    :style="{ '--cover-accent': item.accent }"
   >
     <button type="button" class="cover-copy" :aria-label="`打开${name}`" :title="item.title" @click="emit('open')">
       <strong>{{ item.title }}</strong>
-      <small>{{ album?.artist || trackCount }}</small>
+      <small>{{ album ? album.artist.trim() || "未知歌手" : trackCount }}</small>
     </button>
     <div class="cover-frame">
       <button type="button" class="cover-open" :aria-label="`打开${name}`" @click="emit('open')">

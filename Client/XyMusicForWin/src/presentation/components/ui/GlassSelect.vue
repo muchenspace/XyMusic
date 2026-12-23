@@ -182,17 +182,16 @@ watch(open, (visible, _, onCleanup) => {
   width: 100%;
   min-height: 42px;
   padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: var(--glass-field);
-  box-shadow: inset 0 1px 2px var(--glass-shade), 0 1px 0 var(--glass-edge);
-  transition: background-color var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-base);
+  transition: background-color var(--motion-fast), border-color var(--motion-fast);
 }
 .glass-select-trigger:hover, .glass-select-trigger[aria-expanded="true"] {
   border-color: var(--line-strong);
   background: var(--glass-control);
 }
-.glass-select-trigger[aria-expanded="true"] { box-shadow: var(--control-shadow); }
+.glass-select-trigger[aria-expanded="true"] { border-color: var(--focus); }
 .glass-select-trigger svg {
   color: var(--text-muted);
   transition: transform var(--motion-base) var(--ease-glide), color var(--motion-fast);
@@ -206,11 +205,10 @@ watch(open, (visible, _, onCleanup) => {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 5px;
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(145deg, var(--glass-control), transparent 64%), var(--glass-panel);
-  backdrop-filter: blur(24px) saturate(155%);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-md), var(--shadow-lg);
+  border-radius: var(--radius-md);
+  background: var(--glass-panel);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--floating-shadow);
   transform-origin: center top;
   --menu-offset: -5px;
 }
@@ -222,8 +220,7 @@ watch(open, (visible, _, onCleanup) => {
   transition: background-color 110ms var(--ease-standard);
 }
 .glass-select-option + .glass-select-option { margin-top: 2px; }
-.glass-select-option[aria-selected="true"] { color: var(--glass-contrast); font-weight: 650; }
-.glass-select-option svg { color: var(--navigation-blue); }
+.glass-select-option[aria-selected="true"] { color: var(--text); font-weight: 650; }
 .glass-select-option.active { background: var(--glass-selection); }
 .glass-menu-enter-active { transition: opacity var(--motion-fast), transform var(--motion-base) var(--ease-glide); }
 .glass-menu-leave-active { pointer-events: none; transition: opacity 120ms, transform 140ms var(--ease-standard); }

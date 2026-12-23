@@ -94,6 +94,11 @@ describe("queue panel", () => {
     await settle();
 
     expect(updates).not.toHaveBeenCalled();
+    expect(wrapper.get('.queue-item[aria-current="true"] .track-indicator').attributes("aria-label")).toBe("当前歌曲");
+    playbackSession.update({ isPlaying: true });
+    await settle();
+    expect(wrapper.get(".track-indicator.playing").attributes("aria-label")).toBe("正在播放");
+    expect(wrapper.find(".queue-remove").exists()).toBe(false);
     wrapper.unmount();
   });
 

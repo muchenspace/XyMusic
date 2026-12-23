@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
         tabindex="-1"
         @keydown="onKeydown"
       >
-        <GlassSurface :radius="26" :diffusion="18" />
+        <GlassSurface :diffusion="18" />
         <header class="app-dialog__header">
           <div>
             <h2 :id="titleId">{{ title }}</h2>

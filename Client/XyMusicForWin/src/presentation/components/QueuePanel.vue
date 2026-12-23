@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { ListMusic, Pause, Play, Trash2, X } from "@lucide/vue";
+import { ListMusic, Trash2, X } from "@lucide/vue";
 import type { Track } from "../../domain/music";
 import { usePlayerStore } from "../stores/playerStore";
 import { useVirtualRows } from "../composables/useVirtualRows";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import GlassSurface from "./ui/GlassSurface.vue";
+import TrackLabel from "./ui/TrackLabel.vue";
 
 const QUEUE_ROW_HEIGHT = 62;
 const player = usePlayerStore();
@@ -73,7 +74,7 @@ onBeforeUnmount(() => previouslyFocused?.focus());
 <template>
   <Transition name="queue">
     <aside v-if="player.queueOpen" ref="panel" class="queue-panel" aria-label="播放队列" tabindex="-1" @keydown="onKeydown">
-      <GlassSurface :radius="24" :diffusion="18" />
+      <GlassSurface :diffusion="18" />
       <header>
         <div><p>播放队列</p><span>共 {{ player.queue.length }} 首歌曲</span></div>
         <div>
@@ -89,18 +90,16 @@ onBeforeUnmount(() => previouslyFocused?.focus());
             :key="key"
             v-memo="[track, track.title, track.artist, track.coverUrl, index, player.queue.length, index === player.currentIndex, index === player.currentIndex ? player.isPlaying : false]"
             class="queue-item"
-            :class="{ active: player.currentIndex === index }"
+            :aria-current="player.currentIndex === index || undefined"
             role="listitem"
             :aria-posinset="index + 1"
             :aria-setsize="player.queue.length"
           >
             <button type="button" class="queue-item-main" :aria-label="`播放《${track.title}》`" @click="player.playAt(index)">
               <ArtworkImage :src="track.coverUrl" :alt="`${track.title}封面`" kind="track" />
-              <span><strong>{{ track.title }}</strong><small>{{ track.artist }}</small></span>
+              <TrackLabel :track="track" :current="player.currentIndex === index" :playing="player.isPlaying" />
             </button>
-            <Pause v-if="player.currentIndex === index && player.isPlaying" class="queue-playing" :size="15" fill="currentColor" aria-label="正在播放" />
-            <Play v-else-if="player.currentIndex === index" class="queue-playing" :size="15" fill="currentColor" aria-label="当前歌曲" />
-            <button v-else type="button" class="queue-remove" :title="`从队列移除《${track.title}》`" :aria-label="`从队列移除《${track.title}》`" @click="player.removeFromQueueAt(index)"><X :size="16" /></button>
+            <button v-if="player.currentIndex !== index" type="button" class="queue-remove" :title="`从队列移除《${track.title}》`" :aria-label="`从队列移除《${track.title}》`" @click="player.removeFromQueueAt(index)"><X :size="16" /></button>
           </div>
           <div v-if="virtualRows.bottomSpacer.value" class="queue-virtual-spacer" :style="{ height: `${virtualRows.bottomSpacer.value}px` }" aria-hidden="true"></div>
         </div>

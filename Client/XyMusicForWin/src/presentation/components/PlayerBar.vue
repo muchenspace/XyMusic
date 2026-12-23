@@ -34,7 +34,8 @@ async function enterMiniMode(): Promise<void> {
   <footer v-if="player.currentTrack" class="player-bar" aria-label="音乐播放器">
     <GlassSurface
       class="player-glass"
-      :refraction="38"
+      :radius="18"
+      :refraction="10"
       :diffusion="12"
       :style="{ '--glass-start': colors?.start, '--glass-end': colors?.highlight }"
     />

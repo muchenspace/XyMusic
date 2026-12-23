@@ -5,6 +5,7 @@ import type { PlaylistEntry, Track } from "../../domain/music";
 import { useVirtualRows } from "../composables/useVirtualRows";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import EmptyState from "./ui/EmptyState.vue";
+import TrackLabel from "./ui/TrackLabel.vue";
 
 const props = withDefaults(defineProps<{
   tracks: Track[];
@@ -65,6 +66,13 @@ const trackCount = computed(() => props.tracks.length);
 const playlistMode = computed(() => Boolean(props.entries));
 const allSelected = computed(() => Boolean(props.entries?.length) && selectedEntryIds.value.length === props.entries?.length);
 const selectedEntrySet = computed(() => new Set(selectedEntryIds.value));
+// For playback from another view, mark just the first match. Only an exact
+// queue entry can toggle playback without switching to this playlist.
+const markedEntryId = computed(() => {
+  if (props.currentEntryId || !props.currentId) return props.currentEntryId;
+  return props.entries?.find(entry => entry.track.id === props.currentId)?.id;
+});
+
 // Resolve only the visible slice of a single move. The full ID order is needed on release.
 function sourceIndexAt(index: number): number {
   const preview = dragPreview.value;
@@ -87,7 +95,7 @@ const renderedTracks = computed<RenderedTrack[]>(() => {
     const entry = props.entries?.[source];
     rows.push({
       track, index, entry,
-      current: entry ? props.currentEntryId === entry.id : props.currentId === track.id,
+      current: entry ? markedEntryId.value === entry.id : props.currentId === track.id,
       selected: entry ? selectedEntrySet.value.has(entry.id) : false,
     });
   }
@@ -117,24 +125,16 @@ onBeforeUnmount(() => {
   document.documentElement.classList.remove("track-reordering");
 });
 
-function entryAt(index: number): PlaylistEntry | undefined {
-  return props.entries?.[sourceIndexAt(index)];
+function toggleTrack(row: RenderedTrack): void {
+  const inQueue = row.entry ? props.currentEntryId === row.entry.id : row.current;
+  if (inQueue) emit("toggle");
+  else emit("play", row.track, row.index);
 }
 
-function isCurrent(track: Track, index: number): boolean {
-  const entry = entryAt(index);
-  return entry ? Boolean(props.currentEntryId) && props.currentEntryId === entry.id : props.currentId === track.id;
-}
-
-function toggleTrack(track: Track, index: number): void {
-  if (isCurrent(track, index)) emit("toggle");
-  else emit("play", track, index);
-}
-
-function handleRowClick(event: MouseEvent, track: Track, index: number): void {
+function handleRowClick(event: MouseEvent, row: RenderedTrack): void {
   const target = event.target;
   if (target instanceof Element && target.closest("button, input, select, textarea, a, [contenteditable='true']")) return;
-  toggleTrack(track, index);
+  toggleTrack(row);
 }
 
 function toggleEntry(entryId: string, checked: boolean): void {
@@ -354,6 +354,7 @@ function rowMemo(row: RenderedTrack): unknown[] {
     row.entry?.id,
     row.index,
     row.current,
+    row.current && props.isPlaying,
     row.selected,
     row.index === props.tracks.length - 1,
     props.busy,
@@ -461,8 +462,8 @@ function formatDate(value: string): string {
           :aria-grabbed="draggedEntryId === row.entry?.id || undefined"
           :data-entry-id="row.entry?.id"
           tabindex="0"
-          @click="handleRowClick($event, row.track, row.index)"
-          @keydown.enter.self="toggleTrack(row.track, row.index)"
+          @click="handleRowClick($event, row)"
+          @keydown.enter.self="toggleTrack(row)"
         >
           <span class="track-index" role="cell">
             <input v-if="row.entry" type="checkbox" :checked="row.selected" :disabled="busy" :aria-label="`选择《${row.track.title}》`" @click.stop @change="toggleEntry(row.entry.id, ($event.target as HTMLInputElement).checked)" />
@@ -470,7 +471,7 @@ function formatDate(value: string): string {
           </span>
           <span class="track-title" role="cell">
             <ArtworkImage :src="row.track.coverUrl" :alt="`${row.track.title}封面`" kind="track" />
-            <span><strong class="track-main-title">{{ row.track.title }}</strong><small>{{ row.track.artist }}</small></span>
+            <TrackLabel :track="row.track" :current="row.current" :playing="isPlaying" />
           </span>
           <span class="track-album" role="cell" :title="row.track.album">{{ row.track.album || "未知专辑" }}</span>
           <time role="cell" :datetime="row.track.publishedAt">{{ formatDate(row.track.publishedAt) }}</time>

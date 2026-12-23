@@ -28,6 +28,11 @@ describe("track table", () => {
     const rows = wrapper.findAll(".track-row:not(.track-header)");
     expect(rows[0]?.classes()).not.toContain("current");
     expect(rows[1]?.classes()).toContain("current");
+    expect(rows[1]!.get(".track-indicator").classes()).not.toContain("playing");
+    await wrapper.setProps({ isPlaying: true });
+    expect(rows[1]!.get(".track-indicator").classes()).toContain("playing");
+    expect(rows[1]!.get(".track-copy small").text()).toBe("Artist");
+    expect(rows[1]!.get(".track-album").text()).toBe("Album");
 
     tracks[0]!.liked = true;
     await wrapper.setProps({ tracks: [...tracks] });
@@ -38,6 +43,27 @@ describe("track table", () => {
     await wrapper.findAll(".track-row:not(.track-header)")[0]!.trigger("click");
     expect(toRaw(wrapper.emitted("play")?.at(-1)?.[0] as Track)).toBe(replacement);
 
+    wrapper.unmount();
+  });
+
+  it("marks only one repeated track and distinguishes a playlist entry from playback elsewhere", async () => {
+    const tracks = [track("song", false), track("song", false)];
+    const entries = tracks.map((item, index) => playlistEntry(`entry-${index}`, index, item));
+    const wrapper = mount(TrackTable, { props: { tracks, entries, currentId: "song", isPlaying: true } });
+    const marked = () => wrapper.get('[aria-current="true"]');
+    expect(wrapper.findAll(".track-indicator.playing")).toHaveLength(1);
+    expect(marked().attributes("data-entry-id")).toBe("entry-0");
+    await marked().trigger("click");
+    expect(wrapper.emitted("play")?.[0]?.[1]).toBe(0);
+    expect(wrapper.emitted("toggle")).toBeUndefined();
+
+    await wrapper.setProps({ currentEntryId: "entry-1" });
+    expect(wrapper.findAll(".track-indicator.playing")).toHaveLength(1);
+    expect(marked().attributes("data-entry-id")).toBe("entry-1");
+    await marked().trigger("keydown.enter");
+    expect(wrapper.emitted("toggle")).toHaveLength(1);
+    await wrapper.setProps({ currentId: undefined, currentEntryId: undefined, isPlaying: false });
+    expect(wrapper.find(".track-indicator").exists()).toBe(false);
     wrapper.unmount();
   });
 

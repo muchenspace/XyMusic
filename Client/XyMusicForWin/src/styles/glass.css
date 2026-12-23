@@ -1,66 +1,39 @@
 .window-shell, .mini-player {
-  --pane-shadow:
-    0 0 0 1px var(--glass-edge),
-    0 10px 32px -12px var(--glass-shade),
-    inset 0 1px 0 var(--glass-highlight);
-  --control-shadow:
-    0 1px 4px var(--glass-shade),
-    inset 0 1px 0 var(--glass-highlight),
-    inset 0 0 0 1px var(--glass-edge);
-  --control-sheen: linear-gradient(155deg, var(--glass-control), transparent 78%), var(--glass-pane);
   position: relative;
   isolation: isolate;
   background: var(--bg);
 }
 
-/* Refraction belongs behind a few independent controls. Content rows share
-   a lightweight translucent sheet instead of each sampling the screen. */
+/* Only floating controls and dialogs sample the content behind them. */
 .glass-surface {
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--glass-control) 45%, transparent), transparent 48%),
-    var(--glass-fill, var(--glass-panel));
-  backdrop-filter: var(--lens, blur(14px)) saturate(145%);
-  box-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 -2px 5px var(--glass-shade);
-}
-.glass-surface::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: linear-gradient(125deg, var(--glass-highlight) 1%, transparent 20%, var(--glass-edge) 46%, transparent 72%, var(--glass-highlight));
-  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
-  mask-composite: exclude;
+  background: var(--glass-fill, var(--glass-panel));
+  backdrop-filter: var(--lens, blur(14px));
 }
 .glass-surface svg { position: absolute; }
 
 .selection-glass {
   position: absolute;
-  top: var(--rail-padding, 0px);
+  top: calc(var(--rail-padding, 0px) + (var(--item-height) - 20px) / 2);
   left: var(--rail-padding, 0px);
-  right: var(--rail-padding, 0px);
-  height: var(--item-height);
+  width: 3px;
+  height: 20px;
   pointer-events: none;
-  border-radius: var(--radius-md);
-  background: linear-gradient(115deg, var(--glass-control), transparent), var(--glass-selection);
-  box-shadow: var(--control-shadow), 0 4px 13px -7px var(--glass-shade);
-  transform: translateY(calc(var(--active-index) * (100% + var(--item-gap))));
+  border-radius: var(--radius-full);
+  background: var(--text);
+  transform: translateY(calc(var(--active-index) * (var(--item-height) + var(--item-gap))));
   transition: transform var(--motion-page) var(--ease-glide), opacity var(--motion-base) var(--ease-standard);
 }
 
-.random-track-grid, .track-table, .settings-panel, .settings-nav, .collection-header {
-  background: linear-gradient(140deg, color-mix(in srgb, var(--glass-pane) 46%, transparent), transparent 48%), var(--glass-group);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--pane-shadow);
-}
-
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .window-shell, .mini-player { --glass-group: var(--surface-solid); --glass-control: var(--surface); }
-  .glass-surface, .glass-surface.player-glass, .sidebar { backdrop-filter: none; background: var(--surface-solid); }
-  .glass-surface::after, .player-glass::before, .sidebar::after { display: none; }
+  .window-shell, .mini-player { --glass-group: var(--surface-solid); --glass-pane: var(--surface-solid); }
+  .glass-surface, .glass-surface.player-glass { backdrop-filter: none; background: var(--surface-solid); }
+  .player-glass::before { display: none; }
+}
+@media (forced-colors: active) {
+  .selection-glass { background: Highlight; forced-color-adjust: none; }
 }

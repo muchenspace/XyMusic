@@ -77,7 +77,7 @@
   --surface-raised: rgba(255, 255, 255, 0.14);
   --control-track: rgba(255, 255, 255, 0.22);
   --text-secondary: rgba(243, 243, 241, 0.8);
-  --text-muted: rgba(243, 243, 241, 0.62);
+  --text-muted: rgba(243, 243, 241, 0.73);
 }
 [data-theme="light"] .has-album-backdrop {
   --line: rgba(15, 23, 42, 0.11);
@@ -85,6 +85,6 @@
   --surface-hover: rgba(15, 23, 42, 0.08);
   --surface-raised: rgba(15, 23, 42, 0.11);
   --control-track: rgba(15, 23, 42, 0.18);
-  --text-secondary: rgba(15, 23, 42, 0.78);
-  --text-muted: rgba(15, 23, 42, 0.6);
+  --text-secondary: rgba(29, 29, 31, 0.82);
+  --text-muted: rgba(29, 29, 31, 0.72);
 }

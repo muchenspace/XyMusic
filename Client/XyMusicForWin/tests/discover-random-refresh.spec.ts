@@ -62,7 +62,8 @@ describe("discovery recommendations", () => {
         randomTracks: [makeTrack("track-1")],
       },
     });
-    expect(wrapper.findAll("h1, h2").map(heading => heading.text())).toEqual(["今日精选", "猜你喜欢", "我的歌单"]);
+    expect(wrapper.get("h1").text()).toMatch(/^(早上好|下午好|晚上好)$/);
+    expect(wrapper.findAll("h2").map(heading => heading.text())).toEqual(["今日精选", "猜你喜欢", "我的歌单"]);
     expect(wrapper.findAll("section")).toHaveLength(3);
     const albumCard = wrapper.get(".album-card");
     const playlistCards = wrapper.findAll('section[aria-labelledby="playlists-row-heading"] .collection-card');
@@ -95,7 +96,7 @@ describe("discovery recommendations", () => {
     const wrapper = mount(DiscoverView, {
       props: { ...baseProps, randomAlbumsLoading: true },
     });
-    const headings = () => wrapper.findAll("h1, h2").map(heading => heading.text());
+    const headings = () => wrapper.findAll("h2").map(heading => heading.text());
     expect(headings()).toEqual(["今日精选", "猜你喜欢"]);
     expect(wrapper.get("section").find(".loading-skeleton").exists()).toBe(true);
     await wrapper.setProps({ randomAlbumsLoading: false });

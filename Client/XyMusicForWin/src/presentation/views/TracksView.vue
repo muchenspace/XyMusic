@@ -21,6 +21,6 @@ defineEmits<{ play: [track: Track]; toggle: []; favorite: [track: Track]; add: [
       </label>
     </template>
   </PageHeader>
-  <TrackTable :tracks="tracks" :current-id="currentId" @play="$emit('play', $event)" @toggle="$emit('toggle')" @favorite="$emit('favorite', $event)" @add="$emit('add', $event)" />
+  <TrackTable :tracks="tracks" :current-id="currentId" :is-playing="isPlaying" @play="$emit('play', $event)" @toggle="$emit('toggle')" @favorite="$emit('favorite', $event)" @add="$emit('add', $event)" />
   <PaginationFooter :has-more="hasMore" :loading="loadingMore" :error="hasMore ? error : ''" :page-key="pageKey" @load-more="$emit('loadMore')" />
 </template>

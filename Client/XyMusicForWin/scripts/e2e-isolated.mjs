@@ -19,8 +19,6 @@ const testRegistrationDisabled = process.env.XYMUSIC_E2E_EXPECT_REGISTRATION_DIS
 const playlistName = `win-e2e-${Date.now().toString(36)}`;
 const mediaPlaylistName = `${playlistName}-media`;
 let playedTrackTitle = "";
-let playedArtistName = "";
-let playedAlbumTitle = "";
 
 const report = {
   completedSteps: [],
@@ -165,11 +163,7 @@ try {
     await cards.first().waitFor();
     if (await cards.count() < 2) throw new Error("media E2E requires at least two random tracks");
     playedTrackTitle = (await cards.first().locator(".random-track-copy strong").textContent())?.trim() ?? "";
-    playedArtistName = (await cards.first().locator(".random-track-copy small").textContent())?.trim() ?? "";
-    playedAlbumTitle = (await cards.first().locator(".random-track-copy > span").textContent())?.trim() ?? "";
-    if (!playedTrackTitle || !playedArtistName || !playedAlbumTitle || playedAlbumTitle === "未知专辑") {
-      throw new Error("first random track is missing searchable catalog metadata");
-    }
+    if (!playedTrackTitle) throw new Error("first random track is missing its title");
     const grant = waitForApiPattern("POST", /^\/api\/v1\/tracks\/[^/]+\/playback$/);
     const media = waitForMediaResponse();
     const history = waitForApiPattern("PUT", /^\/api\/v1\/library\/history\/[^/]+$/);
@@ -247,7 +241,15 @@ try {
     }, { timeout: 20_000 });
     await page.locator(".search-field input").fill(playedTrackTitle);
     assertStatus(await searchResponse, 200, "positive search");
-    await page.locator(".track-row-group .track-row").first().waitFor();
+    // The discovery subtitle omits duplicate album names. Read both fields from the results table.
+    const match = page.locator(".track-row-group .track-row").filter({
+      has: page.locator(".track-main-title").getByText(playedTrackTitle, { exact: true }),
+    }).first();
+    const playedArtistName = (await match.locator(".track-copy small").textContent())?.trim();
+    const playedAlbumTitle = (await match.locator(".track-album").textContent())?.trim();
+    if (!playedArtistName || !playedAlbumTitle || playedAlbumTitle === "未知专辑") {
+      throw new Error("search result is missing searchable catalog metadata");
+    }
     await page.locator(".search-field input").fill("");
 
     const albumSearchResponse = page.waitForResponse((candidate) => {

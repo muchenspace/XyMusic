@@ -7,7 +7,6 @@ import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import PlaybackProgress from "./PlaybackProgress.vue";
-import GlassSurface from "./ui/GlassSurface.vue";
 
 const player = usePlayerStore();
 const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme }>(), {
@@ -42,7 +41,6 @@ function close(): void { void windowControls.close().catch(() => undefined); }
       </div>
     </header>
     <div class="mini-player-content">
-      <GlassSurface :radius="23" :refraction="18" />
       <ArtworkImage :src="player.currentTrack.coverUrl" :alt="`${player.currentTrack.title}封面`" kind="track" loading="eager" />
       <div class="mini-track-copy">
         <strong>{{ player.currentTrack.title }}</strong>
