@@ -626,6 +626,41 @@ func assertHeader(t *testing.T, response *httptest.ResponseRecorder, name, want 
 	}
 }
 
+func TestGzipSkipsShortResponsesAndHonorsExistingHeaders(t *testing.T) {
+	engine := gin.New()
+	engine.Use(GzipJSON())
+	engine.GET("/small", func(c *gin.Context) {
+		c.JSON(http.StatusAccepted, gin.H{"ok": true})
+	})
+	large := strings.Repeat("a", minimumJSONCompressionSize)
+	engine.GET("/protected", func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-transform")
+		c.Data(http.StatusBadRequest, "application/problem+json", []byte(large))
+	})
+	engine.GET("/chunks", func(c *gin.Context) {
+		c.Header("Content-Type", "application/json")
+		_, _ = c.Writer.WriteString("[")
+		c.Writer.Flush()
+		_, _ = c.Writer.WriteString(large + "]")
+	})
+	for _, test := range []struct {
+		path, body string
+		status     int
+	}{
+		{"/small", `{"ok":true}`, http.StatusAccepted},
+		{"/protected", large, http.StatusBadRequest},
+		{"/chunks", "[" + large + "]", http.StatusOK},
+	} {
+		request := httptest.NewRequest(http.MethodGet, test.path, nil)
+		request.Header.Set("Accept-Encoding", "gzip")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		if response.Code != test.status || response.Header().Get("Content-Encoding") != "" || response.Body.String() != test.body {
+			t.Fatalf("unexpected %s response: %d %v %q", test.path, response.Code, response.Header(), response.Body.String())
+		}
+	}
+}
+
 func TestGzipJSONCompressesLargeJSONButLeavesSSEUntouched(t *testing.T) {
 	engine, err := NewEngine(Options{
 		AllowedHosts: []string{"example.test"},

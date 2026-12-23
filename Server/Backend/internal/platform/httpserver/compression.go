@@ -12,8 +12,13 @@ import (
 )
 
 var jsonCompressorPool = sync.Pool{
-	New: func() any { return gzip.NewWriter(io.Discard) },
+	New: func() any {
+		writer, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return writer
+	},
 }
+
+const minimumJSONCompressionSize = 1024
 
 // GzipJSON compresses JSON responses when the client advertises gzip. Admin
 // list pages can contain thousands of rows, so this reduces transfer time and
@@ -21,58 +26,27 @@ var jsonCompressorPool = sync.Pool{
 // Streaming/audio/SSE responses are deliberately left untouched.
 func GzipJSON() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !acceptsGzip(c.Request) {
+		if c.Request.Method == http.MethodHead || c.GetHeader("Range") != "" || !AcceptsGzip(c.Request) {
 			c.Next()
 			return
 		}
-		writer := &gzipJSONWriter{ResponseWriter: c.Writer, request: c.Request}
+		writer := &gzipJSONWriter{ResponseWriter: c.Writer}
 		c.Writer = writer
+		defer writer.close()
 		c.Next()
-		writer.close()
 	}
 }
 
 type gzipJSONWriter struct {
 	gin.ResponseWriter
-	request       *http.Request
-	gzipWriter    *gzip.Writer
-	compressed    bool
-	wrote         bool
-	status        int
-	headerWritten bool
-}
-
-func (writer *gzipJSONWriter) WriteHeader(status int) {
-	if writer.wrote {
-		return
-	}
-	writer.wrote = true
-	writer.status = status
-	// Gin's JSON renderer may set Content-Type immediately before writing the
-	// body rather than before WriteHeader. Delay a header with no content type
-	// until Write so large JSON responses are still compressed reliably.
-	if writer.shouldCompress(status) {
-		writer.start(status)
-		return
-	}
-	if writer.Header().Get("Content-Type") != "" || status != http.StatusOK {
-		writer.ResponseWriter.WriteHeader(status)
-		writer.headerWritten = true
-	}
+	gzipWriter *gzip.Writer
 }
 
 func (writer *gzipJSONWriter) Write(value []byte) (int, error) {
-	if !writer.wrote {
-		writer.WriteHeader(http.StatusOK)
+	if writer.gzipWriter == nil && len(value) >= minimumJSONCompressionSize && !writer.Written() && writer.shouldCompress() {
+		writer.start()
 	}
-	if !writer.compressed && !writer.headerWritten && writer.shouldCompress(writer.status) {
-		writer.start(writer.status)
-	}
-	if !writer.compressed && !writer.headerWritten {
-		writer.ResponseWriter.WriteHeader(writer.status)
-		writer.headerWritten = true
-	}
-	if writer.compressed {
+	if writer.gzipWriter != nil {
 		return writer.gzipWriter.Write(value)
 	}
 	return writer.ResponseWriter.Write(value)
@@ -83,17 +57,7 @@ func (writer *gzipJSONWriter) WriteString(value string) (int, error) {
 }
 
 func (writer *gzipJSONWriter) Flush() {
-	if !writer.wrote {
-		writer.WriteHeader(http.StatusOK)
-	}
-	if !writer.compressed && !writer.headerWritten && writer.shouldCompress(writer.status) {
-		writer.start(writer.status)
-	}
-	if !writer.compressed && !writer.headerWritten {
-		writer.ResponseWriter.WriteHeader(writer.status)
-		writer.headerWritten = true
-	}
-	if writer.compressed {
+	if writer.gzipWriter != nil {
 		_ = writer.gzipWriter.Flush()
 	}
 	writer.ResponseWriter.Flush()
@@ -106,55 +70,56 @@ func (writer *gzipJSONWriter) close() {
 		jsonCompressorPool.Put(writer.gzipWriter)
 		writer.gzipWriter = nil
 	}
-	if writer.wrote && !writer.headerWritten {
-		writer.ResponseWriter.WriteHeader(writer.status)
-		writer.headerWritten = true
-	}
 }
 
-func (writer *gzipJSONWriter) start(status int) {
+func (writer *gzipJSONWriter) start() {
 	header := writer.Header()
 	header.Del("Content-Length")
 	header.Set("Content-Encoding", "gzip")
 	appendVary(header, "Accept-Encoding")
 	writer.gzipWriter = jsonCompressorPool.Get().(*gzip.Writer)
 	writer.gzipWriter.Reset(writer.ResponseWriter)
-	writer.compressed = true
-	writer.ResponseWriter.WriteHeader(status)
-	writer.headerWritten = true
 }
 
-func (writer *gzipJSONWriter) shouldCompress(status int) bool {
-	if writer.request == nil || writer.request.Method == http.MethodHead || status == http.StatusNoContent || status == http.StatusNotModified {
+func (writer *gzipJSONWriter) shouldCompress() bool {
+	status := writer.Status()
+	if status == http.StatusNoContent || status == http.StatusNotModified || status == http.StatusPartialContent {
 		return false
 	}
 	header := writer.Header()
-	if header.Get("Content-Encoding") != "" || strings.EqualFold(header.Get("Cache-Control"), "no-transform") {
+	if header.Get("Content-Encoding") != "" {
 		return false
 	}
-	contentType := strings.ToLower(strings.TrimSpace(strings.SplitN(header.Get("Content-Type"), ";", 2)[0]))
-	return contentType == "application/json" || contentType == "application/problem+json"
+	contentType, _, _ := strings.Cut(header.Get("Content-Type"), ";")
+	contentType = strings.TrimSpace(contentType)
+	if !strings.EqualFold(contentType, "application/json") && !strings.EqualFold(contentType, "application/problem+json") {
+		return false
+	}
+	for directive := range strings.SplitSeq(header.Get("Cache-Control"), ",") {
+		if strings.EqualFold(strings.TrimSpace(directive), "no-transform") {
+			return false
+		}
+	}
+	return true
 }
 
-func acceptsGzip(request *http.Request) bool {
+func AcceptsGzip(request *http.Request) bool {
 	if request == nil {
 		return false
 	}
-	for _, item := range strings.Split(strings.ToLower(request.Header.Get("Accept-Encoding")), ",") {
-		parts := strings.Split(item, ";")
-		if strings.TrimSpace(parts[0]) != "gzip" {
+	for item := range strings.SplitSeq(request.Header.Get("Accept-Encoding"), ",") {
+		encoding, parameters, _ := strings.Cut(item, ";")
+		if !strings.EqualFold(strings.TrimSpace(encoding), "gzip") {
 			continue
 		}
-		quality := 1.0
-		for _, parameter := range parts[1:] {
+		for parameter := range strings.SplitSeq(parameters, ";") {
 			key, value, ok := strings.Cut(strings.TrimSpace(parameter), "=")
-			if ok && strings.EqualFold(key, "q") {
-				if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
-					quality = parsed
-				}
+			if ok && strings.EqualFold(strings.TrimSpace(key), "q") {
+				quality, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				return err == nil && quality > 0 && quality <= 1
 			}
 		}
-		return quality > 0
+		return true
 	}
 	return false
 }

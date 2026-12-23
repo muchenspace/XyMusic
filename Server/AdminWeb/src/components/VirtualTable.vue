@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { computed, ref } from "vue";
-import { useVirtualViewportSync } from "@/shared/presentation/virtual-scroll";
+import { useVirtualRows, useVirtualViewportSync } from "@/shared/presentation/virtual-scroll";
 
 const props = withDefaults(defineProps<{
   items: readonly T[];
@@ -31,14 +31,9 @@ const viewport = ref<HTMLElement>();
 const scrollTop = ref(0);
 const viewportHeight = ref(0);
 
-const startIndex = computed(() => {
-  const firstVisible = Math.floor(scrollTop.value / props.rowHeight);
-  return Math.max(0, firstVisible - props.overscan);
-});
-const endIndex = computed(() => {
-  const lastVisible = Math.ceil((scrollTop.value + viewportHeight.value) / props.rowHeight);
-  return Math.min(props.items.length, Math.max(startIndex.value + 1, lastVisible + props.overscan));
-});
+const rows = useVirtualRows(scrollTop, viewportHeight, () => props.rowHeight, () => props.items.length, () => props.overscan);
+const startIndex = computed(() => rows.value.start);
+const endIndex = computed(() => rows.value.end);
 const visibleItems = computed(() => props.items.slice(startIndex.value, endIndex.value));
 const topSpacerHeight = computed(() => startIndex.value * props.rowHeight);
 const bottomSpacerHeight = computed(() => Math.max(0, (props.items.length - endIndex.value) * props.rowHeight));
@@ -72,9 +67,9 @@ useVirtualViewportSync({
     ref="viewport"
     class="overflow-auto overscroll-contain"
     :class="fill ? 'min-h-0 flex-1' : undefined"
-    :style="fill ? { willChange: 'scroll-position' } : { height, maxHeight: height, willChange: 'scroll-position' }"
+    :style="fill ? undefined : { height, maxHeight: height }"
     :aria-rowcount="items.length"
-    @scroll="onScroll"
+    @scroll.passive="onScroll"
   >
     <table class="data-table" :style="{ minWidth }">
       <thead class="sticky top-0 z-10 bg-[var(--surface-solid)]">

@@ -36,6 +36,7 @@ const { page, pageSize, cursor, changePage, changePageSize } = useCursorPaginati
 const selectedId = ref("");
 const detailOpen = ref(false);
 const streamConnected = ref(false);
+const listsEnabled = ref(false);
 const writebackStatus = ref("");
 const { page: writebackPage, pageSize: writebackPageSize, cursor: writebackCursor, changePage: changeWritebackPage, changePageSize: changeWritebackPageSize } = useCursorPagination({
   initialPageSize: DEFAULT_PAGE_SIZE,
@@ -48,9 +49,13 @@ const writebackAction = ref<"retry" | "cancel">("retry");
 const writebackActionOpen = ref(false);
 let eventSource: JobEventSubscription | undefined;
 let invalidationTimer: number | undefined;
+let firstEventTimer: number | undefined;
 let allowWritebackActionClose = false;
 
 const query = useQuery(() => ({
+  enabled: listsEnabled.value,
+  shallow: true,
+  staleTime: 0,
   queryKey: jobQueryKeys.list({ page: page.value, pageSize: pageSize.value, status: status.value, type: type.value, search: debouncedSearch.value, cursor: cursor.value }),
   queryFn: ({ signal, queryKey: [, , params] }) => jobAdmin.list({ ...params, sort: "createdAt", order: "desc", cursor: params.cursor || undefined }, signal),
   placeholderData: keepPreviousData,
@@ -61,13 +66,17 @@ const selectedSummary = computed(() => query.data.value?.items.find((job) => job
 const detailQuery = useQuery(() => ({
   queryKey: jobQueryKeys.detail(selectedId.value),
   queryFn: ({ signal, queryKey: [, , , id] }) => jobAdmin.detail(id, signal),
-  enabled: detailOpen.value && Boolean(selectedId.value),
+  enabled: listsEnabled.value && detailOpen.value && Boolean(selectedId.value),
+  staleTime: 0,
   refetchInterval: streamConnected.value ? false : (state) =>
     state.state.data?.status === "QUEUED" || state.state.data?.status === "RUNNING" ? 5_000 : false,
 }));
 const selected = computed<JobDetail | JobSummary | undefined>(() => detailQuery.data.value ?? selectedSummary.value);
 const running = computed(() => query.data.value?.items.filter((job) => job.status === "RUNNING").length ?? 0);
 const writebackQuery = useQuery(() => ({
+  enabled: listsEnabled.value,
+  shallow: true,
+  staleTime: 0,
   queryKey: jobQueryKeys.writebacks({ page: writebackPage.value, pageSize: writebackPageSize.value, status: writebackStatus.value, cursor: writebackCursor.value }),
   queryFn: ({ signal, queryKey: [, , params] }) => jobAdmin.listWritebacks({ ...params, cursor: params.cursor || undefined }, signal),
   placeholderData: keepPreviousData,
@@ -102,10 +111,19 @@ watch(fetchingJobs, (fetching) => {
 function disconnectStream(): void {
   eventSource?.close();
   eventSource = undefined;
+  listsEnabled.value = false;
   streamConnected.value = false;
   refreshPending = false;
+  if (firstEventTimer !== undefined) window.clearTimeout(firstEventTimer);
+  firstEventTimer = undefined;
   if (invalidationTimer !== undefined) window.clearTimeout(invalidationTimer);
   invalidationTimer = undefined;
+}
+
+function enableLists(): void {
+  if (firstEventTimer !== undefined) window.clearTimeout(firstEventTimer);
+  firstEventTimer = undefined;
+  listsEnabled.value = true;
 }
 
 function syncStreamVisibility(): void {
@@ -114,10 +132,18 @@ function syncStreamVisibility(): void {
     return;
   }
   if (eventSource) return;
+  firstEventTimer = window.setTimeout(enableLists, 250);
   eventSource = jobAdmin.watch(
     () => { streamConnected.value = true; },
-    queueRefresh,
-    () => { streamConnected.value = false; },
+    () => {
+      streamConnected.value = true;
+      if (listsEnabled.value) queueRefresh();
+      else enableLists();
+    },
+    () => {
+      streamConnected.value = false;
+      enableLists();
+    },
   );
 }
 

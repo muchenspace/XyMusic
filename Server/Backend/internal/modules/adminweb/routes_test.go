@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -61,6 +62,62 @@ func TestAssetsRejectTraversal(t *testing.T) {
 	engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/admin/%2e%2e/secret", nil))
 	if response.Code != http.StatusBadRequest && response.Code != http.StatusNotFound {
 		t.Fatalf("unexpected traversal response: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestPrecompressedAdminAssets(t *testing.T) {
+	root := t.TempDir()
+	script := filepath.Join(root, "app.js")
+	for name, content := range map[string]string{script: "original", script + ".gz": "gzip-data"} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().Truncate(time.Second)
+	if err := os.Chtimes(script, now, now); err != nil {
+		t.Fatal(err)
+	}
+	assets, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := httpserver.New(httpserver.Options{RegisterRoutes: assets.Register})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		method, accept, byteRange, encoding, body string
+		status                                    int
+	}{
+		{"GET", "br, gzip", "", "gzip", "gzip-data", 200},
+		{"HEAD", "GZip;q=1", "", "gzip", "", 200},
+		{"GET", "gzip;q=0", "", "", "original", 200},
+		{"GET", "gzip", "bytes=0-2", "", "ori", 206},
+		{"GET", "br", "", "", "original", 200},
+	} {
+		request := httptest.NewRequest(test.method, "/admin/app.js", nil)
+		request.Header.Set("Accept-Encoding", test.accept)
+		request.Header.Set("Range", test.byteRange)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		header := response.Header()
+		if response.Code != test.status || header.Get("Content-Encoding") != test.encoding ||
+			response.Body.String() != test.body || !strings.Contains(header.Get("Content-Type"), "javascript") ||
+			!strings.Contains(strings.Join(header.Values("Vary"), ","), "Accept-Encoding") ||
+			(test.encoding == "gzip" && header.Get("Content-Length") != "9") {
+			t.Fatalf("request=%+v status=%d headers=%v body=%q", test, response.Code, header, response.Body.String())
+		}
+	}
+	stale := now.Add(-time.Hour)
+	if err := os.Chtimes(script+".gz", stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/admin/app.js", nil)
+	request.Header.Set("Accept-Encoding", "gzip")
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	if response.Body.String() != "original" {
+		t.Fatal("served stale compressed asset")
 	}
 }
 

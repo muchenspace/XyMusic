@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { computed, ref, watch } from "vue";
-import { useVirtualViewportSync } from "@/shared/presentation/virtual-scroll";
+import { useVirtualRows, useVirtualViewportSync } from "@/shared/presentation/virtual-scroll";
 
 const props = withDefaults(defineProps<{
   items: readonly T[];
@@ -37,14 +37,9 @@ const columns = computed(() => {
   return Math.max(1, Math.floor((viewportWidth.value + props.gap) / (props.minItemWidth + props.gap)));
 });
 const rowCount = computed(() => Math.ceil(props.items.length / columns.value));
-const startRow = computed(() => {
-  const firstVisible = Math.floor(scrollTop.value / props.itemHeight);
-  return Math.max(0, firstVisible - props.overscan);
-});
-const endRow = computed(() => {
-  const visibleRows = Math.ceil((scrollTop.value + viewportHeight.value) / props.itemHeight);
-  return Math.min(rowCount.value, Math.max(startRow.value + 1, visibleRows + props.overscan));
-});
+const rows = useVirtualRows(scrollTop, viewportHeight, () => props.itemHeight, () => rowCount.value, () => props.overscan);
+const startRow = computed(() => rows.value.start);
+const endRow = computed(() => rows.value.end);
 const startIndex = computed(() => startRow.value * columns.value);
 const endIndex = computed(() => Math.min(props.items.length, endRow.value * columns.value));
 const visibleItems = computed(() => props.items.slice(startIndex.value, endIndex.value));
@@ -84,7 +79,7 @@ watch(columns, () => {
     element.scrollTop = maximumScrollTop;
   }
   updateMetrics();
-});
+}, { flush: "post" });
 </script>
 
 <template>
@@ -92,16 +87,15 @@ watch(columns, () => {
     ref="viewport"
     class="overflow-auto overscroll-contain"
     :class="fill ? 'min-h-0 flex-1' : undefined"
-    :style="fill ? { willChange: 'scroll-position' } : { height, maxHeight: height, willChange: 'scroll-position' }"
+    :style="fill ? undefined : { height, maxHeight: height }"
     :aria-rowcount="items.length"
-    @scroll="onScroll"
+    @scroll.passive="onScroll"
   >
     <div class="relative w-full" :style="{ height: `${contentHeight}px` }">
       <div
         class="absolute left-0 right-0 top-0 grid"
         :style="{
           transform: `translate3d(0, ${startRow * itemHeight}px, 0)`,
-          willChange: 'transform',
           gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
           gridAutoRows: `${cellHeight}px`,
           gap: `${gap}px`,

@@ -90,7 +90,7 @@ watch(open, (value) => {
   verbatim.value = false;
   candidates.value = []; selected.value = undefined; writeBack.value = false;
   error.value = archived.value ? "已归档曲目需先恢复后才能在线刮削" : "";
-});
+}, { immediate: true });
 onUnmounted(cancelLookup);
 
 function scrapableTrack(): TrackSummary | undefined {

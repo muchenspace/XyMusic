@@ -4,16 +4,14 @@ import { Check, Mic2, Pencil, RefreshCw, Search, Sparkles, X } from "lucide-vue-
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from "vue";
 import { ApiError } from "@/shared/application/api-error";
 import { invalidateAdminMusicQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
 import VirtualGrid from "@/components/VirtualGrid.vue";
-import ArtistArtworkScrapeDialog from "@/components/ArtistArtworkScrapeDialog.vue";
 import ArtworkUploadField from "@/components/ArtworkUploadField.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
-import BatchArtistArtworkScrapeDialog from "@/components/BatchArtistArtworkScrapeDialog.vue";
 import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
@@ -38,17 +36,23 @@ const { page, pageSize, cursor, changePage, changePageSize } = useCursorPaginati
   filters: [debounced],
 });
 const selected = ref<ArtistSummary>();
-const selectedArtists = ref(new Map<string, ArtistSummary>());
-const selectedIds = computed(() => new Set(selectedArtists.value.keys()));
+const selectedArtists = shallowRef(new Map<string, ArtistSummary>());
+const selectedIds = computed(() => selectedArtists.value);
+const batchArtists = computed(() => [...selectedArtists.value.values()]);
 const editorOpen = ref(false);
 const scrapeOpen = ref(false);
 const batchScrapeOpen = ref(false);
+const ArtistArtworkScrapeDialog = defineAsyncComponent(() => import("@/components/ArtistArtworkScrapeDialog.vue"));
+const BatchArtistArtworkScrapeDialog = defineAsyncComponent(() => import("@/components/BatchArtistArtworkScrapeDialog.vue"));
+const scrapeMounted = computed<boolean>((mounted) => mounted || scrapeOpen.value);
+const batchScrapeMounted = computed<boolean>((mounted) => mounted || batchScrapeOpen.value);
 const actionError = ref("");
 let allowEditorClose = false;
 const form = reactive({ name: "", description: "" });
 const maximumBatchArtists = 200;
 
 const query = useQuery<MusicPage<ArtistSummary>, Error, MusicPage<ArtistSummary>, ArtistListQueryKey>({
+  shallow: true,
   queryKey: computed<ArtistListQueryKey>(() => musicQueryKeys.artists({ page: page.value, pageSize: pageSize.value, search: debounced.value, cursor: cursor.value })),
   queryFn: ({ signal, queryKey }: QueryFunctionContext<ArtistListQueryKey>) => {
     const params = queryKey[2];
@@ -314,8 +318,8 @@ watch(editorOpen, (value) => {
         </template>
       </BaseDialog>
 
-      <ArtistArtworkScrapeDialog v-model="scrapeOpen" :artist="selected" @applied="artworkScraped" />
-      <BatchArtistArtworkScrapeDialog v-model="batchScrapeOpen" :artists="[...selectedArtists.values()]" @completed="batchScrapingCompleted" />
+      <ArtistArtworkScrapeDialog v-if="scrapeMounted" v-model="scrapeOpen" :artist="selected" @applied="artworkScraped" />
+      <BatchArtistArtworkScrapeDialog v-if="batchScrapeMounted" v-model="batchScrapeOpen" :artists="batchArtists" @completed="batchScrapingCompleted" />
     </template>
   </CollectionWorkspace>
 </template>

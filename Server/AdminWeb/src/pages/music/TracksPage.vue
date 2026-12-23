@@ -4,7 +4,7 @@ import { AlertTriangle, Archive, Check, Disc3, FileAudio, ListFilter, Pencil, Re
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, useRoute } from "vue-router";
 import { ApiError } from "@/shared/application/api-error";
 import { invalidateAdminMusicQueries, trackCachePort } from "@/app/query-client";
@@ -13,14 +13,12 @@ import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
 import AudioStatusBadge from "@/components/AudioStatusBadge.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
-import BatchTagScrapeDialog from "@/components/BatchTagScrapeDialog.vue";
 import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import LyricsOffsetInput from "@/components/LyricsOffsetInput.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
-import TagScrapeDialog from "@/components/TagScrapeDialog.vue";
 import TrackStatusDisc from "@/components/TrackStatusDisc.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
 import { useConfirmDialog } from "@/shared/presentation/use-confirm-dialog";
@@ -64,8 +62,9 @@ const { page, pageSize, cursor, reset: resetPaging, changePage, changePageSize }
   nextCursor: () => tracksQuery.data.value?.nextCursor,
   filters: [debouncedSearch, status, metadataStatus],
 });
-const selectedTracks = ref(new Map<string, TrackSummary>());
-const selectedIds = computed(() => new Set(selectedTracks.value.keys()));
+const selectedTracks = shallowRef(new Map<string, TrackSummary>());
+const selectedIds = computed(() => selectedTracks.value);
+const batchTracks = computed(() => [...selectedTracks.value.values()]);
 const selectedTrack = ref<TrackSummary>();
 const editorOpen = ref(false);
 const editorTab = ref<EditorTab>("metadata");
@@ -74,6 +73,10 @@ const savingMetadata = ref(false);
 const bulkOpen = ref(false);
 const scrapeOpen = ref(false);
 const batchScrapeOpen = ref(false);
+const TagScrapeDialog = defineAsyncComponent(() => import("@/components/TagScrapeDialog.vue"));
+const BatchTagScrapeDialog = defineAsyncComponent(() => import("@/components/BatchTagScrapeDialog.vue"));
+const scrapeMounted = computed<boolean>((mounted) => mounted || scrapeOpen.value);
+const batchScrapeMounted = computed<boolean>((mounted) => mounted || batchScrapeOpen.value);
 const archiveOpen = ref(false);
 const batchArchiveOpen = ref(false);
 const batchRestoreOpen = ref(false);
@@ -106,6 +109,7 @@ const editorDirty = computed(() => {
 });
 
 const tracksQuery = useQuery<MusicPage<TrackSummary>, Error, MusicPage<TrackSummary>, TrackListQueryKey>({
+  shallow: true,
   queryKey: computed<TrackListQueryKey>(() => musicQueryKeys.tracks({ page: page.value, pageSize: pageSize.value, search: debouncedSearch.value, status: status.value, metadataStatus: metadataStatus.value, cursor: cursor.value })),
   queryFn: ({ signal, queryKey }: QueryFunctionContext<TrackListQueryKey>) => {
     const params = queryKey[2];
@@ -643,8 +647,8 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
       </template>
       <template #footer><template v-if="!permanentDeleteJob"><AppButton :disabled="deleteJobCreateMutation.isPending.value" @click="closePermanentDelete">取消</AppButton><AppButton variant="danger" :loading="deleteJobCreateMutation.isPending.value" :disabled="permanentDeleteConfirmation !== '永久删除' || !permanentDeleteTargets.length" @click="deleteJobCreateMutation.mutate()"><template #icon><Trash2 :size="15" /></template>永久删除 {{ permanentDeleteTargets.length }} 首</AppButton></template><AppButton v-else-if="permanentDeletePending" variant="danger" loading disabled>永久删除处理中</AppButton><AppButton v-else @click="closePermanentDelete">关闭</AppButton></template>
     </BaseDialog>
-    <TagScrapeDialog v-model="scrapeOpen" :track="selectedTrack" :expected-version="scrapeMetadata?.version" :writeback-source="scrapeMetadata?.source" @applied="scrapingCompleted" />
-    <BatchTagScrapeDialog v-model="batchScrapeOpen" :tracks="[...selectedTracks.values()]" @completed="scrapingCompleted" />
+    <TagScrapeDialog v-if="scrapeMounted" v-model="scrapeOpen" :track="selectedTrack" :expected-version="scrapeMetadata?.version" :writeback-source="scrapeMetadata?.source" @applied="scrapingCompleted" />
+    <BatchTagScrapeDialog v-if="batchScrapeMounted" v-model="batchScrapeOpen" :tracks="batchTracks" @completed="scrapingCompleted" />
     <ConfirmDialog :open="confirmDialog.open.value" :options="confirmDialog.options.value" @update:open="confirmDialog.setOpen" @confirm="confirmDialog.confirm" @cancel="confirmDialog.cancel" />
     </template>
   </CollectionWorkspace>

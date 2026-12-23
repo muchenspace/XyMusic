@@ -56,34 +56,32 @@ func TestCatalogSeekConditionHandlesNullableReleaseDates(t *testing.T) {
 	}
 }
 
-func TestApplyTrackAttributesDeterministicallyMarksWritebackStates(t *testing.T) {
+func TestTrackSeekUsesCompositeIndexOrder(t *testing.T) {
+	arguments := []any{"filter"}
+	cursor := &ListCursor{Value: "2026-01-02T00:00:00Z", ID: "track"}
+	condition, err := catalogSeekCondition("t.updated_at", "t.id", "updatedAt", SortDescending, cursor, false, &arguments)
+	if err != nil || condition != "(t.updated_at, t.id) < ($3::timestamptz, $2)" ||
+		arguments[1] != cursor.ID || arguments[2] != cursor.Value {
+		t.Fatalf("condition=%s args=%v err=%v", condition, arguments, err)
+	}
+}
+
+func TestApplyTrackWritebackUsesCurrentMetadataVersion(t *testing.T) {
 	errorCode := "WRITEBACK_FAILED"
 	errorMessage := "Tag 写回失败"
 	failedRecord := &TrackRecord{ID: "track-failed", MetadataStatus: MetadataNormal}
 	supersededRecord := &TrackRecord{ID: "track-superseded", MetadataStatus: MetadataNormal}
 	pendingRecord := &TrackRecord{ID: "track-pending", MetadataStatus: MetadataNormal}
-	byID := map[string]*TrackRecord{
-		"track-failed":     failedRecord,
-		"track-superseded": supersededRecord,
-		"track-pending":    pendingRecord,
-	}
-
-	applyTrackAttributes(
-		byID,
-		map[string]SourceRecord{"track-failed": {ID: "source-1", RelativePath: "a.flac"}},
-		map[string]int{"track-failed": 3, "track-superseded": 4, "track-pending": 2},
-		map[string]trackWritebackSnapshot{
-			"track-failed":     {id: "job-1", status: "FAILED", metadataVersion: 3, lastErrorCode: &errorCode, lastError: &errorMessage},
-			"track-superseded": {id: "job-2", status: "FAILED", metadataVersion: 3, lastErrorCode: &errorCode, lastError: &errorMessage},
-			"track-pending":    {id: "job-3", status: "PROCESSING", metadataVersion: 2},
-		},
-	)
+	failedRecord.MetadataVersion = new(3)
+	supersededRecord.MetadataVersion = new(4)
+	pendingRecord.MetadataVersion = new(2)
+	failure := trackWritebackSnapshot{id: "job-1", status: "FAILED", metadataVersion: 3, lastErrorCode: &errorCode, lastError: &errorMessage}
+	applyTrackWriteback(failedRecord, failure)
+	applyTrackWriteback(supersededRecord, failure)
+	applyTrackWriteback(pendingRecord, trackWritebackSnapshot{id: "job-3", status: "PROCESSING", metadataVersion: 2})
 
 	if failedRecord.MetadataStatus != MetadataWriteFailed || failedRecord.MetadataVersion == nil || *failedRecord.MetadataVersion != 3 {
 		t.Fatalf("failedRecord = %#v", failedRecord)
-	}
-	if failedRecord.Source == nil || failedRecord.Source.ID != "source-1" {
-		t.Fatalf("failedRecord source = %#v", failedRecord.Source)
 	}
 	if supersededRecord.MetadataStatus != MetadataNormal || supersededRecord.LatestWritebackErrorCode == nil {
 		t.Fatalf("supersededRecord = %#v", supersededRecord)

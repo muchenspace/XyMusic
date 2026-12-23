@@ -68,42 +68,6 @@ func startPageCount(
 	return result, cancel
 }
 
-func (repository *Repository) countAdminTracks(
-	ctx context.Context,
-	query TrackQuery,
-	baseConditions []string,
-	arguments []any,
-	total *int,
-) error {
-	if total == nil {
-		return fmt.Errorf("track count destination is required")
-	}
-	var statement string
-	var countArguments []any
-	// These two common catalog views can be counted without joining albums,
-	// source mappings, or evaluating the derived audio state. This matters on
-	// million-row libraries, where COUNT over the full projection is needlessly
-	// expensive.
-	if query.Search == "" && query.SourceID == "" && query.MetadataStatus == "" {
-		switch query.Status {
-		case "":
-			statement = `SELECT count(*)::int FROM tracks t WHERE t.status <> 'ARCHIVED'`
-		case AudioStatusArchived:
-			statement = `SELECT count(*)::int FROM tracks t WHERE t.status = 'ARCHIVED'`
-		case AudioStatusReady:
-			statement = `SELECT count(*)::int FROM tracks t WHERE ` + adminReadyTrackConditionSQL
-		}
-	}
-	if statement == "" {
-		statement = `SELECT count(*)::int` + trackFromSQL + " WHERE " + strings.Join(baseConditions, " AND ")
-		countArguments = arguments
-	}
-	if err := repository.pool.QueryRow(ctx, statement, countArguments...).Scan(total); err != nil {
-		return fmt.Errorf("count admin tracks: %w", err)
-	}
-	return nil
-}
-
 // recordsWithoutLookahead prevents a cursor page's probe row from entering
 // expensive secondary queries. The service always requests pageSize+1 when
 // HasNextProbe is set, so a full result means the final row is not visible.
@@ -274,62 +238,16 @@ const albumSelectSQL = `
 	FROM albums al
 `
 
-var trackFromSQL = `
-	FROM tracks t
-	LEFT JOIN albums al ON al.id = t.album_id
-	CROSS JOIN LATERAL (
-		SELECT ` + audiostatus.Expression("t") + ` AS value
-	) audio_status
-`
+var trackStatusSQL = ` CROSS JOIN LATERAL (SELECT ` + audiostatus.Expression("t") + ` AS value) audio_status`
 
-var trackSelectSQL = `
+const trackColumnsSQL = `
 	SELECT t.id, t.album_id, al.title, al.cover_asset_id, t.title, t.normalized_title,
 	       t.track_number, t.disc_number, t.duration_ms, t.status::text,
 	       audio_status.value, t.version, t.published_at, t.created_at, t.updated_at
-` + trackFromSQL
+	FROM tracks t
+	LEFT JOIN albums al ON al.id = t.album_id`
 
-// adminReadyTrackConditionSQL mirrors the READY branch in
-// audiostatus.Expression("t"). It keeps the alias fixed because this is
-// internal SQL, not request input. The predicate is reused by the page query
-// and the exact first-page count.
-const adminReadyTrackConditionSQL = `(
-	t.status = 'READY'
-	AND t.published_at IS NOT NULL
-	AND t.duration_ms > 0
-	AND NOT EXISTS (
-		SELECT 1
-		FROM local_music_source_tracks scan_mapping
-		JOIN local_music_sources scan_source ON scan_source.id = scan_mapping.source_id
-		JOIN library_scan_runs active_scan ON active_scan.root_id = scan_source.root_id
-		WHERE scan_mapping.track_id = t.id
-		  AND active_scan.status IN ('PENDING', 'RUNNING')
-		  AND scan_source.last_seen_at < COALESCE(active_scan.started_at, active_scan.created_at)
-	)
-	AND (
-		EXISTS (
-			SELECT 1
-			FROM local_music_source_tracks ready_mapping
-			JOIN local_music_sources ready_source ON ready_source.id = ready_mapping.source_id
-			WHERE ready_mapping.track_id = t.id
-			  AND ready_source.status = 'READY'
-		)
-		OR (
-			EXISTS (
-				SELECT 1
-				FROM media_assets ready_asset
-				WHERE ready_asset.id = t.source_asset_id
-				  AND ready_asset.status = 'READY'
-			)
-			AND NOT EXISTS (
-				SELECT 1
-				FROM local_music_source_tracks failed_mapping
-				JOIN local_music_sources failed_source ON failed_source.id = failed_mapping.source_id
-				WHERE failed_mapping.track_id = t.id
-				  AND failed_source.status IN ('FAILED', 'MISSING')
-			)
-		)
-	)
-)`
+var trackSelectSQL = trackColumnsSQL + ` CROSS JOIN LATERAL (` + audiostatus.PageStatusQuery("t") + `) audio_status`
 
 const metadataStatusConditionSQL = `COALESCE((
 	SELECT CASE

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"golang.org/x/sync/errgroup"
+	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/shared/apperror"
 )
@@ -31,7 +31,7 @@ func (repository *Repository) ListTracks(
 		// READY is the hot path in the admin UI. Express its CASE branch as
 		// indexed base predicates so PostgreSQL can discard non-ready rows
 		// before calculating audio_status for the selected page.
-		conditions = append(conditions, adminReadyTrackConditionSQL)
+		conditions = append(conditions, "t.status = 'READY' AND t.published_at IS NOT NULL AND t.duration_ms > 0 AND audio_status.value = 'READY'")
 	default:
 		conditions = append(conditions, fmt.Sprintf("audio_status.value = $%d", appendArgument(&arguments, query.Status)))
 	}
@@ -49,14 +49,19 @@ func (repository *Repository) ListTracks(
 	}
 	if query.Search != "" {
 		position := appendArgument(&arguments, "%"+escapeLike(query.Search)+"%")
-		conditions = append(conditions, fmt.Sprintf(`(
-			t.title ILIKE $%d ESCAPE E'\\' OR al.title ILIKE $%d ESCAPE E'\\' OR
-			EXISTS (SELECT 1 FROM track_artists credit JOIN artists artist ON artist.id = credit.artist_id
-			        WHERE credit.track_id = t.id AND artist.name ILIKE $%d ESCAPE E'\\') OR
-			EXISTS (SELECT 1 FROM local_music_source_tracks mapped
-			        JOIN local_music_sources source ON source.id = mapped.source_id
-			        WHERE mapped.track_id = t.id AND source.source_path ILIKE $%d ESCAPE E'\\')
-		)`, position, position, position, position))
+		conditions = append(conditions, fmt.Sprintf(`t.id IN (
+			SELECT id FROM tracks WHERE title ILIKE $%[1]d ESCAPE E'\\'
+			UNION ALL
+			SELECT track.id FROM albums album JOIN tracks track ON track.album_id = album.id
+			WHERE album.title ILIKE $%[1]d ESCAPE E'\\'
+			UNION ALL
+			SELECT credit.track_id FROM artists artist JOIN track_artists credit ON credit.artist_id = artist.id
+			WHERE artist.name ILIKE $%[1]d ESCAPE E'\\'
+			UNION ALL
+			SELECT mapped.track_id FROM local_music_sources source
+			JOIN local_music_source_tracks mapped ON mapped.source_id = source.id
+			WHERE source.source_path ILIKE $%[1]d ESCAPE E'\\'
+		)`, position))
 	}
 	column := map[string]string{
 		"title": "t.normalized_title", "createdAt": "t.created_at",
@@ -68,7 +73,7 @@ func (repository *Repository) ListTracks(
 	baseConditions := append([]string(nil), conditions...)
 	countArguments := append([]any(nil), arguments...)
 	if query.After != nil {
-		condition, err := trackSeekCondition(column, query.Sort, query.Order, query.After, &arguments)
+		condition, err := catalogSeekCondition(column, "t.id", query.Sort, query.Order, query.After, false, &arguments)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -77,24 +82,25 @@ func (repository *Repository) ListTracks(
 	where := " WHERE " + strings.Join(conditions, " AND ")
 	direction := sqlDirection(query.Order)
 	limitPosition := appendArgument(&arguments, query.Limit)
-	statement := trackSelectSQL + where + fmt.Sprintf(
+	projection := trackSelectSQL
+	if query.Sort == "status" || query.Status == AudioStatusError || query.Status == AudioStatusProcessing {
+		projection = trackColumnsSQL + trackStatusSQL
+	}
+	statement := projection + where + fmt.Sprintf(
 		" ORDER BY %s %s, t.id %s LIMIT $%d", column, direction, direction, limitPosition,
 	)
-	// The first cursor page is the only page that needs an exact total. Run
-	// that count on another pool connection while the page projection is being
-	// read and enriched so the user does not pay both costs serially.
-	var countDone chan pageCountResult
-	var countCancel context.CancelFunc
-	if query.TotalHint == nil {
-		var countCtx context.Context
-		countCtx, countCancel = context.WithCancel(ctx)
-		countDone = make(chan pageCountResult, 1)
-		go func() {
-			var total int
-			err := repository.countAdminTracks(countCtx, query, baseConditions, countArguments, &total)
-			countDone <- pageCountResult{total: total, err: err}
-		}()
-	}
+	countDone, countCancel := startPageCount(ctx, query.TotalHint == nil, func(countCtx context.Context) (int, error) {
+		var total int
+		countSQL := "SELECT count(*)::int FROM tracks t"
+		if query.Status != "" && query.Status != AudioStatusArchived {
+			countSQL += trackStatusSQL
+		}
+		countSQL += " WHERE " + strings.Join(baseConditions, " AND ")
+		if err := repository.pool.QueryRow(countCtx, countSQL, countArguments...).Scan(&total); err != nil {
+			return 0, fmt.Errorf("count admin tracks: %w", err)
+		}
+		return total, nil
+	})
 	if countCancel != nil {
 		defer countCancel()
 	}
@@ -129,27 +135,6 @@ func (repository *Repository) ListTracks(
 		total = count.total
 	}
 	return records, total, nil
-}
-
-// trackSeekCondition mirrors the ORDER BY tuple (ordered value, id). The
-// cursor value is validated and signed by the service; casts are kept here so
-// PostgreSQL can use the btree indexes for timestamp orderings.
-func trackSeekCondition(column, sort string, order SortOrder, cursor *ListCursor, arguments *[]any) (string, error) {
-	if cursor == nil || cursor.ID == "" {
-		return "", fmt.Errorf("track cursor is invalid")
-	}
-	valuePosition := appendArgument(arguments, cursor.Value)
-	idPosition := appendArgument(arguments, cursor.ID)
-	value := fmt.Sprintf("$%d", valuePosition)
-	if sort == "createdAt" || sort == "updatedAt" {
-		value += "::timestamptz"
-	}
-	operator := ">"
-	if order == SortDescending {
-		operator = "<"
-	}
-	return fmt.Sprintf("(%s %s %s OR (%s = %s AND t.id %s $%d))",
-		column, operator, value, column, value, operator, idPosition), nil
 }
 
 func (repository *Repository) FindTrack(ctx context.Context, id string, lyricLimit int, after *TrackLyricCursor, totalHint *int) (TrackRecord, int, error) {
@@ -233,13 +218,31 @@ func (repository *Repository) enrichTracks(ctx context.Context, records []TrackR
 		return nil
 	}
 	ids, byID := initializeTrackEnrichment(records)
-	group, groupCtx := errgroup.WithContext(ctx)
-	// Credits, source selection, metadata and writeback status are independent
-	// projections. Running them on separate pool connections removes the
-	// serial four-query tail that made 10k-row pages feel sluggish.
-	group.Go(func() error { return repository.enrichTrackCredits(groupCtx, ids, byID) })
-	group.Go(func() error { return repository.enrichTrackAttributes(groupCtx, ids, byID) })
-	return group.Wait()
+	var batch pgx.Batch
+	batch.Queue(trackCreditsSQL, ids).Query(func(rows pgx.Rows) error {
+		return scanTrackCredits(rows, byID)
+	})
+	batch.Queue(trackSourcesSQL, ids).Query(func(rows pgx.Rows) error {
+		return scanTrackSources(rows, byID)
+	})
+	batch.Queue(`SELECT track_id, version FROM track_metadata WHERE track_id = ANY($1::uuid[])`, ids).Query(func(rows pgx.Rows) error {
+		for rows.Next() {
+			var trackID string
+			var version int
+			if err := rows.Scan(&trackID, &version); err != nil {
+				return fmt.Errorf("scan admin track metadata: %w", err)
+			}
+			byID[trackID].MetadataVersion = &version
+		}
+		return rows.Err()
+	})
+	batch.Queue(trackWritebacksSQL, ids).Query(func(rows pgx.Rows) error {
+		return scanTrackWritebacks(rows, byID)
+	})
+	if err := repository.pool.SendBatch(ctx, &batch).Close(); err != nil {
+		return fmt.Errorf("enrich admin tracks: %w", err)
+	}
+	return nil
 }
 
 func initializeTrackEnrichment(records []TrackRecord) ([]string, map[string]*TrackRecord) {
@@ -254,20 +257,14 @@ func initializeTrackEnrichment(records []TrackRecord) ([]string, map[string]*Tra
 	return ids, byID
 }
 
-func (repository *Repository) enrichTrackCredits(
-	ctx context.Context,
-	ids []string,
-	byID map[string]*TrackRecord,
-) error {
-	creditRows, err := repository.pool.Query(ctx, `
+const trackCreditsSQL = `
 		SELECT credit.track_id, artist.id, artist.name, credit.role::text, credit.sort_order
 		FROM track_artists credit JOIN artists artist ON artist.id = credit.artist_id
 		WHERE credit.track_id = ANY($1::uuid[])
 		ORDER BY credit.track_id, credit.sort_order, artist.name
-	`, ids)
-	if err != nil {
-		return fmt.Errorf("query admin track credits: %w", err)
-	}
+	`
+
+func scanTrackCredits(creditRows pgx.Rows, byID map[string]*TrackRecord) error {
 	for creditRows.Next() {
 		var trackID string
 		var credit CreditRecord
@@ -290,83 +287,22 @@ type trackWritebackSnapshot struct {
 	lastError       *string
 }
 
-func (repository *Repository) enrichTrackAttributes(
-	ctx context.Context,
-	ids []string,
-	byID map[string]*TrackRecord,
-) error {
-	var (
-		sources          map[string]SourceRecord
-		metadataVersions map[string]int
-		writebacks       map[string]trackWritebackSnapshot
-	)
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error {
-		var err error
-		sources, err = repository.queryTrackSources(groupCtx, ids)
-		return err
-	})
-	group.Go(func() error {
-		var err error
-		metadataVersions, err = repository.queryTrackMetadataVersions(groupCtx, ids)
-		return err
-	})
-	group.Go(func() error {
-		var err error
-		writebacks, err = repository.queryTrackWritebacks(groupCtx, ids)
-		return err
-	})
-	if err := group.Wait(); err != nil {
-		return err
+func applyTrackWriteback(record *TrackRecord, writeback trackWritebackSnapshot) {
+	if writeback.status == "PENDING" || writeback.status == "PROCESSING" {
+		record.MetadataStatus = MetadataPendingWrite
+		record.ActiveWritebackJobID = &writeback.id
+		return
 	}
-	applyTrackAttributes(byID, sources, metadataVersions, writebacks)
-	return nil
-}
-
-func applyTrackAttributes(
-	byID map[string]*TrackRecord,
-	sources map[string]SourceRecord,
-	metadataVersions map[string]int,
-	writebacks map[string]trackWritebackSnapshot,
-) {
-	for trackID, source := range sources {
-		if record := byID[trackID]; record != nil {
-			copy := source
-			record.Source = &copy
-		}
-	}
-	for trackID, version := range metadataVersions {
-		if record := byID[trackID]; record != nil {
-			versionCopy := version
-			record.MetadataVersion = &versionCopy
-		}
-	}
-	for trackID, writeback := range writebacks {
-		record := byID[trackID]
-		if record == nil {
-			continue
-		}
-		if writeback.status == "PENDING" || writeback.status == "PROCESSING" {
-			idCopy := writeback.id
-			record.MetadataStatus = MetadataPendingWrite
-			record.ActiveWritebackJobID = &idCopy
-			continue
-		}
-		if writebackHasTerminalError(writeback.status, writeback.lastErrorCode, writeback.lastError) {
-			record.LatestWritebackErrorCode = writeback.lastErrorCode
-			record.LatestWritebackError = writeback.lastError
-			if record.MetadataVersion != nil && *record.MetadataVersion == writeback.metadataVersion {
-				record.MetadataStatus = MetadataWriteFailed
-			}
+	if writebackHasTerminalError(writeback.status, writeback.lastErrorCode, writeback.lastError) {
+		record.LatestWritebackErrorCode = writeback.lastErrorCode
+		record.LatestWritebackError = writeback.lastError
+		if record.MetadataVersion != nil && *record.MetadataVersion == writeback.metadataVersion {
+			record.MetadataStatus = MetadataWriteFailed
 		}
 	}
 }
 
-func (repository *Repository) queryTrackSources(
-	ctx context.Context,
-	ids []string,
-) (map[string]SourceRecord, error) {
-	sourceRows, err := repository.pool.Query(ctx, `
+const trackSourcesSQL = `
 		WITH chosen AS (
 			SELECT DISTINCT ON (mapped.track_id)
 				mapped.track_id, mapped.source_id
@@ -390,12 +326,9 @@ func (repository *Repository) queryTrackSources(
 		FROM chosen
 		JOIN local_music_sources source ON source.id = chosen.source_id
 		LEFT JOIN library_roots root ON root.id = source.root_id
-		ORDER BY chosen.track_id
-	`, ids)
-	if err != nil {
-		return nil, fmt.Errorf("query admin track sources: %w", err)
-	}
-	sources := make(map[string]SourceRecord, len(ids))
+	`
+
+func scanTrackSources(sourceRows pgx.Rows, byID map[string]*TrackRecord) error {
 	for sourceRows.Next() {
 		var trackID string
 		var source SourceRecord
@@ -405,58 +338,22 @@ func (repository *Repository) queryTrackSources(
 			&source.ScanActive, &source.MappingCount,
 		); err != nil {
 			sourceRows.Close()
-			return nil, fmt.Errorf("scan admin track source: %w", err)
+			return fmt.Errorf("scan admin track source: %w", err)
 		}
-		sources[trackID] = source
+		byID[trackID].Source = &source
 	}
-	if err := closeRows(sourceRows, "iterate admin track sources"); err != nil {
-		return nil, err
-	}
-	return sources, nil
+	return closeRows(sourceRows, "iterate admin track sources")
 }
 
-func (repository *Repository) queryTrackMetadataVersions(
-	ctx context.Context,
-	ids []string,
-) (map[string]int, error) {
-	metadataRows, err := repository.pool.Query(ctx, `
-		SELECT track_id, version FROM track_metadata
-		WHERE track_id = ANY($1::uuid[])
-	`, ids)
-	if err != nil {
-		return nil, fmt.Errorf("query admin track metadata: %w", err)
-	}
-	versions := make(map[string]int, len(ids))
-	for metadataRows.Next() {
-		var trackID string
-		var version int
-		if err := metadataRows.Scan(&trackID, &version); err != nil {
-			metadataRows.Close()
-			return nil, fmt.Errorf("scan admin track metadata: %w", err)
-		}
-		versions[trackID] = version
-	}
-	if err := closeRows(metadataRows, "iterate admin track metadata"); err != nil {
-		return nil, err
-	}
-	return versions, nil
-}
-
-func (repository *Repository) queryTrackWritebacks(
-	ctx context.Context,
-	ids []string,
-) (map[string]trackWritebackSnapshot, error) {
-	writebackRows, err := repository.pool.Query(ctx, `
+const trackWritebacksSQL = `
 		SELECT DISTINCT ON (track_id) id, track_id, status::text, metadata_version,
 		       last_error_code,last_error
 		FROM metadata_writeback_jobs
 		WHERE track_id = ANY($1::uuid[])
 		ORDER BY track_id, created_at DESC, id DESC
-	`, ids)
-	if err != nil {
-		return nil, fmt.Errorf("query admin track writebacks: %w", err)
-	}
-	writebacks := make(map[string]trackWritebackSnapshot, len(ids))
+	`
+
+func scanTrackWritebacks(writebackRows pgx.Rows, byID map[string]*TrackRecord) error {
 	for writebackRows.Next() {
 		var trackID string
 		var snapshot trackWritebackSnapshot
@@ -465,12 +362,9 @@ func (repository *Repository) queryTrackWritebacks(
 			&snapshot.lastErrorCode, &snapshot.lastError,
 		); err != nil {
 			writebackRows.Close()
-			return nil, fmt.Errorf("scan admin track writeback: %w", err)
+			return fmt.Errorf("scan admin track writeback: %w", err)
 		}
-		writebacks[trackID] = snapshot
+		applyTrackWriteback(byID[trackID], snapshot)
 	}
-	if err := closeRows(writebackRows, "iterate admin track writebacks"); err != nil {
-		return nil, err
-	}
-	return writebacks, nil
+	return closeRows(writebackRows, "iterate admin track writebacks")
 }

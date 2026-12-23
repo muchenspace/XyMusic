@@ -181,6 +181,13 @@ watch(() => scansQuery.data.value?.items, (items) => {
   scanActivity.syncScanList(historySourceId.value, items);
 });
 const visibility = useDocumentVisibility();
+watch([visibility, historySourceId, () => visibleScan.value?.id], ([state, sourceId, scanId]) => {
+  if (state !== "visible" || !sourceId || !scanId) {
+    scanActivity.close();
+    return;
+  }
+  scanActivity.connect(sourceId, scanId);
+}, { immediate: true });
 const scanClockNeeded = computed(() => visibility.value === "visible" && (
   livePipelineVisible.value || scansQuery.data.value?.items.some((scan) => scan.status === "PENDING")
 ));
@@ -206,7 +213,6 @@ const scanMutation = useMutation({
     if (confirmRunId) cleanupConfirmation.value = undefined;
     scanActivity.markQueued(source, scan);
     scanCachePort.upsertScan(source.id, scan);
-    scanActivity.connect(source.id, scan.id);
     ui.notify("success", "扫描任务已提交", "状态面板将持续显示音源扫描进度；扫描完成后即可按需播放。");
     await refresh();
   },

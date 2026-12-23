@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -100,6 +101,18 @@ func (assets *Assets) serve(c *gin.Context) {
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
+	compressed := false
+	if extension == ".js" || extension == ".css" {
+		c.Writer.Header().Add("Vary", "Accept-Encoding")
+		if c.GetHeader("Range") == "" && httpserver.AcceptsGzip(c.Request) {
+			sidecar, statErr := os.Stat(requested + ".gz")
+			if statErr == nil && sidecar.Mode().IsRegular() && !sidecar.ModTime().Before(info.ModTime()) {
+				requested += ".gz"
+				info = sidecar
+				compressed = true
+			}
+		}
+	}
 	index := strings.EqualFold(filepath.Base(requested), "index.html")
 	if index {
 		c.Header("Cache-Control", "no-store")
@@ -124,6 +137,10 @@ func (assets *Assets) serve(c *gin.Context) {
 		return
 	}
 	defer file.Close()
+	if compressed {
+		c.Header("Content-Encoding", "gzip")
+		c.Header("Content-Length", strconv.FormatInt(info.Size(), 10))
+	}
 	http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), file)
 }
 

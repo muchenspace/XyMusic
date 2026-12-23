@@ -56,6 +56,7 @@ const actionError = ref("");
 let allowEditorClose = false;
 const form = reactive({ title: "", releaseDate: "", description: "", credits: [] as Array<{ artistId: string; name: string; role: CreditRole; sortOrder: number }> });
 const query = useQuery<MusicPage<AlbumSummary>, Error, MusicPage<AlbumSummary>, AlbumListQueryKey>({
+  shallow: true,
   queryKey: computed<AlbumListQueryKey>(() => musicQueryKeys.albums({ page: page.value, pageSize: pageSize.value, search: debounced.value, cursor: cursor.value })),
   queryFn: ({ signal, queryKey }: QueryFunctionContext<AlbumListQueryKey>) => {
     const params = queryKey[2];
@@ -69,6 +70,7 @@ const duplicateSummaryQuery = useQuery({
   select: (result) => ({ groupCount: result.groupCount, duplicateAlbumCount: result.duplicateAlbumCount }),
 });
 const duplicatesQuery = useQuery<AlbumDuplicateSummary, Error, AlbumDuplicateSummary, AlbumDuplicatesQueryKey>({
+  shallow: true,
   queryKey: computed<AlbumDuplicatesQueryKey>(() => musicQueryKeys.albumDuplicates({ page: duplicatePage.value, pageSize: duplicatePageSize.value, cursor: duplicateCursor.value })),
   queryFn: ({ signal, queryKey }: QueryFunctionContext<AlbumDuplicatesQueryKey>) => {
     const params = queryKey[3];

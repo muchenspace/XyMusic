@@ -1,4 +1,4 @@
-import { onUnmounted } from "vue";
+import { onMounted, onUnmounted } from "vue";
 
 /**
  * Shared polling state machine for batch scraping dialogs.
@@ -55,18 +55,31 @@ export function useBatchPolling<TBatch extends { id: string; updatedAt?: string 
   let generation = 0;
   let failures = 0;
   let completedEmitted = false;
+  let activeId: string | undefined;
 
-  function stop(): void {
-    generation += 1;
-    if (timer) clearTimeout(timer);
+  function pause(): void {
+    if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     controller?.abort();
     controller = undefined;
   }
 
+  function stop(): void {
+    generation += 1;
+    activeId = undefined;
+    pause();
+  }
+
+  function syncVisibility(): void {
+    if (document.hidden) pause();
+    else if (activeId) void refresh(activeId);
+  }
+
   function schedule(id: string, activeGeneration: number, delay = 2_000): void {
     if (!options.isOpen() || activeGeneration !== generation) return;
-    if (timer) clearTimeout(timer);
+    activeId = id;
+    if (document.hidden) return;
+    if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(() => void refresh(id, activeGeneration), delay);
   }
 
@@ -79,6 +92,7 @@ export function useBatchPolling<TBatch extends { id: string; updatedAt?: string 
 
   function finishIfTerminal(update: TBatch): boolean {
     if (!options.isTerminal(update)) return false;
+    activeId = undefined;
     if (!completedEmitted) {
       completedEmitted = true;
       options.onCompleted();
@@ -87,15 +101,15 @@ export function useBatchPolling<TBatch extends { id: string; updatedAt?: string 
   }
 
   async function refresh(id = options.currentBatch()?.id, activeGeneration = generation): Promise<void> {
-    if (!id || activeGeneration !== generation || !options.isOpen()) return;
-    if (timer) clearTimeout(timer);
+    if (!id || activeGeneration !== generation || !options.isOpen() || controller || document.hidden) return;
+    if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     const request = new AbortController();
     controller = request;
     const current = options.currentBatch();
     try {
       const update = await options.fetchBatch(id, current?.updatedAt, request.signal);
-      if (activeGeneration !== generation || !options.isOpen()) return;
+      if (request.signal.aborted || activeGeneration !== generation || !options.isOpen()) return;
       failures = 0;
       options.onSuccess();
       const merged = options.mergeBatch ? options.mergeBatch(current, update) : update;
@@ -112,7 +126,11 @@ export function useBatchPolling<TBatch extends { id: string; updatedAt?: string 
     }
   }
 
-  onUnmounted(stop);
+  onMounted(() => document.addEventListener("visibilitychange", syncVisibility));
+  onUnmounted(() => {
+    document.removeEventListener("visibilitychange", syncVisibility);
+    stop();
+  });
 
   return {
     generation: () => generation,

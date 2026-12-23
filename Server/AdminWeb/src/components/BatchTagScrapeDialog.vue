@@ -76,7 +76,7 @@ watch(open, (value) => {
   actionGeneration += 1;
   polling.stop();
   if (value) { job.value = undefined; verbatim.value = false; writeBack.value = false; error.value = ""; notice.value = ""; submittedCount.value = 0; submittedTrackTitles.value = new Map(); conditionExcluded.value = 0; polling.resetCompletion(); }
-});
+}, { immediate: true });
 onUnmounted(() => { actionGeneration += 1; });
 function submittedTrackTitle(trackId: string): string {
   return submittedTrackTitles.value.get(trackId) ?? "未知曲目";

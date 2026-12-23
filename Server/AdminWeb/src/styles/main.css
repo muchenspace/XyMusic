@@ -73,12 +73,12 @@ body {
 #app { min-height: 100vh; }
 
 .page-enter {
-  animation: xy-page-in var(--motion-slow) var(--motion-ease-out) backwards;
+  animation: xy-page-in var(--motion-base) var(--motion-ease-out) backwards;
 }
 
 .motion-item {
   animation: xy-item-in var(--motion-slow) var(--motion-ease-out) backwards;
-  animation-delay: min(calc(var(--motion-index, 0) * 24ms), 120ms);
+  animation-delay: min(calc(var(--motion-index, 0) * 16ms), 80ms);
 }
 
 .content-swap-enter-active {
@@ -110,7 +110,7 @@ body {
 }
 
 @keyframes xy-page-in {
-  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  from { opacity: .55; transform: translate3d(0, 4px, 0); }
   to { opacity: 1; transform: none; }
 }
 
@@ -271,7 +271,6 @@ details[open] > summary::after { content: "−"; }
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  animation: xy-table-in var(--motion-base) var(--motion-ease-out) backwards;
 }
 .data-table th {
   padding: 10px 12px;
@@ -291,11 +290,6 @@ details[open] > summary::after { content: "−"; }
   outline-offset: -2px;
 }
 .data-table tbody tr:last-child td { border-bottom: 0; }
-
-@keyframes xy-table-in {
-  from { opacity: 0; transform: translate3d(0, 3px, 0); }
-  to { opacity: 1; transform: none; }
-}
 
 .switch {
   position: relative;
@@ -336,7 +330,6 @@ details[open] > summary::after { content: "−"; }
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface-strong) 88%, transparent), transparent);
   transform: translate3d(-220%, 0, 0);
   animation: shimmer 1.35s infinite ease-in-out;
-  will-change: transform;
 }
 @keyframes shimmer { to { transform: translate3d(320%, 0, 0); } }
 

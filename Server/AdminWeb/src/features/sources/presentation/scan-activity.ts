@@ -94,13 +94,14 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
     close();
     eventSourceId.value = sourceId;
     events = options.gateway.watchScan(sourceId, scanId, (scan) => {
+      if (eventSourceId.value !== sourceId || scan.id !== scanId) return;
       options.cache.upsertScan(sourceId, scan);
-      if (submission.value?.sourceId === sourceId) {
+      if (submission.value?.scan?.id === scanId) {
         submission.value = { ...submission.value, phase: "QUEUED", scan };
       }
       if (isTerminalScanStatus(scan.status)) {
         completedScanIds.add(scan.id);
-        if (submission.value?.sourceId === sourceId) submission.value = undefined;
+        if (submission.value?.scan?.id === scanId) submission.value = undefined;
         close();
         options.onTerminal?.(sourceId, scan);
       }
@@ -109,7 +110,7 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
       // Do not keep rendering the last queued snapshot after an SSE disconnect.
       // The page refreshes the source/scans queries, which repopulate the
       // active scan when it is still running or remove it once terminal.
-      if (submission.value?.sourceId === sourceId) submission.value = undefined;
+      if (submission.value?.scan?.id === scanId) submission.value = undefined;
       options.onDisconnected?.(sourceId);
     });
   }

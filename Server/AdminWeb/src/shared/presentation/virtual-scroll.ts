@@ -1,4 +1,27 @@
-import { onBeforeUnmount, onMounted, watch, type Ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, watch, type Ref } from "vue";
+
+export function useVirtualRows(
+  scrollTop: Ref<number>,
+  viewportHeight: Ref<number>,
+  rowHeight: () => number,
+  rowCount: () => number,
+  overscan: () => number,
+) {
+  return computed<{ start: number; end: number }>((previous) => {
+    const height = rowHeight();
+    const count = rowCount();
+    const buffer = overscan();
+    const first = Math.min(Math.max(0, count - 1), Math.max(0, Math.floor(scrollTop.value / height)));
+    const last = Math.min(count, Math.max(first + 1, Math.ceil((scrollTop.value + viewportHeight.value) / height)));
+    const margin = Math.floor(buffer / 2);
+    if (previous && previous.end <= count &&
+        previous.start <= Math.max(0, first - margin) && previous.end >= Math.min(count, last + margin) &&
+        previous.end - previous.start <= last - first + 2 * buffer) {
+      return previous;
+    }
+    return { start: Math.max(0, first - buffer), end: Math.min(count, last + buffer) };
+  });
+}
 
 const fallbackObjectKeys = new WeakMap<object, number>();
 let nextFallbackObjectKey = 1;

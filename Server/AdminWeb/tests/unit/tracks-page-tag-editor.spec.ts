@@ -92,7 +92,7 @@ async function openEditor(): Promise<void> {
   wrapper = mount(TracksPage, {
     global: {
       plugins: [[VueQueryPlugin, vueQueryPluginOptions]],
-      stubs: { BaseDialog: dialogStub, VirtualTable: tableStub, RouterLink: true, TagScrapeDialog: true, BatchTagScrapeDialog: true, TrackStatusDisc: true },
+      stubs: { BaseDialog: dialogStub, VirtualTable: tableStub, RouterLink: true, BatchTagScrapeDialog: true, TrackStatusDisc: true },
     },
   });
   await vi.waitFor(() => expect(wrapper!.find('button[aria-label="编辑曲目：曲目"]').exists()).toBe(true));
@@ -209,6 +209,9 @@ describe("TracksPage Tag editor", () => {
 
   it("does not populate old Tag values under the version reported by an applied scrape", async () => {
     await openEditor();
+    expect(wrapper!.findComponent(TagScrapeDialog).exists()).toBe(false);
+    await editor().findAll("button").find((button) => button.text() === "在线刮削")!.trigger("click");
+    await vi.waitFor(() => expect(wrapper!.getComponent(TagScrapeDialog).props("expectedVersion")).toBe(1));
     server = record(2, { album: "刮削专辑" });
     let finishRefresh!: (value: TrackMetadataRecord) => void;
     const pendingRefresh = new Promise<TrackMetadataRecord>((resolve) => { finishRefresh = resolve; });
