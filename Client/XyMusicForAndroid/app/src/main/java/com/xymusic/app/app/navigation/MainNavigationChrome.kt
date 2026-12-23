@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -45,14 +43,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.GlassKind
-import com.xymusic.app.core.ui.component.GlassSelectionTrack
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.presentation.PlayerMiniBar
 import com.xymusic.app.feature.player.presentation.PlayerUiState
 import com.xymusic.app.ui.theme.XyMotion
 
-internal val MainNavigationBarHeight = 50.dp
+internal val MainNavigationBarHeight = 64.dp
 internal val MainNavigationRailWidth = 72.dp
 
 internal object MainNavigationTestTags {
@@ -96,7 +93,7 @@ internal fun PlayerMiniBarRoute(
 }
 
 @Composable
-internal fun GlassNavigationBar(
+internal fun MainNavigationBar(
     currentDestination: MainDestination?,
     onDestinationSelected: (MainDestination) -> Unit,
 ) {
@@ -150,40 +147,28 @@ private fun NavigationStrip(
     vertical: Boolean,
     modifier: Modifier,
 ) {
-    Box(modifier = modifier.selectableGroup()) {
-        if (currentDestination != null) {
-            GlassSelectionTrack(
-                selectedIndex = PRIMARY_DESTINATIONS.indexOf(currentDestination),
-                count = PRIMARY_DESTINATIONS.size,
-                vertical = vertical,
-                modifier = if (vertical) Modifier.matchParentSize() else Modifier.matchParentSize().padding(vertical = 7.dp),
-                shape = if (vertical) MaterialTheme.shapes.medium else CircleShape,
-                maxIndicatorWidth = if (vertical) null else 94.dp,
-            )
-        }
-        if (vertical) {
-            Column(Modifier.fillMaxSize()) {
-                PRIMARY_DESTINATIONS.forEach { destination ->
-                    NavigationItem(
-                        destination = destination,
-                        selected = currentDestination == destination,
-                        onClick = { onDestinationSelected(destination) },
-                        vertical = true,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
-                }
+    if (vertical) {
+        Column(modifier.selectableGroup()) {
+            PRIMARY_DESTINATIONS.forEach { destination ->
+                NavigationItem(
+                    destination = destination,
+                    selected = currentDestination == destination,
+                    onClick = { onDestinationSelected(destination) },
+                    vertical = true,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
             }
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                PRIMARY_DESTINATIONS.forEach { destination ->
-                    NavigationItem(
-                        destination = destination,
-                        selected = currentDestination == destination,
-                        onClick = { onDestinationSelected(destination) },
-                        vertical = false,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                }
+        }
+    } else {
+        Row(modifier.selectableGroup()) {
+            PRIMARY_DESTINATIONS.forEach { destination ->
+                NavigationItem(
+                    destination = destination,
+                    selected = currentDestination == destination,
+                    onClick = { onDestinationSelected(destination) },
+                    vertical = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
             }
         }
     }
@@ -202,7 +187,7 @@ private fun NavigationItem(
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val contentColor = animateColorAsState(
-        targetValue = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
+        targetValue = if (selected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
         animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
         label = "navigationContentColor",
     )
@@ -215,7 +200,7 @@ private fun NavigationItem(
     val iconPainter = rememberVectorPainter(icon)
     val labelStyle =
         (if (vertical) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge).copy(
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
 
     val target = modifier
@@ -245,7 +230,7 @@ private fun NavigationItem(
                     }
                 },
         )
-        Spacer(modifier = if (vertical) Modifier.height(3.dp) else Modifier.width(7.dp))
+        Spacer(modifier = if (vertical) Modifier.height(3.dp) else Modifier.width(5.dp))
         BasicText(
             text = label,
             style = labelStyle,

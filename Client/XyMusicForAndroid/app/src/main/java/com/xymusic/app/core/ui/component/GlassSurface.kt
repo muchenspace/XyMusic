@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -17,7 +16,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -29,7 +27,6 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.ui.theme.XyMotion
@@ -117,7 +114,6 @@ internal fun GlassSelectionTrack(
     count: Int,
     modifier: Modifier = Modifier,
     vertical: Boolean = false,
-    maxIndicatorWidth: Dp? = null,
     shape: Shape = MaterialTheme.shapes.medium,
 ) {
     if (selectedIndex !in 0 until count) return
@@ -135,12 +131,9 @@ internal fun GlassSelectionTrack(
                 .graphicsLayer {
                     translationX = if (vertical) 0f else direction * position.value * size.width
                     translationY = if (vertical) position.value * size.height else 0f
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            val bounds = if (maxIndicatorWidth == null) Modifier else Modifier.widthIn(max = maxIndicatorWidth)
-            Box(bounds.fillMaxWidth().fillMaxHeight().glassSurface(GlassKind.Selection, shape))
-        }
+                }
+                .glassSurface(GlassKind.Selection, shape),
+        )
     }
 }
 

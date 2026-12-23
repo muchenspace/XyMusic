@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -44,7 +45,11 @@ import com.xymusic.app.R
 import com.xymusic.app.ui.theme.spacing
 
 @Composable
-fun LoadingState(modifier: Modifier = Modifier, label: String = stringResource(R.string.common_loading)) {
+fun LoadingState(
+    modifier: Modifier = Modifier,
+    label: String = stringResource(R.string.common_loading),
+    indicatorColor: Color = MaterialTheme.colorScheme.primary,
+) {
     Box(
         modifier =
         modifier
@@ -57,6 +62,7 @@ fun LoadingState(modifier: Modifier = Modifier, label: String = stringResource(R
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
         ) {
             LoadingIndicator(
+                color = indicatorColor,
                 modifier = Modifier.size(52.dp).glassSurface(GlassKind.Control, CircleShape).padding(12.dp),
             )
             if (label.isNotEmpty()) {
@@ -71,9 +77,8 @@ fun LoadingState(modifier: Modifier = Modifier, label: String = stringResource(R
 }
 
 @Composable
-private fun LoadingIndicator(modifier: Modifier = Modifier) {
+private fun LoadingIndicator(color: Color, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "loadingIndicator")
-    val color = MaterialTheme.colorScheme.primary
     val rotation = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -102,6 +107,7 @@ fun EmptyState(
     message: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
@@ -118,7 +124,7 @@ fun EmptyState(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = iconTint,
             modifier = Modifier
                 .size(64.dp)
                 .glassSurface(GlassKind.Group)

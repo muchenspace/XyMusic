@@ -36,6 +36,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.xymusic.app.app.home.HomePlayback
 import com.xymusic.app.app.playback.CatalogPlaybackUiEffect
 import com.xymusic.app.app.playback.CatalogPlaybackViewModel
 import com.xymusic.app.app.playback.PlaybackHandoffViewModel
@@ -263,7 +264,7 @@ fun MainNavigation(
                 )
             },
             bottomNavigation = {
-                GlassNavigationBar(
+                MainNavigationBar(
                     currentDestination = chromeState.selectedMainDestination,
                     onDestinationSelected = navigateMain,
                 )
@@ -292,7 +293,6 @@ fun MainNavigation(
                     catalogPlaybackViewModel.playQueue(tracks = tracks, startTrack = track)
                 },
                 onAlbumPlay = catalogPlaybackViewModel::toggleOrPlayAlbum,
-                loadingAlbumId = loadingAlbumId,
                 onTrackMore = trackActionsViewModel::open,
                 isDarkTheme = isDarkTheme,
                 onToggleTheme = onToggleTheme,
@@ -300,11 +300,13 @@ fun MainNavigation(
                 onServerEndpointChanged = onServerEndpointChanged,
                 layoutConfig = layoutConfig,
                 chromeInsets = chromeInsets,
-                activeTrackId = playerUiState.player.currentItem?.trackId,
-                playingAlbumId =
-                playerUiState.player.currentItem
-                    ?.albumId
-                    ?.takeIf { playerUiState.player.shouldPauseOnToggle },
+                homePlayback = HomePlayback(
+                    activeTrackId = playerUiState.player.currentItem?.trackId,
+                    animateTrack = playerUiState.player.isPlaying && !playerPresented,
+                    playingAlbumId = playerUiState.player.currentItem?.albumId
+                        ?.takeIf { playerUiState.player.shouldPauseOnToggle },
+                    loadingAlbumId = loadingAlbumId,
+                ),
                 modifier = Modifier.fillMaxSize(),
             )
         }

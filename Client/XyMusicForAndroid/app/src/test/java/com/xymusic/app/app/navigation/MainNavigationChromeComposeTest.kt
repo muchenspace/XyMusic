@@ -37,7 +37,7 @@ class MainNavigationChromeComposeTest {
         val destination = mutableStateOf<MainDestination>(MainDestination.Home)
         composeRule.setContent {
             XyMusicTheme {
-                GlassNavigationBar(
+                MainNavigationBar(
                     currentDestination = destination.value,
                     onDestinationSelected = { destination.value = it },
                 )
@@ -45,8 +45,8 @@ class MainNavigationChromeComposeTest {
         }
         val home = composeRule.onNodeWithTag(MainNavigationTestTags.Home)
         val mine = composeRule.onNodeWithTag(MainNavigationTestTags.Mine)
-        val homeBounds = home.assertIsSelected().fetchSemanticsNode().boundsInRoot
-        val mineBounds = mine.assertIsNotSelected().fetchSemanticsNode().boundsInRoot
+        val homeBounds = home.assertHeightIsEqualTo(64.dp).assertIsSelected().fetchSemanticsNode().boundsInRoot
+        val mineBounds = mine.assertHeightIsEqualTo(64.dp).assertIsNotSelected().fetchSemanticsNode().boundsInRoot
         assertThat(homeBounds.right).isAtMost(mineBounds.left + 1f)
         mine.performClick()
         composeRule.waitForIdle()

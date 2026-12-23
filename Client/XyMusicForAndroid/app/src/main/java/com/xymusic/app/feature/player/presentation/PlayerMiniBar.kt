@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
@@ -28,16 +27,20 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,10 +52,11 @@ import com.xymusic.app.core.ui.component.XyMarqueeText
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.domain.model.PlaybackState
+import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
 
-internal val PlayerMiniBarHeight = 64.dp
+internal val PlayerMiniBarHeight = 68.dp
 internal val CompactPlayerMiniBarHeight = 52.dp
 
 @Composable
@@ -70,11 +74,9 @@ fun PlayerMiniBar(
     val displayedPlaybackPosition =
         playbackPosition ?: rememberPlaybackPositionSnapshotState(uiState.player)
     val metrics = playerMiniBarMetrics(compact)
-    val artistLine =
-        current.artistLine.ifBlank {
-            stringResource(R.string.catalog_unknown_artist)
-        }
     val capsuleInteraction = remember { MutableInteractionSource() }
+    val theme = MaterialTheme.xyColors
+    val surface = lerp(theme.floatingSurface, resolveMiniBarCapsuleSurface(theme, ambientPalette), 0.2f)
 
     Box(
         modifier =
@@ -95,45 +97,39 @@ fun PlayerMiniBar(
                 bottom = metrics.bottomInset,
             ),
     ) {
-        Box(
+        PlayerMiniBarContent(
+            item = current,
+            shouldPause = uiState.player.shouldPauseOnToggle,
+            isBuffering = uiState.player.playbackState == PlaybackState.BUFFERING,
+            positionMs = displayedPlaybackPosition,
+            durationMs = uiState.player.durationMs,
+            metrics = metrics,
+            onOpenPlayer = onOpenPlayer,
+            onTogglePlayback = onTogglePlayback,
+            onNext = onNext,
             modifier =
             Modifier
                 .fillMaxSize()
                 .pressScale(capsuleInteraction, pressedScale = 0.985f)
-                .playbackCapsuleGlass(ambientPalette),
-        ) {
-            PlayerMiniBarContent(
-                title = current.title,
-                artistLine = artistLine,
-                artworkUrl = current.artworkUrl,
-                artworkCacheKey = current.artworkCacheKey,
-                shouldPause = uiState.player.shouldPauseOnToggle,
-                isBuffering = uiState.player.playbackState == PlaybackState.BUFFERING,
-                metrics = metrics,
-                onOpenPlayer = onOpenPlayer,
-                onTogglePlayback = onTogglePlayback,
-                onNext = onNext,
-            )
-            MiniBarProgress(
-                positionMs = displayedPlaybackPosition,
-                durationMs = uiState.player.durationMs,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 1.dp),
-            )
-        }
+                .playbackSurface(surface, if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large),
+        )
     }
 }
 
 @Composable
-internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Modifier {
-    val xy = MaterialTheme.xyColors
+private fun Modifier.playbackSurface(color: Color, shape: Shape): Modifier {
     val surface = animateColorAsState(
-        targetValue = resolveMiniBarCapsuleSurface(xy, palette),
+        targetValue = color,
         animationSpec = MiniBarColorAnimationSpec,
         label = "capsuleSurface",
     )
+    return glassSurface(GlassKind.Floating, shape, tint = Color.Transparent)
+        .drawBehind { drawRect(surface.value) }
+}
+
+@Composable
+internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Modifier {
+    val surface = resolveMiniBarCapsuleSurface(MaterialTheme.xyColors, palette)
     val start = animateColorAsState(
         targetValue = palette?.primary ?: Color.Transparent,
         animationSpec = MiniBarColorAnimationSpec,
@@ -144,7 +140,7 @@ internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Mod
         animationSpec = MiniBarColorAnimationSpec,
         label = "capsuleGlowEnd",
     )
-    return glassSurface(GlassKind.Floating, MaterialTheme.shapes.large, tint = Color.Transparent)
+    return playbackSurface(surface, MaterialTheme.shapes.large)
         .drawWithCache {
             // Use a fixed aspect ratio for the two pools of light, even in landscape.
             val width = size.height * 3f
@@ -162,7 +158,6 @@ internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Mod
                 radius = (size.height * 1.5f).coerceAtLeast(1f),
             )
             onDrawBehind {
-                drawRect(surface.value)
                 if (width > 0f) {
                     scale(scaleX = size.width / width, scaleY = 1f, pivot = Offset.Zero) {
                         drawRect(left, size = layer)
@@ -175,27 +170,24 @@ internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Mod
 
 @Composable
 private fun PlayerMiniBarContent(
-    title: String,
-    artistLine: String,
-    artworkUrl: String?,
-    artworkCacheKey: String?,
+    item: PlayerQueueItem,
     shouldPause: Boolean,
     isBuffering: Boolean,
+    positionMs: State<Float>,
+    durationMs: Long,
     metrics: PlayerMiniBarMetrics,
     onOpenPlayer: () -> Unit,
     onTogglePlayback: () -> Unit,
     onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier =
-        Modifier
-            .fillMaxSize()
-            .padding(start = 8.dp, end = 6.dp),
+        modifier = modifier.padding(start = metrics.artworkInset, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MediaArtwork(
-            url = artworkUrl,
-            cacheKey = artworkCacheKey,
+            url = item.artworkUrl,
+            cacheKey = item.artworkCacheKey,
             contentDescription = null,
             fallbackImageRes = R.drawable.xymusic_compact,
             shape = MaterialTheme.shapes.small,
@@ -203,14 +195,16 @@ private fun PlayerMiniBarContent(
             imageModifier = Modifier.testTag(PlayerTestTags.ArtworkImage),
             fallbackModifier = Modifier.testTag(PlayerTestTags.ArtworkPlaceholder),
         )
-        Spacer(modifier = Modifier.width(metrics.artworkGap))
+        Spacer(modifier = Modifier.width(8.dp))
         MiniBarTrackInfo(
-            title = title,
-            artistLine = artistLine,
+            title = item.title,
+            artistLine = item.artistLine.ifBlank { stringResource(R.string.catalog_unknown_artist) },
+            positionMs = positionMs,
+            durationMs = durationMs,
             onOpenPlayer = onOpenPlayer,
             modifier = Modifier.weight(1f),
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         MiniBarPlaybackButton(
             shouldPause = shouldPause,
             isBuffering = isBuffering,
@@ -225,6 +219,8 @@ private fun PlayerMiniBarContent(
 private fun MiniBarTrackInfo(
     title: String,
     artistLine: String,
+    positionMs: State<Float>,
+    durationMs: Long,
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -236,7 +232,7 @@ private fun MiniBarTrackInfo(
     ) {
         XyMarqueeText(
             text = title,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
@@ -244,7 +240,13 @@ private fun MiniBarTrackInfo(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Normal,
+        )
+        MiniBarProgress(
+            positionMs = positionMs,
+            durationMs = durationMs,
+            modifier = Modifier.padding(top = 3.dp),
         )
     }
 }
@@ -267,22 +269,14 @@ private fun MiniBarPlaybackButton(
             .testTag(PlayerTestTags.TogglePlayback),
         colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(metrics.playBackingSize)
-                .glassSurface(GlassKind.Control, CircleShape, tint = MaterialTheme.colorScheme.onSurface),
-            contentAlignment = Alignment.Center,
-        ) {
-            PlaybackToggleContent(
-                shouldPause = shouldPause,
-                isBuffering = isBuffering,
-                iconSize = metrics.toggleIconSize,
-                bufferingSize = 18.dp,
-                color = MaterialTheme.colorScheme.surface,
-                bufferingStrokeWidth = 2.dp,
-            )
-        }
+        PlaybackToggleContent(
+            shouldPause = shouldPause,
+            isBuffering = isBuffering,
+            iconSize = metrics.toggleIconSize,
+            bufferingSize = 18.dp,
+            color = MaterialTheme.colorScheme.onSurface,
+            bufferingStrokeWidth = 2.dp,
+        )
     }
 }
 
@@ -312,7 +306,7 @@ private fun MiniBarNextButton(metrics: PlayerMiniBarMetrics, onClick: () -> Unit
 
 @Composable
 private fun MiniBarProgress(positionMs: State<Float>, durationMs: Long, modifier: Modifier = Modifier) {
-    val progressColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+    val progressColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
     val trackColor = MaterialTheme.xyColors.glass.track
     Canvas(
         modifier =
@@ -340,24 +334,22 @@ private fun playerMiniBarMetrics(compact: Boolean): PlayerMiniBarMetrics = if (c
         topInset = 1.dp,
         bottomInset = 3.dp,
         artworkSize = 40.dp,
-        artworkGap = 8.dp,
+        artworkInset = 7.dp,
         controlSize = 40.dp,
-        playBackingSize = 32.dp,
-        toggleIconSize = 21.dp,
-        nextIconSize = 20.dp,
+        toggleIconSize = 27.dp,
+        nextIconSize = 22.dp,
     )
 } else {
     PlayerMiniBarMetrics(
         barHeight = PlayerMiniBarHeight,
         horizontalInset = 16.dp,
-        topInset = 5.dp,
-        bottomInset = 3.dp,
+        topInset = 6.dp,
+        bottomInset = 2.dp,
         artworkSize = 40.dp,
-        artworkGap = 11.dp,
-        controlSize = 46.dp,
-        playBackingSize = 32.dp,
-        toggleIconSize = 22.dp,
-        nextIconSize = 21.dp,
+        artworkInset = 10.dp,
+        controlSize = 48.dp,
+        toggleIconSize = 30.dp,
+        nextIconSize = 24.dp,
     )
 }
 
@@ -373,9 +365,8 @@ private data class PlayerMiniBarMetrics(
     val topInset: Dp,
     val bottomInset: Dp,
     val artworkSize: Dp,
-    val artworkGap: Dp,
+    val artworkInset: Dp,
     val controlSize: Dp,
-    val playBackingSize: Dp,
     val toggleIconSize: Dp,
     val nextIconSize: Dp,
 )

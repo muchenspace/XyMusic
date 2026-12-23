@@ -1,5 +1,11 @@
 package com.xymusic.app.core.ui.media
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,7 +38,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,13 +50,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,10 +74,13 @@ import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSelection
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.ui.theme.spacing
+import kotlin.math.PI
+import kotlin.math.sin
+
+internal enum class TrackPlayback { Inactive, Current, Playing }
 
 @Composable
 internal fun CatalogTrackRow(
@@ -75,7 +88,8 @@ internal fun CatalogTrackRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     showArtwork: Boolean = true,
-    isActive: Boolean = false,
+    showAlbum: Boolean = true,
+    playback: TrackPlayback = TrackPlayback.Inactive,
     contentPadding: PaddingValues = PaddingValues(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
     onPlayClick: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
@@ -85,17 +99,20 @@ internal fun CatalogTrackRow(
         track.artistNames().ifBlank {
             stringResource(R.string.catalog_unknown_artist)
         }
-    val rowModifier =
-        if (onPlayClick != null) {
-            modifier.semantics { contentDescription = playDescription }
-        } else {
-            modifier
-        }
+    val album = track.album?.title?.takeIf { showAlbum && it.isNotBlank() }
+    val isActive = playback != TrackPlayback.Inactive
+    val playingLabel = if (playback == TrackPlayback.Playing) stringResource(R.string.player_now_playing) else null
+    val titleColor = MaterialTheme.colorScheme.onSurface
     Row(
         modifier =
-        rowModifier
+        modifier
             .fillMaxWidth()
-            .glassSelection(isActive)
+            .clip(MaterialTheme.shapes.medium)
+            .semantics {
+                if (onPlayClick != null) contentDescription = playDescription
+                if (isActive) selected = true
+                if (playingLabel != null) stateDescription = playingLabel
+            }
             .clickable(
                 role = Role.Button,
                 onClick = onPlayClick ?: onClick,
@@ -121,32 +138,19 @@ internal fun CatalogTrackRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (isActive) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp),
-                    )
+                    TrackPlaybackIndicator(playing = playback == TrackPlayback.Playing, color = titleColor)
                 }
                 Text(
                     text = track.title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    color = titleColor,
                 )
             }
             Text(
-                text =
-                remember(artistLine, track.album?.title) {
-                    buildString {
-                        append(artistLine)
-                        track.album?.title?.takeIf(String::isNotBlank)?.let { album ->
-                            append(" · ").append(album)
-                        }
-                    }
-                },
+                text = remember(artistLine, album) { if (album == null) artistLine else "$artistLine · $album" },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -162,6 +166,36 @@ internal fun CatalogTrackRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TrackPlaybackIndicator(playing: Boolean, color: Color) {
+    val phase = if (playing) {
+        rememberInfiniteTransition(label = "trackPlayback").animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(animation = tween(1_500, easing = LinearEasing)),
+            label = "equalizerPhase",
+        )
+    } else {
+        null
+    }
+    Canvas(Modifier.size(14.dp).graphicsLayer()) {
+        val angle = phase?.value ?: 0f
+        val step = size.width / 4
+        repeat(4) { index ->
+            val x = (index + 0.5f) * step
+            val wave = sin(angle * (2 + index % 2) + index * 2f)
+            val halfHeight = size.height * (0.25f + wave * 0.14f)
+            drawLine(
+                color = color,
+                start = Offset(x, center.y - halfHeight),
+                end = Offset(x, center.y + halfHeight),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
         }
     }
 }

@@ -5,11 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,6 +22,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
@@ -37,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = ComposeTestApplication::class)
@@ -158,6 +166,17 @@ class HomeScreenComposeTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h480dp-port")
+    fun compactSearchFieldAlignsWithTheFeaturedCovers() {
+        composeRule.setHomeContent()
+        val search = composeRule.onNodeWithTag(HomeTestTags.Search).fetchSemanticsNode().boundsInRoot
+        val left = composeRule.onNodeWithTag(HomeTestTags.featuredAlbum("album-1")).fetchSemanticsNode().boundsInRoot
+        val right = composeRule.onNodeWithTag(HomeTestTags.featuredAlbum("album-2")).fetchSemanticsNode().boundsInRoot
+        assertThat(search.left).isWithin(1f).of(left.left)
+        assertThat(search.right).isWithin(1f).of(right.right)
+    }
+
+    @Test
     @Config(qualifiers = "w390dp-h740dp-port")
     fun featuredAlbumTitleIsBelowTheCoverAndPlayTargetStaysInsideTheCover() {
         composeRule.setHomeContent()
@@ -227,6 +246,66 @@ class HomeScreenComposeTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-rCN-w354dp-h605dp-port-560dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun fourthTrackAndPageIndicatorFitAboveThePlayerOnThePhone() {
+        composeRule.setHomeContent(tracks = List(8) { track("track-$it", "Track $it") })
+        composeRule.onNodeWithText("Track 3").assertIsDisplayed()
+        val viewport = composeRule.onNodeWithTag(HomeTestTags.DiscoverList).fetchSemanticsNode().boundsInRoot
+        val indicator = composeRule.onNodeWithTag(HomeTestTags.RecommendationsIndicator)
+            .assertIsDisplayed().assertHeightIsEqualTo(4.dp).fetchSemanticsNode().boundsInRoot
+        assertThat(indicator.bottom).isAtMost(viewport.bottom - with(composeRule.density) { 4.dp.toPx() })
+    }
+
+    @Test
+    @Config(qualifiers = "w354dp-h664dp-port")
+    fun recommendationsShowArtistOnlyAndKeepTheCurrentTrackSelectedWhenPaused() {
+        var playing by mutableStateOf(true)
+        val tracks = listOf(track("track-1", "Track One"), track("track-2", "Track Two").copy(artists = emptyList()))
+        composeRule.setContent {
+            XyMusicTheme {
+                HomeContent(
+                    randomUiState = CatalogRandomUiState(
+                        featuredAlbums = listOf(album("album-1", "Album One")),
+                        recommendedTracks = tracks,
+                    ),
+                    profileUiState = HomeProfileUiState(),
+                    playback = HomePlayback(activeTrackId = "track-1", animateTrack = playing),
+                    onSearchClick = {},
+                    onAlbumClick = {},
+                    onRecommendedTrackPlay = {},
+                    onTrackMore = {},
+                    onRetryFeatured = {},
+                    onRetryRecommended = {},
+                )
+            }
+        }
+
+        val current = composeRule.onNodeWithContentDescription(
+            context.getString(R.string.player_play_track, "Track One"),
+        )
+        val playingState = hasStateDescription(context.getString(R.string.player_now_playing))
+        current.assertIsSelected().assertIsDisplayed()
+        composeRule.onNode(playingState).assertIsSelected()
+        fun titleStyle(title: String): TextStyle {
+            val layouts = mutableListOf<TextLayoutResult>()
+            composeRule.onNodeWithText(title, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().layoutInput.style
+        }
+        val activeStyle = titleStyle("Track One")
+        assertThat(activeStyle.color).isEqualTo(titleStyle("Track Two").color)
+        assertThat(activeStyle.fontWeight).isEqualTo(FontWeight.Bold)
+        composeRule.onAllNodesWithText("Artist One · Album One").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Artist One").assertCountEquals(2)
+        composeRule.onNodeWithText(context.getString(R.string.catalog_unknown_artist)).assertIsDisplayed()
+        val before = current.fetchSemanticsNode().boundsInRoot
+        composeRule.runOnIdle { playing = false }
+        composeRule.onAllNodes(playingState).assertCountEquals(0)
+        assertThat(current.assertIsSelected().fetchSemanticsNode().boundsInRoot).isEqualTo(before)
+    }
+
+    @Test
     @Config(qualifiers = "w390dp-h600dp-port")
     fun activeTrackStateUpdatePreservesDiscoverListScrollPosition() = checkTrackChangeScrollPosition(false)
 
@@ -253,7 +332,7 @@ class HomeScreenComposeTest {
                             ),
                         ),
                         profileUiState = HomeProfileUiState(),
-                        activeTrackId = activeTrackId,
+                        playback = HomePlayback(activeTrackId = activeTrackId),
                         onSearchClick = {},
                         onAlbumClick = {},
                         onRecommendedTrackPlay = { activeTrackId = it.id },
@@ -508,8 +587,7 @@ class HomeScreenComposeTest {
                     onProfileClick = onProfileClick,
                     onAlbumClick = onAlbumClick,
                     onAlbumPlay = onAlbumPlay,
-                    loadingAlbumId = loadingAlbumId,
-                    playingAlbumId = playingAlbumId,
+                    playback = HomePlayback(loadingAlbumId = loadingAlbumId, playingAlbumId = playingAlbumId),
                     onRecommendedTrackPlay = onTrackPlay,
                     onTrackMore = {},
                     onRetryFeatured = onRetryFeatured,

@@ -6,9 +6,9 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,12 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,12 +56,13 @@ import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
 import com.xymusic.app.core.ui.media.artistNames
 import com.xymusic.app.ui.theme.XyMotion
+import com.xymusic.app.ui.theme.xyColors
 import java.util.Calendar
 
 @Composable
 internal fun HomeSearchCapsule(onClick: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = MaterialTheme.shapes.medium
+    val shape = MaterialTheme.shapes.small
     val searchDescription = stringResource(R.string.navigation_search)
 
     Row(
@@ -82,16 +80,16 @@ internal fun HomeSearchCapsule(onClick: () -> Unit, modifier: Modifier = Modifie
             )
             .semantics { contentDescription = searchDescription }
             .testTag(HomeTestTags.Search)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(if (compact) 17.dp else 19.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(if (compact) 17.dp else 18.dp),
         )
-        Spacer(modifier = Modifier.width(9.dp))
+        Spacer(modifier = Modifier.width(7.dp))
         Text(
             text = stringResource(R.string.search_hint),
             style = MaterialTheme.typography.bodyMedium,
@@ -121,12 +119,6 @@ internal fun HomeEditorialAlbumCard(
         album.title,
     )
     val artistLine = album.artistNames().ifBlank { stringResource(R.string.catalog_unknown_artist) }
-    val buttonFill by animateColorAsState(
-        targetValue = if (isPlaying) colors.primary else Color.White.copy(alpha = 0.92f),
-        animationSpec = tween(XyMotion.Quick, easing = XyMotion.EaseOutQuart),
-        label = "albumPlayButtonFill",
-    )
-    val buttonContent = if (isPlaying) colors.onPrimary else Color(0xFF17181B)
     Column(
         modifier =
         modifier
@@ -140,20 +132,20 @@ internal fun HomeEditorialAlbumCard(
             ),
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+            val shape = MaterialTheme.shapes.small
             MediaArtwork(
                 url = album.cover?.url,
                 cacheKey = album.cover?.cacheKey,
                 contentDescription = null,
                 fallbackIcon = Icons.Outlined.Album,
-                shape = MaterialTheme.shapes.medium,
-                elevation = 6.dp,
-                modifier = Modifier.fillMaxSize(),
+                shape = shape,
+                showEdgeBorder = false,
+                modifier = Modifier.fillMaxSize().border(0.5.dp, MaterialTheme.xyColors.artworkEdge, shape),
             )
             Box(
                 modifier =
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(3.dp)
                     .size(48.dp)
                     .pressScale(playInteraction, pressedScale = 0.9f)
                     .clickable(
@@ -165,38 +157,36 @@ internal fun HomeEditorialAlbumCard(
                     )
                     .semantics { contentDescription = playDescription }
                     .let { base -> if (playButtonTag != null) base.testTag(playButtonTag) else base }
-                    .padding(8.dp)
-                    .shadow(5.dp, CircleShape)
-                    .background(buttonFill, CircleShape),
+                    .padding(10.dp)
+                    .background(Color.Black.copy(alpha = 0.48f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isPlayLoading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = buttonContent,
+                        color = Color.White,
                     )
                 } else {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        tint = buttonContent,
-                        modifier = Modifier.size(22.dp),
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
         }
         Text(
             text = album.title,
-            modifier = Modifier.padding(top = 7.dp),
+            modifier = Modifier.padding(top = 6.dp),
             style = MaterialTheme.typography.titleSmall,
-            color = if (isPlaying) colors.primary else colors.onSurface,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = artistLine,
-            modifier = Modifier.padding(top = 1.dp),
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
             maxLines = 1,
@@ -208,7 +198,7 @@ internal fun HomeEditorialAlbumCard(
 @Composable
 internal fun HomePagerIndicator(pageCount: Int, currentPage: Int, modifier: Modifier = Modifier) {
     if (pageCount <= 1) return
-    val activeColor = MaterialTheme.colorScheme.primary
+    val activeColor = MaterialTheme.colorScheme.onSurfaceVariant
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
     val widths = List(pageCount) { index ->
         animateDpAsState(

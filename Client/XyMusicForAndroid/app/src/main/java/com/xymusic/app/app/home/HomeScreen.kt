@@ -76,6 +76,7 @@ import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.core.ui.media.TrackPlayback
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiEffect
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.feature.catalog.presentation.CatalogViewModel
@@ -91,6 +92,7 @@ internal object HomeTestTags {
     const val ProfilePlaceholder = "home_profile_placeholder"
     const val DiscoverList = "home_discover_list"
     const val RecommendationsPager = "home_recommendations_pager"
+    const val RecommendationsIndicator = "home_recommendations_indicator"
     const val LandscapeFeaturedPane = "home_landscape_featured_pane"
     const val LandscapeRecommendedPane = "home_landscape_recommended_pane"
     const val RefreshFeatured = "home_refresh_featured"
@@ -101,20 +103,32 @@ internal object HomeTestTags {
     fun featuredAlbumPlay(albumId: String): String = "home_featured_album_play_$albumId"
 }
 
+@Immutable
+internal data class HomePlayback(
+    val activeTrackId: String? = null,
+    val animateTrack: Boolean = false,
+    val playingAlbumId: String? = null,
+    val loadingAlbumId: String? = null,
+) {
+    fun trackState(trackId: String): TrackPlayback = when {
+        trackId != activeTrackId -> TrackPlayback.Inactive
+        animateTrack -> TrackPlayback.Playing
+        else -> TrackPlayback.Current
+    }
+}
+
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     onTrackMore: (String) -> Unit,
     onSearchClick: () -> Unit,
     onAlbumClick: (String) -> Unit,
     onTrackPlay: (List<CatalogTrackUi>, CatalogTrackUi) -> Unit,
+    playback: HomePlayback,
     modifier: Modifier = Modifier,
     isDarkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
     onProfileClick: () -> Unit = {},
-    activeTrackId: String? = null,
     onAlbumPlay: (String) -> Unit = {},
-    loadingAlbumId: String? = null,
-    playingAlbumId: String? = null,
     viewModel: CatalogViewModel = hiltViewModel(),
     profileViewModel: HomeProfileViewModel = hiltViewModel(),
 ) {
@@ -143,15 +157,13 @@ fun HomeScreen(
         randomUiState = randomUiState,
         profileUiState = profileUiState,
         isDarkTheme = isDarkTheme,
-        activeTrackId = activeTrackId,
+        playback = playback,
         snackbarHostState = snackbarHostState,
         onToggleTheme = onToggleTheme,
         onSearchClick = onSearchClick,
         onProfileClick = onProfileClick,
         onAlbumClick = onAlbumClick,
         onAlbumPlay = onAlbumPlay,
-        loadingAlbumId = loadingAlbumId,
-        playingAlbumId = playingAlbumId,
         onRecommendedTrackPlay = onRecommendedTrackPlay,
         onTrackMore = onTrackMore,
         onRetryFeatured = viewModel::retryRandomAlbums,
@@ -174,10 +186,8 @@ internal fun HomeContent(
     onRetryRecommended: () -> Unit,
     modifier: Modifier = Modifier,
     isDarkTheme: Boolean = false,
-    activeTrackId: String? = null,
+    playback: HomePlayback = HomePlayback(),
     onAlbumPlay: (String) -> Unit = {},
-    loadingAlbumId: String? = null,
-    playingAlbumId: String? = null,
     onToggleTheme: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onProfileClick: () -> Unit = {},
@@ -194,14 +204,12 @@ internal fun HomeContent(
             randomUiState = randomUiState,
             profileUiState = profileUiState,
             isDarkTheme = isDarkTheme,
-            activeTrackId = activeTrackId,
+            playback = playback,
             onToggleTheme = onToggleTheme,
             onSearchClick = onSearchClick,
             onProfileClick = onProfileClick,
             onAlbumClick = onAlbumClick,
             onAlbumPlay = onAlbumPlay,
-            loadingAlbumId = loadingAlbumId,
-            playingAlbumId = playingAlbumId,
             onTrackPlay = onRecommendedTrackPlay,
             onTrackMore = onTrackMore,
             onRetryFeatured = onRetryFeatured,
@@ -226,7 +234,7 @@ private fun DiscoverContent(
     randomUiState: CatalogRandomUiState,
     profileUiState: HomeProfileUiState,
     isDarkTheme: Boolean,
-    activeTrackId: String?,
+    playback: HomePlayback,
     onToggleTheme: () -> Unit,
     onSearchClick: () -> Unit,
     onProfileClick: () -> Unit,
@@ -239,8 +247,6 @@ private fun DiscoverContent(
     onRefreshRecommended: () -> Unit,
     modifier: Modifier = Modifier,
     onAlbumPlay: (String) -> Unit = {},
-    loadingAlbumId: String? = null,
-    playingAlbumId: String? = null,
 ) {
     val featuredAlbums =
         remember(randomUiState.featuredAlbums) {
@@ -295,9 +301,7 @@ private fun DiscoverContent(
                 randomUiState = randomUiState,
                 profileUiState = profileUiState,
                 isDarkTheme = isDarkTheme,
-                activeTrackId = activeTrackId,
-                loadingAlbumId = loadingAlbumId,
-                playingAlbumId = playingAlbumId,
+                playback = playback,
                 compact = compactLandscape,
                 actions = actions,
                 modifier = Modifier.fillMaxSize(),
@@ -310,9 +314,7 @@ private fun DiscoverContent(
                 randomUiState = randomUiState,
                 profileUiState = profileUiState,
                 isDarkTheme = isDarkTheme,
-                activeTrackId = activeTrackId,
-                loadingAlbumId = loadingAlbumId,
-                playingAlbumId = playingAlbumId,
+                playback = playback,
                 isTablet = isTablet,
                 compactHeight = compactPortraitHeight,
                 viewportWidth = maxWidth,
@@ -331,14 +333,12 @@ private fun PortraitDiscoverContent(
     randomUiState: CatalogRandomUiState,
     profileUiState: HomeProfileUiState,
     isDarkTheme: Boolean,
-    activeTrackId: String?,
+    playback: HomePlayback,
     isTablet: Boolean,
     compactHeight: Boolean,
     viewportWidth: Dp,
     actions: HomeActions,
     modifier: Modifier = Modifier,
-    loadingAlbumId: String? = null,
-    playingAlbumId: String? = null,
 ) {
     val horizontalPadding = if (isTablet) 24.dp else MaterialTheme.spacing.contentPadding
     val albumGap = if (isTablet) 16.dp else 14.dp
@@ -351,7 +351,7 @@ private fun PortraitDiscoverContent(
         }
     LazyColumn(
         modifier = modifier.testTag(HomeTestTags.DiscoverList),
-        contentPadding = PaddingValues(top = statusTop, bottom = 14.dp),
+        contentPadding = PaddingValues(top = statusTop, bottom = 6.dp),
     ) {
         item(key = "home-header") {
             HomeHeader(
@@ -360,6 +360,7 @@ private fun PortraitDiscoverContent(
                 onToggleTheme = actions.onToggleTheme,
                 onSearchClick = actions.onSearchClick,
                 onProfileClick = actions.onProfileClick,
+                horizontalPadding = horizontalPadding,
                 compact = compactHeight,
                 isTablet = isTablet,
             )
@@ -368,7 +369,7 @@ private fun PortraitDiscoverContent(
             HomeSectionHeader(
                 title = stringResource(R.string.home_featured),
                 horizontalPadding = horizontalPadding,
-                topPadding = if (compactHeight) 4.dp else 8.dp,
+                topPadding = if (compactHeight) 2.dp else 4.dp,
                 bottomPadding = 0.dp,
                 refreshButtonVisible = featuredAlbums.isNotEmpty(),
                 refreshing = randomUiState.featuredLoading,
@@ -385,7 +386,6 @@ private fun PortraitDiscoverContent(
                         state = albumsState,
                         flingBehavior = rememberSnapFlingBehavior(albumsState, snapPosition = SnapPosition.Start),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
-                        contentPadding = PaddingValues(vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(albumGap),
                     ) {
                         items(
@@ -397,8 +397,8 @@ private fun PortraitDiscoverContent(
                                 album = album,
                                 onClick = { actions.onAlbumClick(album.id) },
                                 onPlayClick = { actions.onAlbumPlay(album.id) },
-                                isPlayLoading = loadingAlbumId == album.id,
-                                isPlaying = playingAlbumId == album.id,
+                                isPlayLoading = playback.loadingAlbumId == album.id,
+                                isPlaying = playback.playingAlbumId == album.id,
                                 playButtonTag = HomeTestTags.featuredAlbumPlay(album.id),
                                 modifier = Modifier.testTag(HomeTestTags.featuredAlbum(album.id)),
                                 width = albumWidth,
@@ -408,7 +408,7 @@ private fun PortraitDiscoverContent(
                 }
             randomUiState.featuredLoading ->
                 item(key = "featured-loading") {
-                    LoadingState(modifier = Modifier.fillMaxWidth().height(230.dp))
+                    HomeLoadingContent(230.dp)
                 }
             randomUiState.featuredFailed ->
                 item(key = "featured-error") {
@@ -423,7 +423,7 @@ private fun PortraitDiscoverContent(
             HomeSectionHeader(
                 title = stringResource(R.string.home_new_tracks),
                 horizontalPadding = horizontalPadding,
-                topPadding = if (compactHeight) 2.dp else 6.dp,
+                topPadding = if (compactHeight) 2.dp else 4.dp,
                 bottomPadding = 0.dp,
                 refreshButtonVisible = recommendedTracks.isNotEmpty(),
                 refreshing = randomUiState.recommendedLoading,
@@ -446,13 +446,11 @@ private fun PortraitDiscoverContent(
                             trackPairs.forEach { pair ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     pair.forEach { track ->
-                                        CatalogTrackRow(
+                                        RecommendedTrackRow(
                                             track = track,
                                             modifier = Modifier.weight(1f),
-                                            isActive = track.id == activeTrackId,
-                                            onClick = { actions.onTrackPlay(track) },
-                                            onPlayClick = { actions.onTrackPlay(track) },
-                                            onMoreClick = { actions.onTrackMore(track.id) },
+                                            playback = playback.trackState(track.id),
+                                            actions = actions,
                                         )
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -464,17 +462,16 @@ private fun PortraitDiscoverContent(
                     item(key = "recommended-tracks") {
                         RecommendedTracksPagerDeck(
                             recommendedPages = recommendedPages,
-                            activeTrackId = activeTrackId,
+                            playback = playback,
                             horizontalPadding = horizontalPadding,
-                            onTrackPlay = actions.onTrackPlay,
-                            onTrackMore = actions.onTrackMore,
+                            actions = actions,
                         )
                     }
                 }
             }
             randomUiState.recommendedLoading ->
                 item(key = "recommended-loading") {
-                    LoadingState(modifier = Modifier.fillMaxWidth().height(220.dp))
+                    HomeLoadingContent(220.dp)
                 }
             randomUiState.recommendedFailed ->
                 item(key = "recommended-error") {
@@ -491,10 +488,9 @@ private fun PortraitDiscoverContent(
 @Composable
 private fun RecommendedTracksPagerDeck(
     recommendedPages: List<List<CatalogTrackUi>>,
-    activeTrackId: String?,
+    playback: HomePlayback,
     horizontalPadding: Dp,
-    onTrackPlay: (CatalogTrackUi) -> Unit,
-    onTrackMore: (String) -> Unit,
+    actions: HomeActions,
 ) {
     val pagerState = rememberPagerState(pageCount = { recommendedPages.size })
     Column(
@@ -507,7 +503,7 @@ private fun RecommendedTracksPagerDeck(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = horizontalPadding, vertical = 4.dp)
+                .padding(horizontal = horizontalPadding)
                 .testTag(HomeTestTags.RecommendationsPager),
             key = { page -> recommendedPages[page].first().id },
         ) { page ->
@@ -516,25 +512,45 @@ private fun RecommendedTracksPagerDeck(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 pageTracks.forEach { track ->
-                    CatalogTrackRow(
+                    RecommendedTrackRow(
                         track = track,
+                        playback = playback.trackState(track.id),
+                        actions = actions,
                         contentPadding = PaddingValues(vertical = 5.dp),
-                        isActive = track.id == activeTrackId,
-                        onClick = { onTrackPlay(track) },
-                        onPlayClick = { onTrackPlay(track) },
-                        onMoreClick = { onTrackMore(track.id) },
                     )
                 }
             }
         }
         if (recommendedPages.size > 1) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             HomePagerIndicator(
                 pageCount = recommendedPages.size,
                 currentPage = pagerState.currentPage,
+                modifier = Modifier.testTag(HomeTestTags.RecommendationsIndicator),
             )
         }
     }
+}
+
+@Composable
+private fun RecommendedTrackRow(
+    track: CatalogTrackUi,
+    playback: TrackPlayback,
+    actions: HomeActions,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+) {
+    val play = { actions.onTrackPlay(track) }
+    CatalogTrackRow(
+        track = track,
+        modifier = modifier,
+        playback = playback,
+        showAlbum = false,
+        contentPadding = contentPadding,
+        onClick = play,
+        onPlayClick = play,
+        onMoreClick = { actions.onTrackMore(track.id) },
+    )
 }
 
 @Composable
@@ -544,14 +560,13 @@ private fun LandscapeDiscoverContent(
     randomUiState: CatalogRandomUiState,
     profileUiState: HomeProfileUiState,
     isDarkTheme: Boolean,
-    activeTrackId: String?,
+    playback: HomePlayback,
     compact: Boolean,
     actions: HomeActions,
     modifier: Modifier = Modifier,
-    loadingAlbumId: String? = null,
-    playingAlbumId: String? = null,
 ) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val panePadding = if (compact) 8.dp else 12.dp
     val albumPairs =
         remember(featuredAlbums, compact) {
             if (compact) emptyList() else featuredAlbums.chunked(2)
@@ -575,6 +590,7 @@ private fun LandscapeDiscoverContent(
                     onToggleTheme = actions.onToggleTheme,
                     onSearchClick = actions.onSearchClick,
                     onProfileClick = actions.onProfileClick,
+                    horizontalPadding = panePadding,
                     compact = compact,
                 )
             }
@@ -582,7 +598,7 @@ private fun LandscapeDiscoverContent(
                 HomeSectionHeader(
                     title = stringResource(R.string.home_featured),
                     compact = compact,
-                    horizontalPadding = if (compact) 8.dp else 12.dp,
+                    horizontalPadding = panePadding,
                     refreshButtonVisible = featuredAlbums.isNotEmpty(),
                     refreshing = randomUiState.featuredLoading,
                     onRefresh = actions.onRefreshFeatured,
@@ -595,7 +611,7 @@ private fun LandscapeDiscoverContent(
                     if (compact) {
                         item(key = "featured-albums") {
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = panePadding, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 items(
@@ -607,8 +623,8 @@ private fun LandscapeDiscoverContent(
                                         album = album,
                                         onClick = { actions.onAlbumClick(album.id) },
                                         onPlayClick = { actions.onAlbumPlay(album.id) },
-                                        isPlayLoading = loadingAlbumId == album.id,
-                                        isPlaying = playingAlbumId == album.id,
+                                        isPlayLoading = playback.loadingAlbumId == album.id,
+                                        isPlaying = playback.playingAlbumId == album.id,
                                         playButtonTag = HomeTestTags.featuredAlbumPlay(album.id),
                                         modifier = Modifier.testTag(HomeTestTags.featuredAlbum(album.id)),
                                         width = 136.dp,
@@ -625,7 +641,7 @@ private fun LandscapeDiscoverContent(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
+                                    .padding(horizontal = panePadding, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 pair.forEach { album ->
@@ -633,8 +649,8 @@ private fun LandscapeDiscoverContent(
                                         album = album,
                                         onClick = { actions.onAlbumClick(album.id) },
                                         onPlayClick = { actions.onAlbumPlay(album.id) },
-                                        isPlayLoading = loadingAlbumId == album.id,
-                                        isPlaying = playingAlbumId == album.id,
+                                        isPlayLoading = playback.loadingAlbumId == album.id,
+                                        isPlaying = playback.playingAlbumId == album.id,
                                         playButtonTag = HomeTestTags.featuredAlbumPlay(album.id),
                                         modifier = Modifier
                                             .weight(1f)
@@ -650,7 +666,7 @@ private fun LandscapeDiscoverContent(
                     }
                 randomUiState.featuredLoading ->
                     item(key = "featured-loading") {
-                        LoadingState(modifier = Modifier.fillMaxWidth().height(180.dp))
+                        HomeLoadingContent(180.dp)
                     }
                 randomUiState.featuredFailed ->
                     item(key = "featured-error") {
@@ -676,7 +692,7 @@ private fun LandscapeDiscoverContent(
                 HomeSectionHeader(
                     title = stringResource(R.string.home_new_tracks),
                     compact = compact,
-                    horizontalPadding = if (compact) 8.dp else 12.dp,
+                    horizontalPadding = panePadding,
                     refreshButtonVisible = recommendedTracks.isNotEmpty(),
                     refreshing = randomUiState.recommendedLoading,
                     onRefresh = actions.onRefreshRecommended,
@@ -691,17 +707,16 @@ private fun LandscapeDiscoverContent(
                         key = CatalogTrackUi::id,
                         contentType = { "recommended-track" },
                     ) { track ->
-                        CatalogTrackRow(
+                        RecommendedTrackRow(
                             track = track,
-                            isActive = track.id == activeTrackId,
-                            onClick = { actions.onTrackPlay(track) },
-                            onPlayClick = { actions.onTrackPlay(track) },
-                            onMoreClick = { actions.onTrackMore(track.id) },
+                            playback = playback.trackState(track.id),
+                            actions = actions,
+                            contentPadding = PaddingValues(start = panePadding, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         )
                     }
                 randomUiState.recommendedLoading ->
                     item(key = "recommended-loading") {
-                        LoadingState(modifier = Modifier.fillMaxWidth().height(180.dp))
+                        HomeLoadingContent(180.dp)
                     }
                 randomUiState.recommendedFailed ->
                     item(key = "recommended-error") {
@@ -723,21 +738,13 @@ private fun HomeHeader(
     onToggleTheme: () -> Unit,
     onSearchClick: () -> Unit,
     onProfileClick: () -> Unit,
+    horizontalPadding: Dp,
     compact: Boolean = false,
     isTablet: Boolean = false,
 ) {
-    val horizontalStart =
-        when {
-            compact -> 8.dp
-            isTablet -> 24.dp
-            else -> MaterialTheme.spacing.contentPadding
-        }
-    val horizontalEnd =
-        when {
-            compact -> 4.dp
-            isTablet -> 18.dp
-            else -> 9.dp
-        }
+    val avatarSize = 29.dp
+    val buttonSize = MaterialTheme.spacing.iconButtonSize
+    val avatarInset = (buttonSize - avatarSize) / 2
     val greetingTitle = rememberHomeGreetingTitle()
     Column(
         modifier =
@@ -745,9 +752,9 @@ private fun HomeHeader(
             .fillMaxWidth()
             .padding(
                 top = when {
-                    compact -> 4.dp
-                    isTablet -> 16.dp
-                    else -> 5.dp
+                    compact -> 0.dp
+                    isTablet -> 12.dp
+                    else -> 2.dp
                 },
                 bottom = 0.dp,
             ),
@@ -756,7 +763,7 @@ private fun HomeHeader(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = horizontalStart, end = horizontalEnd),
+                .padding(start = horizontalPadding, end = horizontalPadding - avatarInset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -764,9 +771,9 @@ private fun HomeHeader(
                 modifier = Modifier.weight(1f),
                 style =
                 if (compact) {
-                    MaterialTheme.typography.headlineMedium
+                    MaterialTheme.typography.headlineSmall
                 } else {
-                    MaterialTheme.typography.headlineLarge.copy(fontSize = 27.sp, lineHeight = 33.sp)
+                    MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp, lineHeight = 30.sp)
                 },
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -777,7 +784,7 @@ private fun HomeHeader(
                 interactionSource = themeInteraction,
                 modifier =
                 Modifier
-                    .size(44.dp)
+                    .size(buttonSize)
                     .pressScale(themeInteraction, pressedScale = 0.88f)
                     .testTag(HomeTestTags.ThemeToggle),
             ) {
@@ -809,7 +816,7 @@ private fun HomeHeader(
                 interactionSource = profileInteraction,
                 modifier =
                 Modifier
-                    .size(44.dp)
+                    .size(buttonSize)
                     .pressScale(profileInteraction, pressedScale = 0.9f)
                     .testTag(HomeTestTags.Profile)
                     .semantics { contentDescription = profileDescription },
@@ -824,15 +831,15 @@ private fun HomeHeader(
                     fallbackModifier = Modifier.testTag(HomeTestTags.ProfilePlaceholder),
                     imageModifier = Modifier.testTag(HomeTestTags.ProfileImage),
                     shape = CircleShape,
-                    modifier = Modifier.size(29.dp).testTag(HomeTestTags.ProfileAvatar),
+                    modifier = Modifier.size(avatarSize).testTag(HomeTestTags.ProfileAvatar),
                 )
             }
         }
-        Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
+        Spacer(modifier = Modifier.height(if (compact) 4.dp else 5.dp))
         HomeSearchCapsule(
             onClick = onSearchClick,
             compact = compact,
-            modifier = Modifier.padding(horizontal = horizontalStart),
+            modifier = Modifier.padding(horizontal = horizontalPadding),
         )
     }
 }
@@ -842,8 +849,8 @@ private fun HomeSectionHeader(
     title: String,
     compact: Boolean = false,
     horizontalPadding: Dp = if (compact) 8.dp else MaterialTheme.spacing.contentPadding,
-    topPadding: Dp = if (compact) 8.dp else 16.dp,
-    bottomPadding: Dp = if (compact) 6.dp else 8.dp,
+    topPadding: Dp = if (compact) 4.dp else 10.dp,
+    bottomPadding: Dp = if (compact) 0.dp else 4.dp,
     refreshButtonVisible: Boolean = false,
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
@@ -859,14 +866,15 @@ private fun HomeSectionHeader(
                 end = horizontalPadding,
                 top = topPadding,
                 bottom = bottomPadding,
-            ),
+            )
+            .heightIn(min = HomeSectionMinHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+            color = MaterialTheme.colorScheme.onSurface,
         )
         if (refreshButtonVisible && onRefresh != null) {
             HomeRefreshAction(
@@ -888,16 +896,11 @@ private fun HomeRefreshAction(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val contentColor =
-        if (refreshing) {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.primary
-        }
+    val contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (refreshing) 0.6f else 1f)
     Row(
         modifier =
         modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = HomeSectionMinHeight)
             .pressScale(interactionSource, pressedScale = 0.94f)
             .clickable(
                 enabled = !refreshing,
@@ -914,7 +917,7 @@ private fun HomeRefreshAction(
                     base
                 }
             }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (refreshing) {
@@ -928,16 +931,25 @@ private fun HomeRefreshAction(
                 imageVector = Icons.Default.Refresh,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(3.dp))
         Text(
             text = stringResource(R.string.home_refresh_batch),
             style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Normal,
             color = contentColor,
         )
     }
+}
+
+@Composable
+private fun HomeLoadingContent(height: Dp) {
+    LoadingState(
+        modifier = Modifier.fillMaxWidth().height(height),
+        indicatorColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -947,10 +959,12 @@ internal fun HomeEmptyContent(modifier: Modifier = Modifier) {
             title = stringResource(R.string.home_empty_title),
             message = stringResource(R.string.home_empty_message),
             icon = Icons.Outlined.MusicNote,
+            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
+private val HomeSectionMinHeight = 36.dp
 private const val RECOMMENDED_TRACK_LIMIT = 16
 private const val RECOMMENDED_TRACKS_PER_PAGE = 4
 

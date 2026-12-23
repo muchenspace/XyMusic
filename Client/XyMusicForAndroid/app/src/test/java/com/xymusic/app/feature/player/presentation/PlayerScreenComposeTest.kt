@@ -126,7 +126,11 @@ class PlayerScreenComposeTest {
                 PlayerTestTags.ArtworkImage,
                 useUnmergedTree = true,
             ).fetchSemanticsNode()
-        composeRule.onNodeWithTag(PlayerTestTags.MiniBar).assertHeightIsEqualTo(64.dp)
+        composeRule.onNodeWithTag(PlayerTestTags.MiniBar).assertHeightIsEqualTo(68.dp)
+        composeRule.onNodeWithTag(PlayerTestTags.TogglePlayback)
+            .assertHeightIsEqualTo(48.dp)
+            .assertWidthIsEqualTo(48.dp)
+        composeRule.onNodeWithTag(PlayerTestTags.Next).assertHeightIsEqualTo(48.dp).assertWidthIsEqualTo(48.dp)
         composeRule.onNodeWithText("First Track").assertIsDisplayed()
         composeRule.onNodeWithText("First Artist").assertIsDisplayed()
 
