@@ -15,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -49,15 +49,15 @@ internal fun PlaylistTopBar(
     onDelete: () -> Unit,
 ) {
     val contentColor = MaterialTheme.colorScheme.onSurface
-    val button = Modifier.size(44.dp)
+    val button = Modifier.size(48.dp)
     Row(
         modifier =
         Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
             .height(60.dp)
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack, modifier = button) {
@@ -73,7 +73,7 @@ internal fun PlaylistTopBar(
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             color = contentColor,
         )
@@ -100,7 +100,7 @@ internal fun PlaylistTopBar(
                 modifier = button,
             ) {
                 Icon(
-                    Icons.Default.MoreVert,
+                    Icons.Default.MoreHoriz,
                     contentDescription = stringResource(R.string.common_more_actions),
                     tint = contentColor,
                     modifier = Modifier.size(22.dp),
@@ -108,9 +108,11 @@ internal fun PlaylistTopBar(
             }
             DropdownMenu(
                 expanded = menuExpanded,
-                shape = MaterialTheme.shapes.large,
+                shape = MaterialTheme.shapes.medium,
                 containerColor = MaterialTheme.xyColors.glass.panel,
-                border = BorderStroke(0.75.dp, MaterialTheme.xyColors.glass.edge),
+                tonalElevation = 0.dp,
+                shadowElevation = 4.dp,
+                border = BorderStroke(0.5.dp, MaterialTheme.xyColors.glass.edge),
                 onDismissRequest = { onMenuExpandedChange(false) },
             ) {
                 DropdownMenuItem(

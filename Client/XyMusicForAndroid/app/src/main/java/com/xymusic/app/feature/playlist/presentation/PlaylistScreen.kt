@@ -43,7 +43,6 @@ import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.GlassDialog
 import com.xymusic.app.core.ui.component.LoadingState
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
@@ -221,9 +220,7 @@ fun PlaylistScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .wrapContentHeight(Alignment.Top)
-                                    .padding(horizontal = MaterialTheme.spacing.contentPadding)
                                     .padding(bottom = MaterialTheme.spacing.small)
-                                    .glassSurface()
                                     .testTag(PlaylistDetailTestTags.TracksList),
                                 contentPadding = PaddingValues(bottom = MaterialTheme.spacing.groupInset),
                             ) {

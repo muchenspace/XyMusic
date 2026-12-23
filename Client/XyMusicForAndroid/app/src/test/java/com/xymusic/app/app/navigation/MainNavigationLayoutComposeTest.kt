@@ -83,7 +83,8 @@ class MainNavigationLayoutComposeTest {
         composeRule.waitForIdle()
         assertThat(container).isEqualTo(Color.Transparent)
         assertThat(bar).isEqualTo(Color.Transparent)
-        assertThat(colors.primary.blue).isGreaterThan(colors.primary.red)
+        assertThat(colors.primary).isEqualTo(colors.onSurface)
+        assertThat(colors.surfaceContainerLow.blue).isGreaterThan(colors.surfaceContainerLow.red)
         assertThat(navigationAccent).isEqualTo(colors.primary)
         assertThat(colors.surfaceContainerLow).isNotEqualTo(LightColors.surfaceContainerLow)
         assertReadableTones(colors)
@@ -100,7 +101,8 @@ class MainNavigationLayoutComposeTest {
         val darkBlue = colors
         composeRule.runOnIdle { backdrop = artwork(Color(0xFFC34E29)) }
         composeRule.waitForIdle()
-        assertThat(colors.primary.red).isGreaterThan(colors.primary.blue)
+        assertThat(colors.primary).isEqualTo(colors.onSurface)
+        assertThat(colors.surfaceContainerLow.red).isGreaterThan(colors.surfaceContainerLow.blue)
         assertThat(navigationAccent).isEqualTo(colors.primary)
         assertThat(colors.surfaceContainerLow).isNotEqualTo(darkBlue.surfaceContainerLow)
         assertThat(colors.surfaceContainerHighest).isNotEqualTo(darkBlue.surfaceContainerHighest)

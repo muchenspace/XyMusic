@@ -1,6 +1,7 @@
 package com.xymusic.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -11,8 +12,13 @@ class ThemeResolutionTest {
         assertThat(resolveColorScheme(darkTheme = true)).isSameInstanceAs(DarkColors)
         assertThat(LightColors.background).isEqualTo(Color(0xFFF8F8F9))
         assertThat(DarkColors.background).isEqualTo(Color(0xFF0D0E10))
-        assertThat(LightColors.primary).isEqualTo(Color(0xFF0069D9))
-        assertThat(DarkColors.primary).isEqualTo(Color(0xFF64ACFF))
+        for (colors in listOf(LightColors, DarkColors)) {
+            assertThat(colors.primary).isEqualTo(colors.onSurface)
+            assertThat(colors.surfaceTint).isEqualTo(Color.Transparent)
+            val light = maxOf(colors.primary.luminance(), colors.onPrimary.luminance())
+            val dark = minOf(colors.primary.luminance(), colors.onPrimary.luminance())
+            assertThat((light + 0.05f) / (dark + 0.05f)).isAtLeast(7f)
+        }
     }
 
     @Test

@@ -20,9 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
-import com.xymusic.app.core.ui.component.GlassSelectionTrack
-import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.core.ui.component.TabIndicator
 import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.ui.theme.spacing
 
@@ -39,11 +37,9 @@ internal fun SearchScopePicker(selectedScope: SearchScope, onScopeSelected: (Sea
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = 4.dp)
-            .glassSurface(GlassKind.Field, MaterialTheme.shapes.large)
-            .padding(4.dp),
+            .padding(horizontal = MaterialTheme.spacing.contentPadding),
     ) {
-        GlassSelectionTrack(
+        TabIndicator(
             selectedIndex = selectedScope.ordinal,
             count = SearchScope.entries.size,
             modifier = Modifier.matchParentSize(),
@@ -55,7 +51,7 @@ internal fun SearchScopePicker(selectedScope: SearchScope, onScopeSelected: (Sea
                     modifier =
                     Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 44.dp)
                         .clip(MaterialTheme.shapes.medium)
                         .testTag(SearchTestTags.scope(scope))
                         .selectable(selected = selected, role = Role.Tab) { onScopeSelected(scope) }
@@ -66,7 +62,7 @@ internal fun SearchScopePicker(selectedScope: SearchScope, onScopeSelected: (Sea
                         text = stringResource(scope.labelRes()),
                         color = if (selected) colors.onSurface else colors.onSurfaceVariant,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

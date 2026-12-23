@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -30,8 +29,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 
@@ -54,15 +51,13 @@ internal fun PlayerPlaybackModeButton(
                 .height(48.dp)
                 .widthIn(min = 96.dp)
                 .pressScale(interactionSource, pressedScale = 0.95f)
-                .clip(CircleShape)
+                .clip(MaterialTheme.shapes.small)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = LocalIndication.current,
                     onClick = onClick,
                 )
                 .padding(vertical = 8.dp)
-                .glassSurface(GlassKind.Control, CircleShape)
-                .padding(horizontal = 12.dp)
                 .semantics {
                     contentDescription = actionDescription
                     stateDescription = modeDescription

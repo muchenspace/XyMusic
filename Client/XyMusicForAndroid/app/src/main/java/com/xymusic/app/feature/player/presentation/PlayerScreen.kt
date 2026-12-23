@@ -191,6 +191,7 @@ internal fun PlayerScreen(
                                 QueueContent(
                                     queue = queueUiState,
                                     currentQueueItemId = uiState.player.currentQueueItemId,
+                                    isPlaying = uiState.player.isPlaying,
                                     shuffleEnabled = uiState.player.shuffleEnabled,
                                     repeatMode = uiState.player.repeatMode,
                                     onCyclePlaybackMode = onCyclePlaybackMode,
@@ -284,6 +285,7 @@ internal fun PlayerScreen(
                                             QueueContent(
                                                 queue = queueUiState,
                                                 currentQueueItemId = uiState.player.currentQueueItemId,
+                                                isPlaying = uiState.player.isPlaying,
                                                 shuffleEnabled = uiState.player.shuffleEnabled,
                                                 repeatMode = uiState.player.repeatMode,
                                                 onCyclePlaybackMode = onCyclePlaybackMode,

@@ -36,7 +36,6 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.xymusic.app.app.home.HomePlayback
 import com.xymusic.app.app.playback.CatalogPlaybackUiEffect
 import com.xymusic.app.app.playback.CatalogPlaybackViewModel
 import com.xymusic.app.app.playback.PlaybackHandoffViewModel
@@ -45,6 +44,7 @@ import com.xymusic.app.app.trackactions.TrackActionsUiEffect
 import com.xymusic.app.app.trackactions.TrackActionsUiState
 import com.xymusic.app.app.trackactions.TrackActionsViewModel
 import com.xymusic.app.core.ui.layout.isCompactLandscape
+import com.xymusic.app.core.ui.media.CatalogPlayback
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.feature.player.presentation.PlaybackArtwork
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffCapsule
@@ -66,11 +66,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-private class HandoffEntry(
-    val motion: PlaybackHandoffTransition,
-    val preview: Job,
-    val accepted: Deferred<Boolean>,
-)
+private class HandoffEntry(val motion: PlaybackHandoffTransition, val preview: Job, val accepted: Deferred<Boolean>)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -300,7 +296,7 @@ fun MainNavigation(
                 onServerEndpointChanged = onServerEndpointChanged,
                 layoutConfig = layoutConfig,
                 chromeInsets = chromeInsets,
-                homePlayback = HomePlayback(
+                playback = CatalogPlayback(
                     activeTrackId = playerUiState.player.currentItem?.trackId,
                     animateTrack = playerUiState.player.isPlaying && !playerPresented,
                     playingAlbumId = playerUiState.player.currentItem?.albumId

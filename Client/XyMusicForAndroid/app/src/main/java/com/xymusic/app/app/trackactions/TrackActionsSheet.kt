@@ -51,9 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
@@ -90,7 +88,7 @@ fun TrackActionsSheet(
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             containerColor = MaterialTheme.xyColors.glass.panel,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
@@ -142,9 +140,7 @@ private fun PortraitTrackActionsContent(uiState: TrackActionsUiState, actions: T
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.contentPadding)
             .padding(bottom = MaterialTheme.spacing.medium)
-            .glassSurface()
             .testTag(TrackActionsTestTags.PortraitContent),
     ) {
         TrackActionsProgress(uiState)
@@ -185,8 +181,6 @@ private fun CompactLandscapeTrackActionsContent(
 ) {
     LazyColumn(
         modifier = modifier
-            .padding(horizontal = MaterialTheme.spacing.contentPadding)
-            .glassSurface()
             .testTag(TrackActionsTestTags.CompactList),
         contentPadding = PaddingValues(bottom = 12.dp),
     ) {
@@ -242,14 +236,13 @@ private fun actionRowColors() = ListItemDefaults.colors(
     containerColor = Color.Transparent,
     headlineColor = MaterialTheme.colorScheme.onSurface,
     supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    leadingIconColor = MaterialTheme.colorScheme.primary,
+    leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
 @Composable
 private fun actionIconModifier() = Modifier
-    .size(34.dp)
-    .glassSurface(GlassKind.Control, MaterialTheme.shapes.small)
-    .padding(7.dp)
+    .size(24.dp)
+    .padding(1.dp)
 
 @Composable
 private fun TrackActionsProgress(uiState: TrackActionsUiState) {
@@ -325,7 +318,7 @@ private fun DownloadAction(uiState: TrackActionsUiState, onDownload: () -> Unit,
                 tint = if (uiState.selectedIsDownloaded) {
                     MaterialTheme.colorScheme.error
                 } else {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
         },
@@ -345,7 +338,7 @@ private fun PlaylistSectionHeader() {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = MaterialTheme.spacing.cardPadding, vertical = MaterialTheme.spacing.compact),
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleLarge,
     )
 }
 

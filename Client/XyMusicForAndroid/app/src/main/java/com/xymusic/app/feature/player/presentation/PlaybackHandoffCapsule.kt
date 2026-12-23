@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Close
@@ -52,9 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
 import com.xymusic.app.feature.player.domain.PlaybackHandoffOffer
@@ -161,16 +158,15 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                 HandoffTrack(offer, Modifier.weight(1f).then(textMotion))
                 Box(
                     modifier = actionMotion
-                        .size(36.dp)
-                        .pressScale(interaction, pressedScale = 0.9f)
-                        .glassSurface(GlassKind.Control, CircleShape),
+                        .size(40.dp)
+                        .pressScale(interaction, pressedScale = 0.9f),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
                         tint = foreground,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }
@@ -184,7 +180,7 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.common_close),
                     tint = foreground.copy(alpha = 0.76f),
-                    modifier = Modifier.size(30.dp).glassSurface(GlassKind.Control, CircleShape).padding(7.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

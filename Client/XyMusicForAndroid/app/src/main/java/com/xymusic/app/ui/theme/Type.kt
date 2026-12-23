@@ -22,8 +22,8 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Bold,
-            fontSize = 34.sp,
-            lineHeight = 40.sp,
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
             letterSpacing = (-0.5).sp,
         ),
         displaySmall =
@@ -38,9 +38,9 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.Bold,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
-            letterSpacing = (-0.45).sp,
+            fontSize = 24.sp,
+            lineHeight = 30.sp,
+            letterSpacing = (-0.25).sp,
         ),
         headlineMedium =
         TextStyle(
@@ -62,7 +62,7 @@ val Typography =
         TextStyle(
             fontFamily = SystemSans,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 19.sp,
+            fontSize = 18.sp,
             lineHeight = 24.sp,
             letterSpacing = (-0.15).sp,
         ),

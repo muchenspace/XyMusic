@@ -1,6 +1,5 @@
 package com.xymusic.app.feature.settings.presentation
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Notifications
@@ -33,11 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
@@ -73,6 +71,7 @@ internal fun EditProfileDialog(profile: UserProfile, onDismiss: () -> Unit, onSa
                     onClick = { onSave(displayName, bio) },
                     enabled = displayName.isNotBlank(),
                     modifier = Modifier.testTag(SettingsDialogTestTags.Confirm),
+                    shape = MaterialTheme.shapes.small,
                     colors = glassButtonColors(),
                 ) {
                     Text(stringResource(R.string.common_confirm))
@@ -201,22 +200,15 @@ internal fun SecondaryLyricsModeDialog(
 }
 
 @Composable
-private fun SettingsChoice(
-    title: String,
-    summary: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
+private fun SettingsChoice(title: String, summary: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val accent = if (selected) colors.primary else colors.onSurfaceVariant
+    val accent = if (selected) colors.onSurface else colors.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -232,14 +224,15 @@ private fun SettingsChoice(
                     text = title,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = colors.onSurface,
                 )
                 if (selected) {
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = colors.onPrimary,
-                        modifier = Modifier.size(18.dp).background(colors.primary, CircleShape).padding(3.dp),
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -268,7 +261,7 @@ private fun SecondaryLyricsMode.descriptionRes(): Int = when (this) {
 private fun DisplayNameField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
     OutlinedTextField(
         colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.small,
         value = value,
         onValueChange = { if (it.length <= 64) onValueChange(it) },
         modifier =
@@ -290,7 +283,7 @@ private fun BioField(
 ) {
     OutlinedTextField(
         colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.small,
         value = value,
         onValueChange = { if (it.length <= 500) onValueChange(it) },
         modifier =

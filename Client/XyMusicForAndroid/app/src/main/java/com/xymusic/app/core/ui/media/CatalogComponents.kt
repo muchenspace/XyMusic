@@ -1,11 +1,5 @@
 package com.xymusic.app.core.ui.media
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,11 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -74,13 +64,15 @@ import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.ui.theme.spacing
-import kotlin.math.PI
-import kotlin.math.sin
 
-internal enum class TrackPlayback { Inactive, Current, Playing }
+@Composable
+internal fun CatalogTrackUi.subtitle(showAlbum: Boolean = true): String {
+    val artist = artistLine.ifBlank { stringResource(R.string.catalog_unknown_artist) }
+    val record = album?.title?.takeIf { showAlbum && it.isNotBlank() && it != title && it != artist }
+    return remember(artist, record) { if (record == null) artist else "$artist · $record" }
+}
 
 @Composable
 internal fun CatalogTrackRow(
@@ -88,21 +80,16 @@ internal fun CatalogTrackRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     showArtwork: Boolean = true,
-    showAlbum: Boolean = true,
-    playback: TrackPlayback = TrackPlayback.Inactive,
-    contentPadding: PaddingValues = PaddingValues(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+    showAlbum: Boolean = showArtwork,
+    compact: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(vertical = if (compact) 4.dp else 6.dp),
     onPlayClick: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
 ) {
     val playDescription = stringResource(R.string.player_play_track, track.title)
-    val artistLine =
-        track.artistNames().ifBlank {
-            stringResource(R.string.catalog_unknown_artist)
-        }
-    val album = track.album?.title?.takeIf { showAlbum && it.isNotBlank() }
+    val playback = LocalCatalogPlayback.current.trackState(track.id)
     val isActive = playback != TrackPlayback.Inactive
     val playingLabel = if (playback == TrackPlayback.Playing) stringResource(R.string.player_now_playing) else null
-    val titleColor = MaterialTheme.colorScheme.onSurface
     Row(
         modifier =
         modifier
@@ -124,7 +111,7 @@ internal fun CatalogTrackRow(
             CatalogArtwork(
                 artwork = track.artwork,
                 fallbackIcon = Icons.Outlined.MusicNote,
-                size = MaterialTheme.spacing.artworkList,
+                size = if (compact) 40.dp else MaterialTheme.spacing.artworkList,
                 shape = MaterialTheme.shapes.small,
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -133,24 +120,9 @@ internal fun CatalogTrackRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                if (isActive) {
-                    TrackPlaybackIndicator(playing = playback == TrackPlayback.Playing, color = titleColor)
-                }
-                Text(
-                    text = track.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                    color = titleColor,
-                )
-            }
+            TrackTitle(track.title, playback, compact = compact)
             Text(
-                text = remember(artistLine, album) { if (album == null) artistLine else "$artistLine · $album" },
+                text = track.subtitle(showAlbum),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -158,7 +130,7 @@ internal fun CatalogTrackRow(
             )
         }
         onMoreClick?.let { more ->
-            IconButton(onClick = more, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = more, modifier = Modifier.size(if (compact) 40.dp else 44.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreHoriz,
                     contentDescription = stringResource(R.string.common_more_actions),
@@ -171,37 +143,12 @@ internal fun CatalogTrackRow(
 }
 
 @Composable
-private fun TrackPlaybackIndicator(playing: Boolean, color: Color) {
-    val phase = if (playing) {
-        rememberInfiniteTransition(label = "trackPlayback").animateFloat(
-            initialValue = 0f,
-            targetValue = (2 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(animation = tween(1_500, easing = LinearEasing)),
-            label = "equalizerPhase",
-        )
-    } else {
-        null
-    }
-    Canvas(Modifier.size(14.dp).graphicsLayer()) {
-        val angle = phase?.value ?: 0f
-        val step = size.width / 4
-        repeat(4) { index ->
-            val x = (index + 0.5f) * step
-            val wave = sin(angle * (2 + index % 2) + index * 2f)
-            val halfHeight = size.height * (0.25f + wave * 0.14f)
-            drawLine(
-                color = color,
-                start = Offset(x, center.y - halfHeight),
-                end = Offset(x, center.y + halfHeight),
-                strokeWidth = 2.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun CatalogAlbumRow(album: CatalogAlbumUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun CatalogAlbumRow(
+    album: CatalogAlbumUi,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
     Row(
         modifier =
         modifier
@@ -211,22 +158,25 @@ internal fun CatalogAlbumRow(album: CatalogAlbumUi, onClick: () -> Unit, modifie
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = MaterialTheme.spacing.listRowPadding, vertical = 8.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CatalogArtwork(
             artwork = album.cover,
             fallbackIcon = Icons.Outlined.Album,
-            size = 62.dp,
-            shape = MaterialTheme.shapes.medium,
+            size = if (compact) 46.dp else MaterialTheme.spacing.artworkMedium,
+            shape = MaterialTheme.shapes.small,
         )
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp),
+        ) {
             Text(
                 text = album.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
+                style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
             )
             Text(
@@ -265,7 +215,7 @@ internal fun CatalogArtistRow(artist: CatalogArtistUi, onClick: () -> Unit, modi
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = MaterialTheme.spacing.listRowPadding, vertical = 8.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CatalogArtwork(
@@ -274,7 +224,7 @@ internal fun CatalogArtistRow(artist: CatalogArtistUi, onClick: () -> Unit, modi
             size = MaterialTheme.spacing.artworkMedium,
             shape = CircleShape,
         )
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = artist.name,
             modifier = Modifier.weight(1f),
@@ -330,10 +280,7 @@ internal fun CatalogAlbumShelfCard(
             cacheKey = album.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Album,
-            shape = MaterialTheme.shapes.medium,
-            elevation = 6.dp,
-            ambientShadowColor = SHELF_AMBIENT_SHADOW,
-            spotShadowColor = SHELF_SPOT_SHADOW,
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Text(
@@ -380,9 +327,6 @@ internal fun CatalogArtistShelfCard(
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Person,
             shape = CircleShape,
-            elevation = 6.dp,
-            ambientShadowColor = SHELF_AMBIENT_SHADOW,
-            spotShadowColor = SHELF_SPOT_SHADOW,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
         Text(
@@ -424,10 +368,7 @@ internal fun CatalogTrackShelfCard(
                 cacheKey = track.artwork?.cacheKey,
                 contentDescription = null,
                 fallbackIcon = Icons.Outlined.MusicNote,
-                shape = MaterialTheme.shapes.medium,
-                elevation = 6.dp,
-                ambientShadowColor = SHELF_AMBIENT_SHADOW,
-                spotShadowColor = SHELF_SPOT_SHADOW,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -484,10 +425,10 @@ internal fun CatalogArtistLinks(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         artists.forEachIndexed { index, artist ->
-            if (index > 0) Text("·", color = MaterialTheme.colorScheme.primary)
+            if (index > 0) Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 text = artist.name,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge,
                 modifier =
                 Modifier
@@ -506,7 +447,7 @@ internal fun CachedCatalogBanner(modifier: Modifier = Modifier, onRetry: (() -> 
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -514,7 +455,7 @@ internal fun CachedCatalogBanner(modifier: Modifier = Modifier, onRetry: (() -> 
         Icon(
             imageVector = Icons.Default.CloudOff,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
         Text(
@@ -527,7 +468,7 @@ internal fun CachedCatalogBanner(modifier: Modifier = Modifier, onRetry: (() -> 
             TextButton(onClick = retry) {
                 Text(
                     stringResource(R.string.catalog_refresh),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -569,20 +510,14 @@ internal fun <T : Any> CatalogPagedList(
                 modifier = modifier
                     .fillMaxWidth()
                     .wrapContentHeight(Alignment.Top)
-                    .padding(horizontal = spacing.contentPadding, vertical = spacing.small)
-                    .glassSurface(),
-                contentPadding = PaddingValues(
-                    start = spacing.groupInset,
-                    end = spacing.groupInset,
-                    top = spacing.groupInset,
-                    bottom = spacing.groupInset,
-                ),
+                    .padding(horizontal = spacing.contentPadding),
+                contentPadding = PaddingValues(top = spacing.extraSmall, bottom = spacing.medium),
             ) {
                 if (refresh is LoadState.Loading && items.itemCount > 0) {
                     item(key = "catalog-refresh-loading") {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -630,7 +565,7 @@ internal fun <T : Any> CatalogPagedList(
                             ) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     strokeWidth = 2.dp,
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -651,12 +586,12 @@ internal fun <T : Any> CatalogPagedList(
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         stringResource(R.string.common_retry),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -669,8 +604,6 @@ internal fun <T : Any> CatalogPagedList(
 }
 
 private const val CATALOG_ITEM_CONTENT_TYPE = "catalog-item"
-private val SHELF_AMBIENT_SHADOW = Color(0x380E172A)
-private val SHELF_SPOT_SHADOW = Color(0x540E172A)
 
 @Composable
 internal fun formatDuration(durationMs: Long): String {

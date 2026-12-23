@@ -28,14 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -75,8 +69,6 @@ fun PlayerMiniBar(
         playbackPosition ?: rememberPlaybackPositionSnapshotState(uiState.player)
     val metrics = playerMiniBarMetrics(compact)
     val capsuleInteraction = remember { MutableInteractionSource() }
-    val theme = MaterialTheme.xyColors
-    val surface = lerp(theme.floatingSurface, resolveMiniBarCapsuleSurface(theme, ambientPalette), 0.2f)
 
     Box(
         modifier =
@@ -111,61 +103,22 @@ fun PlayerMiniBar(
             Modifier
                 .fillMaxSize()
                 .pressScale(capsuleInteraction, pressedScale = 0.985f)
-                .playbackSurface(surface, if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large),
+                .playbackCapsuleGlass(ambientPalette, compact),
         )
     }
 }
 
 @Composable
-private fun Modifier.playbackSurface(color: Color, shape: Shape): Modifier {
+internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?, compact: Boolean = false): Modifier {
+    val theme = MaterialTheme.xyColors
+    val shape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
     val surface = animateColorAsState(
-        targetValue = color,
+        targetValue = lerp(theme.floatingSurface, resolveMiniBarCapsuleSurface(theme, palette), 0.2f),
         animationSpec = MiniBarColorAnimationSpec,
         label = "capsuleSurface",
     )
     return glassSurface(GlassKind.Floating, shape, tint = Color.Transparent)
         .drawBehind { drawRect(surface.value) }
-}
-
-@Composable
-internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Modifier {
-    val surface = resolveMiniBarCapsuleSurface(MaterialTheme.xyColors, palette)
-    val start = animateColorAsState(
-        targetValue = palette?.primary ?: Color.Transparent,
-        animationSpec = MiniBarColorAnimationSpec,
-        label = "capsuleGlowStart",
-    )
-    val end = animateColorAsState(
-        targetValue = palette?.secondary ?: Color.Transparent,
-        animationSpec = MiniBarColorAnimationSpec,
-        label = "capsuleGlowEnd",
-    )
-    return playbackSurface(surface, MaterialTheme.shapes.large)
-        .drawWithCache {
-            // Use a fixed aspect ratio for the two pools of light, even in landscape.
-            val width = size.height * 3f
-            val layer = Size(width, size.height)
-            val startColor = start.value
-            val endColor = end.value
-            val left = Brush.radialGradient(
-                listOf(startColor.copy(alpha = startColor.alpha * 0.23f), startColor.copy(alpha = 0f)),
-                center = Offset(width * 0.14f, size.height * 1.1f),
-                radius = (size.height * 1.35f).coerceAtLeast(1f),
-            )
-            val right = Brush.radialGradient(
-                listOf(endColor.copy(alpha = endColor.alpha * 0.18f), endColor.copy(alpha = 0f)),
-                center = Offset(width * 0.88f, -size.height * 0.15f),
-                radius = (size.height * 1.5f).coerceAtLeast(1f),
-            )
-            onDrawBehind {
-                if (width > 0f) {
-                    scale(scaleX = size.width / width, scaleY = 1f, pivot = Offset.Zero) {
-                        drawRect(left, size = layer)
-                        drawRect(right, size = layer)
-                    }
-                }
-            }
-        }
 }
 
 @Composable

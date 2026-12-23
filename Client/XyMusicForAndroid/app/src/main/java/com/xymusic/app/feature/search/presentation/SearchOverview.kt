@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.LoadingState
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
 import com.xymusic.app.core.ui.media.CatalogAlbumShelfCard
 import com.xymusic.app.core.ui.media.CatalogArtistShelfCard
@@ -113,9 +112,8 @@ private fun MobileSearchOverview(
     LazyColumn(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = 8.dp)
-            .glassSurface(),
-        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 8.dp),
+            .padding(horizontal = MaterialTheme.spacing.contentPadding),
+        contentPadding = PaddingValues(bottom = 12.dp),
     ) {
         if (refreshFailed) {
             item(key = "overview-refresh-failed") {
@@ -152,7 +150,7 @@ private fun MobileSearchOverview(
             }
             item(key = "overview-artists-row") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(
@@ -177,7 +175,7 @@ private fun MobileSearchOverview(
             }
             item(key = "overview-albums-row") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(
@@ -235,18 +233,11 @@ private fun LandscapeSearchOverview(
         modifier = modifier.fillMaxSize().padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val tracksPane = if (tracks.isNotEmpty() || refreshFailed) Modifier.glassSurface() else Modifier.fillMaxHeight()
-        val mediaPane = if (artists.isNotEmpty() || albums.isNotEmpty()) {
-            Modifier.glassSurface()
-        } else {
-            Modifier.fillMaxHeight()
-        }
         LazyColumn(
             modifier =
             Modifier
                 .weight(1f)
-                .then(tracksPane)
-                .padding(horizontal = MaterialTheme.spacing.groupInset)
+                .fillMaxHeight()
                 .testTag(SearchTestTags.LandscapeOverviewTracks),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
@@ -282,8 +273,7 @@ private fun LandscapeSearchOverview(
             modifier =
             Modifier
                 .weight(1f)
-                .then(mediaPane)
-                .padding(horizontal = MaterialTheme.spacing.groupInset)
+                .fillMaxHeight()
                 .testTag(SearchTestTags.LandscapeOverviewMedia),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
@@ -297,7 +287,6 @@ private fun LandscapeSearchOverview(
                 }
                 item(key = "overview-artists-row") {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(
@@ -323,7 +312,6 @@ private fun LandscapeSearchOverview(
                 }
                 item(key = "overview-albums-row") {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(
@@ -350,8 +338,6 @@ private fun SearchSectionHeader(title: String, onViewAll: () -> Unit, compact: B
         Modifier
             .fillMaxWidth()
             .padding(
-                start = if (compact) 8.dp else 10.dp,
-                end = if (compact) 4.dp else 6.dp,
                 top = if (compact) 2.dp else 4.dp,
                 bottom = 2.dp,
             ),
@@ -361,12 +347,14 @@ private fun SearchSectionHeader(title: String, onViewAll: () -> Unit, compact: B
             text = title,
             modifier = Modifier.weight(1f),
             style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
         )
-        TextButton(onClick = onViewAll) {
+        TextButton(onClick = onViewAll, contentPadding = PaddingValues(horizontal = 0.dp)) {
             Text(
                 stringResource(R.string.search_view_all),
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Normal,
             )
         }
     }

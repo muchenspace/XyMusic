@@ -41,7 +41,6 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
 import com.xymusic.app.core.ui.component.glassButtonColors
 import com.xymusic.app.core.ui.component.glassFieldColors
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.glassSwitchColors
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
@@ -211,7 +210,6 @@ private fun LandscapeServerSetupContent(
             Modifier
                 .weight(1f)
                 .widthIn(max = 440.dp)
-                .glassSurface()
                 .verticalScroll(rememberScrollState())
                 .testTag(ServerConfigTestTags.LandscapeForm),
         )
@@ -248,14 +246,13 @@ private fun PortraitServerSetupContent(
                 .fillMaxWidth(),
         ) {
             ServerSetupIntro()
-            Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
+            Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
             ServerSetupForm(
                 host = host,
                 port = port,
                 useHttps = useHttps,
                 showError = showError,
                 compact = false,
-                modifier = Modifier.glassSurface(),
                 onHostChanged = onHostChanged,
                 onPortChanged = onPortChanged,
                 onHttpsChanged = onHttpsChanged,
@@ -270,7 +267,7 @@ private fun ServerSetupIntro(modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.Center) {
         Text(
             text = stringResource(R.string.server_setup_title),
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge,
         )
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Text(
@@ -295,7 +292,7 @@ private fun ServerSetupForm(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(if (compact) MaterialTheme.spacing.compact else MaterialTheme.spacing.medium),
+        modifier = modifier.padding(vertical = if (compact) 4.dp else 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         ServerEndpointFields(
@@ -315,6 +312,7 @@ private fun ServerSetupForm(
         )
         Button(
             onClick = onSave,
+            shape = MaterialTheme.shapes.small,
             colors = glassButtonColors(),
             modifier =
             Modifier
@@ -388,6 +386,7 @@ fun ServerEndpointDialog(currentEndpoint: ServerEndpoint, onDismiss: () -> Unit,
                 Button(
                     onClick = onConfirm,
                     modifier = Modifier.testTag(ServerConfigTestTags.Save),
+                    shape = MaterialTheme.shapes.small,
                     colors = glassButtonColors(),
                 ) {
                     Text(stringResource(R.string.common_confirm))
@@ -528,7 +527,7 @@ private fun ServerHostField(
 ) {
     OutlinedTextField(
         colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.small,
         value = host,
         onValueChange = onHostChanged,
         modifier = modifier.fillMaxWidth().testTag(ServerConfigTestTags.Host),
@@ -553,7 +552,7 @@ private fun ServerPortField(
 ) {
     OutlinedTextField(
         colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.small,
         value = port,
         onValueChange = onPortChanged,
         modifier = modifier.fillMaxWidth().testTag(ServerConfigTestTags.Port),

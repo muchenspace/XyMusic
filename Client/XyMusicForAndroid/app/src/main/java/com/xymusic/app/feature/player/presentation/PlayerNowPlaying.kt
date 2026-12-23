@@ -34,12 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XyMarqueeText
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.ui.theme.XyMotion
@@ -170,7 +167,7 @@ private fun ArtworkDetails(
 @Composable
 private fun PlayerTrackDetails(item: PlayerQueueItem, compact: Boolean, modifier: Modifier = Modifier) {
     val artist = item.artistLine.ifBlank { stringResource(R.string.catalog_unknown_artist) }
-    val album = item.albumTitle?.takeIf { it.isNotBlank() && it != artist }
+    val album = item.albumTitle?.takeIf { it.isNotBlank() && it != artist && it != item.title }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         XyMarqueeText(
             text = item.title,
@@ -178,7 +175,7 @@ private fun PlayerTrackDetails(item: PlayerQueueItem, compact: Boolean, modifier
             style = if (compact) {
                 MaterialTheme.typography.headlineSmall
             } else {
-                MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp, lineHeight = 30.sp)
+                MaterialTheme.typography.headlineLarge
             },
         )
         Text(
@@ -200,7 +197,7 @@ internal fun PlayerArtwork(
 ) {
     val handoff = LocalHandoffTransition.current
     val handoffTarget = handoff?.takeIf { it.offer.trackId == item.trackId }?.playerCover ?: Modifier
-    val artworkShape = MaterialTheme.shapes.large
+    val artworkShape = MaterialTheme.shapes.medium
     val artworkScale =
         animateFloatAsState(
             targetValue = if (isPlaying) 1f else PAUSED_ARTWORK_SCALE,
@@ -208,7 +205,7 @@ internal fun PlayerArtwork(
             label = "playerArtworkScale",
         )
     val artworkElevation = animateDpAsState(
-        targetValue = if (isPlaying) 16.dp else 8.dp,
+        targetValue = if (isPlaying) 5.dp else 2.dp,
         animationSpec = tween(durationMillis = XyMotion.Emphasized, easing = XyMotion.EaseOutQuart),
         label = "playerArtworkElevation",
     )
@@ -255,23 +252,15 @@ internal fun EmptyPlayer(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(84.dp)
-                .glassSurface(GlassKind.Group),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.MusicNote,
-                contentDescription = null,
-                modifier = Modifier.size(40.dp),
-                tint = PlayerSecondaryContent,
-            )
-        }
+        Icon(
+            imageVector = Icons.Outlined.MusicNote,
+            contentDescription = null,
+            modifier = Modifier.size(40.dp),
+            tint = PlayerSecondaryContent,
+        )
         Text(
             text = stringResource(R.string.player_empty_title),
-            modifier = Modifier.padding(top = 20.dp),
+            modifier = Modifier.padding(top = 12.dp),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,

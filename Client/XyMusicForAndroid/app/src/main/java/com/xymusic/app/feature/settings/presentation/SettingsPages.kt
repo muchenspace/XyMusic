@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.domain.settings.MobileDataPolicy
 import com.xymusic.app.ui.theme.spacing
@@ -269,10 +268,9 @@ internal fun SettingsGroup(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (landscape) 0.dp else spacing.contentPadding,
+                horizontal = if (landscape) 0.dp else spacing.extraSmall,
                 vertical = if (compact) spacing.extraSmall else spacing.small,
-            )
-            .glassSurface(shape = MaterialTheme.shapes.large),
+            ),
         contentPadding = PaddingValues(vertical = spacing.extraSmall),
         content = content,
     )

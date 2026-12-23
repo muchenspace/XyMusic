@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,7 +34,6 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.LoadingState
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
@@ -117,7 +116,6 @@ internal fun PlaylistLandscapeScreen(
                             .weight(0.42f)
                             .fillMaxHeight()
                             .padding(start = MaterialTheme.spacing.contentPadding, bottom = MaterialTheme.spacing.small)
-                            .glassSurface()
                             .testTag(PlaylistDetailTestTags.LandscapeHeader),
                     )
                     LazyColumn(
@@ -127,9 +125,7 @@ internal fun PlaylistLandscapeScreen(
                             .weight(0.58f)
                             .fillMaxHeight()
                             .wrapContentHeight(Alignment.Top)
-                            .padding(horizontal = MaterialTheme.spacing.contentPadding)
                             .padding(bottom = MaterialTheme.spacing.small)
-                            .glassSurface()
                             .testTag(PlaylistDetailTestTags.LandscapeTracks),
                         contentPadding =
                         PaddingValues(

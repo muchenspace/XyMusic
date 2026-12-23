@@ -10,11 +10,11 @@ import androidx.compose.ui.graphics.Color
 
 val DarkColors =
     darkColorScheme(
-        primary = Color(0xFF64ACFF),
-        onPrimary = Color(0xFF0D2038),
-        primaryContainer = Color(0xFF17375C),
-        onPrimaryContainer = Color(0xFFD4E9FF),
-        inversePrimary = Color(0xFF0069D9),
+        primary = Color(0xFFF3F3F1),
+        onPrimary = Color(0xFF18191C),
+        primaryContainer = Color(0xFF303136),
+        onPrimaryContainer = Color(0xFFF3F3F1),
+        inversePrimary = Color(0xFF1D1D1F),
         secondary = Color(0xFFBBBDBF),
         onSecondary = Color(0xFF111214),
         secondaryContainer = Color(0xFF2C2D31),
@@ -29,7 +29,7 @@ val DarkColors =
         onSurface = Color(0xFFF3F3F1),
         surfaceVariant = Color(0xFF232428),
         onSurfaceVariant = Color(0xFFA6A9B0),
-        surfaceTint = Color(0xFF64ACFF),
+        surfaceTint = Color.Transparent,
         inverseSurface = Color(0xFFF3F3F1),
         inverseOnSurface = Color(0xFF1D1D1F),
         surfaceContainerLowest = Color(0xFF0D0E10),
@@ -48,11 +48,11 @@ val DarkColors =
 
 val LightColors =
     lightColorScheme(
-        primary = Color(0xFF0069D9),
+        primary = Color(0xFF1D1D1F),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFDCEBFF),
-        onPrimaryContainer = Color(0xFF003D85),
-        inversePrimary = Color(0xFF64ACFF),
+        primaryContainer = Color(0xFFECECEF),
+        onPrimaryContainer = Color(0xFF1D1D1F),
+        inversePrimary = Color(0xFFF3F3F1),
         secondary = Color(0xFF4B4B50),
         onSecondary = Color(0xFFFFFFFF),
         secondaryContainer = Color(0xFFE6E6E9),
@@ -67,7 +67,7 @@ val LightColors =
         onSurface = Color(0xFF1D1D1F),
         surfaceVariant = Color(0xFFF0F0F2),
         onSurfaceVariant = Color(0xFF62646B),
-        surfaceTint = Color(0xFF0069D9),
+        surfaceTint = Color.Transparent,
         inverseSurface = Color(0xFF18191C),
         inverseOnSurface = Color(0xFFF3F3F1),
         surfaceContainerLowest = Color(0xFFFFFFFF),
@@ -115,7 +115,7 @@ internal val DarkXyColors =
             group = Color(0x90232326),
             panel = Color(0xF71F1F21),
             control = Color(0x12FFFFFF),
-            selection = Color(0x1F64ACFF),
+            selection = Color(0x24FFFFFF),
             field = Color(0x12FFFFFF),
             highlight = Color(0x38FFFFFF),
             edge = Color(0x1AFFFFFF),
@@ -139,7 +139,7 @@ internal val LightXyColors =
             group = Color(0x94FFFFFF),
             panel = Color(0xF7FAFAFB),
             control = Color(0x0C10131B),
-            selection = Color(0x190069D9),
+            selection = Color(0x181D1D1F),
             field = Color(0x0F10131B),
             highlight = Color(0xFAFFFFFF),
             edge = Color(0x10000000),
@@ -153,7 +153,7 @@ internal val LightXyColors =
         favoriteAccent = Color(0xFFFA2D48),
         artworkEdge = Color(0x0D000000),
         floatingSurface = Color(0xE6FAFAFC),
-        floatingBorder = Color(0x120E172A),
+        floatingBorder = Color(0x121D1D1F),
         playerGlassAction = Color(0x73FFFFFF),
     )
 

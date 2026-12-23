@@ -1,7 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -20,11 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,10 +53,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSelection
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
+import com.xymusic.app.core.ui.media.TrackPlayback
+import com.xymusic.app.core.ui.media.TrackTitle
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.ui.theme.xyColors
@@ -69,6 +66,7 @@ import kotlin.math.abs
 internal fun QueueContent(
     queue: PlayerQueueUiState,
     currentQueueItemId: String?,
+    isPlaying: Boolean,
     shuffleEnabled: Boolean,
     repeatMode: RepeatMode,
     onCyclePlaybackMode: () -> Unit,
@@ -94,8 +92,7 @@ internal fun QueueContent(
         Column(
             modifier = pane
                 .testTag(PlayerQueueTestTags.ContentPane)
-                .padding(horizontal = if (wideLandscape) 4.dp else 12.dp, vertical = 4.dp)
-                .glassSurface(),
+                .padding(horizontal = if (wideLandscape) 4.dp else 8.dp, vertical = 4.dp),
         ) {
             if (compactLandscape || shortPortraitPlayer) {
                 CompactLandscapeQueueHeader(
@@ -117,7 +114,7 @@ internal fun QueueContent(
             HorizontalDivider(
                 color = MaterialTheme.xyColors.glass.edge,
                 thickness = 0.75.dp,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
             if (queueItems.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -148,7 +145,11 @@ internal fun QueueContent(
                             item = item,
                             index = index,
                             lastIndex = queueItems.lastIndex,
-                            isCurrent = item.queueItemId == currentQueueItemId,
+                            playback = when {
+                                item.queueItemId != currentQueueItemId -> TrackPlayback.Inactive
+                                isPlaying -> TrackPlayback.Playing
+                                else -> TrackPlayback.Current
+                            },
                             onSelect = { onSelect(item.queueItemId) },
                             onRemove = { onRemove(item.queueItemId) },
                             onMove = { direction -> onMove(item.queueItemId, direction) },
@@ -166,7 +167,7 @@ private fun QueueHeader(queueIsNotEmpty: Boolean, onClear: () -> Unit) {
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
+            .padding(start = 8.dp, end = 0.dp, top = 2.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -199,7 +200,7 @@ private fun CompactLandscapeQueueHeader(
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 10.dp, top = 2.dp, bottom = 2.dp)
+            .padding(start = 8.dp, end = 0.dp, top = 2.dp, bottom = 2.dp)
             .testTag(PlayerQueueTestTags.CompactHeader),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -240,7 +241,7 @@ private fun QueueClearButton(queueIsNotEmpty: Boolean, onClear: () -> Unit, modi
 @Composable
 private fun QueueModeControls(shuffleEnabled: Boolean, repeatMode: RepeatMode, onCyclePlaybackMode: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.Start,
     ) {
         PlayerPlaybackModeButton(
@@ -257,7 +258,7 @@ private fun QueueItem(
     item: PlayerQueueItem,
     index: Int,
     lastIndex: Int,
-    isCurrent: Boolean,
+    playback: TrackPlayback,
     onSelect: () -> Unit,
     onRemove: () -> Unit,
     onMove: (Int) -> Unit,
@@ -266,6 +267,7 @@ private fun QueueItem(
     var dragDistance by remember(item.queueItemId) { mutableFloatStateOf(0f) }
     val moveUpLabel = stringResource(R.string.player_move_up)
     val moveDownLabel = stringResource(R.string.player_move_down)
+    val isCurrent = playback != TrackPlayback.Inactive
     val currentDescription = stringResource(R.string.player_queue_current)
     val accessibilityActions =
         remember(index, lastIndex, moveUpLabel, moveDownLabel) {
@@ -292,53 +294,27 @@ private fun QueueItem(
         modifier =
         Modifier
             .fillMaxWidth()
-            .glassSelection(isCurrent)
+            .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onSelect)
-            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
+            .padding(vertical = 5.dp)
             .semantics {
                 selected = isCurrent
                 if (isCurrent) stateDescription = currentDescription
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            MediaArtwork(
-                url = item.artworkUrl,
-                cacheKey = item.artworkCacheKey,
-                contentDescription = null,
-                fallbackImageRes = R.drawable.xymusic_compact,
-                modifier = Modifier.size(42.dp),
-            )
-            if (isCurrent) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(PlayerPrimaryContent.copy(alpha = 0.88f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.GraphicEq,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = PlayerInverseContent,
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        MediaArtwork(
+            url = item.artworkUrl,
+            cacheKey = item.artworkCacheKey,
+            contentDescription = null,
+            fallbackImageRes = R.drawable.xymusic_compact,
+            modifier = Modifier.size(44.dp),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            TrackTitle(item.title, playback, color = PlayerPrimaryContent)
             Text(
-                text = item.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                color = PlayerPrimaryContent,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = item.artistLine,
+                text = item.artistLine.ifBlank { stringResource(R.string.catalog_unknown_artist) },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = PlayerSecondaryContent,
@@ -373,7 +349,7 @@ private fun QueueItem(
         Box {
             IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(48.dp)) {
                 Icon(
-                    Icons.Default.MoreVert,
+                    Icons.Default.MoreHoriz,
                     contentDescription = stringResource(R.string.common_more_actions),
                     tint = PlayerSecondaryContent,
                 )
@@ -381,9 +357,11 @@ private fun QueueItem(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                shape = MaterialTheme.shapes.large,
+                shape = MaterialTheme.shapes.medium,
                 containerColor = MaterialTheme.xyColors.glass.panel,
-                border = BorderStroke(0.75.dp, MaterialTheme.xyColors.glass.edge),
+                tonalElevation = 0.dp,
+                shadowElevation = 4.dp,
+                border = BorderStroke(0.5.dp, MaterialTheme.xyColors.glass.edge),
             ) {
                 DropdownMenuItem(
                     text = { Text(moveUpLabel) },

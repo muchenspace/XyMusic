@@ -2,11 +2,9 @@ package com.xymusic.app.core.ui.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -15,18 +13,14 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.ui.theme.XyMotion
@@ -34,11 +28,11 @@ import com.xymusic.app.ui.theme.xyColors
 
 internal enum class GlassKind { Group, Panel, Control, Field, Selection, Floating }
 
-/** Lists share a single sheet. Only independent floating surfaces cast a shadow. */
+/** Only dialogs and floating controls need elevation over the page. */
 @Composable
 internal fun Modifier.glassSurface(
-    kind: GlassKind = GlassKind.Group,
-    shape: Shape = MaterialTheme.shapes.extraLarge,
+    kind: GlassKind,
+    shape: Shape = MaterialTheme.shapes.large,
     tint: Color = Color.Unspecified,
 ): Modifier {
     val xy = MaterialTheme.xyColors
@@ -55,84 +49,39 @@ internal fun Modifier.glassSurface(
             GlassKind.Floating -> xy.floatingSurface
         }
     }
-    val raised = kind == GlassKind.Panel || kind == GlassKind.Floating
-    val shapeLayer = clip(shape).background(base)
-    if (kind == GlassKind.Field || kind == GlassKind.Control || kind == GlassKind.Selection) {
-        return shapeLayer
-    }
-    val edge = if (raised) xy.floatingBorder else glass.edge.copy(alpha = glass.edge.alpha * 0.42f)
-    val rim = remember(edge, glass.highlight, raised) {
-        val top = if (raised) glass.highlight else edge
-        Brush.linearGradient(
-            0f to top,
-            0.28f to edge,
-            0.75f to edge,
-            1f to edge,
-        )
-    }
-    val sheen = remember(kind, glass.highlight) {
-        val strength = if (kind == GlassKind.Group) 0.04f else 0.10f
-        val highlight = glass.highlight
-        Brush.linearGradient(
-            0f to highlight.copy(alpha = highlight.alpha * strength),
-            0.58f to highlight.copy(alpha = 0f),
-        )
-    }
-    val surface = if (raised) {
-        val shade = Color.Black.copy(alpha = if (xy.isLight) 0.12f else 0.30f)
-        shadow(8.dp, shape, clip = false, ambientColor = shade, spotColor = shade).clip(shape).background(base)
-    } else {
-        shapeLayer
-    }
-    return surface.background(sheen).border(0.5.dp, rim, shape)
+    if (kind != GlassKind.Panel && kind != GlassKind.Floating) return clip(shape).background(base)
+    val shade = Color.Black.copy(alpha = if (xy.isLight) 0.10f else 0.24f)
+    return shadow(4.dp, shape, clip = false, ambientColor = shade, spotColor = shade)
+        .clip(shape)
+        .background(base)
+        .border(0.5.dp, xy.floatingBorder, shape)
 }
 
-/** Selection on independently sized list rows never fades the row's content. */
+/** The mark moves in the draw phase and leaves the full tab available for touch. */
 @Composable
-internal fun Modifier.glassSelection(
-    selected: Boolean,
-    shape: Shape = MaterialTheme.shapes.medium,
-): Modifier {
-    val fill = MaterialTheme.xyColors.glass.selection
-    val opacity = animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(XyMotion.Fast, easing = XyMotion.NavigationEasing),
-        label = "rowSelection",
-    )
-    return clip(shape).drawWithCache {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        onDrawBehind {
-            if (opacity.value > 0f) drawOutline(outline, color = fill, alpha = opacity.value)
-        }
-    }
-}
-
-/** Place behind equally sized destinations. Move the highlight without measuring the row per frame. */
-@Composable
-internal fun GlassSelectionTrack(
-    selectedIndex: Int,
-    count: Int,
-    modifier: Modifier = Modifier,
-    vertical: Boolean = false,
-    shape: Shape = MaterialTheme.shapes.medium,
-) {
+internal fun TabIndicator(selectedIndex: Int, count: Int, modifier: Modifier = Modifier, vertical: Boolean = false) {
     if (selectedIndex !in 0 until count) return
     val position = animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = tween(XyMotion.Selection, easing = XyMotion.NavigationEasing),
-        label = "glassSelectionPosition",
+        label = "tabIndicatorPosition",
     )
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    Box(modifier) {
-        Box(
-            Modifier
-                .fillMaxWidth(if (vertical) 1f else 1f / count)
-                .fillMaxHeight(if (vertical) 1f / count else 1f)
-                .graphicsLayer {
-                    translationX = if (vertical) 0f else direction * position.value * size.width
-                    translationY = if (vertical) position.value * size.height else 0f
-                }
-                .glassSurface(GlassKind.Selection, shape),
+    val ink = MaterialTheme.colorScheme.onSurface
+    Canvas(modifier) {
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val fraction = (position.value + 0.5f) / count
+        val thickness = 2.5.dp.toPx()
+        val length = 20.dp.toPx()
+        val start = if (vertical) {
+            Offset(if (rtl) size.width - thickness else 0f, fraction * size.height - length / 2)
+        } else {
+            Offset((if (rtl) 1f - fraction else fraction) * size.width - length / 2, size.height - thickness)
+        }
+        drawRoundRect(
+            color = ink,
+            topLeft = start,
+            size = if (vertical) Size(thickness, length) else Size(length, thickness),
+            cornerRadius = CornerRadius(thickness / 2),
         )
     }
 }
@@ -151,8 +100,8 @@ internal fun glassFieldColors(): TextFieldColors {
         unfocusedContainerColor = glass.field,
         disabledContainerColor = glass.field,
         errorContainerColor = glass.field,
-        focusedBorderColor = MaterialTheme.colorScheme.primary,
-        unfocusedBorderColor = glass.edge,
+        focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unfocusedBorderColor = Color.Transparent,
     )
 }
 
@@ -160,12 +109,8 @@ internal fun glassFieldColors(): TextFieldColors {
 internal fun glassSwitchColors(): SwitchColors {
     val scheme = MaterialTheme.colorScheme
     return SwitchDefaults.colors(
-        checkedTrackColor = if (scheme.primary.luminance() > 0.45f) {
-            scheme.primary.copy(alpha = 0.72f)
-        } else {
-            scheme.primary
-        },
-        checkedThumbColor = Color.White,
+        checkedTrackColor = scheme.onSurface,
+        checkedThumbColor = scheme.surface,
         checkedBorderColor = Color.Transparent,
         uncheckedTrackColor = MaterialTheme.xyColors.glass.track,
         uncheckedThumbColor = Color.White,

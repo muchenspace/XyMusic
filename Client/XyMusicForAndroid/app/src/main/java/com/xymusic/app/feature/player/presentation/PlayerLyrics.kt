@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.ButtonDefaults
@@ -533,7 +532,10 @@ internal fun LyricsContent(
                             val transition = emphasisTransition
                             // Only the target and lines still fading out observe the animation.
                             when {
-                                index != transition.targetLineIndex && !transition.startEmphasis.containsKey(index) -> 0f
+                                index != transition.targetLineIndex &&
+                                    !transition.startEmphasis.containsKey(
+                                        index,
+                                    ) -> 0f
                                 transition.endPhase <= transition.startPhase ->
                                     if (index == transition.targetLineIndex) 1f else 0f
                                 else -> lyricLineTransitionEmphasis(emphasisPhaseState.value, index, transition)
@@ -712,7 +714,7 @@ internal fun LyricsContent(
                 )
             FilledTonalButton(
                 onClick = onToggleLyricsTranslation,
-                shape = CircleShape,
+                shape = MaterialTheme.shapes.small,
                 contentPadding = PaddingValues(0.dp),
                 modifier =
                 Modifier
@@ -724,7 +726,7 @@ internal fun LyricsContent(
                     .size(40.dp)
                     .glassSurface(
                         kind = if (isSecondaryActive) GlassKind.Selection else GlassKind.Control,
-                        shape = CircleShape,
+                        shape = MaterialTheme.shapes.small,
                     )
                     .testTag(PlayerTestTags.ToggleLyricsTranslation)
                     .semantics {
@@ -744,7 +746,7 @@ internal fun LyricsContent(
                 Text(
                     text = stringResource(buttonLabelRes),
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = if (isSecondaryActive) FontWeight.Bold else FontWeight.Medium,
                 )
             }
         }
@@ -755,11 +757,12 @@ internal fun LyricsContent(
                     pendingLyricSeek = null
                     activeLyricSeek = null
                 },
+                shape = MaterialTheme.shapes.medium,
                 modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
                     .padding(lyricMetrics.resumeFollowButtonPadding)
-                    .glassSurface(GlassKind.Floating, CircleShape),
+                    .glassSurface(GlassKind.Floating, MaterialTheme.shapes.medium),
                 colors =
                 ButtonDefaults.filledTonalButtonColors(
                     containerColor = Color.Transparent,

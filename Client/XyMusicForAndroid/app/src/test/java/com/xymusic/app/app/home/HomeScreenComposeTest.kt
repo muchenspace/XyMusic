@@ -1,6 +1,7 @@
 package com.xymusic.app.app.home
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,8 +13,8 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -33,7 +34,9 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
+import com.xymusic.app.core.ui.media.CatalogPlayback
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.core.ui.media.LocalCatalogPlayback
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.MainBackdropTheme
@@ -264,20 +267,22 @@ class HomeScreenComposeTest {
         val tracks = listOf(track("track-1", "Track One"), track("track-2", "Track Two").copy(artists = emptyList()))
         composeRule.setContent {
             XyMusicTheme {
-                HomeContent(
-                    randomUiState = CatalogRandomUiState(
-                        featuredAlbums = listOf(album("album-1", "Album One")),
-                        recommendedTracks = tracks,
-                    ),
-                    profileUiState = HomeProfileUiState(),
-                    playback = HomePlayback(activeTrackId = "track-1", animateTrack = playing),
-                    onSearchClick = {},
-                    onAlbumClick = {},
-                    onRecommendedTrackPlay = {},
-                    onTrackMore = {},
-                    onRetryFeatured = {},
-                    onRetryRecommended = {},
-                )
+                val playback = CatalogPlayback(activeTrackId = "track-1", animateTrack = playing)
+                CompositionLocalProvider(LocalCatalogPlayback provides playback) {
+                    HomeContent(
+                        randomUiState = CatalogRandomUiState(
+                            featuredAlbums = listOf(album("album-1", "Album One")),
+                            recommendedTracks = tracks,
+                        ),
+                        profileUiState = HomeProfileUiState(),
+                        onSearchClick = {},
+                        onAlbumClick = {},
+                        onRecommendedTrackPlay = {},
+                        onTrackMore = {},
+                        onRetryFeatured = {},
+                        onRetryRecommended = {},
+                    )
+                }
             }
         }
 
@@ -319,27 +324,29 @@ class HomeScreenComposeTest {
         composeRule.setContent {
             XyMusicTheme {
                 MainBackdropTheme(palette = palette.takeIf { backdropEnabled && activeTrackId != null }) {
-                    HomeContent(
-                        randomUiState =
-                        CatalogRandomUiState(
-                            featuredAlbums = listOf(album("album-1", "Album One"), album("album-2", "Album Two")),
-                            recommendedTracks =
-                            listOf(
-                                track("track-1", "Track One"),
-                                track("track-2", "Track Two"),
-                                track("track-3", "Track Three"),
-                                track("track-4", "Track Four"),
+                    val playback = CatalogPlayback(activeTrackId = activeTrackId)
+                    CompositionLocalProvider(LocalCatalogPlayback provides playback) {
+                        HomeContent(
+                            randomUiState =
+                            CatalogRandomUiState(
+                                featuredAlbums = listOf(album("album-1", "Album One"), album("album-2", "Album Two")),
+                                recommendedTracks =
+                                listOf(
+                                    track("track-1", "Track One"),
+                                    track("track-2", "Track Two"),
+                                    track("track-3", "Track Three"),
+                                    track("track-4", "Track Four"),
+                                ),
                             ),
-                        ),
-                        profileUiState = HomeProfileUiState(),
-                        playback = HomePlayback(activeTrackId = activeTrackId),
-                        onSearchClick = {},
-                        onAlbumClick = {},
-                        onRecommendedTrackPlay = { activeTrackId = it.id },
-                        onTrackMore = {},
-                        onRetryFeatured = {},
-                        onRetryRecommended = {},
-                    )
+                            profileUiState = HomeProfileUiState(),
+                            onSearchClick = {},
+                            onAlbumClick = {},
+                            onRecommendedTrackPlay = { activeTrackId = it.id },
+                            onTrackMore = {},
+                            onRetryFeatured = {},
+                            onRetryRecommended = {},
+                        )
+                    }
                 }
             }
         }
@@ -570,31 +577,33 @@ class HomeScreenComposeTest {
     ) {
         setContent {
             XyMusicTheme(darkTheme = isDarkTheme) {
-                HomeContent(
-                    randomUiState =
-                    CatalogRandomUiState(
-                        featuredAlbums = featuredAlbums,
-                        recommendedTracks = recommendedTracks,
-                        featuredLoading = featuredLoading,
-                        recommendedLoading = recommendedLoading,
-                        featuredFailed = featuredFailed,
-                        recommendedFailed = recommendedFailed,
-                    ),
-                    profileUiState = profileUiState,
-                    isDarkTheme = isDarkTheme,
-                    onToggleTheme = onToggleTheme,
-                    onSearchClick = onSearchClick,
-                    onProfileClick = onProfileClick,
-                    onAlbumClick = onAlbumClick,
-                    onAlbumPlay = onAlbumPlay,
-                    playback = HomePlayback(loadingAlbumId = loadingAlbumId, playingAlbumId = playingAlbumId),
-                    onRecommendedTrackPlay = onTrackPlay,
-                    onTrackMore = {},
-                    onRetryFeatured = onRetryFeatured,
-                    onRetryRecommended = onRetryRecommended,
-                    onRefreshFeatured = onRefreshFeatured,
-                    onRefreshRecommended = onRefreshRecommended,
-                )
+                val playback = CatalogPlayback(loadingAlbumId = loadingAlbumId, playingAlbumId = playingAlbumId)
+                CompositionLocalProvider(LocalCatalogPlayback provides playback) {
+                    HomeContent(
+                        randomUiState =
+                        CatalogRandomUiState(
+                            featuredAlbums = featuredAlbums,
+                            recommendedTracks = recommendedTracks,
+                            featuredLoading = featuredLoading,
+                            recommendedLoading = recommendedLoading,
+                            featuredFailed = featuredFailed,
+                            recommendedFailed = recommendedFailed,
+                        ),
+                        profileUiState = profileUiState,
+                        isDarkTheme = isDarkTheme,
+                        onToggleTheme = onToggleTheme,
+                        onSearchClick = onSearchClick,
+                        onProfileClick = onProfileClick,
+                        onAlbumClick = onAlbumClick,
+                        onAlbumPlay = onAlbumPlay,
+                        onRecommendedTrackPlay = onTrackPlay,
+                        onTrackMore = {},
+                        onRetryFeatured = onRetryFeatured,
+                        onRetryRecommended = onRetryRecommended,
+                        onRefreshFeatured = onRefreshFeatured,
+                        onRefreshRecommended = onRefreshRecommended,
+                    )
+                }
             }
         }
     }

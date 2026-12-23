@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +34,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
-import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.glassButtonColors
 import com.xymusic.app.core.ui.component.glassFieldColors
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.glassSwitchColors
 import com.xymusic.app.domain.settings.DnsSettings
 import com.xymusic.app.domain.settings.isIpAddress
@@ -114,6 +111,7 @@ fun DnsSettingsDialog(
             Button(
                 onClick = { onConfirm() },
                 modifier = Modifier.testTag(DnsSettingsTestTags.SaveButton),
+                shape = MaterialTheme.shapes.small,
                 colors = glassButtonColors(),
             ) {
                 Text(stringResource(R.string.common_confirm))
@@ -293,7 +291,7 @@ private fun DnsSettingsDialogContent(
         Spacer(modifier = Modifier.height(8.dp))
         TextButton(
             onClick = onReset,
-            modifier = Modifier.testTag(DnsSettingsTestTags.ResetButton).glassSurface(GlassKind.Control, CircleShape),
+            modifier = Modifier.testTag(DnsSettingsTestTags.ResetButton),
         ) {
             Text(stringResource(R.string.dns_settings_reset))
         }
@@ -316,7 +314,7 @@ private fun DnsValidatedTextFieldSection(
         Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
             OutlinedTextField(
                 colors = glassFieldColors(),
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.small,
                 value = value,
                 onValueChange = onValueChange,
                 label = { Text(label) },

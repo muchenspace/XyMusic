@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
@@ -53,12 +52,12 @@ internal fun PlaylistHeader(
     landscape: Boolean = false,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val inset = MaterialTheme.spacing.cardPadding
+        val inset = MaterialTheme.spacing.contentPadding
         val compact = landscape && maxHeight < 360.dp
         val coverSize = when {
             compact -> 76.dp
             landscape -> minOf(180.dp, maxHeight * 0.44f)
-            else -> minOf(218.dp, maxWidth * 0.61f)
+            else -> minOf(202.dp, maxWidth * 0.56f)
         }
         val compactControls = landscape || maxWidth < 340.dp
         Column(
@@ -74,9 +73,8 @@ internal fun PlaylistHeader(
                 cacheKey = detail.cover?.cacheKey,
                 contentDescription = null,
                 fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                shape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large,
+                shape = if (compact) MaterialTheme.shapes.small else MaterialTheme.shapes.medium,
                 modifier = Modifier.size(coverSize),
-                elevation = 6.dp,
             )
             Text(
                 text = detail.name,
@@ -119,7 +117,7 @@ private fun PlaylistHeaderActionRow(
     modifier: Modifier = Modifier,
 ) {
     val buttonHeight = if (compact) 44.dp else 48.dp
-    val buttonShape = CircleShape
+    val buttonShape = MaterialTheme.shapes.small
     val contentPadding = if (compact) PaddingValues(horizontal = 6.dp) else ButtonDefaults.ContentPadding
     val editInteraction = remember { MutableInteractionSource() }
     val playAllInteraction = remember { MutableInteractionSource() }

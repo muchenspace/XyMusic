@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
 import com.xymusic.app.ui.theme.spacing
@@ -85,9 +83,9 @@ internal fun LibraryOverview(
         item(key = "recent-title") {
             Text(
                 text = stringResource(R.string.library_recently_added),
-                modifier = Modifier.padding(top = 22.dp, bottom = 12.dp),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 16.dp, bottom = 10.dp),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
             )
         }
         if (playlists.isEmpty()) {
@@ -155,7 +153,7 @@ private fun LandscapeLibraryOverview(
                 text = stringResource(R.string.library_recently_added),
                 modifier = Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
             )
         }
         if (playlists.isEmpty()) {
@@ -191,9 +189,8 @@ internal fun LibraryCategories(
     columns: Int = 1,
     itemModifier: (LibraryTab) -> Modifier = { Modifier },
 ) {
-    val spacing = MaterialTheme.spacing
     BoxWithConstraints(
-        modifier = modifier.fillMaxWidth().glassSurface(shape = MaterialTheme.shapes.large).padding(spacing.groupInset),
+        modifier = modifier.fillMaxWidth(),
     ) {
         val minimumWidth = with(LocalDensity.current) { 56.sp.toDp() } + 12.dp
         val across = when {
@@ -227,17 +224,17 @@ private fun LibraryCategoryRows(
                         .weight(1f)
                         .clip(MaterialTheme.shapes.medium)
                         .clickable(role = Role.Button) { onTabSelected(tab) }
-                        .padding(horizontal = if (compact) 4.dp else 10.dp, vertical = 12.dp)
+                        .padding(horizontal = if (compact) 4.dp else 10.dp, vertical = 10.dp)
                     if (compact) {
                         Column(
                             modifier = entry,
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
                                 imageVector = tab.icon(),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(22.dp),
                             )
                             Text(
@@ -253,7 +250,7 @@ private fun LibraryCategoryRows(
                             Icon(
                                 imageVector = tab.icon(),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.width(12.dp))
@@ -295,13 +292,10 @@ internal fun LibraryPlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit,
             cacheKey = playlist.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-            shape = MaterialTheme.shapes.medium,
-            elevation = 6.dp,
-            ambientShadowColor = LIBRARY_TILE_AMBIENT_SHADOW,
-            spotShadowColor = LIBRARY_TILE_SPOT_SHADOW,
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = playlist.name,
             maxLines = 1,
@@ -316,6 +310,3 @@ internal fun LibraryPlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit,
         )
     }
 }
-
-private val LIBRARY_TILE_AMBIENT_SHADOW = Color(0x380E172A)
-private val LIBRARY_TILE_SPOT_SHADOW = Color(0x540E172A)

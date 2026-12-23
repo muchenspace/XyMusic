@@ -53,13 +53,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.TopStatusBarScrim
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
@@ -231,7 +229,7 @@ private fun PortraitMineContent(
             item(key = "refreshing") {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -330,7 +328,7 @@ private fun LandscapeMineContent(
                 item(key = "refreshing", span = { GridItemSpan(maxLineSpan) }) {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -364,8 +362,8 @@ private fun AccountHeader(onOpenSettings: () -> Unit, compact: Boolean = false) 
             .padding(
                 start = if (compact) 8.dp else MaterialTheme.spacing.contentPadding,
                 end = if (compact) 4.dp else 6.dp,
-                top = if (compact) 4.dp else 10.dp,
-                bottom = if (compact) 0.dp else 8.dp,
+                top = if (compact) 0.dp else 2.dp,
+                bottom = if (compact) 0.dp else 5.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -374,9 +372,9 @@ private fun AccountHeader(onOpenSettings: () -> Unit, compact: Boolean = false) 
             modifier = Modifier.weight(1f),
             style =
             if (compact) {
-                MaterialTheme.typography.headlineMedium
+                MaterialTheme.typography.headlineSmall
             } else {
-                MaterialTheme.typography.headlineLarge.copy(fontSize = 27.sp, lineHeight = 33.sp)
+                MaterialTheme.typography.headlineLarge
             },
             fontWeight = FontWeight.Bold,
         )
@@ -415,9 +413,6 @@ private fun AccountProfile(profile: UserProfile?, compact: Boolean = false) {
             contentDescription = null,
             fallbackIcon = Icons.Outlined.AccountCircle,
             shape = CircleShape,
-            elevation = 4.dp,
-            ambientShadowColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            spotShadowColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
             modifier = Modifier.size(if (compact) 48.dp else 60.dp),
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -458,11 +453,10 @@ private fun MineSectionTitle(title: String, compact: Boolean = false) {
         Modifier.padding(
             start = if (compact) 8.dp else MaterialTheme.spacing.contentPadding,
             end = if (compact) 8.dp else MaterialTheme.spacing.contentPadding,
-            top = if (compact) 8.dp else 20.dp,
+            top = if (compact) 8.dp else 16.dp,
             bottom = if (compact) 6.dp else 8.dp,
         ),
         style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
     )
 }
 
@@ -522,7 +516,7 @@ private fun PlaylistHeader(
             Icon(
                 Icons.Default.Add,
                 contentDescription = stringResource(R.string.playlist_create),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -532,12 +526,9 @@ private fun PlaylistHeader(
         ) {
             Text(
                 stringResource(R.string.search_view_all),
-                color =
-                if (count > 0) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Normal,
             )
         }
     }
@@ -556,11 +547,10 @@ private fun PlaylistTile(playlist: PlaylistSummary, onClick: () -> Unit, modifie
 private fun EmptyPlaylists(onCreatePlaylist: () -> Unit) {
     Box(
         modifier = Modifier.fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = 4.dp)
-            .glassSurface(),
+            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = 4.dp),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalAlignment = Alignment.Start,
         ) {
             Text(
@@ -582,13 +572,13 @@ private fun EmptyPlaylists(onCreatePlaylist: () -> Unit) {
                 Icon(
                     Icons.Default.Add,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
                     stringResource(R.string.playlist_create),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge,
                 )
             }

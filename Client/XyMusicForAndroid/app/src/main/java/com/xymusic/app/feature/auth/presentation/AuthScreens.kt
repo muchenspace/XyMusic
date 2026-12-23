@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
@@ -33,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -42,12 +42,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.glassButtonColors
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.ui.theme.spacing
+import com.xymusic.app.ui.theme.xyColors
 
 internal object AuthTestTags {
     const val Username = "auth_username"
@@ -88,7 +87,6 @@ fun AuthEntryScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(MaterialTheme.spacing.small)
-                    .glassSurface(GlassKind.Control, CircleShape)
                     .testTag(AuthTestTags.Settings),
             ) {
                 Icon(
@@ -183,8 +181,8 @@ private fun AuthEntryBrand(compact: Boolean, brandPainter: Painter, modifier: Mo
         Box(
             modifier =
             Modifier
-                .size(if (compact) 72.dp else 100.dp)
-                .glassSurface(GlassKind.Control, MaterialTheme.shapes.extraLarge),
+                .size(if (compact) 64.dp else 88.dp)
+                .clip(MaterialTheme.shapes.large),
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -228,9 +226,8 @@ private fun AuthEntryActions(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .glassSurface()
             .verticalScroll(rememberScrollState())
-            .padding(MaterialTheme.spacing.cardPadding),
+            .padding(vertical = MaterialTheme.spacing.medium),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -242,7 +239,7 @@ private fun AuthEntryActions(
                 .height(52.dp)
                 .testTag(AuthTestTags.EntrySignIn),
             colors = glassButtonColors(),
-            shape = CircleShape,
+            shape = MaterialTheme.shapes.small,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Login,
@@ -262,14 +259,14 @@ private fun AuthEntryActions(
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .glassSurface(GlassKind.Control, CircleShape)
                 .testTag(AuthTestTags.EntryRegister),
             border = null,
             colors =
             ButtonDefaults.outlinedButtonColors(
-                contentColor = colorScheme.primary,
+                containerColor = MaterialTheme.xyColors.glass.control,
+                contentColor = colorScheme.onSurface,
             ),
-            shape = CircleShape,
+            shape = MaterialTheme.shapes.small,
         ) {
             Text(
                 text = stringResource(R.string.auth_create_account),
@@ -281,6 +278,7 @@ private fun AuthEntryActions(
             TextButton(onClick = onEditServer) {
                 Text(
                     text = stringResource(R.string.auth_current_server, serverAddress),
+                    color = colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                 )

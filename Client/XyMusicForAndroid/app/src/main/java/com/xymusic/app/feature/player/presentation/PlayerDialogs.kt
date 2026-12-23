@@ -1,7 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -37,7 +35,6 @@ import com.xymusic.app.core.ui.component.GlassDialog
 import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
-import com.xymusic.app.ui.theme.xyColors
 
 @Composable
 internal fun PlayerAlertDialog(
@@ -97,7 +94,7 @@ internal fun <T : Any> PlayerChoiceDialog(
                             horizontalArrangement = Arrangement.spacedBy(gap),
                         ) {
                             group.forEach { option ->
-                                PlayerChoicePill(
+                                PlayerChoice(
                                     label = label(option),
                                     selected = selected?.let { it == option },
                                     onClick = {
@@ -117,11 +114,11 @@ internal fun <T : Any> PlayerChoiceDialog(
 }
 
 @Composable
-private fun PlayerChoicePill(label: String, selected: Boolean?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayerChoice(label: String, selected: Boolean?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     val checked = selected == true
-    val foreground = if (checked) colors.onPrimaryContainer else colors.onSurface
+    val foreground = if (checked) colors.onSurface else colors.onSurfaceVariant
     // Timer presets start a new countdown; unlike speeds they are not persistent selections.
     val action =
         if (selected == null) {
@@ -139,12 +136,7 @@ private fun PlayerChoicePill(label: String, selected: Boolean?, onClick: () -> U
         modifier =
         modifier
             .pressScale(interaction)
-            .glassSurface(
-                kind = if (checked) GlassKind.Selection else GlassKind.Control,
-                shape = CircleShape,
-                tint = if (checked) colors.primaryContainer else MaterialTheme.xyColors.glass.control,
-            )
-            .then(if (checked) Modifier.border(1.dp, colors.primary, CircleShape) else Modifier)
+            .glassSurface(if (checked) GlassKind.Selection else GlassKind.Control, MaterialTheme.shapes.small)
             .then(action)
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -157,7 +149,7 @@ private fun PlayerChoicePill(label: String, selected: Boolean?, onClick: () -> U
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (checked) FontWeight.Bold else FontWeight.SemiBold,
+            fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
             color = foreground,
         )
     }

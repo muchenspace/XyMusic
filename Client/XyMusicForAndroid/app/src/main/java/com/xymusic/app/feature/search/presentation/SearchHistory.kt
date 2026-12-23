@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.ui.theme.spacing
 import com.xymusic.app.ui.theme.xyColors
 
@@ -48,11 +47,8 @@ internal fun SearchHistory(
     val spacing = MaterialTheme.spacing
     LazyColumn(
         modifier = modifier
-            .padding(horizontal = spacing.contentPadding, vertical = spacing.small)
-            .glassSurface(),
+            .padding(horizontal = spacing.contentPadding),
         contentPadding = PaddingValues(
-            start = spacing.groupInset,
-            end = spacing.groupInset,
             bottom = if (wideLandscape) spacing.extraSmall else spacing.groupInset,
         ),
     ) {
@@ -67,7 +63,7 @@ internal fun SearchHistory(
             SearchHistoryRow(item = item, onSelect = onSelect, onDelete = onDelete)
             if (index < history.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 42.dp, end = 10.dp),
+                    modifier = Modifier.padding(start = 32.dp),
                     thickness = 0.5.dp,
                     color = MaterialTheme.xyColors.glass.edge,
                 )
@@ -79,22 +75,25 @@ internal fun SearchHistory(
 @Composable
 private fun SearchHistoryHeader(onClear: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(R.string.search_recent),
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
         )
         TextButton(
             onClick = onClear,
+            contentPadding = PaddingValues(horizontal = 0.dp),
             modifier = Modifier.testTag(SearchTestTags.ClearHistory),
         ) {
             Text(
                 stringResource(R.string.search_clear_history),
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Normal,
             )
         }
     }
@@ -113,7 +112,7 @@ private fun SearchHistoryRow(
             .clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button) { onSelect(item) }
             .testTag(SearchTestTags.historyItem(item))
-            .padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

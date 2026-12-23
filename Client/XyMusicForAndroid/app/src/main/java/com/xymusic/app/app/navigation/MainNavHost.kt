@@ -1,6 +1,7 @@
 package com.xymusic.app.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,10 +15,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.navigation.navArgument
-import com.xymusic.app.app.home.HomePlayback
 import com.xymusic.app.app.home.HomeScreen
 import com.xymusic.app.app.mine.MineScreen
+import com.xymusic.app.core.ui.media.CatalogPlayback
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.core.ui.media.LocalCatalogPlayback
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.feature.catalog.presentation.AlbumDetailRoute
 import com.xymusic.app.feature.catalog.presentation.ArtistDetailRoute
@@ -47,7 +49,7 @@ internal fun MainNavHost(
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
     layoutConfig: MainNavigationLayoutConfig,
     chromeInsets: MainNavigationChromeInsets,
-    homePlayback: HomePlayback,
+    playback: CatalogPlayback,
     modifier: Modifier = Modifier,
     onAlbumPlay: (String) -> Unit = {},
 ) {
@@ -63,7 +65,6 @@ internal fun MainNavHost(
                 onServerEndpointChanged = onServerEndpointChanged,
                 layoutConfig = layoutConfig,
                 chromeInsets = chromeInsets,
-                homePlayback = homePlayback,
             )
         }.apply {
             this.onTrackPlay = onTrackPlay
@@ -75,21 +76,22 @@ internal fun MainNavHost(
             this.onServerEndpointChanged = onServerEndpointChanged
             this.layoutConfig = layoutConfig
             this.chromeInsets = chromeInsets
-            this.homePlayback = homePlayback
         }
     val graph =
         remember(navController, hostState) {
             buildMainNavGraph(navController = navController, hostState = hostState)
         }
-    NavHost(
-        navController = navController,
-        graph = graph,
-        modifier = modifier,
-        enterTransition = { fadeInto() },
-        exitTransition = { fadeOutOf() },
-        popEnterTransition = { fadeBackInto() },
-        popExitTransition = { fadeBackOutOf() },
-    )
+    CompositionLocalProvider(LocalCatalogPlayback provides playback) {
+        NavHost(
+            navController = navController,
+            graph = graph,
+            modifier = modifier,
+            enterTransition = { fadeInto() },
+            exitTransition = { fadeOutOf() },
+            popEnterTransition = { fadeBackInto() },
+            popExitTransition = { fadeBackOutOf() },
+        )
+    }
 }
 
 private fun buildMainNavGraph(navController: NavHostController, hostState: MainNavHostState) =
@@ -112,7 +114,6 @@ private fun NavGraphBuilder.addPrimaryRoutes(navController: NavHostController, h
                     navController.navigate(CatalogDestination.AlbumDetail.createRoute(albumId))
                 },
                 onAlbumPlay = { albumId -> hostState.onAlbumPlay(albumId) },
-                playback = hostState.homePlayback,
                 onSearchClick = {
                     navController.navigate(MainSecondaryDestination.Search.route) {
                         launchSingleTop = true
@@ -275,7 +276,6 @@ private class MainNavHostState(
     onServerEndpointChanged: (ServerEndpoint) -> Unit,
     layoutConfig: MainNavigationLayoutConfig,
     chromeInsets: MainNavigationChromeInsets,
-    homePlayback: HomePlayback,
 ) {
     var onTrackPlay by mutableStateOf(onTrackPlay)
     var onAlbumPlay by mutableStateOf(onAlbumPlay)
@@ -286,7 +286,6 @@ private class MainNavHostState(
     var onServerEndpointChanged by mutableStateOf(onServerEndpointChanged)
     var layoutConfig by mutableStateOf(layoutConfig)
     var chromeInsets by mutableStateOf(chromeInsets)
-    var homePlayback by mutableStateOf(homePlayback)
 }
 
 private fun libraryRoute(tab: LibraryTab): String =

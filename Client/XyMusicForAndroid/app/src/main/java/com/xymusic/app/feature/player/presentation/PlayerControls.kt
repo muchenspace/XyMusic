@@ -1,9 +1,7 @@
 package com.xymusic.app.feature.player.presentation
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -144,20 +141,13 @@ internal fun PlayerTransport(
                 .pressScale(toggleInteraction, pressedScale = 0.9f)
                 .testTag(PlayerTestTags.TogglePlayback),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(if (landscape) playSize - 8.dp else playSize - 14.dp)
-                    .background(PlayerPrimaryContent, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                PlaybackToggleContent(
-                    shouldPause = player.shouldPauseOnToggle,
-                    isBuffering = player.playbackState == PlaybackState.BUFFERING,
-                    iconSize = if (landscape) layoutSpec.landscapePlayIconSize * 0.74f else playSize * 0.46f,
-                    bufferingSize = if (landscape) layoutSpec.landscapeBufferingSize else layoutSpec.bufferingSize,
-                    color = PlayerInverseContent,
-                )
-            }
+            PlaybackToggleContent(
+                shouldPause = player.shouldPauseOnToggle,
+                isBuffering = player.playbackState == PlaybackState.BUFFERING,
+                iconSize = if (landscape) layoutSpec.landscapePlayIconSize else layoutSpec.playIconSize,
+                bufferingSize = if (landscape) layoutSpec.landscapeBufferingSize else layoutSpec.bufferingSize,
+                color = PlayerPrimaryContent,
+            )
         }
         val nextInteraction = remember { MutableInteractionSource() }
         IconButton(

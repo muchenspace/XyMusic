@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -51,12 +51,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.media.LocalCatalogPlayback
+import com.xymusic.app.core.ui.media.TrackPlayback
+import com.xymusic.app.core.ui.media.TrackTitle
+import com.xymusic.app.core.ui.media.subtitle
 import com.xymusic.app.ui.theme.xyColors
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
@@ -95,8 +100,9 @@ internal fun PlaylistTrackRow(
     val currentOnReorderFinished by rememberUpdatedState(onReorderFinished)
     val currentOnReorderCancelled by rememberUpdatedState(onReorderCancelled)
     val hapticFeedback = LocalHapticFeedback.current
-    val rowHeight = if (compact) 58.dp else 66.dp
+    val rowHeight = if (compact) 56.dp else 62.dp
     val handleSize = if (compact) 38.dp else 44.dp
+    val playback = LocalCatalogPlayback.current.trackState(entry.track.id)
     val visualDragging = isDragging || dragActive
     val shape = MaterialTheme.shapes.medium
     // One transition drives every drag affordance. Separate animate*AsState calls
@@ -128,11 +134,11 @@ internal fun PlaylistTrackRow(
     val shadowElevation by dragTransition.animateDp(
         transitionSpec = { tween(durationMillis = 120, easing = FastOutSlowInEasing) },
         label = "playlist-row-shadow",
-    ) { dragging -> if (dragging) 10.dp else 0.dp }
+    ) { dragging -> if (dragging) 4.dp else 0.dp }
     val tonalElevation by dragTransition.animateDp(
         transitionSpec = { tween(durationMillis = 120, easing = FastOutSlowInEasing) },
         label = "playlist-row-tonal-elevation",
-    ) { dragging -> if (dragging) 5.dp else 0.dp }
+    ) { dragging -> if (dragging) 1.dp else 0.dp }
     val scale by dragTransition.animateFloat(
         transitionSpec = { dragSpec },
         label = "playlist-row-scale",
@@ -183,7 +189,7 @@ internal fun PlaylistTrackRow(
             },
         shape = shape,
         color = containerColor,
-        border = if (visualDragging) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        border = if (visualDragging) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline) else null,
         contentColor = primaryContentColor,
         tonalElevation = tonalElevation,
         shadowElevation = shadowElevation,
@@ -192,11 +198,14 @@ internal fun PlaylistTrackRow(
             modifier =
             Modifier
                 .fillMaxSize()
-                .semantics { customActions = actions }
+                .semantics {
+                    customActions = actions
+                    if (playback != TrackPlayback.Inactive) selected = true
+                }
                 .clickable(
                     enabled = enabled && !visualDragging,
                     onClick = onPlay,
-                ).padding(start = 10.dp, end = 2.dp),
+                ).padding(start = 8.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -211,32 +220,13 @@ internal fun PlaylistTrackRow(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
+                TrackTitle(entry.track.title, playback, color = primaryContentColor, compact = compact)
                 Text(
-                    text = entry.track.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = if (compact) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
-                    color = primaryContentColor,
-                    fontWeight = if (visualDragging) FontWeight.SemiBold else FontWeight.Normal,
-                )
-                Text(
-                    text = remember(entry.track.artists, entry.track.album?.title) {
-                        buildString {
-                            append(entry.track.artists.joinToString(" / ") { it.name })
-                            entry.track.album?.title?.takeIf(String::isNotBlank)?.let {
-                                append("  ·  ").append(it)
-                            }
-                        }
-                    },
+                    text = entry.track.subtitle(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = secondaryContentColor,
-                    style =
-                    if (compact) {
-                        MaterialTheme.typography.bodySmall
-                    } else {
-                        MaterialTheme.typography.bodyMedium
-                    },
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
             Icon(
@@ -315,7 +305,7 @@ internal fun PlaylistTrackRow(
             Box {
                 IconButton(onClick = { menuExpanded = true }, enabled = enabled && !visualDragging) {
                     Icon(
-                        Icons.Default.MoreVert,
+                        Icons.Default.MoreHoriz,
                         contentDescription = stringResource(R.string.track_actions) + " · " + entry.track.title,
                         tint = secondaryContentColor,
                     )
@@ -323,9 +313,11 @@ internal fun PlaylistTrackRow(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    shape = MaterialTheme.shapes.large,
+                    shape = MaterialTheme.shapes.medium,
                     containerColor = MaterialTheme.xyColors.glass.panel,
-                    border = BorderStroke(0.75.dp, MaterialTheme.xyColors.glass.edge),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(0.5.dp, MaterialTheme.xyColors.glass.edge),
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.track_actions)) },
@@ -333,7 +325,7 @@ internal fun PlaylistTrackRow(
                             menuExpanded = false
                             onMore()
                         },
-                        leadingIcon = { Icon(Icons.Default.MoreVert, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Default.MoreHoriz, contentDescription = null) },
                     )
                     DropdownMenuItem(
                         text = { Text(moveUpLabel) },

@@ -122,11 +122,6 @@ internal class MainBackdropTones(palette: SelectedAmbientColors, private val isL
     private fun tone(light: Float, dark: Float, scale: Float, maxChroma: Float): Color =
         mapOklchStop(anchor, OklchToneStop(if (isLight) light else dark, scale, maxChroma))
 
-    val accent = tone(light = 0.40f, dark = 0.89f, scale = 1.15f, maxChroma = if (isLight) 0.15f else 0.115f)
-    val onAccent = tone(light = 1f, dark = 0.18f, scale = 0.20f, maxChroma = if (isLight) 0f else 0.032f)
-    val accentContainer = tone(light = 0.895f, dark = 0.365f, scale = 0.55f, maxChroma = 0.078f)
-    val onAccentContainer = tone(light = 0.29f, dark = 0.96f, scale = 0.36f, maxChroma = 0.055f)
-
     val foreground = tone(light = 0.19f, dark = 0.985f, scale = 0.08f, maxChroma = 0.010f)
     val mutedForeground = tone(light = 0.43f, dark = 0.86f, scale = 0.18f, maxChroma = 0.028f)
     val surface = tone(light = 0.985f, dark = 0.16f, scale = 0.11f, maxChroma = 0.016f)

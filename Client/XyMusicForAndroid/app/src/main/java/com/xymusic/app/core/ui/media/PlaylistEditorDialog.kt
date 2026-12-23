@@ -42,6 +42,7 @@ internal fun PlaylistEditorDialog(
             Button(
                 onClick = { onSubmit(name.trim(), description.trim().takeIf(String::isNotBlank)) },
                 enabled = name.isNotBlank(),
+                shape = MaterialTheme.shapes.small,
                 colors = glassButtonColors(),
             ) {
                 Text(submitLabel)
@@ -67,7 +68,7 @@ private fun PlaylistEditorForm(
     Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)) {
         OutlinedTextField(
             colors = glassFieldColors(),
-            shape = MaterialTheme.shapes.medium,
+            shape = MaterialTheme.shapes.small,
             value = name,
             onValueChange = onNameChange,
             modifier = Modifier.fillMaxWidth(),
@@ -76,7 +77,7 @@ private fun PlaylistEditorForm(
         )
         OutlinedTextField(
             colors = glassFieldColors(),
-            shape = MaterialTheme.shapes.medium,
+            shape = MaterialTheme.shapes.small,
             value = description,
             onValueChange = onDescriptionChange,
             modifier = Modifier.fillMaxWidth(),

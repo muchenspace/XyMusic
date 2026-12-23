@@ -58,8 +58,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
-import com.xymusic.app.core.ui.component.GlassSelectionTrack
-import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.core.ui.component.TabIndicator
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
@@ -229,7 +228,7 @@ fun LibraryScreen(
                         if (uiState.isRefreshing) {
                             LinearProgressIndicator(
                                 modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         when (activeTab) {
@@ -280,7 +279,9 @@ fun LibraryScreen(
                                 )
 
                             LibraryTab.Downloads -> {
-                                val downloads by viewModel.downloads.collectAsStateWithLifecycle(initialValue = emptyList())
+                                val downloads by viewModel.downloads.collectAsStateWithLifecycle(
+                                    initialValue = emptyList(),
+                                )
                                 DownloadedTracks(
                                     tracks = downloads,
                                     onPlay = viewModel::playQueue,
@@ -315,8 +316,8 @@ private fun LibraryHeader(
             .padding(
                 start = if (onBack == null) MaterialTheme.spacing.contentPadding else 8.dp,
                 end = 8.dp,
-                top = if (compact) 4.dp else 8.dp,
-                bottom = if (compact) 4.dp else 8.dp,
+                top = if (compact) 4.dp else 6.dp,
+                bottom = if (compact) 4.dp else 6.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -330,7 +331,7 @@ private fun LibraryHeader(
         }
         Text(
             text = title,
-            modifier = Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 12.dp),
+            modifier = Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
@@ -339,7 +340,7 @@ private fun LibraryHeader(
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = stringResource(R.string.playlist_create),
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -348,7 +349,7 @@ private fun LibraryHeader(
                 Icon(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = stringResource(R.string.catalog_refresh),
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -366,9 +367,8 @@ private fun LandscapeLibraryNavigation(
         modifier =
         modifier
             .padding(start = MaterialTheme.spacing.contentPadding, top = 8.dp, bottom = 8.dp)
-            .glassSurface()
             .verticalScroll(rememberScrollState())
-            .padding(8.dp)
+            .padding(4.dp)
             .testTag(LibraryTestTags.LandscapeNavigation),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -388,7 +388,7 @@ private fun LandscapeLibraryNavigation(
             )
         }
         Box(modifier = Modifier.fillMaxWidth()) {
-            GlassSelectionTrack(
+            TabIndicator(
                 selectedIndex = activeTab?.ordinal ?: -1,
                 count = LibraryTab.entries.size,
                 modifier = Modifier.matchParentSize(),
@@ -397,6 +397,7 @@ private fun LandscapeLibraryNavigation(
             Column(Modifier.selectableGroup()) {
                 LibraryTab.entries.forEach { tab ->
                     val selected = activeTab == tab
+                    val colors = MaterialTheme.colorScheme
                     Row(
                         modifier =
                         Modifier
@@ -411,14 +412,14 @@ private fun LandscapeLibraryNavigation(
                         Icon(
                             imageVector = tab.icon(),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
                             modifier = Modifier.size(21.dp),
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = stringResource(tab.labelRes()),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (selected) colors.onSurface else colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,

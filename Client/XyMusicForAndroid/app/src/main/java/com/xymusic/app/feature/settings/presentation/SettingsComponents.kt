@@ -60,7 +60,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ProfileSection(profile: UserProfile?, onEdit: () -> Unit, onAvatarClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -171,7 +171,7 @@ internal fun SettingsActionItem(
     modifier: Modifier = Modifier,
     summary: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     showDivider: Boolean = true,
     showChevron: Boolean = true,
 ) {
@@ -239,11 +239,7 @@ internal fun LyricsFontSizeRow(valuePercent: Int, onValueChanged: (Int) -> Unit)
 }
 
 @Composable
-internal fun CacheLimitRow(
-    valueMiB: Int,
-    onValueChanged: (Int) -> Unit,
-    showDivider: Boolean = true,
-) {
+internal fun CacheLimitRow(valueMiB: Int, onValueChanged: (Int) -> Unit, showDivider: Boolean = true) {
     var sliderValue by remember(valueMiB) { mutableFloatStateOf(valueMiB.toFloat()) }
     SettingsSliderRow(
         icon = Icons.Outlined.Cached,
@@ -274,10 +270,10 @@ private fun SettingsSliderRow(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsIcon(icon, MaterialTheme.colorScheme.primary)
+                SettingsIcon(icon, MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.size(12.dp))
                 Text(
                     text = title,
@@ -286,7 +282,7 @@ private fun SettingsSliderRow(
                 )
                 Text(
                     text = valueText,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 )
             }
@@ -325,7 +321,7 @@ private fun SettingsRow(
     modifier: Modifier = Modifier,
     summary: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
     role: Role = Role.Button,
     trailing: (@Composable () -> Unit)? = null,
@@ -337,7 +333,7 @@ private fun SettingsRow(
                 .fillMaxWidth()
                 .heightIn(min = if (summary == null) 52.dp else 64.dp)
                 .clickable(enabled = enabled, role = role, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SettingsIcon(
@@ -357,7 +353,7 @@ private fun SettingsRow(
                 summary?.let {
                     Text(
                         text = it,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -373,7 +369,7 @@ private fun SettingsRowContainer(showDivider: Boolean, content: @Composable () -
         content()
         if (showDivider) {
             HorizontalDivider(
-                modifier = Modifier.padding(start = 16.dp + SettingsIconSize + 12.dp, end = 16.dp),
+                modifier = Modifier.padding(start = 12.dp + SettingsIconSize + 12.dp, end = 12.dp),
                 thickness = 0.5.dp,
                 color = MaterialTheme.xyColors.glass.edge,
             )

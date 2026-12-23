@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -45,11 +44,7 @@ import com.xymusic.app.R
 import com.xymusic.app.ui.theme.spacing
 
 @Composable
-fun LoadingState(
-    modifier: Modifier = Modifier,
-    label: String = stringResource(R.string.common_loading),
-    indicatorColor: Color = MaterialTheme.colorScheme.primary,
-) {
+fun LoadingState(modifier: Modifier = Modifier, label: String = stringResource(R.string.common_loading)) {
     Box(
         modifier =
         modifier
@@ -62,8 +57,8 @@ fun LoadingState(
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
         ) {
             LoadingIndicator(
-                color = indicatorColor,
-                modifier = Modifier.size(52.dp).glassSurface(GlassKind.Control, CircleShape).padding(12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
             )
             if (label.isNotEmpty()) {
                 Text(
@@ -107,7 +102,6 @@ fun EmptyState(
     message: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
@@ -124,11 +118,8 @@ fun EmptyState(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier
-                .size(64.dp)
-                .glassSurface(GlassKind.Group)
-                .padding(16.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(36.dp),
         )
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Text(
@@ -147,7 +138,6 @@ fun EmptyState(
             Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
             TextButton(
                 onClick = onAction,
-                modifier = Modifier.glassSurface(GlassKind.Control, CircleShape),
             ) {
                 Text(text = actionLabel)
             }
@@ -176,10 +166,7 @@ fun ErrorState(
             imageVector = Icons.Outlined.ErrorOutline,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier
-                .size(64.dp)
-                .glassSurface(tint = MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
-                .padding(16.dp),
+            modifier = Modifier.size(36.dp),
         )
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Text(
@@ -197,6 +184,7 @@ fun ErrorState(
         Button(
             onClick = onRetry,
             modifier = Modifier.heightIn(min = 44.dp),
+            shape = MaterialTheme.shapes.small,
             colors = glassButtonColors(),
         ) {
             Icon(

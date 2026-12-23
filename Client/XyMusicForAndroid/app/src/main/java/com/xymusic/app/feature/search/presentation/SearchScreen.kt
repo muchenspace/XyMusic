@@ -129,7 +129,7 @@ private fun SearchHeader(
                 text = stringResource(R.string.navigation_search),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 8.dp),
+                modifier = Modifier.padding(start = 4.dp, end = 16.dp),
             )
             SearchQueryField(
                 uiState = uiState,
@@ -152,9 +152,9 @@ private fun SearchHeader(
                     .fillMaxWidth()
                     .padding(
                         start = if (onBack == null) MaterialTheme.spacing.contentPadding else 8.dp,
-                        top = 8.dp,
+                        top = 6.dp,
                         end = MaterialTheme.spacing.contentPadding,
-                        bottom = 8.dp,
+                        bottom = 6.dp,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -166,7 +166,7 @@ private fun SearchHeader(
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    Spacer(modifier = Modifier.width(MaterialTheme.spacing.compact))
+                    Spacer(modifier = Modifier.width(MaterialTheme.spacing.extraSmall))
                 }
                 Text(
                     text = stringResource(R.string.navigation_search),
@@ -199,9 +199,11 @@ private fun SearchQueryField(
         value = uiState.input,
         onValueChange = onQueryChanged,
         modifier = modifier.testTag(SearchTestTags.Input),
+        textStyle = MaterialTheme.typography.bodyLarge,
         placeholder = {
             Text(
                 text = stringResource(R.string.search_hint),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -209,7 +211,7 @@ private fun SearchQueryField(
             Icon(
                 Icons.Outlined.Search,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
         },
@@ -244,7 +246,7 @@ private fun SearchQueryField(
             },
         ),
         singleLine = true,
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.small,
         colors = glassFieldColors(),
     )
 }

@@ -205,11 +205,6 @@ internal val PlayerSubtleContent: Color
     @ReadOnlyComposable
     get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.16f)
 
-internal val PlayerInverseContent: Color
-    @Composable
-    @ReadOnlyComposable
-    get() = MaterialTheme.colorScheme.surface
-
 private const val UNTERMINATED_WORD_MILLIS_PER_CHARACTER = 90L
 private const val UNTERMINATED_WORD_MIN_MILLIS = 240L
 private const val UNTERMINATED_WORD_MAX_MILLIS = 900L

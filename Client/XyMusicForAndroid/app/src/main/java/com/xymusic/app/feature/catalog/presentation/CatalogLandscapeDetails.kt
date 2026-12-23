@@ -1,41 +1,30 @@
 package com.xymusic.app.feature.catalog.presentation
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,16 +35,13 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
 import com.xymusic.app.core.ui.media.CatalogAlbumRow
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinks
-import com.xymusic.app.core.ui.media.CatalogArtwork
 import com.xymusic.app.core.ui.media.CatalogPagedList
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
-import com.xymusic.app.core.ui.media.artistNames
 import kotlinx.coroutines.flow.Flow
 
 internal object CatalogDetailTestTags {
@@ -90,7 +76,7 @@ internal fun AlbumLandscapeDetail(
         if (isRefreshing) {
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (refreshFailed) CachedCatalogBanner()
@@ -112,31 +98,18 @@ internal fun AlbumLandscapeDetail(
                 emptyIcon = Icons.Outlined.MusicNote,
                 itemKey = CatalogTrackUi::id,
                 itemContent = { track ->
-                    if (compactLandscape) {
-                        LandscapeCatalogTrackRow(
-                            track = track,
-                            onClick = { onTrackPlay?.invoke(loadedTracks, track) },
-                            showArtwork = false,
-                            onPlayClick =
-                            onTrackPlay?.let { play ->
-                                { play(loadedTracks, track) }
-                            },
-                            onMoreClick = { onTrackMore(track.id) },
-                            modifier = Modifier.testTag(CatalogDetailTestTags.track(track.id)),
-                        )
-                    } else {
-                        CatalogTrackRow(
-                            track = track,
-                            onClick = { onTrackPlay?.invoke(loadedTracks, track) },
-                            showArtwork = false,
-                            onPlayClick =
-                            onTrackPlay?.let { play ->
-                                { play(loadedTracks, track) }
-                            },
-                            onMoreClick = { onTrackMore(track.id) },
-                            modifier = Modifier.testTag(CatalogDetailTestTags.track(track.id)),
-                        )
-                    }
+                    CatalogTrackRow(
+                        track = track,
+                        compact = compactLandscape,
+                        onClick = { onTrackPlay?.invoke(loadedTracks, track) },
+                        showArtwork = false,
+                        onPlayClick =
+                        onTrackPlay?.let { play ->
+                            { play(loadedTracks, track) }
+                        },
+                        onMoreClick = { onTrackMore(track.id) },
+                        modifier = Modifier.testTag(CatalogDetailTestTags.track(track.id)),
+                    )
                 },
                 modifier =
                 Modifier
@@ -163,7 +136,7 @@ internal fun ArtistLandscapeDetail(
         if (isRefreshing) {
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (refreshFailed) CachedCatalogBanner()
@@ -243,19 +216,12 @@ private fun ArtistLandscapeAlbums(
         emptyIcon = Icons.Outlined.Album,
         itemKey = CatalogAlbumUi::id,
         itemContent = { album ->
-            if (compactLandscape) {
-                LandscapeCatalogAlbumRow(
-                    album = album,
-                    onClick = { onAlbumClick(album.id) },
-                    modifier = Modifier.testTag(CatalogDetailTestTags.album(album.id)),
-                )
-            } else {
-                CatalogAlbumRow(
-                    album = album,
-                    onClick = { onAlbumClick(album.id) },
-                    modifier = Modifier.testTag(CatalogDetailTestTags.album(album.id)),
-                )
-            }
+            CatalogAlbumRow(
+                album = album,
+                onClick = { onAlbumClick(album.id) },
+                compact = compactLandscape,
+                modifier = Modifier.testTag(CatalogDetailTestTags.album(album.id)),
+            )
         },
         modifier = Modifier.fillMaxSize(),
     )
@@ -277,29 +243,17 @@ private fun ArtistLandscapeTracks(
         itemKey = CatalogTrackUi::id,
         itemContent = { track ->
             val rowModifier = Modifier.testTag(CatalogDetailTestTags.track(track.id))
-            if (compactLandscape) {
-                LandscapeCatalogTrackRow(
-                    track = track,
-                    onClick = { onTrackPlay?.invoke(loadedTracks, track) },
-                    onPlayClick =
-                    onTrackPlay?.let { play ->
-                        { play(loadedTracks, track) }
-                    },
-                    onMoreClick = { onTrackMore(track.id) },
-                    modifier = rowModifier,
-                )
-            } else {
-                CatalogTrackRow(
-                    track = track,
-                    onClick = { onTrackPlay?.invoke(loadedTracks, track) },
-                    onPlayClick =
-                    onTrackPlay?.let { play ->
-                        { play(loadedTracks, track) }
-                    },
-                    onMoreClick = { onTrackMore(track.id) },
-                    modifier = rowModifier,
-                )
-            }
+            CatalogTrackRow(
+                track = track,
+                compact = compactLandscape,
+                onClick = { onTrackPlay?.invoke(loadedTracks, track) },
+                onPlayClick =
+                onTrackPlay?.let { play ->
+                    { play(loadedTracks, track) }
+                },
+                onMoreClick = { onTrackMore(track.id) },
+                modifier = rowModifier,
+            )
         },
         modifier = Modifier.fillMaxSize(),
     )
@@ -319,7 +273,6 @@ private fun AlbumLandscapeInfoPane(
         modifier =
         modifier
             .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
-            .glassSurface()
             .verticalScroll(rememberScrollState())
             .padding(if (shortViewport) 10.dp else 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -330,9 +283,8 @@ private fun AlbumLandscapeInfoPane(
             cacheKey = album.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Album,
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier.size(artworkSize),
-            elevation = 6.dp,
         )
         Text(
             text = album.title,
@@ -382,7 +334,6 @@ private fun ArtistLandscapeInfoPane(detail: CatalogArtistDetailUi, viewportHeigh
         modifier =
         modifier
             .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
-            .glassSurface()
             .verticalScroll(rememberScrollState())
             .padding(if (shortViewport) 10.dp else 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -395,7 +346,6 @@ private fun ArtistLandscapeInfoPane(detail: CatalogArtistDetailUi, viewportHeigh
             fallbackIcon = Icons.Outlined.Person,
             shape = CircleShape,
             modifier = Modifier.size(artworkSize),
-            elevation = 6.dp,
         )
         Text(
             text = detail.artist.name,
@@ -416,145 +366,6 @@ private fun ArtistLandscapeInfoPane(detail: CatalogArtistDetailUi, viewportHeigh
             textAlign = TextAlign.Center,
             maxLines = if (shortViewport) 2 else 4,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-internal fun LandscapeCatalogTrackRow(
-    track: CatalogTrackUi,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    showArtwork: Boolean = true,
-    onPlayClick: (() -> Unit)? = null,
-    onMoreClick: (() -> Unit)? = null,
-) {
-    val playDescription = stringResource(R.string.player_play_track, track.title)
-    val artistLine = track.artistNames().ifBlank { stringResource(R.string.catalog_unknown_artist) }
-    val rowModifier =
-        if (onPlayClick != null) {
-            modifier.semantics { contentDescription = playDescription }
-        } else {
-            modifier
-        }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-            rowModifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
-                .clickable(
-                    role = Role.Button,
-                    onClick = onPlayClick ?: onClick,
-                )
-                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showArtwork) {
-                CatalogArtwork(
-                    artwork = track.artwork,
-                    fallbackIcon = Icons.Outlined.MusicNote,
-                    size = 40.dp,
-                    shape = MaterialTheme.shapes.small,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text =
-                    remember(artistLine, track.album?.title) {
-                        buildString {
-                            append(artistLine)
-                            track.album?.title?.takeIf(String::isNotBlank)?.let { album ->
-                                append(" \u00b7 ").append(album)
-                            }
-                        }
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            onMoreClick?.let { more ->
-                IconButton(onClick = more, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.MoreHoriz,
-                        contentDescription = stringResource(R.string.common_more_actions),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = if (showArtwork) 60.dp else 10.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-        )
-    }
-}
-
-@Composable
-internal fun LandscapeCatalogAlbumRow(album: CatalogAlbumUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
-                .clickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CatalogArtwork(
-                artwork = album.cover,
-                fallbackIcon = Icons.Outlined.Album,
-                size = 46.dp,
-                shape = MaterialTheme.shapes.small,
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = album.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    text = album.artistNames().ifBlank { stringResource(R.string.catalog_unknown_artist) },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                val trackCountLabel = stringResource(R.string.catalog_track_count, album.trackCount)
-                Text(
-                    text =
-                    remember(album.releaseDate, trackCountLabel) {
-                        listOfNotNull(album.releaseDate, trackCountLabel).joinToString(" \u00b7 ")
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 66.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
         )
     }
 }

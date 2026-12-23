@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -61,10 +60,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.glassButtonColors
 import com.xymusic.app.core.ui.component.glassFieldColors
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.ui.theme.spacing
@@ -107,8 +104,7 @@ internal fun AuthFormScaffold(
                     modifier =
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(MaterialTheme.spacing.small)
-                        .glassSurface(GlassKind.Control, CircleShape),
+                        .padding(MaterialTheme.spacing.small),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -122,8 +118,7 @@ internal fun AuthFormScaffold(
                     modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(MaterialTheme.spacing.small)
-                        .glassSurface(GlassKind.Control, CircleShape),
+                        .padding(MaterialTheme.spacing.small),
                 ) {
                     actions()
                 }
@@ -166,7 +161,6 @@ internal fun AuthFormScaffold(
                     Modifier
                         .weight(1f)
                         .widthIn(max = 440.dp)
-                        .glassSurface()
                         .verticalScroll(rememberScrollState())
                         .padding(if (compactLandscape) MaterialTheme.spacing.compact else MaterialTheme.spacing.medium)
                         .testTag(AuthTestTags.FormFields),
@@ -201,7 +195,6 @@ internal fun AuthFormScaffold(
                         if (onBack != null) {
                             IconButton(
                                 onClick = onBack,
-                                modifier = Modifier.glassSurface(GlassKind.Control, CircleShape),
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -213,7 +206,7 @@ internal fun AuthFormScaffold(
                             Spacer(modifier = Modifier.size(48.dp))
                         }
                         if (actions != null) {
-                            Box(modifier = Modifier.glassSurface(GlassKind.Control, CircleShape)) { actions() }
+                            actions()
                         } else {
                             Spacer(modifier = Modifier.size(48.dp))
                         }
@@ -234,12 +227,12 @@ internal fun AuthFormScaffold(
                         contentDescription = null,
                         modifier =
                         Modifier
-                            .size(64.dp)
+                            .size(52.dp)
                             .clip(MaterialTheme.shapes.large),
                     )
                     Text(
                         text = stringResource(R.string.app_name),
-                        color = colorScheme.primary,
+                        color = colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Text(
@@ -256,7 +249,7 @@ internal fun AuthFormScaffold(
                         )
                     }
                     Column(
-                        modifier = Modifier.fillMaxWidth().glassSurface().padding(MaterialTheme.spacing.cardPadding),
+                        modifier = Modifier.fillMaxWidth().padding(top = MaterialTheme.spacing.small),
                         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
                         content = content,
                     )
@@ -286,13 +279,13 @@ private fun AuthLandscapeBrand(
             contentDescription = null,
             modifier =
             Modifier
-                .size(if (compact) 48.dp else 72.dp)
+                .size(if (compact) 44.dp else 56.dp)
                 .clip(MaterialTheme.shapes.large),
         )
         Spacer(modifier = Modifier.height(if (compact) 4.dp else MaterialTheme.spacing.small))
         Text(
             text = stringResource(R.string.app_name),
-            color = colorScheme.primary,
+            color = colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge,
         )
         Spacer(modifier = Modifier.height(if (compact) 4.dp else MaterialTheme.spacing.small))
@@ -474,7 +467,7 @@ private fun AuthTextFieldDecoration(
                 isError = isError,
                 interactionSource = interactionSource,
                 colors = colors,
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.small,
             )
         },
     )
@@ -490,7 +483,7 @@ internal fun SubmissionButton(label: String, isSubmitting: Boolean, onClick: () 
             .height(50.dp)
             .testTag(AuthTestTags.Submit),
         enabled = !isSubmitting,
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.small,
         colors = glassButtonColors(),
     ) {
         if (isSubmitting) {

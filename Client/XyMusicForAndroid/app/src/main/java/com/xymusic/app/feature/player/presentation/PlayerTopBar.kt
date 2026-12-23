@@ -17,7 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.DropdownMenu
@@ -78,7 +78,7 @@ internal fun PlayerTopBar(
             icon = Icons.Default.KeyboardArrowDown,
             description = stringResource(R.string.common_back),
             onClick = onDismiss,
-            iconSize = 30.dp,
+            iconSize = 26.dp,
             modifier = Modifier.align(Alignment.CenterStart),
         )
         PlayerTopBarTrackInfo(item = item, visible = showTrackInfo, artworkSize = layoutSpec.topBarArtworkSize)
@@ -175,7 +175,7 @@ private fun PlayerTopBarActions(
         )
         Box {
             PlayerControlButton(
-                icon = Icons.Default.MoreVert,
+                icon = Icons.Default.MoreHoriz,
                 description = stringResource(R.string.common_more_actions),
                 onClick = { menuExpanded = true },
             )
@@ -236,13 +236,13 @@ private fun PlayerOptionsMenu(
         onDismissRequest = onDismiss,
         modifier =
         Modifier
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.medium)
             .drawBehind(drawBackdrop)
-            .glassSurface(GlassKind.Group, MaterialTheme.shapes.large),
-        shape = MaterialTheme.shapes.large,
+            .glassSurface(GlassKind.Group, MaterialTheme.shapes.medium),
+        shape = MaterialTheme.shapes.medium,
         containerColor = Color.Transparent,
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
+        shadowElevation = 4.dp,
     ) {
         PlayerDropdownMenuItem(
             text = favoriteLabel,

@@ -5,12 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -53,11 +51,9 @@ import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.ErrorState
-import com.xymusic.app.core.ui.component.GlassKind
-import com.xymusic.app.core.ui.component.GlassSelectionTrack
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.core.ui.component.TabIndicator
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
@@ -198,7 +194,7 @@ fun AlbumDetailScreen(
                                     if (uiState.isRefreshing) {
                                         LinearProgressIndicator(
                                             modifier = Modifier.fillMaxWidth(),
-                                            color = MaterialTheme.colorScheme.primary,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     if (uiState.refreshFailed) CachedCatalogBanner()
@@ -387,18 +383,17 @@ private fun AlbumDetailHeader(detail: CatalogAlbumDetailUi, onArtistClick: (Stri
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(MaterialTheme.spacing.contentPadding),
+            .padding(vertical = MaterialTheme.spacing.small),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
     ) {
         MediaArtwork(
             url = album.cover?.url,
             cacheKey = album.cover?.cacheKey,
             contentDescription = null,
             fallbackIcon = Icons.Outlined.Album,
-            modifier = Modifier.size(206.dp),
-            shape = MaterialTheme.shapes.large,
-            elevation = 6.dp,
+            modifier = Modifier.size(184.dp),
+            shape = MaterialTheme.shapes.medium,
         )
         Text(
             text = album.title,
@@ -437,15 +432,13 @@ private fun AlbumDetailHeader(detail: CatalogAlbumDetailUi, onArtistClick: (Stri
                 textAlign = TextAlign.Start,
             )
         }
-        Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraSmall))
         Text(
             text = stringResource(R.string.catalog_album_tracks),
             modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(top = MaterialTheme.spacing.small),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge,
         )
         HorizontalDivider(color = colorScheme.onSurface.copy(alpha = 0.09f), thickness = 0.5.dp)
     }
@@ -463,15 +456,17 @@ private fun ArtistDetailHeader(
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
-        if (isRefreshing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colorScheme.primary)
+        if (isRefreshing) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colorScheme.onSurfaceVariant)
+        }
         if (refreshFailed) CachedCatalogBanner()
         Column(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(MaterialTheme.spacing.contentPadding),
+                .padding(vertical = MaterialTheme.spacing.small),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
         ) {
             MediaArtwork(
                 url = detail.artist.artwork?.url,
@@ -479,8 +474,7 @@ private fun ArtistDetailHeader(
                 contentDescription = null,
                 fallbackIcon = Icons.Outlined.Person,
                 shape = CircleShape,
-                modifier = Modifier.size(168.dp),
-                elevation = 6.dp,
+                modifier = Modifier.size(144.dp),
             )
             Text(
                 text = detail.artist.name,
@@ -502,7 +496,7 @@ private fun ArtistDetailHeader(
         ArtistDetailTabs(
             selectedTab = selectedTab,
             onTabSelected = onTabSelected,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.padding(vertical = 4.dp),
         )
     }
 }
@@ -514,11 +508,9 @@ internal fun ArtistDetailTabs(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier.fillMaxWidth()
-            .glassSurface(GlassKind.Field, MaterialTheme.shapes.large)
-            .padding(4.dp),
+        modifier.fillMaxWidth(),
     ) {
-        GlassSelectionTrack(
+        TabIndicator(
             selectedIndex = selectedTab.ordinal,
             count = ArtistDetailTab.entries.size,
             modifier = Modifier.matchParentSize(),
@@ -540,7 +532,7 @@ internal fun ArtistDetailTabs(
                         Text(
                             stringResource(label),
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         )
                     },
                 )
@@ -572,13 +564,13 @@ private fun CatalogDetailScaffold(
                 modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -595,7 +587,7 @@ private fun CatalogDetailScaffold(
                 IconButton(
                     onClick = onRefresh,
                     enabled = !isRefreshing,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     if (isRefreshing) {
                         CircularProgressIndicator(

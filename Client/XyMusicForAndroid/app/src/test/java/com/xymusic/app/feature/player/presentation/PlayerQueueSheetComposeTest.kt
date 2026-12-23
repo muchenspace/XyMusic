@@ -1,6 +1,8 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -71,7 +73,8 @@ class PlayerQueueSheetComposeTest {
         composeRule
             .onNodeWithText(resourceString(R.string.player_queue))
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Second Track").assertIsDisplayed()
+        composeRule.onNodeWithText("First Track").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithText("Second Track").assertIsDisplayed().assertIsNotSelected()
     }
 
     private fun ComposeContentTestRule.setQueueContent(
@@ -86,6 +89,7 @@ class PlayerQueueSheetComposeTest {
                         listOf(queueItem("queue-1", "First Track"), queueItem("queue-2", "Second Track")),
                     ),
                     currentQueueItemId = "queue-1",
+                    isPlaying = true,
                     shuffleEnabled = false,
                     repeatMode = RepeatMode.ALL,
                     onCyclePlaybackMode = onCyclePlaybackMode,

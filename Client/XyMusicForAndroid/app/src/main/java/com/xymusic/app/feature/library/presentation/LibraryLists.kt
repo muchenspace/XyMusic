@@ -20,7 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.History
@@ -51,7 +51,6 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
 import com.xymusic.app.core.ui.media.CatalogPagedList
 import com.xymusic.app.core.ui.media.CatalogTrackRow
@@ -140,9 +139,8 @@ internal fun Playlists(
         state = listState,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = MaterialTheme.spacing.small)
-            .glassSurface(),
-        contentPadding = PaddingValues(MaterialTheme.spacing.groupInset),
+            .padding(horizontal = MaterialTheme.spacing.contentPadding),
+        contentPadding = PaddingValues(vertical = MaterialTheme.spacing.extraSmall),
     ) {
         if (refreshFailed) {
             item(key = "playlist-refresh-failed") {
@@ -190,12 +188,12 @@ internal fun PlaylistRow(
         Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.small,
         color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
-            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MediaArtwork(
@@ -204,9 +202,9 @@ internal fun PlaylistRow(
                 contentDescription = null,
                 fallbackIcon = Icons.AutoMirrored.Outlined.PlaylistPlay,
                 modifier = Modifier.size(MaterialTheme.spacing.artworkMedium),
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.small,
             )
-            Spacer(modifier = Modifier.width(MaterialTheme.spacing.medium))
+            Spacer(modifier = Modifier.width(MaterialTheme.spacing.compact))
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
@@ -228,14 +226,16 @@ internal fun PlaylistRow(
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }, enabled = enabled) {
-                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.common_more_actions))
+                    Icon(Icons.Default.MoreHoriz, contentDescription = stringResource(R.string.common_more_actions))
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    shape = MaterialTheme.shapes.large,
+                    shape = MaterialTheme.shapes.medium,
                     containerColor = MaterialTheme.xyColors.glass.panel,
-                    border = BorderStroke(0.75.dp, MaterialTheme.xyColors.glass.edge),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(0.5.dp, MaterialTheme.xyColors.glass.edge),
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.playlist_edit)) },
@@ -320,9 +320,8 @@ internal fun DownloadedTracks(
         state = listState,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.contentPadding, vertical = MaterialTheme.spacing.small)
-            .glassSurface(),
-        contentPadding = PaddingValues(MaterialTheme.spacing.groupInset),
+            .padding(horizontal = MaterialTheme.spacing.contentPadding),
+        contentPadding = PaddingValues(vertical = MaterialTheme.spacing.extraSmall),
     ) {
         items(
             items = tracks,

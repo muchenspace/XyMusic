@@ -234,7 +234,7 @@ fun SettingsScreen(
                                     R.string.settings_title
                                 },
                             ),
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.padding(start = 4.dp),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                         )
@@ -280,7 +280,7 @@ fun SettingsScreen(
                 if (uiState.isRefreshingProfile || uiState.isSaving) {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (wideLandscape) {

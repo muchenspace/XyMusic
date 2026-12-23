@@ -33,8 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassSelectionTrack
-import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.core.ui.component.TabIndicator
 import com.xymusic.app.ui.theme.spacing
 
 internal enum class SettingsPage(@StringRes val titleRes: Int, @StringRes val summaryRes: Int, val icon: ImageVector) {
@@ -98,11 +97,10 @@ internal fun SettingsLandscapeNavigation(
         modifier = modifier
             .padding(vertical = if (compact) spacing.extraSmall else spacing.small)
             .testTag(SettingsTestTags.LandscapeLeft)
-            .glassSurface()
             .verticalScroll(rememberScrollState())
             .padding(spacing.groupInset),
     ) {
-        GlassSelectionTrack(
+        TabIndicator(
             selectedIndex = selectedPage.ordinal,
             count = SettingsPage.entries.size,
             modifier = Modifier.matchParentSize(),
@@ -111,6 +109,7 @@ internal fun SettingsLandscapeNavigation(
         Column(Modifier.fillMaxWidth().selectableGroup()) {
             SettingsPage.entries.forEach { page ->
                 val selected = page == selectedPage
+                val colors = MaterialTheme.colorScheme
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -129,14 +128,14 @@ internal fun SettingsLandscapeNavigation(
                     Icon(
                         imageVector = page.icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
                         text = stringResource(page.titleRes),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (selected) colors.onSurface else colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -54,9 +53,9 @@ import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
+import com.xymusic.app.core.ui.media.LocalCatalogPlayback
 import com.xymusic.app.core.ui.media.artistNames
 import com.xymusic.app.ui.theme.XyMotion
-import com.xymusic.app.ui.theme.xyColors
 import java.util.Calendar
 
 @Composable
@@ -107,13 +106,14 @@ internal fun HomeEditorialAlbumCard(
     modifier: Modifier = Modifier,
     width: Dp = 160.dp,
     onPlayClick: () -> Unit = {},
-    isPlayLoading: Boolean = false,
-    isPlaying: Boolean = false,
     playButtonTag: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val playInteraction = remember { MutableInteractionSource() }
+    val playback = LocalCatalogPlayback.current
+    val isPlaying = playback.playingAlbumId == album.id
+    val isPlayLoading = playback.loadingAlbumId == album.id
     val playDescription = stringResource(
         if (isPlaying) R.string.catalog_pause_album else R.string.catalog_play_album,
         album.title,
@@ -132,15 +132,12 @@ internal fun HomeEditorialAlbumCard(
             ),
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
-            val shape = MaterialTheme.shapes.small
             MediaArtwork(
                 url = album.cover?.url,
                 cacheKey = album.cover?.cacheKey,
                 contentDescription = null,
                 fallbackIcon = Icons.Outlined.Album,
-                shape = shape,
-                showEdgeBorder = false,
-                modifier = Modifier.fillMaxSize().border(0.5.dp, MaterialTheme.xyColors.artworkEdge, shape),
+                modifier = Modifier.fillMaxSize(),
             )
             Box(
                 modifier =

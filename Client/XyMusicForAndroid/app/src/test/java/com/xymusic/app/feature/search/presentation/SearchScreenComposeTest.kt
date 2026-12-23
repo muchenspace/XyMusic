@@ -1,10 +1,12 @@
 package com.xymusic.app.feature.search.presentation
 
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,7 +18,9 @@ import androidx.paging.PagingData
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
+import com.xymusic.app.core.ui.media.CatalogPlayback
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.core.ui.media.LocalCatalogPlayback
 import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
@@ -32,6 +36,36 @@ import org.robolectric.annotation.Config
 class SearchScreenComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    @Config(qualifiers = "w390dp-h820dp-port")
+    fun resultsReflectTheCurrentTrackAndOnlyShowDistinctAlbumNames() {
+        val single = track(title = "First Album")
+        val other = track().copy(id = "track-2")
+        val playback = mutableStateOf(CatalogPlayback(activeTrackId = single.id, animateTrack = true))
+        val overview = SearchOverviewUi(listOf(single, other), emptyList(), emptyList())
+        composeRule.setContent {
+            XyMusicTheme(darkTheme = true) {
+                CompositionLocalProvider(LocalCatalogPlayback provides playback.value) {
+                    SearchOverview(
+                        uiState = SearchUiState(input = "First", activeQuery = "First", overview = overview),
+                        onRetry = {},
+                        onScopeSelected = {},
+                        onTrackPlay = { _, _ -> },
+                        onTrackMore = {},
+                        onAlbumClick = {},
+                        onArtistClick = {},
+                        wideLandscape = false,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText(single.title).assertIsSelected()
+        composeRule.onNodeWithText("First Artist").assertIsDisplayed()
+        composeRule.onNodeWithText("First Artist · First Album").assertIsDisplayed()
+        composeRule.runOnIdle { playback.value = CatalogPlayback(activeTrackId = other.id) }
+        composeRule.onNodeWithText(other.title).assertIsSelected()
+    }
 
     @Test
     fun idleSearchWithoutHistoryLeavesResultsEmpty() {

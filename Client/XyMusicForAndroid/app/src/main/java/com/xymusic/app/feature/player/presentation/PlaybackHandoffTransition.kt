@@ -43,7 +43,7 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
     private val stretch = Animatable(0f)
     private val content = Animatable(0f)
     private val pageDrawn = CompletableDeferred<Unit>()
-    private val thumbnailShape = RoundedCornerShape(14.dp)
+    private val thumbnailShape = RoundedCornerShape(10.dp)
     private var capsule = Rect.Zero
     private var thumbnail = Rect.Zero
     private var capsulePosition: LayoutCoordinates? = null
@@ -189,8 +189,8 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
             }
             .drawWithCache {
                 val clipPath = Path()
-                val startRadiusPx = 14.dp.toPx()
-                val endRadiusPx = 22.dp.toPx()
+                val startRadiusPx = 10.dp.toPx()
+                val endRadiusPx = 13.dp.toPx()
                 onDrawWithContent {
                     val target = destination
                     if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
