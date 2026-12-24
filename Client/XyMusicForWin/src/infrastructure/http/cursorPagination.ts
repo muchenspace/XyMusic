@@ -1,4 +1,4 @@
-import { ApiError } from "./ApiClient";
+import { ApiError } from "./ApiError";
 import type { CursorPage } from "../../domain/pagination";
 import type { PageDto } from "./musicDtos";
 

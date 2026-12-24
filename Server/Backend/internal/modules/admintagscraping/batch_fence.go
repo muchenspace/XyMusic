@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	errBatchCancellationRequested = errors.New("tag scraping batch cancellation was requested")
+	ErrBatchCancellationRequested = errors.New("tag scraping batch cancellation was requested")
 	ErrBatchLeaseLost             = errors.New("tag scraping batch item lease was lost")
 )
 
@@ -16,14 +16,14 @@ type BatchMutationFence artworkcompletion.BatchAttempt
 
 type batchMutationContextKey struct{}
 
-func withBatchMutationFence(ctx context.Context, fence *BatchMutationFence) context.Context {
+func WithBatchMutationFence(ctx context.Context, fence *BatchMutationFence) context.Context {
 	if fence == nil {
 		return ctx
 	}
 	return context.WithValue(ctx, batchMutationContextKey{}, fence)
 }
 
-func batchMutationFenceFromContext(ctx context.Context) *BatchMutationFence {
+func BatchMutationFenceFromContext(ctx context.Context) *BatchMutationFence {
 	if ctx == nil {
 		return nil
 	}
@@ -43,7 +43,7 @@ func (fence *BatchMutationFence) Lock(ctx context.Context, tx artworkcompletion.
 		return ErrBatchLeaseLost
 	}
 	return lockBatchAttempt(ctx, attempt, tx.LockTagScrapingJob, tx.LockTagScrapingItem,
-		errBatchCancellationRequested, ErrBatchLeaseLost)
+		ErrBatchCancellationRequested, ErrBatchLeaseLost)
 }
 
 func lockBatchAttempt(

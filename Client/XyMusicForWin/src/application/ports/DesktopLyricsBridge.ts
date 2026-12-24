@@ -45,7 +45,7 @@ export function createDesktopLyricsAction(
   return { version: DESKTOP_LYRICS_PROTOCOL_VERSION, action, issuedAtMs };
 }
 
-export function createDesktopLyricsLockAction(issuedAtMs = Date.now()): DesktopLyricsActionPayload {
+export function createDesktopLyricsLockAction(issuedAtMs: number): DesktopLyricsActionPayload {
   return {
     version: DESKTOP_LYRICS_PROTOCOL_VERSION,
     action: "lock",
@@ -54,7 +54,7 @@ export function createDesktopLyricsLockAction(issuedAtMs = Date.now()): DesktopL
   };
 }
 
-export function createDesktopLyricsFontScaleAction(value: number, issuedAtMs = Date.now()): DesktopLyricsActionPayload {
+export function createDesktopLyricsFontScaleAction(value: number, issuedAtMs: number): DesktopLyricsActionPayload {
   return {
     version: DESKTOP_LYRICS_PROTOCOL_VERSION,
     action: "set-font-scale",
@@ -66,7 +66,7 @@ export function createDesktopLyricsFontScaleAction(value: number, issuedAtMs = D
 export function createDesktopLyricsColorAction(
   action: "set-text-color" | "set-highlight-color",
   value: string,
-  issuedAtMs = Date.now(),
+  issuedAtMs: number,
 ): DesktopLyricsActionPayload {
   return {
     version: DESKTOP_LYRICS_PROTOCOL_VERSION,

@@ -5,8 +5,8 @@ import type {
   DesktopWindowControllerState as DesktopWindowState,
 } from "../ports/DesktopWindowController";
 import type { TaskScheduler } from "../ports/TaskScheduler";
-import { errorMessage } from "../errors/errorMessage";
-import { SerialTaskQueue } from "./SerialTaskQueue";
+import type { FailurePresenter } from "../ports/FailurePresenter";
+import { SerialTaskQueue } from "../../shared/scheduling/SerialTaskQueue";
 
 export type { DesktopWindowControllerState as DesktopWindowState } from "../ports/DesktopWindowController";
 
@@ -39,6 +39,7 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
     private readonly desktopWindow: DesktopWindow,
     private readonly diagnostics: Diagnostics,
     private readonly scheduler: TaskScheduler,
+    private readonly presentFailure: FailurePresenter,
   ) {}
 
   state(): DesktopWindowState {
@@ -148,7 +149,7 @@ export class DesktopWindowController implements DesktopWindowControllerPort {
       } catch (cause) {
         if (!this.disposed && request === this.miniModeRequest) {
           if (!resetting) this.updateState({ miniMode: this.nativeMiniMode });
-          this.diagnostics.error("window", errorMessage(cause, "切换迷你播放器模式失败"));
+          this.diagnostics.error("window", this.presentFailure(cause, "miniMode"));
         }
       } finally {
         if (request === this.miniModeRequest) this.miniModeRequested = false;

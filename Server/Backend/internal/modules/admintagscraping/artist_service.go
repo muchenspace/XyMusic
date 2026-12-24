@@ -15,22 +15,22 @@ func (service *Service) SearchArtists(
 	ctx context.Context,
 	input ArtistSearchInput,
 ) ([]ArtistCandidate, error) {
-	query := cleanScrapedText(input.Query)
+	query := CleanScrapedText(input.Query)
 	if query == "" || javascriptLength(query) > 300 {
 		return nil, apperror.Validation("Artist search text must not be empty")
 	}
-	if input.Source != SourceSmart && !isArtistSearchableSource(input.Source) {
-		return nil, artistSourceValidationError()
+	if input.Source != SourceSmart && !IsArtistSearchableSource(input.Source) {
+		return nil, ArtistSourceValidationError()
 	}
 	if input.Source != SourceSmart && len(input.Sources) > 0 {
-		return nil, artistSourceValidationError()
+		return nil, ArtistSourceValidationError()
 	}
 
 	sources := []Source{input.Source}
 	if input.Source == SourceSmart {
 		sources = validSmartArtistSources(input.Sources)
 		if len(sources) == 0 {
-			return nil, artistSourceValidationError()
+			return nil, ArtistSourceValidationError()
 		}
 	}
 
@@ -88,11 +88,11 @@ func (service *Service) SearchArtists(
 		for _, candidate := range result.items {
 			candidate.Source = result.source
 			candidate.ID = strings.TrimSpace(candidate.ID)
-			candidate.Name = cleanScrapedText(candidate.Name)
+			candidate.Name = CleanScrapedText(candidate.Name)
 			candidate.ImageURL = strings.TrimSpace(candidate.ImageURL)
 			candidate.Aliases = normalizeArtistAliases(candidate.Aliases)
 			candidate.Score = artistCandidateScore(query, candidate)
-			if candidate.Score <= 0 || validateArtistCandidate(candidate) != nil {
+			if candidate.Score <= 0 || ValidateArtistCandidate(candidate) != nil {
 				continue
 			}
 			key := string(candidate.Source) + ":" + candidate.ID
@@ -128,11 +128,11 @@ func (service *Service) ApplyArtistArtwork(
 	if input.ExpectedVersion < 1 || input.ExpectedVersion == math.MaxInt {
 		return ArtistArtworkApplyResult{}, apperror.Validation("expectedVersion is invalid")
 	}
-	reason := normalizeText(input.Reason)
+	reason := NormalizeText(input.Reason)
 	if reason != "" && (javascriptLength(reason) < 2 || javascriptLength(reason) > 500) {
 		return ArtistArtworkApplyResult{}, apperror.Validation("reason is invalid")
 	}
-	if err := validateArtistCandidate(input.Candidate); err != nil {
+	if err := ValidateArtistCandidate(input.Candidate); err != nil {
 		return ArtistArtworkApplyResult{}, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -159,22 +159,22 @@ func (service *Service) ApplyArtistArtwork(
 	return ArtistArtworkApplyResult{Applied: true, Version: input.ExpectedVersion + 1}, nil
 }
 
-func validateArtistCandidate(candidate ArtistCandidate) error {
-	if !isArtistSearchableSource(candidate.Source) ||
+func ValidateArtistCandidate(candidate ArtistCandidate) error {
+	if !IsArtistSearchableSource(candidate.Source) ||
 		strings.TrimSpace(candidate.ID) == "" || javascriptLength(candidate.ID) > 2_000 ||
-		cleanScrapedText(candidate.Name) == "" || javascriptLength(candidate.Name) > 300 ||
+		CleanScrapedText(candidate.Name) == "" || javascriptLength(candidate.Name) > 300 ||
 		strings.TrimSpace(candidate.ImageURL) == "" || javascriptLength(candidate.ImageURL) > 2_000 ||
 		math.IsNaN(candidate.Score) || math.IsInf(candidate.Score, 0) || candidate.Score < 0 || candidate.Score > 2 ||
 		len(candidate.Aliases) > 20 {
 		return apperror.Validation("The artist artwork candidate is invalid")
 	}
 	for _, alias := range candidate.Aliases {
-		if cleanScrapedText(alias) == "" || javascriptLength(alias) > 200 {
+		if CleanScrapedText(alias) == "" || javascriptLength(alias) > 200 {
 			return apperror.Validation("The artist artwork candidate is invalid")
 		}
 	}
 	parsed, err := url.Parse(candidate.ImageURL)
-	if err != nil || validateArtworkURL(parsed) != nil {
+	if err != nil || ValidateArtworkURL(parsed) != nil {
 		return apperror.Validation("The artist artwork URL is invalid or untrusted")
 	}
 	allowed := []string(nil)
@@ -192,7 +192,7 @@ func normalizeArtistAliases(input []string) []string {
 	seen := make(map[string]struct{}, len(input))
 	result := make([]string, 0, min(20, len(input)))
 	for _, value := range input {
-		value = cleanScrapedText(value)
+		value = CleanScrapedText(value)
 		key := normalizeForTagMatch(value)
 		if value == "" || key == "" || javascriptLength(value) > 200 {
 			continue
@@ -224,7 +224,7 @@ func validSmartArtistSources(input []Source) []Source {
 	seen := make(map[Source]struct{}, len(input))
 	result := make([]Source, 0, len(input))
 	for _, source := range input {
-		if !isArtistSearchableSource(source) {
+		if !IsArtistSearchableSource(source) {
 			return nil
 		}
 		if _, exists := seen[source]; exists {
@@ -236,7 +236,7 @@ func validSmartArtistSources(input []Source) []Source {
 	return result
 }
 
-func isArtistSearchableSource(source Source) bool {
+func IsArtistSearchableSource(source Source) bool {
 	for _, candidate := range searchableArtistSources {
 		if source == candidate {
 			return true
@@ -245,6 +245,6 @@ func isArtistSearchableSource(source Source) bool {
 	return false
 }
 
-func artistSourceValidationError() error {
+func ArtistSourceValidationError() error {
 	return apperror.Validation("The artist scraping source is invalid")
 }

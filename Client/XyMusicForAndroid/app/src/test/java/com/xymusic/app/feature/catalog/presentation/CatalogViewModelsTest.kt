@@ -9,9 +9,8 @@ import com.xymusic.app.core.model.media.Album
 import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
-import com.xymusic.app.core.paging.asPagedStream
 import com.xymusic.app.domain.error.DomainError
-import com.xymusic.app.domain.paging.PagedStream
+import com.xymusic.app.feature.catalog.adapter.paging.CatalogPages
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.CatalogUseCases
@@ -254,6 +253,7 @@ class CatalogViewModelsTest {
 
         AlbumDetailViewModel(
             savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.AlbumId to albumId)),
+            pages = repository,
             useCases = CatalogUseCases(repository),
         )
 
@@ -274,10 +274,12 @@ class CatalogViewModelsTest {
             listOf(
                 AlbumDetailViewModel(
                     savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.AlbumId to id)),
+                    pages = repository,
                     useCases = useCases,
                 ).uiState,
                 ArtistDetailViewModel(
                     savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.ArtistId to id)),
+                    pages = repository,
                     useCases = useCases,
                 ).uiState,
             )
@@ -303,11 +305,13 @@ class CatalogViewModelsTest {
         val albumViewModel =
             AlbumDetailViewModel(
                 savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.AlbumId to albumId)),
+                pages = repository,
                 useCases = useCases,
             )
         val artistViewModel =
             ArtistDetailViewModel(
                 savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.ArtistId to artistId)),
+                pages = repository,
                 useCases = useCases,
             )
         advanceUntilIdle()
@@ -338,22 +342,22 @@ private class RecordingCatalogRepository(
         mutableListOf(
             CatalogResult.Success(emptyList()),
         ),
-) : CatalogRepository {
+) : CatalogRepository,
+    CatalogPages {
     var lastTrackQuery: TrackQuery? = null
     val randomAlbumRequestLimits = mutableListOf<Int>()
     val randomTrackRequestLimits = mutableListOf<Int>()
     val artistRefreshRequests = mutableListOf<Pair<String, Boolean>>()
     val albumRefreshRequests = mutableListOf<Pair<String, Boolean>>()
 
-    override fun pagedTracks(query: TrackQuery): PagedStream<Track> {
+    override fun pagedTracks(query: TrackQuery): Flow<PagingData<Track>> {
         lastTrackQuery = query
-        return flowOf(PagingData.empty<Track>()).asPagedStream()
+        return flowOf(PagingData.empty<Track>())
     }
 
-    override fun pagedArtists(query: ArtistQuery): PagedStream<Artist> =
-        flowOf(PagingData.empty<Artist>()).asPagedStream()
+    override fun pagedArtists(query: ArtistQuery): Flow<PagingData<Artist>> = flowOf(PagingData.empty<Artist>())
 
-    override fun pagedAlbums(query: AlbumQuery): PagedStream<Album> = flowOf(PagingData.empty<Album>()).asPagedStream()
+    override fun pagedAlbums(query: AlbumQuery): Flow<PagingData<Album>> = flowOf(PagingData.empty<Album>())
 
     override fun observeTrack(trackId: String): Flow<TrackDetail?> = flowOf(null)
 

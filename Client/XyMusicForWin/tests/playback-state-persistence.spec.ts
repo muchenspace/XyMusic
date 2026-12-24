@@ -9,7 +9,7 @@ describe("playback state persistence", () => {
   it("saves only a checkpoint for a new occurrence in the same immutable queue", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();
-    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler, Date.now);
     persistence.restore("owner-1");
     const first = { ...snapshot(35), queue: [track("same"), track("other"), track("same")] };
     const next = { ...first, currentIndex: 2, position: 1 };
@@ -35,7 +35,7 @@ describe("playback state persistence", () => {
   it("falls back to a full save if a selection checkpoint cannot be written", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();
-    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler, Date.now);
     persistence.restore("owner-1");
     const previous = { ...snapshot(5), queue: [track("first"), track("next")], savedAt: "2026-08-01T00:00:00Z" };
     persistence.setRestoredSnapshot(previous);
@@ -50,7 +50,7 @@ describe("playback state persistence", () => {
   it("coalesces snapshot work and persists the latest state only after idle time", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();
-    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler, Date.now);
     persistence.restore("owner-1");
     const first = snapshot(12);
     const latest = snapshot(48);
@@ -73,7 +73,7 @@ describe("playback state persistence", () => {
   it("batches background appends with a bounded wait and promotes the final snapshot", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();
-    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler, Date.now);
     persistence.restore("owner-1");
 
     persistence.scheduleSnapshot(() => snapshot(12), "background");
@@ -98,7 +98,7 @@ describe("playback state persistence", () => {
   it("flushes a pending background queue immediately and cancels the scheduled write", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();
-    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler, Date.now);
     persistence.restore("owner-1");
     persistence.scheduleSnapshot(() => snapshot(15), "background");
 
@@ -112,7 +112,7 @@ describe("playback state persistence", () => {
   it("writes a checkpoint after a persisted snapshot and flushes pending state synchronously", () => {
     const scheduler = new ManualTaskScheduler();
     const state = createPlaybackState();
-    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler);
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(), scheduler, Date.now);
     persistence.restore("owner-1");
 
     persistence.scheduleSnapshot(() => snapshot(10));
@@ -140,7 +140,7 @@ describe("playback state persistence", () => {
     const state = createPlaybackState();
     state.save.mockImplementationOnce(() => { throw new QuotaExceededError("full"); });
     const warn = vi.fn();
-    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(warn), scheduler);
+    const persistence = new PlaybackStatePersistence(state.useCases, diagnostics(warn), scheduler, Date.now);
     persistence.restore("owner-1");
 
     persistence.scheduleSnapshot(() => ({ ...snapshot(16), queue: [track("track-0"), track("track-1")], currentIndex: 1 }));

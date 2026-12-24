@@ -11,8 +11,8 @@ import (
 
 	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
 
@@ -399,24 +399,24 @@ func optionalBatchTimestamp(value *time.Time) *string {
 // transport route and the service. It lives in the service layer so the route
 // only decodes JSON; the HTTP layer still invokes it before authentication to
 // preserve the existing pre-auth rejection contract.
-func validateLyricsContract(input LyricsInput) error {
+func ValidateLyricsContract(input LyricsInput) error {
 	if input.ExpectedVersion < 1 || !validLyricLanguage(input.Language) ||
 		(input.Format != "LRC" && input.Format != "PLAIN") ||
 		(input.Timing != "LINE" && input.Timing != "WORD") ||
 		input.OffsetTenths == nil || !sharedlyrics.ValidOffset(input.Format, input.Content.Value, *input.OffsetTenths) ||
 		!input.Content.Set || javascriptLength(input.Content.Value) > 1000000 || !input.IsDefault.Set {
-		return mutationContractError()
+		return InvalidMutation()
 	}
 	if input.Translation.Set && input.Translation.Value != nil {
 		if strings.ContainsRune(*input.Translation.Value, '\x00') ||
 			javascriptLength(*input.Translation.Value) > sharedlyrics.MaxTranslationLength {
-			return mutationContractError()
+			return InvalidMutation()
 		}
 	}
 	if input.Romanization.Set && input.Romanization.Value != nil {
 		if strings.ContainsRune(*input.Romanization.Value, '\x00') ||
 			javascriptLength(*input.Romanization.Value) > sharedlyrics.MaxRomanizationLength {
-			return mutationContractError()
+			return InvalidMutation()
 		}
 	}
 	return nil
@@ -428,7 +428,7 @@ func validLyricLanguage(value string) bool {
 }
 
 func (service *Service) UpsertLyrics(ctx context.Context, trackID string, input LyricsInput) (LyricDTO, error) {
-	if err := validateLyricsContract(input); err != nil {
+	if err := ValidateLyricsContract(input); err != nil {
 		return LyricDTO{}, err
 	}
 	if !sharedlyrics.ValidTiming(input.Timing) {
@@ -503,7 +503,7 @@ func (service *Service) validateCredits(ctx context.Context, input []CreditInput
 	ids := make([]string, 0, len(input))
 	seenIDs := make(map[string]struct{})
 	for _, credit := range input {
-		if credit.ArtistID == "" || !validCreditRole(credit.Role) || credit.SortOrder < 0 {
+		if credit.ArtistID == "" || !ValidCreditRole(credit.Role) || credit.SortOrder < 0 {
 			return nil, apperror.Validation("artistCredits contains an invalid value")
 		}
 		key := credit.ArtistID + ":" + string(credit.Role)
@@ -548,6 +548,7 @@ func (service *Service) artist(ctx context.Context, id string) (ArtistDTO, error
 	}
 	return ArtistDTO{ID: record.ID, Name: record.Name, Description: record.Description, Artwork: artwork(artworks, record.ArtworkAssetID), Version: record.Version, CreatedAt: formatTimestamp(record.CreatedAt), UpdatedAt: formatTimestamp(record.UpdatedAt)}, nil
 }
+
 func (service *Service) album(ctx context.Context, id string) (AlbumDTO, error) {
 	record, err := service.store.FindAlbum(ctx, id)
 	if err != nil {
@@ -559,6 +560,7 @@ func (service *Service) album(ctx context.Context, id string) (AlbumDTO, error) 
 	}
 	return AlbumDTO{ID: record.ID, Title: record.Title, ArtistCredits: creditsDTO(record.Credits), ReleaseDate: record.ReleaseDate, Description: record.Description, Cover: artwork(artworks, record.CoverAssetID), Version: record.Version, CreatedAt: formatTimestamp(record.CreatedAt), UpdatedAt: formatTimestamp(record.UpdatedAt)}, nil
 }
+
 func (service *Service) track(ctx context.Context, id string) (TrackDTO, error) {
 	record, err := service.store.FindTrack(ctx, id)
 	if err != nil {
@@ -591,12 +593,14 @@ func creditsDTO(records []CreditRecord) []CreditDTO {
 	}
 	return result
 }
+
 func optionalID(id *string) []string {
 	if id == nil {
 		return []string{}
 	}
 	return []string{*id}
 }
+
 func artwork(items map[string]catalog.ArtworkDTO, id *string) *catalog.ArtworkDTO {
 	if id == nil {
 		return nil
@@ -607,9 +611,11 @@ func artwork(items map[string]catalog.ArtworkDTO, id *string) *catalog.ArtworkDT
 	}
 	return &v
 }
+
 func normalize(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(norm.NFKC.String(value)), " "))
 }
+
 func requireText(value string, maximum int, field string) (string, error) {
 	v := strings.TrimSpace(value)
 	if v == "" || javascriptLength(v) > maximum {
@@ -617,6 +623,7 @@ func requireText(value string, maximum int, field string) (string, error) {
 	}
 	return v, nil
 }
+
 func nullableText(value *string, maximum int, field string) (*string, error) {
 	if value == nil {
 		return nil, nil
@@ -630,12 +637,14 @@ func nullableText(value *string, maximum int, field string) (*string, error) {
 	}
 	return &v, nil
 }
+
 func optionalText(input OptionalNullableString, maximum int, field string) (*string, error) {
 	if !input.Set {
 		return nil, nil
 	}
 	return nullableText(input.Value, maximum, field)
 }
+
 func optionalDate(input OptionalNullableString) (*string, error) {
 	if !input.Set || input.Value == nil {
 		return input.Value, nil
@@ -646,14 +655,17 @@ func optionalDate(input OptionalNullableString) (*string, error) {
 	}
 	return input.Value, nil
 }
-func validCreditRole(role CreditRole) bool {
+
+func ValidCreditRole(role CreditRole) bool {
 	switch role {
 	case CreditPrimary, CreditFeatured, CreditComposer, CreditLyricist, CreditProducer:
 		return true
 	}
 	return false
 }
-func javascriptLength(value string) int { return httpx.JavascriptStringLength(value) }
+
+func javascriptLength(value string) int { return textlength.UTF16(value) }
+
 func formatTimestamp(value time.Time) string {
 	return timeformat.Timestamp(value)
 }

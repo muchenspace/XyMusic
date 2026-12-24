@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { createApp, defineComponent, h } from "vue";
@@ -182,7 +183,7 @@ describe("discover random refresh", () => {
     };
     const catalog = { randomAlbums, randomTracks } as never;
     const services = {
-      homeFeed: new HomeFeedService(catalog, scheduler),
+      homeFeed: new HomeFeedService(createCancellation, catalog, scheduler),
     } as unknown as ApplicationServices;
 
     let store!: ReturnType<typeof useHomeStore>;

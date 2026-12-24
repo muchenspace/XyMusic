@@ -1,5 +1,5 @@
 import { apiRequest } from "@/api/transport";
-import { ApiError } from "@/shared/application/api-error";
+import { HttpResponseError } from "@/api/response-errors";
 import { NoScrapingNeededError } from "../application/no-scraping-needed";
 import type { TagScrapingGateway } from "../application/tag-scraping-gateway";
 import type {
@@ -29,7 +29,7 @@ export class HttpTagScrapingGateway implements TagScrapingGateway {
     try {
       return await apiRequest<TagScrapingBatch>(`${ROOT}/batches`, { method: "POST", body: input });
     } catch (error) {
-      if (error instanceof ApiError && error.problem.code === "SCRAPING_NOT_NEEDED") {
+      if (error instanceof HttpResponseError && error.problem.code === "SCRAPING_NOT_NEEDED") {
         throw new NoScrapingNeededError();
       }
       throw error;

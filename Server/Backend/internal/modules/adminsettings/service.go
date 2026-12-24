@@ -13,17 +13,15 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
-	"xymusic/server/internal/platform/workerstatus"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/workerinfo"
 )
 
 type ServiceDependencies struct {
-	Database           Database
 	Databases          DatabaseFactory
 	Runtime            RuntimeController
 	Store              Store
 	Configuration      ConfigurationStore
-	Idempotency        IdempotencyFactory
 	Storage            MediaStorageFactory
 	MediaTool          MediaTool
 	Worker             WorkerMonitor
@@ -38,12 +36,10 @@ type ServiceDependencies struct {
 }
 
 type Service struct {
-	database           Database
 	databases          DatabaseFactory
 	runtime            RuntimeController
 	store              Store
 	configuration      ConfigurationStore
-	idempotency        IdempotencyFactory
 	storage            MediaStorageFactory
 	mediaTool          MediaTool
 	worker             WorkerMonitor
@@ -59,8 +55,8 @@ type Service struct {
 }
 
 func NewService(dependencies ServiceDependencies) (*Service, error) {
-	if dependencies.Database == nil || dependencies.Databases == nil || dependencies.Runtime == nil ||
-		dependencies.Store == nil || dependencies.Configuration == nil || dependencies.Idempotency == nil ||
+	if dependencies.Databases == nil || dependencies.Runtime == nil ||
+		dependencies.Store == nil || dependencies.Configuration == nil ||
 		dependencies.Storage == nil || dependencies.MediaTool == nil || dependencies.Worker == nil ||
 		dependencies.Metrics == nil || dependencies.DirectoryProbe == nil {
 		return nil, errors.New("admin settings dependencies are required")
@@ -86,10 +82,9 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 		version = "development"
 	}
 	return &Service{
-		database: dependencies.Database, databases: dependencies.Databases,
-		runtime: dependencies.Runtime, store: dependencies.Store,
+		databases: dependencies.Databases,
+		runtime:   dependencies.Runtime, store: dependencies.Store,
 		configuration: dependencies.Configuration,
-		idempotency:   dependencies.Idempotency,
 		storage:       dependencies.Storage, mediaTool: dependencies.MediaTool, worker: dependencies.Worker,
 		metrics:        dependencies.Metrics,
 		directoryProbe: dependencies.DirectoryProbe,
@@ -222,7 +217,7 @@ func (service *Service) ApplyIdempotently(
 		return IdempotentSettingsResult{}, err
 	}
 	defer candidatePool.Close()
-	if err := service.store.RequireAdministrator(ctx, candidatePool, actorID); err != nil {
+	if err := candidatePool.RequireAdministrator(ctx, actorID); err != nil {
 		return IdempotentSettingsResult{}, err
 	}
 	if !reflect.DeepEqual(current.Database, candidate.Database) {
@@ -230,18 +225,17 @@ func (service *Service) ApplyIdempotently(
 		if resolveErr != nil {
 			return IdempotentSettingsResult{}, validation(resolveErr.Error())
 		}
-		if err := service.databases.Migrate(ctx, candidatePool, resolved.Paths.MigrationsDirectory); err != nil {
+		if err := candidatePool.Migrate(ctx, resolved.Paths.MigrationsDirectory); err != nil {
 			return IdempotentSettingsResult{}, normalizeConfigurationError(err)
 		}
 	}
-	idempotency, err := service.idempotency.New(candidatePool, candidate.Security.IdempotencyEncryptionSecret)
+	idempotency, err := candidatePool.Idempotency(candidate.Security.IdempotencyEncryptionSecret)
 	if err != nil {
 		return IdempotentSettingsResult{}, err
 	}
 	result, err := idempotency.Execute(ctx, actorID, "admin.system.settings.apply", key, input,
-		func() (int, SettingsDTO, error) {
-			body, applyErr := service.Apply(ctx, actorID, input)
-			return 200, body, applyErr
+		func() (SettingsDTO, error) {
+			return service.Apply(ctx, actorID, input)
 		})
 	if err != nil {
 		return IdempotentSettingsResult{}, err
@@ -274,7 +268,7 @@ func (service *Service) Apply(ctx context.Context, actorID string, input UpdateI
 		return SettingsDTO{}, normalizeConfigurationError(err)
 	}
 	defer candidatePool.Close()
-	if err := service.store.RequireAdministrator(ctx, candidatePool, actorID); err != nil {
+	if err := candidatePool.RequireAdministrator(ctx, actorID); err != nil {
 		return SettingsDTO{}, err
 	}
 	resolvedCandidate, err := config.ResolveRuntime(candidate, service.rootDirectory)
@@ -282,7 +276,7 @@ func (service *Service) Apply(ctx context.Context, actorID string, input UpdateI
 		return SettingsDTO{}, validation(err.Error())
 	}
 	if hasPrefix(changed, "database.") {
-		if err := service.databases.Migrate(ctx, candidatePool, resolvedCandidate.Paths.MigrationsDirectory); err != nil {
+		if err := candidatePool.Migrate(ctx, resolvedCandidate.Paths.MigrationsDirectory); err != nil {
 			return SettingsDTO{}, normalizeConfigurationError(err)
 		}
 	}
@@ -345,7 +339,7 @@ func (service *Service) SystemInformation(ctx context.Context) (SystemInformatio
 	if value, versionErr := service.mediaTool.Version(ctx, resolved.Media.FFmpegPath, "ffmpeg"); versionErr == nil {
 		ffmpegVersion = &value
 	}
-	worker := service.worker.Status(ctx, workerstatus.ConfigurationFingerprint(cfg))
+	worker := service.worker.StatusForConfig(ctx, cfg)
 	return service.systemInformationDTO(status, databaseVersion, migration, ffmpegVersion, worker, queues), nil
 }
 
@@ -354,7 +348,7 @@ func (service *Service) systemInformationDTO(
 	databaseVersion string,
 	migrationVersion string,
 	ffmpegVersion *string,
-	worker workerstatus.Snapshot,
+	worker workerinfo.Snapshot,
 	queues QueueDTO,
 ) SystemInformationDTO {
 	uptime := service.now().Sub(service.startedAt)

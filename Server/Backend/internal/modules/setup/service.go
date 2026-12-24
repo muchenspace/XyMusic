@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	databaseActionReset = "reset"
-	storageActionReset  = "reset"
+	DatabaseActionReset = "reset"
+	StorageActionReset  = "reset"
 )
 
 type Options struct {
+	DatabaseErrors      DatabaseFailures
 	RootDirectory       string
 	ActualListener      ActualListener
 	ConfiguredAtStartup *bool
@@ -45,6 +46,7 @@ type Options struct {
 }
 
 type Service struct {
+	databaseErrors  DatabaseFailures
 	root            string
 	actualListener  ActualListener
 	runtime         RuntimeController
@@ -90,6 +92,9 @@ func NewService(options Options) (*Service, error) {
 	if options.Store == nil {
 		return nil, errors.New("setup configuration repository is required")
 	}
+	if options.DatabaseErrors == nil {
+		return nil, errors.New("setup database error mapper is required")
+	}
 	if options.Databases == nil {
 		return nil, errors.New("setup database factory is required")
 	}
@@ -132,11 +137,11 @@ func NewService(options Options) (*Service, error) {
 		configured = *options.ConfiguredAtStartup
 	}
 	return &Service{
-		root:            filepath.Clean(absoluteRoot),
-		actualListener:  actual,
-		runtime:         options.Runtime,
-		store:           options.Store,
-		databases:       options.Databases,
+		root:           filepath.Clean(absoluteRoot),
+		actualListener: actual,
+		runtime:        options.Runtime,
+		store:          options.Store,
+		databases:      options.Databases, databaseErrors: options.DatabaseErrors,
 		mediaStorage:    options.MediaStorage,
 		mediaTool:       options.MediaTool,
 		listenerProbe:   options.ListenerProbe,
@@ -299,22 +304,22 @@ func (s *Service) testDatabase(ctx context.Context, input DatabaseTestInput) (Da
 	started := time.Now()
 	connection, err := s.databases.Open(ctx, databaseConfig)
 	if err != nil {
-		return DatabaseTestResponse{}, databaseConnectionFailure(err)
+		return DatabaseTestResponse{}, s.databaseErrors.Connection(err)
 	}
 	defer connection.Close()
 	if err := connection.Ping(ctx); err != nil {
-		return DatabaseTestResponse{}, databaseConnectionFailure(err)
+		return DatabaseTestResponse{}, s.databaseErrors.Connection(err)
 	}
 	canCreate, err := connection.CanCreateInCurrentSchema(ctx)
 	if err != nil {
-		return DatabaseTestResponse{}, databasePermissionCheckFailure(err)
+		return DatabaseTestResponse{}, s.databaseErrors.PermissionCheck(err)
 	}
 	if !canCreate {
-		return DatabaseTestResponse{}, databasePermissionDenied(nil)
+		return DatabaseTestResponse{}, s.databaseErrors.PermissionDenied(nil)
 	}
 	inspection, err := connection.Inspect(ctx, migrationsDirectory)
 	if err != nil {
-		return DatabaseTestResponse{}, databaseInspectionFailure(err)
+		return DatabaseTestResponse{}, s.databaseErrors.Inspection(err)
 	}
 	return DatabaseTestResponse{
 		OK: true, ServerTimeMS: max(0, time.Since(started).Milliseconds()), DatabaseInspection: inspection,
@@ -329,7 +334,7 @@ func (s *Service) TestStorage(ctx context.Context, input StorageInput) (StorageT
 }
 
 func (s *Service) testStorage(ctx context.Context, input StorageInput) (StorageTestResponse, error) {
-	storageConfig, err := s.storageConfig(input)
+	storageConfig, err := s.StorageConfig(input)
 	if err != nil {
 		return StorageTestResponse{}, err
 	}
@@ -359,7 +364,7 @@ func (s *Service) TestMedia(ctx context.Context, input MediaInput) (MediaTestRes
 }
 
 func (s *Service) testMedia(ctx context.Context, input MediaInput) (MediaTestResponse, error) {
-	paths, err := s.resolveMediaPaths(input)
+	paths, err := s.ResolveMediaPaths(input)
 	if err != nil {
 		return MediaTestResponse{}, err
 	}
@@ -425,12 +430,12 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 			nil,
 		)
 	}
-	if input.DatabaseAction != "" && input.DatabaseAction != databaseActionReset {
+	if input.DatabaseAction != "" && input.DatabaseAction != DatabaseActionReset {
 		return CompletionResponse{}, apperror.Validation("数据库处理方式无效", map[string][]string{
 			"databaseAction": {"仅支持清空数据库 (reset)"},
 		})
 	}
-	if input.StorageAction != "" && input.StorageAction != storageActionReset {
+	if input.StorageAction != "" && input.StorageAction != StorageActionReset {
 		return CompletionResponse{}, apperror.Validation("存储处理方式无效", map[string][]string{
 			"storageAction": {"仅支持清空目录 (reset)"},
 		})
@@ -496,7 +501,7 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 		var err error
 		connection, err = s.databases.Open(ctx, candidate.Database)
 		if err != nil {
-			return databaseConnectionFailure(err)
+			return s.databaseErrors.Connection(err)
 		}
 		return nil
 	}); err != nil {
@@ -527,7 +532,7 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 				return storageFailure("Media storage contents could not be inspected", err)
 			}
 			hasExistingFiles := storageInspection.HasAssets
-			if hasExistingFiles && input.StorageAction != storageActionReset {
+			if hasExistingFiles && input.StorageAction != StorageActionReset {
 				return apperror.New(
 					apperror.CodeSetupDecisionRequired,
 					"检测到媒体资产目录中已存在文件，本项目不支持复用旧文件，必须确认清空目录后继续。",
@@ -552,29 +557,29 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 		databaseInspection, inspectErr = connection.Inspect(ctx, migrationsDirectory)
 		if inspectErr != nil {
 			return runSetupStage("database_inspection", func() error {
-				return databaseInspectionFailure(inspectErr)
+				return s.databaseErrors.Inspection(inspectErr)
 			})
 		}
-		if err := validateDatabaseDecision(databaseInspection, input.DatabaseAction); err != nil {
+		if err := ValidateDatabaseDecision(databaseInspection, input.DatabaseAction); err != nil {
 			return err
 		}
 		if err := runSetupStage("database_migration", func() error {
 			err := connection.RunMigrations(ctx, migrationsDirectory)
 			if err != nil {
-				return databaseMigrationFailure(err)
+				return s.databaseErrors.Migration(err)
 			}
 			return nil
 		}); err != nil {
 			return err
 		}
-		if input.DatabaseAction == databaseActionReset {
+		if input.DatabaseAction == DatabaseActionReset {
 			destructiveStageStarted = true
 			if err := runSetupStage("database_clear", func() error { return connection.Reset(ctx) }); err != nil {
 				return err
 			}
 		}
 		hasExistingStorageFiles := storageInspection.HasAssets
-		if hasExistingStorageFiles && input.StorageAction == storageActionReset {
+		if hasExistingStorageFiles && input.StorageAction == StorageActionReset {
 			destructiveStageStarted = true
 			if err := runSetupStage("storage_clear", func() error { return mediaStorage.Clear(ctx) }); err != nil {
 				return err
@@ -702,11 +707,11 @@ func (s *Service) buildConfig(input SetupInput) (config.Config, error) {
 	if err != nil {
 		return config.Config{}, err
 	}
-	storageValue, err := s.storageConfig(input.Storage)
+	storageValue, err := s.StorageConfig(input.Storage)
 	if err != nil {
 		return config.Config{}, err
 	}
-	mediaPaths, err := s.resolveMediaPaths(input.Media)
+	mediaPaths, err := s.ResolveMediaPaths(input.Media)
 	if err != nil {
 		return config.Config{}, err
 	}
@@ -783,7 +788,7 @@ func (s *Service) buildConfig(input SetupInput) (config.Config, error) {
 			Mode:                input.Source.Mode,
 			Enabled:             *input.Source.Enabled,
 			SyncOnStartup:       *input.Source.SyncOnStartup,
-			ScanIntervalMinutes: cloneInt(input.Source.ScanIntervalMinutes),
+			ScanIntervalMinutes: CloneInt(input.Source.ScanIntervalMinutes),
 			IncludePatterns:     trimmedStrings(input.Source.IncludePatterns),
 			ExcludePatterns:     trimmedStrings(input.Source.ExcludePatterns),
 		},
@@ -821,7 +826,7 @@ func (s *Service) resolvePaths(input PathsInput) (ResolvedPaths, error) {
 	return ResolvedPaths{MigrationsDirectory: migrations, AdminWebDirectory: admin}, nil
 }
 
-func (s *Service) resolveMediaPaths(input MediaInput) (ResolvedMediaPaths, error) {
+func (s *Service) ResolveMediaPaths(input MediaInput) (ResolvedMediaPaths, error) {
 	if input.Directory != nil {
 		if input.FFmpegPath != nil || input.FFprobePath != nil {
 			return ResolvedMediaPaths{}, apperror.Validation("Media tools directory cannot be combined with explicit executable paths")
@@ -952,7 +957,7 @@ func databaseInputValidation(field, detail string) error {
 	return apperror.Validation(detail, map[string][]string{field: {detail}})
 }
 
-func (s *Service) storageConfig(input StorageInput) (config.MediaStorage, error) {
+func (s *Service) StorageConfig(input StorageInput) (config.MediaStorage, error) {
 	assetDir := strings.TrimSpace(input.AssetDirectory)
 	if assetDir == "" {
 		assetDir = config.DefaultMediaAssetDirectory
@@ -1143,6 +1148,7 @@ type setupStageError struct {
 }
 
 func (e *setupStageError) Error() string { return "initial setup failed during " + e.stage }
+
 func (e *setupStageError) Unwrap() error { return e.cause }
 
 type setupRollbackError struct {
@@ -1240,10 +1246,10 @@ func setupStageDetail(stage string, rollbackIncomplete bool) string {
 	return detail
 }
 
-func validateDatabaseDecision(inspection InstallationInspection, action string) error {
+func ValidateDatabaseDecision(inspection InstallationInspection, action string) error {
 	switch inspection.State {
 	case DatabaseStateEmpty:
-		if action == "" || action == databaseActionReset {
+		if action == "" || action == DatabaseActionReset {
 			return nil
 		}
 		return apperror.Conflict(
@@ -1252,7 +1258,7 @@ func validateDatabaseDecision(inspection InstallationInspection, action string) 
 			nil,
 		)
 	case DatabaseStatePartial, DatabaseStateComplete:
-		if action == databaseActionReset {
+		if action == DatabaseActionReset {
 			return nil
 		}
 		return apperror.New(
@@ -1282,7 +1288,7 @@ func setupErrorStage(err error) string {
 	return "complete"
 }
 
-func dependencyFailure(detail string, cause error) error {
+func DependencyFailure(detail string, cause error) error {
 	return apperror.New(apperror.CodeDependencyUnavailable, detail, apperror.WithCause(cause))
 }
 
@@ -1290,7 +1296,7 @@ func storageFailure(detail string, cause error) error {
 	if _, ok := apperror.As(cause); ok {
 		return cause
 	}
-	return dependencyFailure(detail, cause)
+	return DependencyFailure(detail, cause)
 }
 
 func normalizeIdentity(value string) string {
@@ -1311,7 +1317,7 @@ func valueOrEmpty(value *string) string {
 	return *value
 }
 
-func cloneInt(value *int) *int {
+func CloneInt(value *int) *int {
 	if value == nil {
 		return nil
 	}

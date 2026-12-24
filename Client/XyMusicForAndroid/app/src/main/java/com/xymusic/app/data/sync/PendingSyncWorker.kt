@@ -6,12 +6,12 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.xymusic.app.core.database.dao.PendingSyncOperationDao
 import com.xymusic.app.core.database.entity.PendingSyncOperationEntity
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.core.sync.PendingExecutionOutcome
 import com.xymusic.app.core.sync.PendingSyncScheduler
 import com.xymusic.app.domain.server.ServerConfigRepository
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.time.Clock

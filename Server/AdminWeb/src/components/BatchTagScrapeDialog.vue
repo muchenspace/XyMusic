@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import AppButton from "@/components/AppButton.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
@@ -24,12 +25,11 @@ import {
 } from "@/features/scraping/presentation/batch-status";
 import { NoScrapingNeededError } from "@/features/scraping/application/no-scraping-needed";
 import { useBatchPolling } from "@/features/scraping/presentation/use-batch-polling";
-import { useTagScraping } from "@/app/services/scraping";
 
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ tracks: TrackSummary[] }>();
 const emit = defineEmits<{ completed: [] }>();
-const scraping = useTagScraping();
+const { tagScraping: scraping } = useAdminServices();
 const sources = ref<TagSource[]>(["qmusic", "netease", "kugou"]);
 const verbatim = ref(false);
 const matchMode = ref<MatchMode>("strict");

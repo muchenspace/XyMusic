@@ -1,4 +1,4 @@
-import { ApiError } from "@/shared/application/api-error";
+import { HttpResponseError } from "@/api/response-errors";
 import { randomUuid } from "@/utils/browser-crypto";
 import { readLocalStorageItem, removeLocalStorageItem, writeLocalStorageItem } from "@/utils/storage";
 import {
@@ -96,10 +96,10 @@ async function adminSessionIsCurrent(): Promise<boolean> {
     const body = await readResponseText(response, timeout.signal);
     if (!response.ok) {
       const payload: unknown = contentType.includes("json") ? parseJsonResponse(body) : body;
-      throw new ApiError(responseProblem(response, payload));
+      throw new HttpResponseError(responseProblem(response, payload));
     }
     if (response.status !== 200 || !contentType.includes("json")) {
-      throw new ApiError({
+      throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,
         detail: "管理会话探测响应格式无效",
@@ -107,7 +107,7 @@ async function adminSessionIsCurrent(): Promise<boolean> {
     }
     const payload = parseJsonResponse(body);
     if (!isRecord(payload) || !isRecord(payload.user) || typeof payload.user.id !== "string") {
-      throw new ApiError({
+      throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,
         detail: "管理会话探测响应结构无效",
@@ -117,7 +117,7 @@ async function adminSessionIsCurrent(): Promise<boolean> {
       ? payload.csrfToken
       : response.headers.get("X-CSRF-Token") || csrfCookieToken();
     if (!nextToken) {
-      throw new ApiError({
+      throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,
         detail: "管理会话探测响应缺少 CSRF Token",
@@ -164,10 +164,10 @@ async function performAdminSessionRefresh(): Promise<boolean> {
     const body = await readResponseText(response, timeout.signal);
     if (!response.ok) {
       const payload: unknown = contentType.includes("json") ? parseJsonResponse(body) : body;
-      throw new ApiError(responseProblem(response, payload));
+      throw new HttpResponseError(responseProblem(response, payload));
     }
     if (!contentType.includes("json")) {
-      throw new ApiError({
+      throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,
         detail: "刷新会话响应不是 JSON",
@@ -177,14 +177,14 @@ async function performAdminSessionRefresh(): Promise<boolean> {
     try {
       payload = JSON.parse(body);
     } catch {
-      throw new ApiError({
+      throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,
         detail: "刷新会话响应包含无效 JSON",
       });
     }
     if (typeof payload !== "object" || payload === null) {
-      throw new ApiError({
+      throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,
         detail: "刷新会话响应结构无效",
@@ -195,7 +195,7 @@ async function performAdminSessionRefresh(): Promise<boolean> {
       : undefined;
     const nextToken = payloadToken || response.headers.get("X-CSRF-Token") || undefined;
     if (!nextToken) {
-      throw new ApiError({
+      throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,
         detail: "刷新会话响应缺少 CSRF Token",

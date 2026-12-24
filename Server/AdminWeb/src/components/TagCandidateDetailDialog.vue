@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { Check, Disc3 } from "lucide-vue-next";
 import { computed, onUnmounted, ref, watch } from "vue";
 import AppButton from "@/components/AppButton.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import StatePanel from "@/components/StatePanel.vue";
-import { useTagScraping } from "@/app/services/scraping";
 import type { TagCandidate, TagCandidateDetail } from "@/features/scraping/domain/models";
 
 const open = defineModel<boolean>({ required: true });
@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
   verbatim?: boolean;
 }>(), { selected: false, verbatim: false });
 const emit = defineEmits<{ select: [candidate: TagCandidate] }>();
-const scraping = useTagScraping();
+const { tagScraping: scraping } = useAdminServices();
 
 const detail = ref<TagCandidateDetail>();
 const loading = ref(false);

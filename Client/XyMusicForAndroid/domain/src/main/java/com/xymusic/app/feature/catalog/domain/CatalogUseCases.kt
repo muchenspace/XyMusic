@@ -1,15 +1,6 @@
 package com.xymusic.app.feature.catalog.domain
 
-import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
-import com.xymusic.app.feature.catalog.domain.model.ArtistQuery
-import com.xymusic.app.feature.catalog.domain.model.TrackQuery
-
 class CatalogUseCases(private val repository: CatalogRepository) {
-    fun tracks(query: TrackQuery = TrackQuery()) = repository.pagedTracks(query)
-
-    fun artists(query: ArtistQuery = ArtistQuery()) = repository.pagedArtists(query)
-
-    fun albums(query: AlbumQuery = AlbumQuery()) = repository.pagedAlbums(query)
 
     suspend fun randomAlbums(limit: Int) = repository.randomAlbums(limit)
 

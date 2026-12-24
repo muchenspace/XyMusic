@@ -12,6 +12,7 @@ export class PlaybackGrantCache {
 
   constructor(
     private readonly playback: PlaybackUseCases,
+    private readonly now: () => number,
     private readonly maxEntries = DEFAULT_MAX_ENTRIES,
   ) {
     if (!Number.isInteger(maxEntries) || maxEntries < 1) throw new Error("Playback grant cache size must be positive");
@@ -36,7 +37,7 @@ export class PlaybackGrantCache {
   ): Promise<PlaybackGrantResolution> {
     const generation = this.generation;
     const cached = this.grants.get(trackId);
-    if (!force && cached && remainsValid(cached.expiresAt)) {
+    if (!force && cached && remainsValid(cached.expiresAt, this.now())) {
       this.grants.delete(trackId);
       this.grants.set(trackId, cached);
       return { grant: cached, refreshed: false };
@@ -63,10 +64,10 @@ export class PlaybackGrantCache {
   }
 }
 
-function remainsValid(expiresAt: string): boolean {
+function remainsValid(expiresAt: string, now: number): boolean {
   if (!expiresAt.trim()) return true;
   const expires = Date.parse(expiresAt);
-  return Number.isFinite(expires) && expires - Date.now() > 30_000;
+  return Number.isFinite(expires) && expires - now > 30_000;
 }
 
 const DEFAULT_MAX_ENTRIES = 64;

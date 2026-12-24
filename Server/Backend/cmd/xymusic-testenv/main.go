@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/config"
+	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	"xymusic/server/internal/platform/security"
 )
@@ -95,7 +96,7 @@ func runCreate(arguments []string) (resultErr error) {
 		}
 	}()
 
-	raw, err := config.NewStore(source).Load()
+	raw, err := configstore.NewStore(source).Load()
 	if err != nil {
 		return err
 	}
@@ -198,7 +199,7 @@ func runCreate(arguments []string) (resultErr error) {
 	pool.Close()
 
 	environmentPath := filepath.Join(output, ".env")
-	if err := config.NewStore(environmentPath).Save(isolated); err != nil {
+	if err := configstore.NewStore(environmentPath).Save(isolated); err != nil {
 		return err
 	}
 	credentialsDocument.BaseURL = "http://127.0.0.1:" + strconv.Itoa(*port)
@@ -233,7 +234,7 @@ func runDestroy(arguments []string) error {
 	if !strings.HasPrefix(strings.ToLower(filepath.Base(root)), "xymusic-it-") {
 		return errors.New("refusing to destroy an environment outside an xymusic-it-* directory")
 	}
-	raw, err := config.NewStore(absolute).Load()
+	raw, err := configstore.NewStore(absolute).Load()
 	if err != nil {
 		return err
 	}
@@ -294,7 +295,7 @@ func loadIsolatedEnvironment(environmentPath string) (string, config.Config, err
 	if !strings.HasPrefix(strings.ToLower(filepath.Base(root)), "xymusic-it-") {
 		return "", config.Config{}, errors.New("refusing to use an environment outside an xymusic-it-* directory")
 	}
-	raw, err := config.NewStore(absolute).Load()
+	raw, err := configstore.NewStore(absolute).Load()
 	if err != nil {
 		return "", config.Config{}, err
 	}

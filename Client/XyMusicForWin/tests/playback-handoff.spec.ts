@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import type { PlaybackSnapshot, PlaybackSnapshotRepository } from "../src/application/ports/PlaybackSnapshotRepository";
@@ -33,6 +34,7 @@ function harness() {
   const delay = vi.fn((_callback: () => void, _ms: number) => vi.fn());
   let id = 0;
   const handoff = new PlaybackHandoff(
+    createCancellation,
     player, { readSnapshot, writeSnapshot, confirmPlayback }, local, { next: () => `queue-${++id}` },
     () => occurredAt, { delay, whenIdle: vi.fn() }, { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   );

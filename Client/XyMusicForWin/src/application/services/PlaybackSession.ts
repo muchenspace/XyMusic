@@ -1,5 +1,5 @@
 import type { AudioSnapshot, AudioPlayer } from "../ports/AudioPlayer";
-import { CancellationSource, cancellationReason, type CancellationToken } from "../ports/Cancellation";
+import { cancellationReason, type CancellationFactory, type CancellationToken } from "../ports/Cancellation";
 import type { Diagnostics } from "../ports/Diagnostics";
 import type { Notifier } from "../ports/Notifier";
 import type { PageLifecycle } from "../ports/PageLifecycle";
@@ -29,8 +29,8 @@ import {
   removeTrackAtIndex,
   selectTrack,
 } from "../../domain/playbackQueue";
-import { errorMessage } from "../errors/errorMessage";
-import { ApiError, isConnectionFailure } from "../errors/ApiError";
+import type { FailurePresenter } from "../ports/FailurePresenter";
+import { RequestFailure } from "../errors/RequestFailure";
 import type { PlaybackUseCases } from "../use-cases/PlaybackUseCases";
 import type { PlaybackGrantCache } from "./PlaybackGrantCache";
 import type { PlaybackDesktopIntegration, PlaybackDesktopStatus } from "./PlaybackDesktopIntegration";
@@ -61,14 +61,14 @@ export class PlaybackSession implements PlaybackSessionPort {
   private playbackSessionId: string;
   private lastCheckpoint = 0;
   private pauseId?: string;
-  private loadController: CancellationSource | null = null;
+  private loadController: CancellationToken | null = null;
   private lastNativePosition = -1;
   private pendingResumeTrackId = "";
   private pendingResumePosition = 0;
   private pendingResumeWasExplicitSeek = false;
   private pendingSeekTrackId = "";
   private pendingSeekSeconds: number | null = null;
-  private prefetchController: CancellationSource | null = null;
+  private prefetchController: CancellationToken | null = null;
   private prefetchedIndex = -1;
   private transitioning = false;
   private transitionActivated = false;
@@ -88,6 +88,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   }
 
   constructor(
+    private readonly createCancellation: CancellationFactory,
     private readonly audio: AudioPlayer,
     private readonly playback: PlaybackUseCases,
     private readonly playbackGrants: PlaybackGrantCache,
@@ -99,6 +100,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     private readonly scheduler: TaskScheduler,
     pageLifecycle: PageLifecycle,
     private readonly sessionIds: SessionIdGenerator,
+    private readonly presentFailure: FailurePresenter,
   ) {
     const preferences = playbackPreferences.read();
     this.stateValue = Object.freeze({
@@ -339,7 +341,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     }
     const request = ++this.loadRequest;
     this.loadController?.abort();
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.loadController = controller;
     const sessionId = this.playbackSessionId;
     const resumePosition = this.audio.snapshot().currentTime;
@@ -374,7 +376,7 @@ export class PlaybackSession implements PlaybackSessionPort {
           return;
         } catch (retryCause) {
           if (request !== this.loadRequest || controller.aborted || isAbortError(retryCause)) return;
-          const message = errorMessage(retryCause, "播放失败");
+          const message = this.presentFailure(retryCause, "playback");
           this.resumeAttemptActive = false;
           this.lastNativeStatus = "stopped";
           this.updateState({ error: message, isPlaying: false });
@@ -842,7 +844,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     track: ReadonlyTrack,
     sessionId: string,
     position: number,
-    controller: CancellationSource,
+    controller: CancellationToken,
     request: number,
   ): Promise<void> {
     this.playbackGrants.invalidate(track.id);
@@ -892,7 +894,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   private async retryCurrentTrackAfterMediaError(track: ReadonlyTrack): Promise<void> {
     const request = ++this.loadRequest;
     this.loadController?.abort();
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.loadController = controller;
     const sessionId = this.playbackSessionId;
     const position = this.audio.snapshot().currentTime;
@@ -901,7 +903,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       await this.reloadAndPlayCurrentTrack(track, sessionId, position, controller, request);
     } catch (cause) {
       if (request === this.loadRequest && !controller.aborted && !isAbortError(cause) && this.currentTrack === track) {
-        const message = errorMessage(cause, "播放失败");
+        const message = this.presentFailure(cause, "playback");
         this.resumeAttemptActive = false;
         this.lastNativeStatus = "stopped";
         this.updateState({ error: message, isPlaying: false });
@@ -936,7 +938,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.loadController?.abort();
     this.clearPendingSeek();
     this.clearPrefetch();
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.loadController = controller;
     this.updateState({ loading: true, error: "" });
     this.finishPlaybackSession(previousSession, terminalEvent);
@@ -989,7 +991,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       return true;
     } catch (cause) {
       if (request === this.loadRequest && !controller.aborted && !isAbortError(cause)) {
-        const message = errorMessage(cause, "无法播放该曲目");
+        const message = this.presentFailure(cause, "track");
         this.updateState({ error: message });
         this.diagnostics.error("playback", `${selectedTrack.title}: ${message}`);
         this.desktopPlayback.setPlayback("stopped", 0, selectedTrack.duration);
@@ -1088,7 +1090,7 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   private async loadTrackWithRetry(
     track: ReadonlyTrack,
-    controller: CancellationSource,
+    controller: CancellationToken,
     request: number,
   ): Promise<void> {
     let lastError: unknown;
@@ -1122,7 +1124,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     const index = this.nextQueueIndex("COMPLETED");
     const track = this.stateValue.queue[index];
     if (!track) return;
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.prefetchController = controller;
     try {
       const grant = await this.playbackGrants.get(track.id, controller.signal);
@@ -1312,7 +1314,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.diagnostics.info("playback", `Now playing: ${track.title} - ${track.artist}`);
     if (!this.stateValue.notificationsEnabled) return;
     void this.notifier.notify("正在播放", `${track.title} · ${track.artist}`).catch((cause) => {
-      this.diagnostics.warn("notification", errorMessage(cause, "无法显示播放通知"));
+      this.diagnostics.warn("notification", this.presentFailure(cause, "notification"));
     });
   }
 
@@ -1364,8 +1366,7 @@ function ownPlaybackSource(source: PlaybackSource | null): PlaybackSource | null
 }
 
 function isRetryableLoadError(cause: unknown): boolean {
-  if (!(cause instanceof ApiError)) return true;
-  return isConnectionFailure(cause) || cause.status === 408 || [500, 502, 503, 504].includes(cause.status);
+  return !(cause instanceof RequestFailure) || cause.retryable;
 }
 
 function isAbortError(cause: unknown): boolean {

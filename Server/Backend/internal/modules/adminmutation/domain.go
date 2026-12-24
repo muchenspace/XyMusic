@@ -30,6 +30,7 @@ type TrackRuleError struct {
 }
 
 func (e *TrackRuleError) Error() string { return e.Rule.Error() }
+
 func (e *TrackRuleError) Unwrap() error { return e.Rule }
 
 // TrackVersionError reports a stale expected track version.
@@ -40,6 +41,7 @@ type TrackVersionError struct {
 }
 
 func (e *TrackVersionError) Error() string { return ErrTrackVersionStale.Error() }
+
 func (e *TrackVersionError) Unwrap() error { return ErrTrackVersionStale }
 
 // CheckTrackVersion validates an expected track version against the locked
@@ -119,10 +121,10 @@ func CanDeleteTrackPermanently(status, trackID string) error {
 // DeletionWritebackConflict returns the job that must be cancelled before a
 // permanent deletion can proceed. It returns the empty string when no active
 // worker holds a writeback for the track.
-func DeletionWritebackConflict(jobs []writebackDeletionRecord) string {
+func DeletionWritebackConflict(jobs []WritebackDeletionRecord) string {
 	for _, job := range jobs {
-		if job.status == "PROCESSING" || (job.status == "PENDING" && job.workerHeld) {
-			return job.id
+		if job.Status == "PROCESSING" || (job.Status == "PENDING" && job.WorkerHeld) {
+			return job.ID
 		}
 	}
 	return ""
@@ -141,7 +143,7 @@ func TranslateMutationError(err error) error {
 		if versionError.TrackID != "" {
 			extra = map[string]any{"trackId": versionError.TrackID}
 		}
-		return versionConflict("Track", versionError.Expected, versionError.Current, extra)
+		return VersionConflict("Track", versionError.Expected, versionError.Current, extra)
 	}
 	var ruleError *TrackRuleError
 	if !errors.As(err, &ruleError) {

@@ -17,7 +17,7 @@ async function bootstrap(): Promise<void> {
 
     const [{ default: App }, { createApplicationServices }] = await Promise.all([
       import("./App.vue"),
-      import("./infrastructure/container"),
+      import("./bootstrap/services"),
       import("./styles/main.css"),
     ]);
     const app = createApp(App);

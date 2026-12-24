@@ -1,11 +1,14 @@
 package com.xymusic.app.app
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.app.session.RuntimeSwitchTransaction
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.SessionMutationCoordinator
+import com.xymusic.app.domain.server.ServerDataCleaner
 import com.xymusic.app.domain.server.ServerEndpoint
+import com.xymusic.app.domain.server.ServerSwitchCoordinator
+import com.xymusic.app.domain.server.ServerSwitchState
 import com.xymusic.app.support.InMemoryServerConfigRepository
-import dagger.Lazy
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -20,14 +23,14 @@ class ServerSwitchCoordinatorTest {
         val coordinator =
             ServerSwitchCoordinator(
                 serverConfigRepository = repository,
-                serverRuntimeCoordinator = ServerRuntimeCoordinator(),
-                sessionMutationCoordinator = SessionMutationCoordinator(),
-                serverCacheCleaner =
-                Lazy {
+                transaction = RuntimeSwitchTransaction(
+                    ServerRuntimeCoordinator(),
+                    SessionMutationCoordinator(),
+                    UnconfinedTestDispatcher(testScheduler),
+                ),
+                serverCacheCleaner = ServerDataCleaner {
                     cleanerRequested = true
-                    ServerDataCleaner { }
                 },
-                ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             )
 
         coordinator.switchTo(endpoint("first.example"))
@@ -45,16 +48,15 @@ class ServerSwitchCoordinatorTest {
         val coordinator =
             ServerSwitchCoordinator(
                 serverConfigRepository = repository,
-                serverRuntimeCoordinator = ServerRuntimeCoordinator(),
-                sessionMutationCoordinator = SessionMutationCoordinator(),
-                serverCacheCleaner =
-                Lazy {
-                    ServerDataCleaner {
-                        assertThat(repository.currentEndpoint()).isEqualTo(oldEndpoint)
-                        events += "cleaned"
-                    }
+                transaction = RuntimeSwitchTransaction(
+                    ServerRuntimeCoordinator(),
+                    SessionMutationCoordinator(),
+                    UnconfinedTestDispatcher(testScheduler),
+                ),
+                serverCacheCleaner = ServerDataCleaner {
+                    assertThat(repository.currentEndpoint()).isEqualTo(oldEndpoint)
+                    events += "cleaned"
                 },
-                ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             )
 
         coordinator.switchTo(newEndpoint)
@@ -72,13 +74,14 @@ class ServerSwitchCoordinatorTest {
         val coordinator =
             ServerSwitchCoordinator(
                 serverConfigRepository = repository,
-                serverRuntimeCoordinator = runtime,
-                sessionMutationCoordinator = SessionMutationCoordinator(),
-                serverCacheCleaner =
-                Lazy {
-                    ServerDataCleaner { throw IllegalStateException("cache busy") }
+                transaction = RuntimeSwitchTransaction(
+                    runtime,
+                    SessionMutationCoordinator(),
+                    UnconfinedTestDispatcher(testScheduler),
+                ),
+                serverCacheCleaner = ServerDataCleaner {
+                    throw IllegalStateException("cache busy")
                 },
-                ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             )
 
         coordinator.switchTo(endpoint("new.example"))

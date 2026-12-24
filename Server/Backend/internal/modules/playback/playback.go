@@ -10,32 +10,37 @@ import (
 	"time"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/timeformat"
 )
 
-type DescriptorDTO struct {
-	TrackID       string `json:"trackId"`
-	StreamURL     string `json:"streamUrl"`
-	DurationMs    int64  `json:"durationMs"`
-	ExpiresAt     string `json:"expiresAt"`
-	MimeType      string `json:"mimeType"`
-	Codec         string `json:"codec"`
-	Container     string `json:"container"`
-	Bitrate       int    `json:"bitrate"`
-	SampleRate    *int   `json:"sampleRate"`
-	ContentLength *int64 `json:"contentLength"`
+type Grant struct {
+	TrackID       string
+	Ticket        string
+	DurationMs    int64
+	ExpiresAt     time.Time
+	MimeType      string
+	Codec         string
+	Container     string
+	Bitrate       int
+	SampleRate    *int
+	ContentLength *int64
 }
+
+type TicketIssuer interface {
+	Sign(TicketClaims) (string, error)
+}
+
+func (s *Service) StreamTTL() time.Duration { return s.ttl }
 
 type Service struct {
 	resolver SourceResolver
-	signer   *TicketSigner
+	signer   TicketIssuer
 	ttl      time.Duration
 	now      func() time.Time
 }
 
 func NewService(
 	resolver SourceResolver,
-	signer *TicketSigner,
+	signer TicketIssuer,
 	ttl time.Duration,
 ) (*Service, error) {
 	if resolver == nil || signer == nil {
@@ -56,15 +61,15 @@ func (s *Service) ResolveSource(ctx context.Context, trackID string) (*ResolvedA
 	return s.resolver.ResolveSource(ctx, trackID)
 }
 
-func (s *Service) CreateGrant(ctx context.Context, userID, trackID string) (DescriptorDTO, error) {
+func (s *Service) CreateGrant(ctx context.Context, userID, trackID string) (Grant, error) {
 	source, err := s.resolver.ResolveSource(ctx, trackID)
 	if err != nil {
-		return DescriptorDTO{}, err
+		return Grant{}, err
 	}
 
-	format := sourceFormatForPath(source.SourcePath)
-	if format.codec == "" {
-		return DescriptorDTO{}, apperror.Unprocessable(
+	format := SourceFormatForPath(source.SourcePath)
+	if format.Codec == "" {
+		return Grant{}, apperror.Unprocessable(
 			apperror.CodeTrackNotPlayable,
 			"Audio format cannot be identified for direct playback",
 			nil,
@@ -80,67 +85,62 @@ func (s *Service) CreateGrant(ctx context.Context, userID, trackID string) (Desc
 		ExpiresAt: expiresAt.Unix(),
 	})
 	if err != nil {
-		return DescriptorDTO{}, fmt.Errorf("sign playback ticket: %w", err)
+		return Grant{}, fmt.Errorf("sign playback ticket: %w", err)
 	}
 
-	streamURL := fmt.Sprintf("/api/v1/playback/streams/%s?ticket=%s", trackID, ticket)
 	var contentLength *int64
 	if source.SizeBytes > 0 {
 		contentLength = &source.SizeBytes
 	}
 
-	return DescriptorDTO{
+	return Grant{
 		TrackID:       trackID,
-		StreamURL:     streamURL,
+		Ticket:        ticket,
 		DurationMs:    source.DurationMs,
-		ExpiresAt:     formatTime(expiresAt),
-		MimeType:      format.mimeType,
-		Codec:         format.codec,
-		Container:     format.container,
+		ExpiresAt:     expiresAt,
+		MimeType:      format.MimeType,
+		Codec:         format.Codec,
+		Container:     format.Container,
 		Bitrate:       source.Bitrate,
 		SampleRate:    source.SampleRate,
 		ContentLength: contentLength,
 	}, nil
 }
 
-type sourceFormat struct {
-	codec     string
-	container string
-	mimeType  string
+type SourceFormat struct {
+	Codec     string
+	Container string
+	MimeType  string
 }
 
-func sourceFormatForPath(path string) sourceFormat {
+func SourceFormatForPath(path string) SourceFormat {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 	switch ext {
 	case "flac":
-		return sourceFormat{codec: "flac", container: "flac", mimeType: "audio/flac"}
+		return SourceFormat{Codec: "flac", Container: "flac", MimeType: "audio/flac"}
 	case "mp3":
-		return sourceFormat{codec: "mp3", container: "mp3", mimeType: "audio/mpeg"}
+		return SourceFormat{Codec: "mp3", Container: "mp3", MimeType: "audio/mpeg"}
 	case "m4a", "mp4":
-		return sourceFormat{codec: "m4a", container: "m4a", mimeType: "audio/mp4"}
+		return SourceFormat{Codec: "m4a", Container: "m4a", MimeType: "audio/mp4"}
 	case "ogg":
-		return sourceFormat{codec: "ogg", container: "ogg", mimeType: "audio/ogg"}
+		return SourceFormat{Codec: "ogg", Container: "ogg", MimeType: "audio/ogg"}
 	case "opus":
-		return sourceFormat{codec: "opus", container: "ogg", mimeType: "audio/ogg"}
+		return SourceFormat{Codec: "opus", Container: "ogg", MimeType: "audio/ogg"}
 	case "aac":
-		return sourceFormat{codec: "aac", container: "aac", mimeType: "audio/aac"}
+		return SourceFormat{Codec: "aac", Container: "aac", MimeType: "audio/aac"}
 	case "wav":
-		return sourceFormat{codec: "wav", container: "wav", mimeType: "audio/wav"}
+		return SourceFormat{Codec: "wav", Container: "wav", MimeType: "audio/wav"}
 	case "aiff", "aif":
-		return sourceFormat{codec: "aiff", container: "aiff", mimeType: "audio/aiff"}
+		return SourceFormat{Codec: "aiff", Container: "aiff", MimeType: "audio/aiff"}
 	case "ape":
-		return sourceFormat{codec: "ape", container: "ape", mimeType: "audio/ape"}
+		return SourceFormat{Codec: "ape", Container: "ape", MimeType: "audio/ape"}
 	case "alac":
-		return sourceFormat{codec: "alac", container: "m4a", mimeType: "audio/mp4"}
+		return SourceFormat{Codec: "alac", Container: "m4a", MimeType: "audio/mp4"}
 	default:
 		if ext == "" {
-			return sourceFormat{}
+			return SourceFormat{}
 		}
 		mimeType := mime.TypeByExtension("." + ext)
-		return sourceFormat{codec: ext, container: ext, mimeType: mimeType}
+		return SourceFormat{Codec: ext, Container: ext, MimeType: mimeType}
 	}
-}
-
-func formatTime(value time.Time) string {
-	return timeformat.Timestamp(value)
 }

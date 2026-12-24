@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
-import { isConnectionFailure } from "../../application/errors/ApiError";
+import { isConnectionFailure } from "../../application/errors/RequestFailure";
 import type { LyricsColorScheme } from "../../application/ports/UserInterfacePreferences";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
 import type { Lyrics } from "../../domain/music";

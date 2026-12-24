@@ -1,0 +1,723 @@
+package catalogadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf16"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"xymusic/server/internal/modules/catalog"
+)
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+func NewRepository(pool *pgxpool.Pool) *Repository {
+	return &Repository{pool: pool}
+}
+
+func (r *Repository) ListTracks(ctx context.Context, input catalog.ListTracksQuery) ([]catalog.TrackRecord, error) {
+	conditions := []string{"t.status = 'READY'", "t.published_at IS NOT NULL"}
+	arguments := []any{input.UserID}
+	if input.AlbumID != "" {
+		conditions = append(conditions, fmt.Sprintf("t.album_id = $%d", appendArgument(&arguments, input.AlbumID)))
+	}
+	if input.ArtistID != "" {
+		position := appendArgument(&arguments, input.ArtistID)
+		conditions = append(conditions, fmt.Sprintf(`(
+			EXISTS (
+				SELECT 1 FROM track_artists filter_credit
+				WHERE filter_credit.track_id = t.id AND filter_credit.artist_id = $%d
+			)
+			OR EXISTS (
+				SELECT 1 FROM album_artists filter_credit
+				WHERE filter_credit.album_id = t.album_id AND filter_credit.artist_id = $%d
+			)
+		)`, position, position))
+	}
+	if input.After != nil {
+		condition, err := trackAfterCondition(input.Sort, input.After, &arguments)
+		if err != nil {
+			return nil, err
+		}
+		conditions = append(conditions, condition)
+	}
+	order, err := trackOrderSQL(input.Sort)
+	if err != nil {
+		return nil, err
+	}
+	limitPosition := appendArgument(&arguments, input.Limit)
+	statement := trackSelectSQL + " WHERE " + strings.Join(conditions, " AND ") +
+		" ORDER BY " + order + fmt.Sprintf(" LIMIT $%d", limitPosition)
+	return r.queryTracks(ctx, statement, arguments...)
+}
+
+func (r *Repository) RandomTracks(
+	ctx context.Context,
+	userID string,
+	limit int,
+) ([]catalog.TrackRecord, error) {
+	statement := randomTrackSampleSQL + trackSelectSQL + `
+		JOIN sampled s ON s.id = t.id
+		ORDER BY s.sample_order ASC`
+	return r.queryTracks(ctx, statement, userID, limit)
+}
+
+func (r *Repository) FindTracks(ctx context.Context, userID string, trackIDs []string) ([]catalog.TrackRecord, error) {
+	if len(trackIDs) == 0 {
+		return []catalog.TrackRecord{}, nil
+	}
+	return r.queryTracks(ctx, trackSelectSQL+`
+		WHERE t.id = ANY($2::uuid[])
+		  AND t.status = 'READY'
+		  AND t.published_at IS NOT NULL
+	`, userID, trackIDs)
+}
+
+func (r *Repository) FindTrack(ctx context.Context, userID, trackID string) (catalog.TrackRecord, error) {
+	rows, err := r.queryTracks(ctx, trackSelectSQL+`
+		WHERE t.id = $2 AND t.status = 'READY' AND t.published_at IS NOT NULL
+		LIMIT 1`, userID, trackID)
+	if err != nil {
+		return catalog.TrackRecord{}, err
+	}
+	if len(rows) == 0 {
+		return catalog.TrackRecord{}, catalog.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+func (r *Repository) FindLyric(ctx context.Context, trackID string) (*catalog.LyricRecord, error) {
+	var item catalog.LyricRecord
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, track_id, language, format::text, timing::text, offset_tenths, content, translation, romanization, updated_at
+		FROM lyrics
+		WHERE track_id = $1 AND content IS NOT NULL
+		ORDER BY is_default DESC, language ASC, id ASC
+		LIMIT 1
+	`, trackID).Scan(
+		&item.ID,
+		&item.TrackID,
+		&item.Language,
+		&item.Format,
+		&item.Timing,
+		&item.OffsetTenths,
+		&item.Content,
+		&item.Translation,
+		&item.Romanization,
+		&item.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query track lyric: %w", err)
+	}
+	return &item, nil
+}
+
+func (r *Repository) ListArtists(ctx context.Context, input catalog.ListArtistsQuery) ([]catalog.ArtistRecord, error) {
+	conditions := []string{visibleArtistSQL}
+	arguments := make([]any, 0, 3)
+	if input.After != nil {
+		valuePosition := appendArgument(&arguments, input.After.Value)
+		idPosition := appendArgument(&arguments, input.After.ID)
+		operator := ">"
+		if input.Sort == catalog.ArtistSortNameDesc {
+			operator = "<"
+		}
+		conditions = append(conditions, fmt.Sprintf(
+			"(ar.normalized_name, ar.id) %s ($%d, $%d)",
+			operator, valuePosition, idPosition,
+		))
+	}
+	order := "ar.normalized_name ASC, ar.id ASC"
+	if input.Sort == catalog.ArtistSortNameDesc {
+		order = "ar.normalized_name DESC, ar.id DESC"
+	}
+	where := ""
+	if len(conditions) > 0 {
+		where = " WHERE " + strings.Join(conditions, " AND ")
+	}
+	limitPosition := appendArgument(&arguments, input.Limit)
+	return r.queryArtists(ctx, artistSelectSQL+where+" ORDER BY "+order+fmt.Sprintf(" LIMIT $%d", limitPosition), arguments...)
+}
+
+func (r *Repository) FindArtist(ctx context.Context, artistID string) (catalog.ArtistRecord, error) {
+	rows, err := r.queryArtists(ctx, artistSelectSQL+" WHERE ar.id = $1 AND "+visibleArtistSQL+" LIMIT 1", artistID)
+	if err != nil {
+		return catalog.ArtistRecord{}, err
+	}
+	if len(rows) == 0 {
+		return catalog.ArtistRecord{}, catalog.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+func (r *Repository) ListAlbums(ctx context.Context, input catalog.ListAlbumsQuery) ([]catalog.AlbumRecord, error) {
+	conditions := []string{visibleAlbumSQL}
+	arguments := make([]any, 0, 5)
+	if input.ArtistID != "" {
+		position := appendArgument(&arguments, input.ArtistID)
+		conditions = append(conditions, fmt.Sprintf(`EXISTS (
+			SELECT 1 FROM album_artists filter_credit
+			WHERE filter_credit.album_id = al.id AND filter_credit.artist_id = $%d
+		)`, position))
+	}
+	if input.After != nil {
+		condition, err := albumAfterCondition(input.Sort, input.After, &arguments)
+		if err != nil {
+			return nil, err
+		}
+		conditions = append(conditions, condition)
+	}
+	order, err := albumOrderSQL(input.Sort)
+	if err != nil {
+		return nil, err
+	}
+	limitPosition := appendArgument(&arguments, input.Limit)
+	statement := albumSelectSQL + " WHERE " + strings.Join(conditions, " AND ") +
+		" ORDER BY " + order + fmt.Sprintf(" LIMIT $%d", limitPosition)
+	return r.queryAlbums(ctx, statement, arguments...)
+}
+
+func (r *Repository) RandomAlbums(
+	ctx context.Context,
+	limit int,
+) ([]catalog.AlbumRecord, error) {
+	statement := randomAlbumSampleSQL + albumSelectSQL + `
+		JOIN sampled s ON s.id = al.id
+		ORDER BY s.sample_order ASC`
+	return r.queryAlbums(ctx, statement, limit)
+}
+
+func (r *Repository) FindAlbum(ctx context.Context, albumID string) (catalog.AlbumRecord, error) {
+	rows, err := r.queryAlbums(ctx, albumSelectSQL+" WHERE al.id = $1 AND "+visibleAlbumSQL+" LIMIT 1", albumID)
+	if err != nil {
+		return catalog.AlbumRecord{}, err
+	}
+	if len(rows) == 0 {
+		return catalog.AlbumRecord{}, catalog.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+func searchArguments(args *[]any, query string) (queryPosition, patternPosition int) {
+	if len(utf16.Encode([]rune(query))) >= 3 {
+		queryPosition = appendArgument(args, query)
+	}
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	patternPosition = appendArgument(args, "%"+replacer.Replace(query)+"%")
+	return queryPosition, patternPosition
+}
+
+func (r *Repository) SearchTracks(ctx context.Context, input catalog.SearchQuery) ([]catalog.TrackRecord, error) {
+	arguments := []any{input.UserID}
+	queryPosition, patternPosition := searchArguments(&arguments, input.NormalizedQuery)
+	eligible := "t.status = 'READY' AND t.published_at IS NOT NULL"
+	if input.After != nil {
+		valuePosition := appendArgument(&arguments, input.After.Value)
+		idPosition := appendArgument(&arguments, input.After.ID)
+		eligible += fmt.Sprintf(" AND (t.normalized_title, t.id) > ($%d, $%d)", valuePosition, idPosition)
+	}
+	limitPosition := appendArgument(&arguments, input.Limit)
+	// Each source has the same ordering and cursor. Its first N distinct tracks
+	// suffice for the union's first N, even if a track matches several sources.
+	order := fmt.Sprintf(" ORDER BY t.normalized_title, t.id LIMIT $%d", limitPosition)
+	statement := `
+		WITH matched_artists AS (
+			SELECT id FROM artists WHERE ` + fuzzySQL("normalized_name", queryPosition, patternPosition) + `
+		), matched_albums AS (
+			SELECT id FROM albums WHERE ` + fuzzySQL("normalized_title", queryPosition, patternPosition) + `
+			UNION
+			SELECT album_id FROM album_artists JOIN matched_artists ON artist_id = matched_artists.id
+		), hits AS (
+			(SELECT t.id, t.normalized_title FROM tracks t WHERE ` + eligible + `
+			 AND ` + fuzzySQL("t.normalized_title", queryPosition, patternPosition) + order + `)
+			UNION
+			(SELECT t.id, t.normalized_title FROM tracks t JOIN matched_albums ON t.album_id = matched_albums.id
+			 WHERE ` + eligible + order + `)
+			UNION
+			(SELECT t.id, t.normalized_title FROM tracks t WHERE ` + eligible + `
+			 AND t.id IN (SELECT track_id FROM track_artists JOIN matched_artists ON artist_id = matched_artists.id)` + order + `)
+			ORDER BY normalized_title, id LIMIT $` + fmt.Sprint(limitPosition) + `
+		)` + trackSelectSQL + ` JOIN hits ON hits.id = t.id ORDER BY hits.normalized_title, hits.id`
+	return r.queryTracks(ctx, statement, arguments...)
+}
+
+func (r *Repository) SearchArtists(ctx context.Context, input catalog.SearchQuery) ([]catalog.ArtistRecord, error) {
+	arguments := make([]any, 0, 4)
+	queryPosition, patternPosition := searchArguments(&arguments, input.NormalizedQuery)
+	conditions := []string{visibleArtistSQL, fuzzySQL("ar.normalized_name", queryPosition, patternPosition)}
+	if input.After != nil {
+		valuePosition := appendArgument(&arguments, input.After.Value)
+		idPosition := appendArgument(&arguments, input.After.ID)
+		conditions = append(conditions, fmt.Sprintf(
+			"(ar.normalized_name, ar.id) > ($%d, $%d)", valuePosition, idPosition,
+		))
+	}
+	limitPosition := appendArgument(&arguments, input.Limit)
+	statement := artistSelectSQL + " WHERE " + strings.Join(conditions, " AND ") +
+		fmt.Sprintf(" ORDER BY ar.normalized_name ASC, ar.id ASC LIMIT $%d", limitPosition)
+	return r.queryArtists(ctx, statement, arguments...)
+}
+
+func (r *Repository) SearchAlbums(ctx context.Context, input catalog.SearchQuery) ([]catalog.AlbumRecord, error) {
+	arguments := make([]any, 0, 4)
+	queryPosition, patternPosition := searchArguments(&arguments, input.NormalizedQuery)
+	conditions := []string{
+		visibleAlbumSQL,
+		"(" + fuzzySQL("al.normalized_title", queryPosition, patternPosition) +
+			" OR EXISTS (SELECT 1 FROM album_artists search_credit JOIN artists search_artist ON search_artist.id = search_credit.artist_id WHERE search_credit.album_id = al.id AND " +
+			fuzzySQL("search_artist.normalized_name", queryPosition, patternPosition) + "))",
+	}
+	if input.After != nil {
+		valuePosition := appendArgument(&arguments, input.After.Value)
+		idPosition := appendArgument(&arguments, input.After.ID)
+		conditions = append(conditions, fmt.Sprintf(
+			"(al.normalized_title, al.id) > ($%d, $%d)", valuePosition, idPosition,
+		))
+	}
+	limitPosition := appendArgument(&arguments, input.Limit)
+	statement := albumSelectSQL + " WHERE " + strings.Join(conditions, " AND ") +
+		fmt.Sprintf(" ORDER BY al.normalized_title ASC, al.id ASC LIMIT $%d", limitPosition)
+	return r.queryAlbums(ctx, statement, arguments...)
+}
+
+func (r *Repository) queryTracks(ctx context.Context, statement string, arguments ...any) ([]catalog.TrackRecord, error) {
+	rows, err := r.pool.Query(ctx, statement, arguments...)
+	if err != nil {
+		return nil, fmt.Errorf("query catalog tracks: %w", err)
+	}
+	defer rows.Close()
+	result := make([]catalog.TrackRecord, 0)
+	for rows.Next() {
+		item, err := scanTrack(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan catalog track: %w", err)
+		}
+		result = append(result, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate catalog tracks: %w", err)
+	}
+	if err := r.attachTrackCredits(ctx, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *Repository) queryArtists(ctx context.Context, statement string, arguments ...any) ([]catalog.ArtistRecord, error) {
+	rows, err := r.pool.Query(ctx, statement, arguments...)
+	if err != nil {
+		return nil, fmt.Errorf("query catalog artists: %w", err)
+	}
+	defer rows.Close()
+	result := make([]catalog.ArtistRecord, 0)
+	for rows.Next() {
+		item, err := scanArtist(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan catalog artist: %w", err)
+		}
+		result = append(result, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate catalog artists: %w", err)
+	}
+	return result, nil
+}
+
+func (r *Repository) queryAlbums(ctx context.Context, statement string, arguments ...any) ([]catalog.AlbumRecord, error) {
+	rows, err := r.pool.Query(ctx, statement, arguments...)
+	if err != nil {
+		return nil, fmt.Errorf("query catalog albums: %w", err)
+	}
+	defer rows.Close()
+	result := make([]catalog.AlbumRecord, 0)
+	for rows.Next() {
+		item, err := scanAlbum(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan catalog album: %w", err)
+		}
+		result = append(result, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate catalog albums: %w", err)
+	}
+	if err := r.attachAlbumCredits(ctx, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *Repository) attachTrackCredits(ctx context.Context, records []catalog.TrackRecord) error {
+	ids := trackIDs(records)
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT credit.track_id, ar.id, ar.name
+		FROM track_artists credit
+		JOIN artists ar ON ar.id = credit.artist_id
+		WHERE credit.track_id = ANY($1::uuid[])
+		ORDER BY credit.sort_order ASC, ar.id ASC
+	`, ids)
+	if err != nil {
+		return fmt.Errorf("query track credits: %w", err)
+	}
+	defer rows.Close()
+	grouped := make(map[string][]catalog.ArtistReferenceRecord, len(ids))
+	for rows.Next() {
+		var parentID string
+		var credit catalog.ArtistReferenceRecord
+		if err := rows.Scan(&parentID, &credit.ID, &credit.Name); err != nil {
+			return fmt.Errorf("scan track credit: %w", err)
+		}
+		grouped[parentID] = appendUniqueCredit(grouped[parentID], credit)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate track credits: %w", err)
+	}
+	for index := range records {
+		records[index].Artists = nonNilCredits(grouped[records[index].ID])
+	}
+	return nil
+}
+
+func (r *Repository) attachAlbumCredits(ctx context.Context, records []catalog.AlbumRecord) error {
+	ids := albumIDs(records)
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT credit.album_id, ar.id, ar.name
+		FROM album_artists credit
+		JOIN artists ar ON ar.id = credit.artist_id
+		WHERE credit.album_id = ANY($1::uuid[])
+		ORDER BY credit.sort_order ASC, ar.id ASC
+	`, ids)
+	if err != nil {
+		return fmt.Errorf("query album credits: %w", err)
+	}
+	defer rows.Close()
+	grouped := make(map[string][]catalog.ArtistReferenceRecord, len(ids))
+	for rows.Next() {
+		var parentID string
+		var credit catalog.ArtistReferenceRecord
+		if err := rows.Scan(&parentID, &credit.ID, &credit.Name); err != nil {
+			return fmt.Errorf("scan album credit: %w", err)
+		}
+		grouped[parentID] = appendUniqueCredit(grouped[parentID], credit)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate album credits: %w", err)
+	}
+	for index := range records {
+		records[index].Artists = nonNilCredits(grouped[records[index].ID])
+	}
+	return nil
+}
+
+func scanTrack(row pgx.Row) (catalog.TrackRecord, error) {
+	var record catalog.TrackRecord
+	var albumID, albumTitle *string
+	var assetID, mimeType, checksum *string
+	var width, height *int
+	var assetUpdatedAt *time.Time
+	err := row.Scan(
+		&record.ID,
+		&record.Title,
+		&record.NormalizedTitle,
+		&record.DurationMS,
+		&record.TrackNumber,
+		&record.DiscNumber,
+		&record.PublishedAt,
+		&record.Version,
+		&albumID,
+		&albumTitle,
+		&record.Favorite,
+		&assetID,
+		&mimeType,
+		&checksum,
+		&width,
+		&height,
+		&assetUpdatedAt,
+	)
+	if err != nil {
+		return catalog.TrackRecord{}, err
+	}
+	if albumID != nil && albumTitle != nil {
+		record.Album = &catalog.AlbumReferenceRecord{ID: *albumID, Title: *albumTitle}
+	}
+	record.Artwork = artworkFromScan(assetID, mimeType, checksum, width, height, assetUpdatedAt)
+	record.Artists = make([]catalog.ArtistReferenceRecord, 0)
+	return record, nil
+}
+
+func scanArtist(row pgx.Row) (catalog.ArtistRecord, error) {
+	var record catalog.ArtistRecord
+	var assetID, mimeType, checksum *string
+	var width, height *int
+	var updatedAt *time.Time
+	err := row.Scan(
+		&record.ID,
+		&record.Name,
+		&record.NormalizedName,
+		&record.Description,
+		&assetID,
+		&mimeType,
+		&checksum,
+		&width,
+		&height,
+		&updatedAt,
+	)
+	if err != nil {
+		return catalog.ArtistRecord{}, err
+	}
+	record.Artwork = artworkFromScan(assetID, mimeType, checksum, width, height, updatedAt)
+	return record, nil
+}
+
+func scanAlbum(row pgx.Row) (catalog.AlbumRecord, error) {
+	var record catalog.AlbumRecord
+	var assetID, mimeType, checksum *string
+	var width, height *int
+	var updatedAt *time.Time
+	err := row.Scan(
+		&record.ID,
+		&record.Title,
+		&record.NormalizedTitle,
+		&record.Description,
+		&record.ReleaseDate,
+		&record.TrackCount,
+		&assetID,
+		&mimeType,
+		&checksum,
+		&width,
+		&height,
+		&updatedAt,
+	)
+	if err != nil {
+		return catalog.AlbumRecord{}, err
+	}
+	record.Cover = artworkFromScan(assetID, mimeType, checksum, width, height, updatedAt)
+	record.Artists = make([]catalog.ArtistReferenceRecord, 0)
+	return record, nil
+}
+
+func artworkFromScan(
+	assetID, mimeType, checksum *string,
+	width, height *int,
+	updatedAt *time.Time,
+) *catalog.ArtworkAsset {
+	if assetID == nil || mimeType == nil || updatedAt == nil {
+		return nil
+	}
+	return &catalog.ArtworkAsset{
+		ID:             *assetID,
+		MimeType:       *mimeType,
+		ChecksumSHA256: checksum,
+		Width:          width,
+		Height:         height,
+		UpdatedAt:      *updatedAt,
+	}
+}
+
+func trackAfterCondition(sort catalog.TrackSort, cursor *catalog.TrackCursor, arguments *[]any) (string, error) {
+	switch sort {
+	case catalog.TrackSortPublishedDesc:
+		if cursor.PublishedAt == nil || cursor.ID == "" {
+			return "", errors.New("invalid published track cursor")
+		}
+		valuePosition := appendArgument(arguments, *cursor.PublishedAt)
+		idPosition := appendArgument(arguments, cursor.ID)
+		return fmt.Sprintf("(t.published_at, t.id) < ($%d, $%d)", valuePosition, idPosition), nil
+	case catalog.TrackSortTitleAsc, catalog.TrackSortTitleDesc:
+		if cursor.Title == nil || cursor.ID == "" {
+			return "", errors.New("invalid title track cursor")
+		}
+		operator := ">"
+		if sort == catalog.TrackSortTitleDesc {
+			operator = "<"
+		}
+		valuePosition := appendArgument(arguments, *cursor.Title)
+		idPosition := appendArgument(arguments, cursor.ID)
+		return fmt.Sprintf("(t.normalized_title, t.id) %s ($%d, $%d)", operator, valuePosition, idPosition), nil
+	case catalog.TrackSortAlbumOrderAsc:
+		if cursor.DiscNumber == nil || cursor.TrackNumber == nil || cursor.ID == "" {
+			return "", errors.New("invalid album-order track cursor")
+		}
+		discPosition := appendArgument(arguments, *cursor.DiscNumber)
+		trackPosition := appendArgument(arguments, *cursor.TrackNumber)
+		idPosition := appendArgument(arguments, cursor.ID)
+		return fmt.Sprintf("(COALESCE(t.disc_number, 1), COALESCE(t.track_number, 0), t.id) > ($%d, $%d, $%d)", discPosition, trackPosition, idPosition), nil
+	default:
+		return "", fmt.Errorf("unsupported track sort %q", sort)
+	}
+}
+
+func albumAfterCondition(sort catalog.AlbumSort, cursor *catalog.AlbumCursor, arguments *[]any) (string, error) {
+	switch sort {
+	case catalog.AlbumSortTitleAsc, catalog.AlbumSortTitleDesc:
+		if cursor.Title == nil || cursor.ID == "" {
+			return "", errors.New("invalid title album cursor")
+		}
+		operator := ">"
+		if sort == catalog.AlbumSortTitleDesc {
+			operator = "<"
+		}
+		valuePosition := appendArgument(arguments, *cursor.Title)
+		idPosition := appendArgument(arguments, cursor.ID)
+		return fmt.Sprintf("(al.normalized_title, al.id) %s ($%d, $%d)", operator, valuePosition, idPosition), nil
+	case catalog.AlbumSortReleaseDateDesc:
+		if cursor.ID == "" {
+			return "", errors.New("invalid release-date album cursor")
+		}
+		idPosition := appendArgument(arguments, cursor.ID)
+		if cursor.NullRelease {
+			return fmt.Sprintf("(al.release_date IS NULL AND al.id < $%d)", idPosition), nil
+		}
+		if cursor.ReleaseDate == nil {
+			return "", errors.New("invalid release-date album cursor")
+		}
+		datePosition := appendArgument(arguments, *cursor.ReleaseDate)
+		return fmt.Sprintf("((al.release_date, al.id) < ($%d::date, $%d) OR al.release_date IS NULL)", datePosition, idPosition), nil
+	default:
+		return "", fmt.Errorf("unsupported album sort %q", sort)
+	}
+}
+
+func trackOrderSQL(sort catalog.TrackSort) (string, error) {
+	switch sort {
+	case catalog.TrackSortPublishedDesc:
+		return "t.published_at DESC, t.id DESC", nil
+	case catalog.TrackSortTitleAsc:
+		return "t.normalized_title ASC, t.id ASC", nil
+	case catalog.TrackSortTitleDesc:
+		return "t.normalized_title DESC, t.id DESC", nil
+	case catalog.TrackSortAlbumOrderAsc:
+		return "COALESCE(t.disc_number, 1) ASC, COALESCE(t.track_number, 0) ASC, t.id ASC", nil
+	default:
+		return "", fmt.Errorf("unsupported track sort %q", sort)
+	}
+}
+
+func albumOrderSQL(sort catalog.AlbumSort) (string, error) {
+	switch sort {
+	case catalog.AlbumSortReleaseDateDesc:
+		return "al.release_date DESC NULLS LAST, al.id DESC", nil
+	case catalog.AlbumSortTitleAsc:
+		return "al.normalized_title ASC, al.id ASC", nil
+	case catalog.AlbumSortTitleDesc:
+		return "al.normalized_title DESC, al.id DESC", nil
+	default:
+		return "", fmt.Errorf("unsupported album sort %q", sort)
+	}
+}
+
+func fuzzySQL(column string, queryPosition, patternPosition int) string {
+	contains := fmt.Sprintf(`%s ILIKE $%d ESCAPE '\'`, column, patternPosition)
+	if queryPosition == 0 {
+		return contains
+	}
+	return fmt.Sprintf("(%s OR %s %% $%d)", contains, column, queryPosition)
+}
+
+func appendArgument(arguments *[]any, value any) int {
+	*arguments = append(*arguments, value)
+	return len(*arguments)
+}
+
+func appendUniqueCredit(items []catalog.ArtistReferenceRecord, candidate catalog.ArtistReferenceRecord) []catalog.ArtistReferenceRecord {
+	for _, item := range items {
+		if item.ID == candidate.ID {
+			return items
+		}
+	}
+	return append(items, candidate)
+}
+
+func nonNilCredits(items []catalog.ArtistReferenceRecord) []catalog.ArtistReferenceRecord {
+	if items == nil {
+		return make([]catalog.ArtistReferenceRecord, 0)
+	}
+	return items
+}
+
+func trackIDs(records []catalog.TrackRecord) []string {
+	result := make([]string, len(records))
+	for index := range records {
+		result[index] = records[index].ID
+	}
+	return result
+}
+
+func albumIDs(records []catalog.AlbumRecord) []string {
+	result := make([]string, len(records))
+	for index := range records {
+		result[index] = records[index].ID
+	}
+	return result
+}
+
+const trackSelectSQL = `
+	SELECT
+		t.id, t.title, t.normalized_title, t.duration_ms, t.track_number,
+		t.disc_number, t.published_at, t.version,
+		al.id, al.title,
+		(favorite.track_id IS NOT NULL) AS is_favorite,
+		asset.id, asset.mime_type, asset.checksum_sha256,
+		asset.width, asset.height, asset.updated_at
+	FROM tracks t
+	LEFT JOIN albums al ON al.id = t.album_id
+	LEFT JOIN favorite_tracks favorite ON favorite.track_id = t.id AND favorite.user_id = $1
+	LEFT JOIN media_assets asset ON asset.id = al.cover_asset_id AND asset.status = 'READY'
+`
+
+const artistSelectSQL = `
+	SELECT
+		ar.id, ar.name, ar.normalized_name, ar.description,
+		asset.id, asset.mime_type, asset.checksum_sha256,
+		asset.width, asset.height, asset.updated_at
+	FROM artists ar
+	LEFT JOIN media_assets asset ON asset.id = ar.artwork_asset_id AND asset.status = 'READY'
+`
+
+const albumSelectSQL = `
+	SELECT
+		al.id, al.title, al.normalized_title, al.description, al.release_date::text,
+		(SELECT count(*)::int FROM tracks counted_track WHERE counted_track.album_id = al.id AND counted_track.status = 'READY') AS track_count,
+		asset.id, asset.mime_type, asset.checksum_sha256,
+		asset.width, asset.height, asset.updated_at
+	FROM albums al
+	LEFT JOIN media_assets asset ON asset.id = al.cover_asset_id AND asset.status = 'READY'
+`
+
+const visibleAlbumSQL = `EXISTS (
+	SELECT 1 FROM tracks visible_track
+	WHERE visible_track.album_id = al.id
+	  AND visible_track.status = 'READY'
+	  AND visible_track.published_at IS NOT NULL
+)`
+
+const visibleArtistSQL = `(EXISTS (
+	SELECT 1
+	FROM track_artists visible_credit
+	JOIN tracks visible_track ON visible_track.id = visible_credit.track_id
+	WHERE visible_credit.artist_id = ar.id
+	  AND visible_track.status = 'READY'
+	  AND visible_track.published_at IS NOT NULL
+) OR EXISTS (
+	SELECT 1
+	FROM album_artists visible_credit
+	JOIN tracks visible_track ON visible_track.album_id = visible_credit.album_id
+	WHERE visible_credit.artist_id = ar.id
+	  AND visible_track.status = 'READY'
+	  AND visible_track.published_at IS NOT NULL
+))`

@@ -14,16 +14,12 @@ import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.ActiveSessionIdentity
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.core.session.SessionMutationCoordinator
-import com.xymusic.app.domain.paging.PagedStream
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
-import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
-import com.xymusic.app.feature.catalog.domain.model.ArtistQuery
-import com.xymusic.app.feature.catalog.domain.model.TrackQuery
 import com.xymusic.app.feature.player.domain.OfflineTrackResult
 import com.xymusic.app.feature.player.domain.PlaybackGrant
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
@@ -229,9 +225,6 @@ class Media3OfflineTrackRepositoryTest {
     )
 
     private open class FakeCatalogRepository : CatalogRepository {
-        override fun pagedTracks(query: TrackQuery): PagedStream<Track> = error("Not used")
-        override fun pagedArtists(query: ArtistQuery): PagedStream<Artist> = error("Not used")
-        override fun pagedAlbums(query: AlbumQuery): PagedStream<Album> = error("Not used")
         override suspend fun randomAlbums(limit: Int): CatalogResult<List<Album>> = error("Not used")
         override suspend fun randomTracks(limit: Int): CatalogResult<List<Track>> = error("Not used")
         override suspend fun albumTracks(albumId: String): CatalogResult<List<Track>> = error("Not used")

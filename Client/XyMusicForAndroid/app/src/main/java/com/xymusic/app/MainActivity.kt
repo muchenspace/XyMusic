@@ -18,7 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xymusic.app.app.AppViewModel
 import com.xymusic.app.app.XyMusicApp
 import com.xymusic.app.core.performance.FrameJankMonitor
-import com.xymusic.app.core.session.AppSessionState
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.ui.theme.XyMusicTheme
 import dagger.hilt.android.AndroidEntryPoint

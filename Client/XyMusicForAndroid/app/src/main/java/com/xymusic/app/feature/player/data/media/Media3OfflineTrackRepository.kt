@@ -15,10 +15,10 @@ import com.xymusic.app.core.database.entity.TrackArtistCreditEntity
 import com.xymusic.app.core.database.model.TrackSummaryReadModel
 import com.xymusic.app.core.network.MediaHttpClient
 import com.xymusic.app.core.session.ActiveSessionIdentity
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.core.session.SessionMutationCoordinator
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.player.domain.OfflineTrack

@@ -3,13 +3,13 @@ package com.xymusic.app.feature.settings.data
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.network.ProblemMapper
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionInvalidator
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.data.network.ProblemResponseParser
 import com.xymusic.app.data.network.auth.IdempotencyKeyGenerator
 import com.xymusic.app.domain.server.ServerConfigRepository
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.settings.data.remote.AvatarUploadDto
 import com.xymusic.app.feature.settings.data.remote.CreateAvatarUploadRequestDto
 import com.xymusic.app.feature.settings.data.remote.CurrentUserDto

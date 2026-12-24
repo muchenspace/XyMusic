@@ -2,7 +2,19 @@ import type { ChecksumPort } from "@/features/music/application/checksum-port";
 import type { MediaUploadGateway } from "@/features/music/application/media-upload-gateway";
 import type { MediaUploadCompletion, MediaUploadPurpose } from "@/shared/domain/media-upload";
 
-export const ARTWORK_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+export interface ArtworkSource {
+  readonly name: string;
+  readonly type: string;
+  readonly size: number;
+}
+
+export class UploadCancelled extends Error {
+  constructor() {
+    super("上传已取消");
+    this.name = "AbortError";
+  }
+}
+
 export type ArtworkUploadPhase = "validating" | "hashing" | "reserving" | "uploading" | "completing";
 
 const MAX_ARTWORK_BYTES = 20 * 1024 * 1024;
@@ -10,7 +22,7 @@ const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const contentTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const extensionContentTypes: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
-function contentType(file: File, purpose: MediaUploadPurpose): string {
+function contentType(file: ArtworkSource, purpose: MediaUploadPurpose): string {
   if (!file.name.trim() || file.name.length > 255) throw new Error("文件名不能为空且不能超过 255 个字符");
   if (file.size < 1) throw new Error("不能上传空文件");
   const maximumBytes = purpose === "USER_AVATAR" ? MAX_AVATAR_BYTES : MAX_ARTWORK_BYTES;
@@ -24,18 +36,18 @@ function contentType(file: File, purpose: MediaUploadPurpose): string {
   return declared || inferred;
 }
 
-export class ArtworkUploadUseCase {
+export class ArtworkUploadUseCase<Source extends ArtworkSource> {
   constructor(
-    private readonly gateway: MediaUploadGateway,
-    private readonly checksumPort: ChecksumPort,
+    private readonly gateway: MediaUploadGateway<Source>,
+    private readonly checksumPort: ChecksumPort<Source>,
   ) {}
 
-  async execute(purpose: MediaUploadPurpose, targetId: string, file: File, options: { signal?: AbortSignal; onPhase?: (phase: ArtworkUploadPhase) => void; onProgress?: (percentage: number) => void } = {}): Promise<MediaUploadCompletion> {
+  async execute(purpose: MediaUploadPurpose, targetId: string, file: Source, options: { signal?: AbortSignal; onPhase?: (phase: ArtworkUploadPhase) => void; onProgress?: (percentage: number) => void } = {}): Promise<MediaUploadCompletion> {
     options.onPhase?.("validating");
     const resolvedContentType = contentType(file, purpose);
     options.onPhase?.("hashing");
     const checksumSha256 = await this.checksumPort.checksum(file, options.signal);
-    if (options.signal?.aborted) throw new DOMException("上传已取消", "AbortError");
+    if (options.signal?.aborted) throw new UploadCancelled();
     options.onPhase?.("reserving");
     const reservation = await this.gateway.reserve({ purpose, targetId, fileName: file.name, contentType: resolvedContentType, sizeBytes: file.size, checksumSha256 });
     options.onPhase?.("uploading");

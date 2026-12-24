@@ -1,10 +1,6 @@
 package com.xymusic.app.feature.search.domain
 
-import com.xymusic.app.core.model.media.Album
-import com.xymusic.app.core.model.media.Artist
-import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.domain.error.DomainError
-import com.xymusic.app.domain.paging.PagedStream
 import com.xymusic.app.feature.search.domain.model.SearchHistoryItem
 import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
@@ -15,12 +11,6 @@ interface SearchRepository {
     fun observeOverview(query: SearchQuery): Flow<SearchOverview?>
 
     suspend fun refreshOverview(query: SearchQuery): SearchResult<Unit>
-
-    fun pagedTracks(query: SearchQuery): PagedStream<Track>
-
-    fun pagedArtists(query: SearchQuery): PagedStream<Artist>
-
-    fun pagedAlbums(query: SearchQuery): PagedStream<Album>
 
     fun observeHistory(): Flow<List<SearchHistoryItem>>
 

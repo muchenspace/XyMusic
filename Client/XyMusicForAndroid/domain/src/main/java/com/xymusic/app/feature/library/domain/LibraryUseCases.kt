@@ -6,10 +6,6 @@ import com.xymusic.app.feature.library.domain.model.PlaybackProgressCommand
 class LibraryUseCases(private val repository: LibraryRepository) {
     fun observeIsFavorite(trackId: String) = repository.observeIsFavorite(trackId)
 
-    fun favorites() = repository.favoriteTracks()
-
-    fun history() = repository.playbackHistory()
-
     suspend fun refreshFavorites(sort: FavoriteSort = FavoriteSort.FAVORITED_DESC) = repository.refreshFavorites(sort)
 
     suspend fun refreshHistory() = repository.refreshHistory()

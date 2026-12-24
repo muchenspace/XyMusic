@@ -81,8 +81,10 @@ var _ BatchAPI = (*BatchService)(nil)
 
 type NoopLogger struct{}
 
-func (NoopLogger) Info(string, map[string]any)  {}
-func (NoopLogger) Warn(string, map[string]any)  {}
+func (NoopLogger) Info(string, map[string]any) {}
+
+func (NoopLogger) Warn(string, map[string]any) {}
+
 func (NoopLogger) Error(string, map[string]any) {}
 
 type batchActivityChecker struct {
@@ -114,7 +116,7 @@ func (checker *batchActivityChecker) Check(ctx context.Context) error {
 		requested := checker.requested
 		checker.mu.Unlock()
 		if requested {
-			return errBatchCancellationRequested
+			return ErrBatchCancellationRequested
 		}
 		return nil
 	}
@@ -128,7 +130,7 @@ func (checker *batchActivityChecker) Check(ctx context.Context) error {
 	checker.checkedAt, checker.requested = now, requested
 	checker.mu.Unlock()
 	if requested {
-		return errBatchCancellationRequested
+		return ErrBatchCancellationRequested
 	}
 	return nil
 }
@@ -268,8 +270,8 @@ func (service *BatchService) Create(ctx context.Context, actorID string, input C
 		if err != nil {
 			return BatchJobDTO{}, err
 		}
-		if trackIsArchived(metadata.TrackStatus) {
-			return BatchJobDTO{}, archivedTrackError(item.TrackID)
+		if TrackIsArchived(metadata.TrackStatus) {
+			return BatchJobDTO{}, ArchivedTrackError(item.TrackID)
 		}
 		if metadata.Version != item.ExpectedVersion {
 			return BatchJobDTO{}, apperror.Conflict(
@@ -380,10 +382,16 @@ func (service *BatchService) processNext(ctx context.Context) (bool, error) {
 	if len(result.Items) == 0 {
 		return false, nil
 	}
-	results := make(chan batchItemExecution, len(result.Items))
+	service.ProcessClaims(ctx, result.Items)
+	return true, nil
+}
+
+// ProcessClaims processes an already leased window and commits results grouped by job.
+func (service *BatchService) ProcessClaims(ctx context.Context, items []ClaimedBatchItem) {
+	results := make(chan batchItemExecution, len(items))
 	claims := make(chan ClaimedBatchItem)
 	var group sync.WaitGroup
-	workerCount := min(service.workers, len(result.Items))
+	workerCount := min(service.workers, len(items))
 	group.Add(workerCount)
 	for index := 0; index < workerCount; index++ {
 		go func() {
@@ -393,14 +401,14 @@ func (service *BatchService) processNext(ctx context.Context) (bool, error) {
 			}
 		}()
 	}
-	for index := range result.Items {
-		claims <- result.Items[index]
+	for index := range items {
+		claims <- items[index]
 	}
 	close(claims)
 	group.Wait()
 	close(results)
-	ready := make([]batchItemExecution, 0, len(result.Items))
-	executionsByKey := make(map[string]batchItemExecution, len(result.Items))
+	ready := make([]batchItemExecution, 0, len(items))
+	executionsByKey := make(map[string]batchItemExecution, len(items))
 	completionsByJob := make(map[string][]BatchItemCompletion)
 	for execution := range results {
 		if execution.shouldRelease {
@@ -453,7 +461,6 @@ func (service *BatchService) processNext(ctx context.Context) (bool, error) {
 			service.logBatchCompletion(execution.claim, completion.Status)
 		}
 	}
-	return true, nil
 }
 
 type batchItemExecution struct {
@@ -724,14 +731,14 @@ func (service *BatchService) executeItem(
 	retryOutput ...*batchRetryHint,
 ) (ItemStatus, *Candidate, string) {
 	markTransient := func(err error) {
-		if retry, hint := transientBatchItemError(err); retry && len(retryOutput) > 0 && retryOutput[0] != nil {
+		if retry, hint := TransientBatchItemError(err); retry && len(retryOutput) > 0 && retryOutput[0] != nil {
 			retryOutput[0].retry = true
 			if hint > retryOutput[0].retryAfter {
 				retryOutput[0].retryAfter = hint
 			}
 		}
 	}
-	ctx = withBatchMutationFence(ctx, &BatchMutationFence{
+	ctx = WithBatchMutationFence(ctx, &BatchMutationFence{
 		JobID: claim.Job.ID, ItemID: claim.Item.ID,
 		AttemptID: claim.AttemptID, WorkerID: service.workerID,
 	})
@@ -753,7 +760,7 @@ func (service *BatchService) executeItem(
 			return service.itemErrorStatus(ctx, err, ownershipLost, retryOutput...)
 		}
 	}
-	if trackIsArchived(metadata.TrackStatus) {
+	if TrackIsArchived(metadata.TrackStatus) {
 		return ItemSkipped, nil, archivedBatchItemMessage
 	}
 	if err := ensureActive(ctx); err != nil {
@@ -940,13 +947,13 @@ func (service *BatchService) itemErrorStatus(
 		}
 		return ItemSkipped, nil, "The batch item lease was lost"
 	}
-	if ctx.Err() != nil || errors.Is(err, errBatchCancellationRequested) {
+	if ctx.Err() != nil || errors.Is(err, ErrBatchCancellationRequested) {
 		return ItemSkipped, nil, "The batch was cancelled"
 	}
-	if isArchivedTrackError(err) {
+	if IsArchivedTrackError(err) {
 		return ItemSkipped, nil, archivedBatchItemMessage
 	}
-	if retry, hint := transientBatchItemError(err); retry && len(retryOutput) > 0 && retryOutput[0] != nil {
+	if retry, hint := TransientBatchItemError(err); retry && len(retryOutput) > 0 && retryOutput[0] != nil {
 		retryOutput[0].retry = true
 		if hint > retryOutput[0].retryAfter {
 			retryOutput[0].retryAfter = hint
@@ -955,7 +962,7 @@ func (service *BatchService) itemErrorStatus(
 	return ItemFailed, nil, messageOf(err)
 }
 
-func transientBatchItemError(err error) (bool, time.Duration) {
+func TransientBatchItemError(err error) (bool, time.Duration) {
 	if !transientScrapingDependencyError(err) {
 		return false, 0
 	}
@@ -1048,7 +1055,7 @@ func validateCreateBatch(input CreateBatchInput) error {
 		}
 		seen[item.TrackID] = struct{}{}
 	}
-	if len(input.Options.Sources) < 1 || len(input.Options.Sources) > 5 || !uniqueSources(input.Options.Sources) {
+	if len(input.Options.Sources) < 1 || len(input.Options.Sources) > 5 || !UniqueSources(input.Options.Sources) {
 		return apperror.Validation("Batch scraping sources are invalid")
 	}
 	if input.Options.Verbatim && !supportedVerbatimSources(input.Options.Sources) {
@@ -1057,10 +1064,10 @@ func validateCreateBatch(input CreateBatchInput) error {
 	if input.Options.MatchMode != MatchStrict && input.Options.MatchMode != MatchSimple {
 		return apperror.Validation("Batch match mode is invalid")
 	}
-	if len(input.Options.MissingFields) > 6 || !uniqueMissingFields(input.Options.MissingFields) {
+	if len(input.Options.MissingFields) > 6 || !UniqueMissingFields(input.Options.MissingFields) {
 		return apperror.Validation("Batch missing-field conditions are invalid")
 	}
-	if reason := normalizeText(input.Options.Reason); reason != "" && (javascriptLength(reason) < 2 || javascriptLength(reason) > 500) {
+	if reason := NormalizeText(input.Options.Reason); reason != "" && (javascriptLength(reason) < 2 || javascriptLength(reason) > 500) {
 		return apperror.Validation("Batch reason is invalid")
 	}
 	return nil
@@ -1068,7 +1075,7 @@ func validateCreateBatch(input CreateBatchInput) error {
 
 func supportedVerbatimSources(sources []Source) bool {
 	for _, source := range sources {
-		if !isVerbatimSource(source) {
+		if !IsVerbatimSource(source) {
 			return false
 		}
 	}
@@ -1081,30 +1088,30 @@ func presentBatch(job BatchJobRecord, items []BatchItemRecord, partial bool) Bat
 		ID: job.ID, RequestedBy: job.RequestedBy, Options: job.Options, Status: job.Status,
 		Total: job.Total, Processed: job.Processed, Succeeded: job.Succeeded, Failed: job.Failed,
 		Skipped:         skipped,
-		CancelRequested: job.CancelRequested, StartedAt: optionalTimestamp(job.StartedAt),
-		CompletedAt: optionalTimestamp(job.CompletedAt), CreatedAt: formatTimestamp(job.CreatedAt),
-		UpdatedAt: formatTimestamp(job.UpdatedAt), Unsuccessful: max(0, job.Processed-job.Succeeded),
+		CancelRequested: job.CancelRequested, StartedAt: OptionalTimestamp(job.StartedAt),
+		CompletedAt: OptionalTimestamp(job.CompletedAt), CreatedAt: FormatTimestamp(job.CreatedAt),
+		UpdatedAt: FormatTimestamp(job.UpdatedAt), Unsuccessful: max(0, job.Processed-job.Succeeded),
 		PartialItems: partial, Items: make([]BatchItemDTO, 0, len(items)),
 	}
 	for _, item := range items {
 		result.Items = append(result.Items, BatchItemDTO{
 			ID: item.ID, JobID: item.JobID, TrackID: item.TrackID, ExpectedVersion: item.ExpectedVersion,
 			Position: item.Position, Status: item.Status, Attempts: item.Attempts, MaxAttempts: item.MaxAttempts,
-			NextAttemptAt: formatTimestamp(item.NextAttemptAt), Candidate: item.Candidate, Source: item.Source,
-			Message: item.Message, CreatedAt: formatTimestamp(item.CreatedAt), UpdatedAt: formatTimestamp(item.UpdatedAt),
-			StartedAt: optionalTimestamp(item.StartedAt), CompletedAt: optionalTimestamp(item.CompletedAt),
+			NextAttemptAt: FormatTimestamp(item.NextAttemptAt), Candidate: item.Candidate, Source: item.Source,
+			Message: item.Message, CreatedAt: FormatTimestamp(item.CreatedAt), UpdatedAt: FormatTimestamp(item.UpdatedAt),
+			StartedAt: OptionalTimestamp(item.StartedAt), CompletedAt: OptionalTimestamp(item.CompletedAt),
 		})
 	}
 	return result
 }
 
-func formatTimestamp(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }
+func FormatTimestamp(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }
 
-func optionalTimestamp(value *time.Time) *string {
+func OptionalTimestamp(value *time.Time) *string {
 	if value == nil {
 		return nil
 	}
-	formatted := formatTimestamp(*value)
+	formatted := FormatTimestamp(*value)
 	return &formatted
 }
 

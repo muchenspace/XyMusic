@@ -13,14 +13,14 @@ import (
 
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/clock"
-	"xymusic/server/internal/shared/httpx"
+	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
 
 const (
 	AudioSourceMaximumBytes int64 = 1024 * 1024 * 1024
 	ArtworkMaximumBytes     int64 = 10 * 1024 * 1024
-	completionLease               = 10 * time.Minute
+	CompletionLease               = 10 * time.Minute
 	completionWaitAttempts        = 50
 	completionWaitInterval        = 200 * time.Millisecond
 )
@@ -228,7 +228,7 @@ func (s *Service) CompleteUpload(
 				uploadID,
 				completionToken,
 				now,
-				completionLease,
+				CompletionLease,
 			)
 			if err != nil {
 				return UploadCompletionDTO{}, err
@@ -366,7 +366,7 @@ func validateCreateUploadInput(input CreateUploadInput, maxBytes int64) error {
 	if _, err := uuid.Parse(input.TargetID); err != nil {
 		return apperror.Validation("targetId must be a UUID")
 	}
-	if length := httpx.JavascriptStringLength(input.FileName); length < 1 || length > 255 {
+	if length := textlength.UTF16(input.FileName); length < 1 || length > 255 {
 		return apperror.Validation("fileName must contain 1 to 255 characters")
 	}
 	maxAllowedBytes := ArtworkMaximumBytes

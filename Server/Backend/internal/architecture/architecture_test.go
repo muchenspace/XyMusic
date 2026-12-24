@@ -14,7 +14,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -107,6 +109,10 @@ func classify(rel string) (area, module string) {
 		return "shared", ""
 	case strings.HasPrefix(rel, "internal/platform/"):
 		return "platform", ""
+	case strings.HasPrefix(rel, "internal/adapters/"):
+		return "adapters", ""
+	case strings.HasPrefix(rel, "internal/transport/"):
+		return "transport", ""
 	case strings.HasPrefix(rel, "internal/modules/"):
 		rest := strings.TrimPrefix(rel, "internal/modules/")
 		return "modules", strings.SplitN(rest, "/", 2)[0]
@@ -157,6 +163,50 @@ type importRule struct {
 
 var importDirectionRules = []importRule{
 	{
+		name:    "core packages are independent of drivers, transports and composition",
+		reason:  "input and output ports belong to the application regardless of the file name",
+		applies: func(f *sourceFile) bool { return f.area == "modules" || f.area == "shared" || f.area == "config" },
+		banned: []string{
+			"github.com/gin-gonic/gin",
+			"github.com/jackc/pgx",
+			"database/sql",
+			"net/http",
+			"os",
+			"xymusic/server/internal/platform",
+			"xymusic/server/internal/adapters",
+			"xymusic/server/internal/transport",
+			"xymusic/server/internal/app",
+			"xymusic/server/internal/workers",
+			"xymusic/server/internal/control",
+			"xymusic/server/internal/testsupport",
+			"xymusic/server/cmd",
+		},
+	},
+	{
+		name:    "persistence and outbound adapters are independent of incoming routes",
+		reason:  "a driver must implement a port without depending on a delivery framework",
+		applies: func(f *sourceFile) bool { return f.area == "adapters" },
+		banned: []string{
+			"github.com/gin-gonic/gin",
+			"xymusic/server/internal/transport",
+			"xymusic/server/internal/app",
+			"xymusic/server/internal/platform/httpserver",
+		},
+	},
+	{
+		name:    "HTTP endpoints cannot bypass the application",
+		reason:  "persistence adapters and connections belong outside the request handler",
+		applies: func(f *sourceFile) bool { return f.area == "transport" },
+		banned: []string{
+			"github.com/jackc/pgx",
+			"database/sql",
+			"xymusic/server/internal/adapters",
+			"xymusic/server/internal/app",
+			"xymusic/server/internal/platform/database",
+			"xymusic/server/internal/platform/localmedia",
+		},
+	},
+	{
 		name:   "shared must not depend on application or infrastructure implementations",
 		reason: "shared is the bottom layer; every other layer may import it",
 		applies: func(file *sourceFile) bool {
@@ -167,6 +217,8 @@ var importDirectionRules = []importRule{
 			"github.com/gin-gonic/gin",
 			"xymusic/server/internal/platform/",
 			"xymusic/server/internal/modules/",
+			"xymusic/server/internal/adapters/",
+			"xymusic/server/internal/transport/",
 			"xymusic/server/internal/app",
 			"xymusic/server/cmd/",
 		},
@@ -180,18 +232,8 @@ var importDirectionRules = []importRule{
 		},
 		banned: []string{
 			"xymusic/server/internal/modules/",
-			"xymusic/server/internal/app",
-			"xymusic/server/cmd/",
-		},
-		allowed: map[string]string{},
-	},
-	{
-		name:   "modules must not depend on app or cmd",
-		reason: "internal/app is the composition root; modules receive ports, never the root",
-		applies: func(file *sourceFile) bool {
-			return file.area == "modules"
-		},
-		banned: []string{
+			"xymusic/server/internal/adapters/",
+			"xymusic/server/internal/transport/",
 			"xymusic/server/internal/app",
 			"xymusic/server/cmd/",
 		},
@@ -226,91 +268,73 @@ func TestImportDirectionRules(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Rule 2: file-role import bans inside modules
-// ---------------------------------------------------------------------------
-
-type fileRoleRule struct {
-	name    string
-	reason  string
-	match   func(file *sourceFile) bool
-	banned  []string
-	allowed map[string]string
-}
-
-var moduleFileRoleRules = []fileRoleRule{
-	{
-		name:   "ports.go must not import pgx",
-		reason: "ports describe module contracts and must stay driver-agnostic",
-		match: func(file *sourceFile) bool {
-			return file.area == "modules" && filepath.Base(file.rel) == "ports.go"
-		},
-		banned:  []string{"github.com/jackc/pgx"},
-		allowed: map[string]string{},
-	},
-	{
-		name:   "service.go must not import gin, platform database, security or localmedia",
-		reason: "application services depend on module ports, not transports or platform implementations",
-		match: func(file *sourceFile) bool {
-			return file.area == "modules" && filepath.Base(file.rel) == "service.go"
-		},
-		banned: []string{
-			"github.com/gin-gonic/gin",
-			"xymusic/server/internal/platform/database",
-			"xymusic/server/internal/platform/security",
-			"xymusic/server/internal/platform/localmedia",
-		},
-		allowed: map[string]string{},
-	},
-	{
-		name:   "routes.go must not import pgx",
-		reason: "HTTP transports must not open database connections directly",
-		match: func(file *sourceFile) bool {
-			base := filepath.Base(file.rel)
-			return file.area == "modules" && (base == "routes.go" || strings.HasPrefix(base, "routes_") || strings.HasSuffix(base, "_routes.go"))
-		},
-		banned:  []string{"github.com/jackc/pgx"},
-		allowed: map[string]string{},
-	},
-	{
-		name:   "repository*.go must not import gin",
-		reason: "persistence adapters must not depend on the HTTP transport",
-		match: func(file *sourceFile) bool {
-			base := filepath.Base(file.rel)
-			return file.area == "modules" && strings.HasPrefix(base, "repository") && strings.HasSuffix(base, ".go")
-		},
-		banned:  []string{"github.com/gin-gonic/gin"},
-		allowed: map[string]string{},
-	},
-}
-
-func (rule fileRoleRule) check(t *testing.T, files []*sourceFile) {
-	t.Helper()
-	t.Run(rule.name, func(t *testing.T) {
-		for _, file := range files {
-			if file.isTest || !rule.match(file) {
+// Core packages may only depend on other core packages. Check the target
+// explicitly so a new internal directory is covered by default.
+func TestCoreDependencies(t *testing.T) {
+	for _, file := range loadSources(t) {
+		if file.isTest && file.area == "transport" {
+			continue
+		}
+		for _, dependency := range file.imports {
+			const local = "xymusic/server/internal/"
+			if !strings.HasPrefix(dependency, local) {
 				continue
 			}
-			if _, exempt := rule.allowed[file.rel]; exempt {
-				continue
-			}
-			for _, imported := range file.imports {
-				if matchesBanned(imported, rule.banned) {
-					t.Errorf("%s: imports %q; rule %q: %s", file.rel, imported, rule.name, rule.reason)
+			target, _ := classify(strings.TrimPrefix(dependency, "xymusic/server/") + "/")
+			switch file.area {
+			case "config", "shared":
+				if target != "shared" && target != "config" {
+					t.Errorf("%s imports %s", file.rel, dependency)
+				}
+			case "modules":
+				if target != "modules" && target != "shared" && target != "config" {
+					t.Errorf("%s imports %s", file.rel, dependency)
+				}
+			case "transport":
+				if target == "platform" && dependency != local+"platform/httpserver" {
+					t.Errorf("%s imports %s instead of an application port", file.rel, dependency)
 				}
 			}
 		}
-	})
-}
-
-func TestModuleFileRoleRules(t *testing.T) {
-	files := loadSources(t)
-	for _, rule := range moduleFileRoleRules {
-		rule.check(t, files)
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Rule 3: cross-module Service references
+// Tests for inner packages follow the same dependency rules as production.
+// SQL and route literals also capture coupling without a driver import.
+func TestModuleFileRoleRules(t *testing.T) {
+	sql := regexp.MustCompile(`(?is)^\s*(?:select\s+.+\s+from\s|update\s+\S+\s+set\s|delete\s+from\s|insert\s+into\s)`)
+	for _, file := range loadSources(t) {
+		if file.area != "modules" {
+			continue
+		}
+		if file.isTest {
+			for _, dependency := range file.imports {
+				if matchesBanned(dependency, []string{"database/sql", "net/http", "os", "github.com/gin-gonic/gin", "github.com/jackc/pgx"}) {
+					t.Errorf("%s imports %q; move driver integration tests to the adapter", file.rel, dependency)
+				}
+			}
+			continue
+		}
+		ast.Inspect(file.file, func(node ast.Node) bool {
+			literal, ok := node.(*ast.BasicLit)
+			if !ok || literal.Kind != token.STRING {
+				return true
+			}
+			value, err := strconv.Unquote(literal.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(value, "/api/v1/") || sql.MatchString(value) {
+				t.Errorf("%s contains an HTTP route or SQL statement", file.rel)
+			}
+			return true
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Rule 2: cross-module Service references
 // ---------------------------------------------------------------------------
 
 // moduleServiceConstructors are the constructors that build a module's
@@ -503,25 +527,6 @@ func TestWhitelistEntriesAreStillNeeded(t *testing.T) {
 			}
 		}
 	}
-	for _, rule := range moduleFileRoleRules {
-		for rel, reason := range rule.allowed {
-			file, exists := byRel[rel]
-			if !exists {
-				t.Errorf("rule %q whitelists missing file %q (reason: %s)", rule.name, rel, reason)
-				continue
-			}
-			violated := false
-			for _, imported := range file.imports {
-				if matchesBanned(imported, rule.banned) {
-					violated = true
-					break
-				}
-			}
-			if !violated {
-				t.Errorf("rule %q whitelists %q but it no longer violates the rule; remove the exemption", rule.name, rel)
-			}
-		}
-	}
 	for rel, reason := range moduleServiceReferenceWhitelist {
 		file, exists := byRel[rel]
 		if !exists {
@@ -578,7 +583,7 @@ func TestSourceScannerFindsBackendPackages(t *testing.T) {
 			}
 		}
 	}
-	for _, required := range []string{"shared", "platform", "modules", "app", "cmd"} {
+	for _, required := range []string{"shared", "platform", "modules", "adapters", "transport", "app", "cmd"} {
 		if areas[required] == 0 {
 			t.Fatalf("scanner found no non-test files in area %q; areas=%v", required, areas)
 		}

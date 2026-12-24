@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UserProfile } from "../src/application/ports/SessionRepository";
-import { ApiClient, ApiError, type StoredSession } from "../src/infrastructure/http/ApiClient";
+import { ApiError } from "../src/infrastructure/http/ApiError";
+import { ApiClient, type StoredSession } from "../src/infrastructure/http/ApiClient";
 import { HttpSessionRepository } from "../src/infrastructure/repositories/HttpSessionRepository";
 import type { PersistedSessionCredential, SessionCredentialStore } from "../src/infrastructure/session/SessionCredentialStore";
 

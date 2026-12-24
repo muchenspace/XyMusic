@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 const (
@@ -60,7 +61,7 @@ type StreamFingerprint struct {
 }
 
 type ProbedMetadataFile struct {
-	Metadata   MetadataSnapshot
+	Metadata   metatags.MetadataSnapshot
 	DurationMS *int64
 	Streams    []StreamFingerprint
 }
@@ -77,20 +78,20 @@ func ProbeMetadataFile(
 		return ProbedMetadataFile{}, err
 	}
 	if result.TimedOut {
-		return ProbedMetadataFile{}, NewWritebackError("FFPROBE_TIMEOUT", "FFprobe exceeded 30 seconds")
+		return ProbedMetadataFile{}, metatags.NewWritebackError("FFPROBE_TIMEOUT", "FFprobe exceeded 30 seconds")
 	}
 	if result.ExitCode != 0 {
-		return ProbedMetadataFile{}, NewWritebackError("FFPROBE_FAILED", safeToolError(result.Stderr))
+		return ProbedMetadataFile{}, metatags.NewWritebackError("FFPROBE_FAILED", safeToolError(result.Stderr))
 	}
 	if result.StdoutTruncated {
-		return ProbedMetadataFile{}, NewWritebackError(
+		return ProbedMetadataFile{}, metatags.NewWritebackError(
 			"FFPROBE_OUTPUT_TOO_LARGE",
 			"FFprobe returned more metadata than the server can safely process",
 		)
 	}
 	var probe ProbeOutput
 	if err := json.Unmarshal([]byte(result.Stdout), &probe); err != nil {
-		return ProbedMetadataFile{}, WrapWritebackError("FFPROBE_INVALID_OUTPUT", "FFprobe returned invalid JSON", err)
+		return ProbedMetadataFile{}, metatags.WrapWritebackError("FFPROBE_INVALID_OUTPUT", "FFprobe returned invalid JSON", err)
 	}
 	fallback := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	return metadataFileFromProbe(probe, fallback)
@@ -99,7 +100,7 @@ func ProbeMetadataFile(
 func RemuxMetadataToFile(
 	ctx context.Context,
 	sourcePath, outputPath, artworkPath, ffmpegPath string,
-	metadata MetadataSnapshot,
+	metadata metatags.MetadataSnapshot,
 	runner ProcessRunner,
 ) error {
 	if metadata.Lyrics != nil {
@@ -155,32 +156,32 @@ func RemuxMetadataToFile(
 		return err
 	}
 	if result.TimedOut {
-		return NewWritebackError("FFMPEG_TIMEOUT", "FFmpeg metadata writeback exceeded 10 minutes")
+		return metatags.NewWritebackError("FFMPEG_TIMEOUT", "FFmpeg metadata writeback exceeded 10 minutes")
 	}
 	if result.ExitCode != 0 {
-		return NewWritebackError("FFMPEG_WRITE_FAILED", safeToolError(result.Stderr))
+		return metatags.NewWritebackError("FFMPEG_WRITE_FAILED", safeToolError(result.Stderr))
 	}
 	return nil
 }
 
 func VerifyMetadataRemux(
 	before, after ProbedMetadataFile,
-	expected MetadataSnapshot,
+	expected metatags.MetadataSnapshot,
 ) error {
 	if expected.HasArtwork != after.Metadata.HasArtwork {
-		return NewWritebackError(
+		return metatags.NewWritebackError(
 			"ARTWORK_VERIFICATION_FAILED",
 			"Embedded artwork was not preserved during metadata writeback",
 		)
 	}
-	if !MetadataSnapshotsEqual(after.Metadata, expected) {
-		return NewWritebackError(
+	if !metatags.MetadataSnapshotsEqual(after.Metadata, expected) {
+		return metatags.NewWritebackError(
 			"METADATA_VERIFICATION_FAILED",
 			"Written tags do not match the requested metadata",
 		)
 	}
 	if !streamLayoutsEqual(before.Streams, after.Streams) {
-		return NewWritebackError(
+		return metatags.NewWritebackError(
 			"STREAM_VERIFICATION_FAILED",
 			"The media stream layout changed during metadata writeback",
 		)
@@ -188,7 +189,7 @@ func VerifyMetadataRemux(
 	if before.DurationMS != nil && after.DurationMS != nil {
 		tolerance := math.Max(250, float64(*before.DurationMS)*0.001)
 		if math.Abs(float64(*before.DurationMS-*after.DurationMS)) > tolerance {
-			return NewWritebackError(
+			return metatags.NewWritebackError(
 				"DURATION_VERIFICATION_FAILED",
 				"The media duration changed during metadata writeback",
 			)
@@ -207,7 +208,7 @@ func streamLayoutsEqual(before, after []StreamFingerprint) bool {
 		}
 		return result
 	}
-	return StableEqual(filter(before), filter(after))
+	return metatags.StableEqual(filter(before), filter(after))
 }
 
 func streamHasArtwork(stream ProbeStream) bool {
@@ -255,17 +256,17 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 	primaryArtists := splitMetadataList(firstTag(tags, "artist", "artists"))
 	taggedAlbumArtists := splitMetadataList(firstTag(tags, "album_artist", "albumartist"))
 	featuredArtists := splitMetadataList(firstTag(tags, "featured_artist", "featuring"))
-	credits := make([]MetadataCredit, 0)
-	credits = append(credits, creditList(defaultIfEmpty(primaryArtists, []string{"Unknown Artist"}), CreditPrimary)...)
-	credits = append(credits, creditList(featuredArtists, CreditFeatured)...)
-	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "composer")), CreditComposer)...)
-	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "lyricist", "writer")), CreditLyricist)...)
-	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "producer")), CreditProducer)...)
+	credits := make([]metatags.MetadataCredit, 0)
+	credits = append(credits, creditList(defaultIfEmpty(primaryArtists, []string{"Unknown Artist"}), metatags.CreditPrimary)...)
+	credits = append(credits, creditList(featuredArtists, metatags.CreditFeatured)...)
+	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "composer")), metatags.CreditComposer)...)
+	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "lyricist", "writer")), metatags.CreditLyricist)...)
+	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "producer")), metatags.CreditProducer)...)
 	trackNumber, trackTotal := parseNumberPair(firstTag(tags, "track", "tracknumber"))
 	discNumber, discTotal := parseNumberPair(firstTag(tags, "disc", "discnumber"))
 	lyricsTag, lyricsLanguage, lyricsFormat := firstLyricsTag(tags)
-	lyricsContent := CleanMultiline(lyricsTag)
-	var lyrics *MetadataLyrics
+	lyricsContent := metatags.CleanMultiline(lyricsTag)
+	var lyrics *metatags.MetadataLyrics
 	if lyricsContent != "" {
 		if lyricsFormat == "" {
 			lyricsFormat = "PLAIN"
@@ -283,18 +284,18 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 			timing = sharedlyrics.Timing(timingTag)
 		}
 		var translation *string
-		if cleaned := CleanMultiline(firstTag(tags, "lyrics_translation", "lyrics-translation")); cleaned != "" {
+		if cleaned := metatags.CleanMultiline(firstTag(tags, "lyrics_translation", "lyrics-translation")); cleaned != "" {
 			translation = &cleaned
 		}
 		var romanization *string
-		if cleaned := CleanMultiline(firstTag(tags, "lyrics_romanization", "lyrics-romanization")); cleaned != "" {
+		if cleaned := metatags.CleanMultiline(firstTag(tags, "lyrics_romanization", "lyrics-romanization")); cleaned != "" {
 			romanization = &cleaned
 		}
 		lyricsContent, offset, err := sharedlyrics.SplitOffset(lyricsFormat, lyricsContent)
 		if err != nil {
 			return ProbedMetadataFile{}, fmt.Errorf("read embedded lyrics offset: %w", err)
 		}
-		lyrics = &MetadataLyrics{
+		lyrics = &metatags.MetadataLyrics{
 			OffsetTenths: offset,
 			Content:      lyricsContent,
 			Format:       lyricsFormat,
@@ -307,7 +308,7 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 	releaseDate := parseReleaseDateTag(firstTag(tags, "date", "year"))
 	bpm := parseBPM(firstTag(tags, "bpm", "tbpm"))
 	var isrc *string
-	if value := strings.ToUpper(strings.ReplaceAll(cleanText(firstTag(tags, "isrc")), "-", "")); isrcPattern.MatchString(value) {
+	if value := strings.ToUpper(strings.ReplaceAll(cleanText(firstTag(tags, "isrc")), "-", "")); metatags.IsrcPattern.MatchString(value) {
 		isrc = &value
 	}
 	albumArtists := taggedAlbumArtists
@@ -352,11 +353,11 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 		"releaseDate": releaseDate, "trackNumber": trackNumber, "trackTotal": trackTotal,
 		"discNumber": discNumber, "discTotal": discTotal,
 		"genres": splitMetadataList(firstTag(tags, "genre")), "bpm": bpm,
-		"isrc": isrc, "comment": nullableString(CleanMultiline(firstTag(tags, "comment"))),
-		"copyright": nullableString(CleanMultiline(firstTag(tags, "copyright"))),
+		"isrc": isrc, "comment": nullableString(metatags.CleanMultiline(firstTag(tags, "comment"))),
+		"copyright": nullableString(metatags.CleanMultiline(firstTag(tags, "copyright"))),
 		"lyrics":    lyrics, "hasArtwork": hasArtwork,
 	}
-	metadata, err := NormalizeMetadataSnapshot(value)
+	metadata, err := metatags.NormalizeMetadataSnapshot(value)
 	if err != nil {
 		return ProbedMetadataFile{}, err
 	}
@@ -368,8 +369,8 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 	return ProbedMetadataFile{Metadata: metadata, DurationMS: durationMS, Streams: streams}, nil
 }
 
-func ffmetadataValues(metadata MetadataSnapshot) [][2]string {
-	byRole := func(role CreditRole) string {
+func ffmetadataValues(metadata metatags.MetadataSnapshot) [][2]string {
+	byRole := func(role metatags.CreditRole) string {
 		values := make([]string, 0)
 		for _, credit := range metadata.Credits {
 			if credit.Role == role {
@@ -387,8 +388,8 @@ func ffmetadataValues(metadata MetadataSnapshot) [][2]string {
 		}
 		return fmt.Sprintf("%d/%d", *number, *total)
 	}
-	featured := byRole(CreditFeatured)
-	lyricists := byRole(CreditLyricist)
+	featured := byRole(metatags.CreditFeatured)
+	lyricists := byRole(metatags.CreditLyricist)
 	bpm := ""
 	if metadata.BPM != nil {
 		bpm = strconv.FormatFloat(*metadata.BPM, 'f', -1, 64)
@@ -404,10 +405,10 @@ func ffmetadataValues(metadata MetadataSnapshot) [][2]string {
 		unsyncedLyrics = lyrics
 	}
 	return [][2]string{
-		{"title", metadata.Title}, {"artist", byRole(CreditPrimary)},
+		{"title", metadata.Title}, {"artist", byRole(metatags.CreditPrimary)},
 		{"featured_artist", featured}, {"featuring", featured},
-		{"composer", byRole(CreditComposer)}, {"lyricist", lyricists}, {"writer", lyricists},
-		{"producer", byRole(CreditProducer)}, {"album_artist", strings.Join(metadata.AlbumArtists, "; ")},
+		{"composer", byRole(metatags.CreditComposer)}, {"lyricist", lyricists}, {"writer", lyricists},
+		{"producer", byRole(metatags.CreditProducer)}, {"album_artist", strings.Join(metadata.AlbumArtists, "; ")},
 		{"albumartist", strings.Join(metadata.AlbumArtists, "; ")},
 		{"album", pointerValue(metadata.Album)}, {"date", pointerValue(metadata.ReleaseDate)},
 		{"track", numberPair(metadata.TrackNumber, metadata.TrackTotal)},
@@ -429,7 +430,7 @@ func ffmetadataValues(metadata MetadataSnapshot) [][2]string {
 	}
 }
 
-func createFFMetadataInput(outputPath string, metadata MetadataSnapshot) (string, error) {
+func createFFMetadataInput(outputPath string, metadata metatags.MetadataSnapshot) (string, error) {
 	file, err := os.CreateTemp(filepath.Dir(outputPath), ".xymusic-metadata-*.ffmeta")
 	if err != nil {
 		return "", FilesystemWritebackError(err, "Unable to create temporary metadata input")
@@ -450,13 +451,13 @@ func createFFMetadataInput(outputPath string, metadata MetadataSnapshot) (string
 	return path, nil
 }
 
-func ffmetadataDocument(metadata MetadataSnapshot) string {
+func ffmetadataDocument(metadata metatags.MetadataSnapshot) string {
 	var document strings.Builder
 	document.WriteString(";FFMETADATA1\n")
 	for _, pair := range ffmetadataValues(metadata) {
 		document.WriteString(pair[0])
 		document.WriteByte('=')
-		value := normalizeLineEndings(pair[1])
+		value := metatags.NormalizeLineEndings(pair[1])
 		writeFFMetadataValue(&document, value)
 		if strings.HasSuffix(value, "\\") {
 			// A terminal backslash is otherwise liable to consume the record
@@ -470,7 +471,7 @@ func ffmetadataDocument(metadata MetadataSnapshot) string {
 }
 
 func writeFFMetadataValue(destination *strings.Builder, value string) {
-	value = normalizeLineEndings(value)
+	value = metatags.NormalizeLineEndings(value)
 	for _, character := range value {
 		switch character {
 		case '\\', '=', ';', '#':
@@ -515,7 +516,7 @@ func metadataContainer(sourcePath string) (string, error) {
 	case ".opus":
 		return "opus", nil
 	default:
-		return "", NewWritebackError("UNSUPPORTED_CONTAINER", "The source container cannot be written safely")
+		return "", metatags.NewWritebackError("UNSUPPORTED_CONTAINER", "The source container cannot be written safely")
 	}
 }
 
@@ -607,10 +608,10 @@ func splitMetadataList(value string) []string {
 	return result
 }
 
-func creditList(names []string, role CreditRole) []MetadataCredit {
-	result := make([]MetadataCredit, 0, len(names))
+func creditList(names []string, role metatags.CreditRole) []metatags.MetadataCredit {
+	result := make([]metatags.MetadataCredit, 0, len(names))
 	for _, name := range names {
-		result = append(result, MetadataCredit{Name: name, Role: role})
+		result = append(result, metatags.MetadataCredit{Name: name, Role: role})
 	}
 	return result
 }
@@ -632,7 +633,7 @@ func parseNumberPair(value string) (*int, *int) {
 }
 
 func parseReleaseDateTag(value string) *string {
-	result, err := normalizeReleaseDate(strings.TrimSpace(value))
+	result, err := metatags.NormalizeReleaseDate(strings.TrimSpace(value))
 	if err != nil {
 		return nil
 	}
@@ -650,7 +651,7 @@ func parseBPM(value string) *float64 {
 
 func normalizeLanguage(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "" || value == "xxx" || !languagePattern.MatchString(value) {
+	if value == "" || value == "xxx" || !metatags.LanguagePattern.MatchString(value) {
 		return "und"
 	}
 	return value
@@ -658,10 +659,6 @@ func normalizeLanguage(value string) string {
 
 func cleanText(value string) string {
 	return strings.Join(strings.Fields(norm.NFKC.String(value)), " ")
-}
-
-func CleanMultiline(value string) string {
-	return strings.TrimSpace(normalizeLineEndings(norm.NFC.String(value)))
 }
 
 func nullableCleanText(value string) *string {
@@ -702,7 +699,7 @@ func truthyTag(value string) bool {
 }
 
 func safeToolError(stderr string) string {
-	value := strings.TrimSpace(lineBreakPattern.ReplaceAllString(stderr, " "))
+	value := strings.TrimSpace(metatags.LineBreakPattern.ReplaceAllString(stderr, " "))
 	if len(value) > 2_000 {
 		value = value[:2_000]
 	}
@@ -742,42 +739,42 @@ func pointerValue(value *string) string {
 	return *value
 }
 
-func lyricsValue(value *MetadataLyrics) string {
+func lyricsValue(value *metatags.MetadataLyrics) string {
 	if value == nil {
 		return ""
 	}
 	return sharedlyrics.ExportLRC(value.Content, value.OffsetTenths)
 }
 
-func lyricsLanguageValue(value *MetadataLyrics) string {
+func lyricsLanguageValue(value *metatags.MetadataLyrics) string {
 	if value == nil {
 		return ""
 	}
 	return value.Language
 }
 
-func lyricsFormatValue(value *MetadataLyrics) string {
+func lyricsFormatValue(value *metatags.MetadataLyrics) string {
 	if value == nil {
 		return ""
 	}
 	return value.Format
 }
 
-func lyricsTimingValue(value *MetadataLyrics) string {
+func lyricsTimingValue(value *metatags.MetadataLyrics) string {
 	if value == nil {
 		return ""
 	}
 	return string(value.Timing)
 }
 
-func lyricsTranslationValue(value *MetadataLyrics) string {
+func lyricsTranslationValue(value *metatags.MetadataLyrics) string {
 	if value == nil || value.Translation == nil {
 		return ""
 	}
 	return *value.Translation
 }
 
-func lyricsRomanizationValue(value *MetadataLyrics) string {
+func lyricsRomanizationValue(value *metatags.MetadataLyrics) string {
 	if value == nil || value.Romanization == nil {
 		return ""
 	}

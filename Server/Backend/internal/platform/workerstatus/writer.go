@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"xymusic/server/internal/config"
+	"xymusic/server/internal/platform/configstore"
 )
 
 func WriteDocument(ctx context.Context, path string, document Document) error {
@@ -53,7 +53,7 @@ func WriteDocument(ctx context.Context, path string, document Document) error {
 	if err != nil {
 		return fmt.Errorf("write worker status file: %w", err)
 	}
-	if err := config.ProtectSensitiveFile(temporary); err != nil {
+	if err := configstore.ProtectSensitiveFile(temporary); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

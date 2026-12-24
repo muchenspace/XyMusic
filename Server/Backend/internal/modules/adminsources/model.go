@@ -249,7 +249,7 @@ type ScanResult struct {
 const (
 	scanFailedCode               = "LIBRARY_SCAN_FAILED"
 	scanRootUnavailableCode      = "LIBRARY_SCAN_ROOT_UNAVAILABLE"
-	scanEmptyCleanupRequiredCode = "EMPTY_SCAN_CLEANUP_REQUIRES_CONFIRMATION"
+	ScanEmptyCleanupRequiredCode = "EMPTY_SCAN_CLEANUP_REQUIRES_CONFIRMATION"
 )
 
 type ScanFailure struct {

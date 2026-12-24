@@ -18,8 +18,7 @@ import com.xymusic.app.R
 import com.xymusic.app.core.model.media.AlbumReference
 import com.xymusic.app.core.model.media.ArtistReference
 import com.xymusic.app.core.model.media.Track
-import com.xymusic.app.core.paging.asPagedStream
-import com.xymusic.app.domain.paging.PagedStream
+import com.xymusic.app.feature.library.adapter.paging.LibraryPages
 import com.xymusic.app.feature.library.domain.LibraryRepository
 import com.xymusic.app.feature.library.domain.LibraryResult
 import com.xymusic.app.feature.library.domain.LibraryUseCases
@@ -202,6 +201,7 @@ class LibraryScreenComposeTest {
         val viewModel =
             LibraryViewModel(
                 libraryUseCases = LibraryUseCases(libraryRepository),
+                pages = libraryRepository,
                 playlistUseCases = PlaylistUseCases(playlistRepository),
                 playerUseCases = PlayerUseCases(RecordingPlayerRepository()),
                 offlineTrackUseCases = OfflineTrackUseCases(EmptyOfflineTrackRepository),
@@ -299,9 +299,11 @@ class LibraryScreenComposeTest {
         onPlaylistClick: (String) -> Unit = {},
         onBack: (() -> Unit)? = null,
     ) {
+        val libraryRepository = FakeLibraryRepository(history)
         val viewModel =
             LibraryViewModel(
-                libraryUseCases = LibraryUseCases(FakeLibraryRepository(history)),
+                libraryUseCases = LibraryUseCases(libraryRepository),
+                pages = libraryRepository,
                 playlistUseCases = PlaylistUseCases(FakePlaylistRepository(playlists)),
                 playerUseCases = PlayerUseCases(playerRepository),
                 offlineTrackUseCases = OfflineTrackUseCases(EmptyOfflineTrackRepository),
@@ -345,16 +347,18 @@ class LibraryScreenComposeTest {
     )
 }
 
-private class FakeLibraryRepository(history: List<PlaybackHistoryItem>) : LibraryRepository {
+private class FakeLibraryRepository(history: List<PlaybackHistoryItem>) :
+    LibraryRepository,
+    LibraryPages {
     private val historyFlow = flowOf(PagingData.from(history))
     var favoriteRefreshes = 0
     var historyRefreshes = 0
 
     override fun observeIsFavorite(trackId: String): Flow<Boolean> = flowOf(false)
 
-    override fun favoriteTracks(): PagedStream<Track> = flowOf(PagingData.empty<Track>()).asPagedStream()
+    override fun favoriteTracks(): Flow<PagingData<Track>> = flowOf(PagingData.empty<Track>())
 
-    override fun playbackHistory(): PagedStream<PlaybackHistoryItem> = historyFlow.asPagedStream()
+    override fun playbackHistory(): Flow<PagingData<PlaybackHistoryItem>> = historyFlow
 
     override suspend fun refreshFavorites(sort: FavoriteSort): LibraryResult<Unit> {
         favoriteRefreshes += 1

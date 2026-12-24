@@ -413,27 +413,27 @@ func TestValidateCreateArtistArtworkBatch(t *testing.T) {
 			Sources: []Source{SourceQMusic}, Reason: "artist artwork scrape",
 		},
 	}
-	if err := validateCreateArtistArtworkBatch(valid); err != nil {
+	if err := ValidateCreateArtistArtworkBatch(valid); err != nil {
 		t.Fatal(err)
 	}
 	duplicate := valid
 	duplicate.Items = append(duplicate.Items, duplicate.Items[0])
-	if err := validateCreateArtistArtworkBatch(duplicate); err == nil {
+	if err := ValidateCreateArtistArtworkBatch(duplicate); err == nil {
 		t.Fatal("duplicate artists were accepted")
 	}
 	unsupported := valid
 	unsupported.Options.Sources = []Source{Source("netease")}
-	if err := validateCreateArtistArtworkBatch(unsupported); err == nil {
+	if err := ValidateCreateArtistArtworkBatch(unsupported); err == nil {
 		t.Fatal("unsupported artist source was accepted")
 	}
 	shortReason := valid
 	shortReason.Options.Reason = "x"
-	if err := validateCreateArtistArtworkBatch(shortReason); err == nil {
+	if err := ValidateCreateArtistArtworkBatch(shortReason); err == nil {
 		t.Fatal("short reason was accepted")
 	}
 	overwrite := valid
 	overwrite.Options.Overwrite = true
-	if err := validateCreateArtistArtworkBatch(overwrite); err == nil {
+	if err := ValidateCreateArtistArtworkBatch(overwrite); err == nil {
 		t.Fatal("batch overwrite was accepted")
 	}
 }

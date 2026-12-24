@@ -19,14 +19,32 @@ const sourceModules = sourceFiles.map((file) => {
 });
 
 describe("source architecture boundaries", () => {
-  it("does not import error presentation contracts from low-level API modules", () => {
-    const violations = sourceFiles.flatMap((file) => {
-      const source = readFileSync(file, "utf8");
-      return [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']@\/api\/[^"']+["']/gu)]
-        .filter((match) => /\b(ApiError|ApiConnectionError|apiErrorMessage)\b/u.test(match[1] ?? ""))
-        .map(() => relative(sourceRoot, file));
-    });
+  it("keeps service construction in the bootstrap and transport errors in adapters", () => {
+    const violations = sourceModules.flatMap((module) => module.imports.flatMap(({ resolved }) => {
+      if (!resolved) return [];
+      const adapter = inLayer(module.path, "api") || featureLayerOf(module.path)?.layer === "infrastructure";
+      if (resolved === "api/response-errors" && !adapter) return [module.path];
+      if (resolved === "app/bootstrap" && module.path !== "main.ts") return [module.path];
+      if (featureLayerOf(resolved)?.layer === "infrastructure" && !adapter && module.path !== "app/bootstrap.ts") return [module.path];
+      return [];
+    }));
+    expect(violations).toEqual([]);
+  });
 
+  it("keeps domain and application logic independent of host objects and external libraries", () => {
+    const violations = sourceModules.filter((module) => /^(?:features\/[^/]+|shared)\/(?:domain|application)\//u.test(module.path))
+      .filter((module) => /\b(?:File|FileList|Blob|DOMException|XMLHttpRequest|AbortController|localStorage|sessionStorage|csrfToken)\b|\b(?:window|document|navigator|crypto)\.|\bfetch\s*\(|\.status\s*[!=<>]+\s*[45]\d\d\b/u.test(module.source)
+        || module.imports.some(({ resolved }) => !resolved || /\/(?:presentation|infrastructure)\//u.test(resolved)))
+      .map((module) => module.path);
+    expect(violations).toEqual([]);
+  });
+
+  it("keeps API modules independent of presentation and composition", () => {
+    const violations = sourceModules.filter((module) => inLayer(module.path, "api"))
+      .flatMap((module) => module.imports
+        .filter(({ resolved }) => resolved && (/^(?:presentation|pages|components|layouts|stores|app)\//u.test(resolved)
+          || resolved.includes("/presentation/")))
+        .map(({ specifier }) => `${module.path} -> ${specifier}`));
     expect(violations).toEqual([]);
   });
 

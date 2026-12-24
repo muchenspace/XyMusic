@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ApiRequestInit } from "../src/infrastructure/http/ApiClient";
-import { ApiClient, ApiError } from "../src/infrastructure/http/ApiClient";
+import { ApiError } from "../src/infrastructure/http/ApiError";
+import { ApiClient } from "../src/infrastructure/http/ApiClient";
 import type { Playlist, PlaylistDetail } from "../src/domain/music";
 import { HttpCatalogRepository } from "../src/infrastructure/repositories/HttpCatalogRepository";
 import { HttpLibraryRepository } from "../src/infrastructure/repositories/HttpLibraryRepository";

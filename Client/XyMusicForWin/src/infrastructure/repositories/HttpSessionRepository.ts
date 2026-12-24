@@ -1,7 +1,7 @@
 import type { AvatarUpload, RegistrationResult, ServerConfig, SessionRepository, UserSession } from "../../application/ports/SessionRepository";
+import { ApiError } from "../http/ApiError";
 import {
   ApiClient,
-  ApiError,
   normalizeServerUrl,
   toStoredSession,
   toUserProfile,

@@ -31,7 +31,7 @@ export type { ArtworkSummary } from "@/shared/domain/artwork";
 export type { MediaUploadCompletion, MediaUploadPurpose, MediaUploadReservation } from "@/shared/domain/media-upload";
 export type { MediaToolsConfig } from "@/shared/domain/runtime-config";
 export type { Page as PageResult, PageQuery as ListQuery } from "@/shared/domain/pagination";
-export type { ProblemDetails } from "@/shared/application/api-error";
+export type { ProblemDetails } from "@/api/response-errors";
 export type {
   CreateUserInput,
   UpdateUserInput,

@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { createApp, defineComponent, h, nextTick, ref } from "vue";
 import { createPinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
@@ -29,7 +30,7 @@ describe("navigation actions", () => {
       catalog: { albumTracksPage },
       library: {},
       playlists: {},
-      libraryBrowser: new LibraryBrowserService({} as never),
+      libraryBrowser: new LibraryBrowserService(createCancellation, {} as never),
     } as unknown as ApplicationServices);
     const element = document.createElement("div");
     document.body.appendChild(element);

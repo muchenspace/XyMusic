@@ -9,7 +9,7 @@ import { SaveTrackMetadataUseCase } from "@/features/music/application/track-met
 import type { MusicAdminGateway, UpdateTrackMetadataCommand } from "@/features/music/application/music-admin-gateway";
 import type { TrackMetadataRecord, TrackSummary, TrackTagValues } from "@/features/music/domain/models";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
-import { ApiError } from "@/shared/application/api-error";
+import { HttpResponseError } from "@/api/response-errors";
 
 const mocks = vi.hoisted(() => ({
   gateway: {
@@ -23,9 +23,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), onBeforeRouteLeave: vi.fn() }));
-vi.mock("@/app/services/music", () => ({
-  useMusicAdmin: () => mocks.gateway,
-  useTrackMetadataSave: () => ({ execute: mocks.save }),
+vi.mock("@/presentation/admin-services", () => ({
+  useAdminServices: () => ({ musicAdmin: mocks.gateway, trackMetadataSave: { execute: mocks.save } }),
 }));
 vi.mock("@/stores/ui", () => ({ useUiStore: () => ({ notify: mocks.notify }) }));
 
@@ -72,7 +71,7 @@ beforeEach(() => {
   mocks.gateway.updateTrackMetadata.mockImplementation(async (trackId: string, command: UpdateTrackMetadataCommand) => {
     expect(trackId).toBe(track.id);
     if (command.expectedVersion !== server.version) {
-      throw new ApiError({ title: "Stale version", status: 409, code: "VERSION_CONFLICT" });
+      throw new HttpResponseError({ title: "Stale version", status: 409, code: "VERSION_CONFLICT" });
     }
     server = record(server.version + 1, { ...server.effective, ...command.patch });
     return server;

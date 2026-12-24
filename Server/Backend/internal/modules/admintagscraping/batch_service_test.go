@@ -244,7 +244,7 @@ func TestCreateBatchAlwaysRejectsStaleMetadataVersion(t *testing.T) {
 
 func TestCreateBatchRejectsEntireSelectionWhenAnyTrackIsArchived(t *testing.T) {
 	archived := metadataFixture(2)
-	archived.TrackStatus = archivedTrackStatus
+	archived.TrackStatus = ArchivedTrackStatus
 	processor := &batchProcessorStub{metadataByTrack: map[string]TrackMetadata{
 		"track-ready":    metadataFixture(1),
 		"track-archived": archived,
@@ -262,7 +262,7 @@ func TestCreateBatchRejectsEntireSelectionWhenAnyTrackIsArchived(t *testing.T) {
 		},
 	})
 	applicationError, ok := apperror.As(err)
-	if !ok || !isArchivedTrackError(err) || applicationError.Metadata["trackId"] != "track-archived" {
+	if !ok || !IsArchivedTrackError(err) || applicationError.Metadata["trackId"] != "track-archived" {
 		t.Fatalf("error = %#v", err)
 	}
 	assertBatchItems(t, processor.metadataTrackIDs, []string{"track-ready", "track-archived"})
@@ -277,7 +277,7 @@ func TestBatchItemAppliesFirstReliableCandidate(t *testing.T) {
 		metadata: metadataFixture(1),
 		matches: []Candidate{{
 			ID: "candidate", Name: "Song", Source: SourceQMusic,
-			TitleScore: floatPointer(2), Score: floatPointer(4),
+			TitleScore: FloatPointer(2), Score: FloatPointer(4),
 		}},
 		applyResult: ApplyResult{Warnings: []string{"cover skipped"}},
 	}
@@ -309,7 +309,7 @@ func TestBatchItemOmitsUnknownArtistFromSearchCriteria(t *testing.T) {
 		metadata: metadata,
 		matches: []Candidate{{
 			ID: "candidate", Name: "Song", Source: SourceQMusic,
-			TitleScore: floatPointer(2), Score: floatPointer(4),
+			TitleScore: FloatPointer(2), Score: FloatPointer(4),
 		}},
 	}
 	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
@@ -339,7 +339,7 @@ func TestBatchItemLooseMatchAppliesCandidateBelowStrictThreshold(t *testing.T) {
 		metadata: metadataFixture(1),
 		matches: []Candidate{{
 			ID: "candidate", Name: "Song", Source: SourceQMusic,
-			TitleScore: floatPointer(1), Score: floatPointer(1),
+			TitleScore: FloatPointer(1), Score: FloatPointer(1),
 		}},
 	}
 	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
@@ -363,9 +363,9 @@ func TestBatchItemLooseMatchAppliesHighestScoringCandidateAcrossSources(t *testi
 	processor := &batchProcessorStub{
 		metadata: metadataFixture(1),
 		matchesBySource: map[Source][]Candidate{
-			SourceQMusic:  {{ID: "qmusic", Name: "Song", Source: SourceQMusic, TitleScore: floatPointer(2), Score: floatPointer(2)}},
-			SourceNetease: {{ID: "netease", Name: "Song", Source: SourceNetease, TitleScore: floatPointer(2), Score: floatPointer(6)}},
-			SourceKugou:   {{ID: "kugou", Name: "Song", Source: SourceKugou, TitleScore: floatPointer(2), Score: floatPointer(4)}},
+			SourceQMusic:  {{ID: "qmusic", Name: "Song", Source: SourceQMusic, TitleScore: FloatPointer(2), Score: FloatPointer(2)}},
+			SourceNetease: {{ID: "netease", Name: "Song", Source: SourceNetease, TitleScore: FloatPointer(2), Score: FloatPointer(6)}},
+			SourceKugou:   {{ID: "kugou", Name: "Song", Source: SourceKugou, TitleScore: FloatPointer(2), Score: FloatPointer(4)}},
 		},
 	}
 	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
@@ -412,7 +412,7 @@ func TestBatchItemLooseMatchSkipsOnlyWhenAllSourcesHaveNoResults(t *testing.T) {
 func TestBatchItemStrictMatchStillSkipsWithoutReliableCandidate(t *testing.T) {
 	processor := &batchProcessorStub{metadata: metadataFixture(1), matches: []Candidate{{
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
-		TitleScore: floatPointer(1), Score: floatPointer(2),
+		TitleScore: FloatPointer(1), Score: FloatPointer(2),
 	}}}
 	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
@@ -437,7 +437,7 @@ func TestBatchItemUsesMetadataAttachedToClaim(t *testing.T) {
 		metadataErr: errors.New("metadata lookup should not run"),
 		matches: []Candidate{{
 			ID: "candidate", Name: "Song", Source: SourceQMusic,
-			TitleScore: floatPointer(2), Score: floatPointer(4),
+			TitleScore: FloatPointer(2), Score: FloatPointer(4),
 		}},
 	}
 	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
@@ -467,7 +467,7 @@ func TestBatchItemSkipsWritebackForNonWritableSource(t *testing.T) {
 	metadata.Source = &MetadataSource{ID: "source", CanWriteBack: false, WritebackBlockReason: &reason}
 	processor := &batchProcessorStub{matches: []Candidate{{
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
-		TitleScore: floatPointer(2), Score: floatPointer(4),
+		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
 	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
@@ -506,7 +506,7 @@ func TestBatchWorkerUsesBatchedClaimWindow(t *testing.T) {
 	}
 	processor := &batchProcessorStub{matches: []Candidate{{
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
-		TitleScore: floatPointer(2), Score: floatPointer(4),
+		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
 	service, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor, Workers: 4})
 	if err != nil {
@@ -577,7 +577,7 @@ func TestBatchWorkerUsesBatchedCompletionWindow(t *testing.T) {
 	}
 	processor := &batchProcessorStub{matches: []Candidate{{
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
-		TitleScore: floatPointer(2), Score: floatPointer(4),
+		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
 	service, err := NewBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, Workers: 4,
@@ -625,7 +625,7 @@ func TestBatchWorkerFallsBackToSingleItemCompletionOnMultiItemError(t *testing.T
 	}
 	processor := &batchProcessorStub{matches: []Candidate{{
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
-		TitleScore: floatPointer(2), Score: floatPointer(4),
+		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
 	service, err := NewBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, Workers: 2, ClaimWindow: 2,
@@ -687,7 +687,7 @@ func TestBatchItemSkipsWhenMissingFieldConditionDoesNotMatch(t *testing.T) {
 
 func TestBatchItemSkipsWhenTrackWasArchivedAfterQueueing(t *testing.T) {
 	metadata := metadataFixture(1)
-	metadata.TrackStatus = archivedTrackStatus
+	metadata.TrackStatus = ArchivedTrackStatus
 	processor := &batchProcessorStub{metadata: metadata}
 	service, _ := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	actor := "admin"
@@ -711,9 +711,9 @@ func TestBatchItemSkipsWhenApplyDetectsArchivedTrackRace(t *testing.T) {
 		metadata: metadataFixture(1),
 		matches: []Candidate{{
 			ID: "candidate", Name: "Song", Source: SourceQMusic,
-			TitleScore: floatPointer(2), Score: floatPointer(4),
+			TitleScore: FloatPointer(2), Score: FloatPointer(4),
 		}},
-		applyErr: archivedTrackError("track"),
+		applyErr: ArchivedTrackError("track"),
 	}
 	service, _ := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	actor := "admin"
@@ -1366,7 +1366,7 @@ func (processor *parallelFallbackProcessor) Search(ctx context.Context, input Se
 	}
 	return []Candidate{{
 		ID: string(input.Source), Source: input.Source,
-		TitleScore: floatPointer(2), Score: floatPointer(4),
+		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}, nil
 }
 
@@ -1409,7 +1409,7 @@ func (processor *blockingBatchProcessor) Search(ctx context.Context, _ SearchInp
 	}
 	return []Candidate{{
 		ID: "candidate", Name: "Changed", Source: SourceQMusic,
-		TitleScore: floatPointer(2), Score: floatPointer(4),
+		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}, nil
 }
 
@@ -1420,22 +1420,6 @@ func (processor *blockingBatchProcessor) Apply(context.Context, string, string, 
 
 func (processor *blockingBatchProcessor) ApplyWithMetadata(ctx context.Context, actorID, trackID string, input ApplyInput, _ TrackMetadata) (ApplyResult, error) {
 	return processor.Apply(ctx, actorID, trackID, input)
-}
-
-func runSingleBatchClaim(ctx context.Context, service *BatchService, claim ClaimedBatchItem) {
-	execution := service.executeClaim(ctx, claim)
-	if execution.shouldRelease {
-		service.releaseItem(ctx, execution.claim)
-		return
-	}
-	if execution.shouldRetry {
-		if service.retryItem(ctx, &execution) {
-			return
-		}
-	}
-	if execution.shouldComplete {
-		service.completeSingleItem(ctx, execution)
-	}
 }
 
 func splitCancellationClaim() ClaimedBatchItem {
@@ -1477,6 +1461,7 @@ func (stub *batchProcessorStub) TrackMetadata(_ context.Context, trackID string)
 	}
 	return stub.metadata, stub.metadataErr
 }
+
 func (stub *batchProcessorStub) TrackMetadataBatch(ctx context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
 	result := make(map[string]TrackMetadata, len(trackIDs))
 	for _, trackID := range trackIDs {
@@ -1488,6 +1473,7 @@ func (stub *batchProcessorStub) TrackMetadataBatch(ctx context.Context, trackIDs
 	}
 	return result, nil
 }
+
 func (stub *batchProcessorStub) Search(_ context.Context, input SearchInput) ([]Candidate, error) {
 	stub.mu.Lock()
 	stub.searchCalls++
@@ -1507,11 +1493,13 @@ func (stub *batchProcessorStub) searchCallInputs() []SearchInput {
 	defer stub.mu.Unlock()
 	return append([]SearchInput(nil), stub.searchInputs...)
 }
+
 func (stub *batchProcessorStub) Apply(_ context.Context, _, _ string, input ApplyInput) (ApplyResult, error) {
 	stub.applyCalls++
 	stub.applyInput = input
 	return stub.applyResult, stub.applyErr
 }
+
 func (stub *batchProcessorStub) ApplyWithMetadata(ctx context.Context, actorID, trackID string, input ApplyInput, _ TrackMetadata) (ApplyResult, error) {
 	return stub.Apply(ctx, actorID, trackID, input)
 }
@@ -1527,5 +1515,21 @@ func assertBatchItems[T comparable](t *testing.T, actual, expected []T) {
 		if actual[index] != expected[index] {
 			t.Fatalf("items = %#v, want %#v", actual, expected)
 		}
+	}
+}
+
+func runSingleBatchClaim(ctx context.Context, service *BatchService, claim ClaimedBatchItem) {
+	execution := service.executeClaim(ctx, claim)
+	if execution.shouldRelease {
+		service.releaseItem(ctx, execution.claim)
+		return
+	}
+	if execution.shouldRetry {
+		if service.retryItem(ctx, &execution) {
+			return
+		}
+	}
+	if execution.shouldComplete {
+		service.completeSingleItem(ctx, execution)
 	}
 }

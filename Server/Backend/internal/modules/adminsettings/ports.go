@@ -3,12 +3,12 @@ package adminsettings
 import (
 	"context"
 	"io"
-	"os"
+	"io/fs"
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
-	"xymusic/server/internal/platform/runtimemetrics"
-	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/runtimeinfo"
+	"xymusic/server/internal/shared/workerinfo"
 )
 
 type RuntimeController interface {
@@ -21,34 +21,24 @@ type ConfigurationStore interface {
 	Save(config.Config) error
 }
 
-// Row mirrors the subset of the pgx row contract used by the settings store.
-type Row interface {
-	Scan(dest ...any) error
-}
-
-// Database is the narrow contract for a candidate database connection opened
-// while validating or applying settings.
+// Database represents the candidate connection for one settings change.
+// Each check and the idempotency operation must use that same connection.
 type Database interface {
-	Ping(context.Context) error
+	RequireAdministrator(ctx context.Context, actorID string) error
+	Migrate(ctx context.Context, directory string) error
+	Idempotency(encryptionSecret string) (Idempotency, error)
 	Close()
-	QueryRow(ctx context.Context, sql string, args ...any) Row
 }
 
-// DatabaseFactory opens candidate database connections and runs migrations on
-// them. The production implementation adapts internal/platform/database.
 type DatabaseFactory interface {
 	Open(context.Context, config.Database) (Database, error)
-	Migrate(context.Context, Database, string) error
 }
 
-// Store owns every SQL statement used by the administrator settings module.
-// A Store is bound to the active runtime database; operations against a
-// candidate database receive that database explicitly.
+// Store reads the active server's operational state.
 type Store interface {
 	ServerVersion(context.Context) (string, error)
 	MigrationInformation(context.Context) string
 	QueueInformation(context.Context) (QueueDTO, error)
-	RequireAdministrator(context.Context, Database, string) error
 }
 
 // Idempotency executes an operation behind the persistent idempotency
@@ -58,13 +48,8 @@ type Idempotency interface {
 		ctx context.Context,
 		actorID, scope, key string,
 		payload any,
-		operation func() (int, SettingsDTO, error),
+		operation func() (SettingsDTO, error),
 	) (IdempotentSettingsResult, error)
-}
-
-// IdempotencyFactory builds the idempotency executor for a candidate database.
-type IdempotencyFactory interface {
-	New(Database, string) (Idempotency, error)
 }
 
 type MediaStorageFactory interface {
@@ -84,14 +69,14 @@ type MediaTool interface {
 // DirectoryProbe performs the read-only filesystem checks used to validate
 // the local library directory.
 type DirectoryProbe interface {
-	Stat(string) (os.FileInfo, error)
+	Stat(string) (fs.FileInfo, error)
 	Open(string) (io.Closer, error)
 }
 
 type WorkerMonitor interface {
-	Status(context.Context, string) workerstatus.Snapshot
+	StatusForConfig(context.Context, config.Config) workerinfo.Snapshot
 }
 
 type RuntimeMetrics interface {
-	Snapshot() runtimemetrics.Snapshot
+	Snapshot() runtimeinfo.Snapshot
 }

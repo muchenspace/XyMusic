@@ -4,9 +4,9 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.database.dao.PlaybackQueueDao
 import com.xymusic.app.core.database.dao.PlaybackQueueItemWithAlbum
 import com.xymusic.app.core.database.entity.PlaybackQueueEntity
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionMutationCoordinator
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.player.domain.PlayerResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow

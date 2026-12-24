@@ -13,11 +13,12 @@ import (
 	"time"
 
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 // metadataSnapshotFromProbe keeps the previous test-facing helper available
 // now that the exported wrapper was removed as dead production code.
-func metadataSnapshotFromProbe(probe ProbeOutput, fallbackTitle string) (MetadataSnapshot, error) {
+func metadataSnapshotFromProbe(probe ProbeOutput, fallbackTitle string) (metatags.MetadataSnapshot, error) {
 	result, err := metadataFileFromProbe(probe, fallbackTitle)
 	return result.Metadata, err
 }
@@ -118,7 +119,7 @@ func TestProbeAndRemuxUseBoundedMediaToolCommands(t *testing.T) {
 }
 
 func TestRemuxUsesContainerSpecificSafeMetadataMapping(t *testing.T) {
-	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	metadata, err := metatags.NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +177,7 @@ func TestRemuxUsesContainerSpecificSafeMetadataMapping(t *testing.T) {
 }
 
 func TestRemuxArtworkInputIndexAccountsForFFMetadataInput(t *testing.T) {
-	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	metadata, err := metatags.NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,11 +195,11 @@ func TestRemuxArtworkInputIndexAccountsForFFMetadataInput(t *testing.T) {
 }
 
 func TestRemuxRejectsInconsistentLyricsBeforeRunningFFmpeg(t *testing.T) {
-	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	metadata, err := metatags.NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata.Lyrics = &MetadataLyrics{
+	metadata.Lyrics = &metatags.MetadataLyrics{
 		Content: "[00:01.00]<00:01.00>word\n[00:02.00]ordinary line",
 		Format:  "LRC", Language: "und", Timing: sharedlyrics.TimingWord,
 	}
@@ -212,12 +213,12 @@ func TestRemuxRejectsInconsistentLyricsBeforeRunningFFmpeg(t *testing.T) {
 }
 
 func TestRemuxWritesLongAndMultilineMetadataThroughAFile(t *testing.T) {
-	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	metadata, err := metatags.NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
 	lyrics := strings.Repeat("line = value; # comment \\\r\n", 2_000)
-	metadata.Lyrics = &MetadataLyrics{Content: lyrics, Format: "PLAIN", Language: "zh-cn", Timing: sharedlyrics.TimingLine}
+	metadata.Lyrics = &metatags.MetadataLyrics{Content: lyrics, Format: "PLAIN", Language: "zh-cn", Timing: sharedlyrics.TimingLine}
 	runner := &metadataRunnerStub{}
 	if err := RemuxMetadataToFile(
 		context.Background(), "song.flac", filepath.Join(t.TempDir(), "output.tmp"), "", "ffmpeg", metadata, runner,
@@ -334,7 +335,7 @@ func TestFFMetadataValuesWriteLyricsTiming(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			metadata := MetadataSnapshot{Lyrics: &MetadataLyrics{
+			metadata := metatags.MetadataSnapshot{Lyrics: &metatags.MetadataLyrics{
 				Content: "[00:01.00]<00:01.00>word", Format: test.format, Language: "und", Timing: sharedlyrics.Timing(test.timing),
 			}}
 			for _, pair := range ffmetadataValues(metadata) {
@@ -350,13 +351,13 @@ func TestFFMetadataValuesWriteLyricsTiming(t *testing.T) {
 func TestProbeRejectsTruncatedToolOutput(t *testing.T) {
 	runner := &metadataRunnerStub{probeOutput: `{}`, probeTruncated: true}
 	_, err := ProbeMetadataFile(context.Background(), "song.flac", "ffprobe", runner)
-	if WritebackErrorCode(err) != "FFPROBE_OUTPUT_TOO_LARGE" {
+	if metatags.WritebackErrorCode(err) != "FFPROBE_OUTPUT_TOO_LARGE" {
 		t.Fatalf("error = %v, want FFPROBE_OUTPUT_TOO_LARGE", err)
 	}
 }
 
 func TestVerifyMetadataRemuxRejectsChangedStreamsAndArtwork(t *testing.T) {
-	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	metadata, err := metatags.NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,12 +366,12 @@ func TestVerifyMetadataRemuxRejectsChangedStreamsAndArtwork(t *testing.T) {
 	}
 	after := before
 	after.Streams = []StreamFingerprint{{Index: 0, CodecType: "audio", CodecName: "mp3"}}
-	if err := VerifyMetadataRemux(before, after, metadata); WritebackErrorCode(err) != "STREAM_VERIFICATION_FAILED" {
+	if err := VerifyMetadataRemux(before, after, metadata); metatags.WritebackErrorCode(err) != "STREAM_VERIFICATION_FAILED" {
 		t.Fatalf("stream error=%v", err)
 	}
 	after = before
 	after.Metadata.HasArtwork = true
-	if err := VerifyMetadataRemux(before, after, metadata); WritebackErrorCode(err) != "ARTWORK_VERIFICATION_FAILED" {
+	if err := VerifyMetadataRemux(before, after, metadata); metatags.WritebackErrorCode(err) != "ARTWORK_VERIFICATION_FAILED" {
 		t.Fatalf("artwork error=%v", err)
 	}
 }
@@ -392,11 +393,11 @@ func TestLyricsOffsetRoundTripThroughFLAC(t *testing.T) {
 		"anullsrc=r=44100:cl=mono", "-t", "0.1", source).CombinedOutput(); err != nil {
 		t.Fatalf("generate test FLAC: %v %s", err, log)
 	}
-	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	metadata, err := metatags.NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata.Lyrics = &MetadataLyrics{
+	metadata.Lyrics = &metatags.MetadataLyrics{
 		Format: "LRC", Language: "en", Timing: sharedlyrics.TimingWord, OffsetTenths: -99999,
 		Content: "[00:01.234]<00:01.234>Line<00:02.345>",
 	}
@@ -415,11 +416,11 @@ func TestLyricsOffsetRoundTripThroughFLAC(t *testing.T) {
 func TestLyricsTranslationAndRomanizationRoundTripThroughProbeAndFFMetadata(t *testing.T) {
 	translation := "[00:01.00]你好世界"
 	romanization := "[00:01.00]gam tin o"
-	metadata, err := NormalizeMetadataSnapshot(validSnapshotValue())
+	metadata, err := metatags.NormalizeMetadataSnapshot(validSnapshotValue())
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata.Lyrics = &MetadataLyrics{
+	metadata.Lyrics = &metatags.MetadataLyrics{
 		Content:      "[00:01.00]<00:01.00>Hel<00:01.50>lo<00:02.00>",
 		Format:       "LRC",
 		Language:     "en",

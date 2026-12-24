@@ -18,6 +18,8 @@ const (
 
 var searchableSources = []Source{SourceNetease, SourceQMusic, SourceKugou}
 
+func SupportedSources() []Source { return append([]Source(nil), searchableSources...) }
+
 type MatchMode string
 
 const (

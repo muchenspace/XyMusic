@@ -14,8 +14,8 @@ import (
 
 const (
 	defaultPageLimit       = 20
-	maximumPageLimit       = 100
-	maximumSafeJSONInteger = int64(9_007_199_254_740_991)
+	MaximumPageLimit       = 100
+	MaximumSafeJSONInteger = int64(9_007_199_254_740_991)
 )
 
 type ServiceDependencies struct {
@@ -64,7 +64,7 @@ func (service *Service) ListFavorites(
 	userID string,
 	input ListFavoritesInput,
 ) (FavoritePageDTO, error) {
-	if !validFavoriteSort(input.Sort) {
+	if !ValidFavoriteSort(input.Sort) {
 		return FavoritePageDTO{}, apperror.Validation("sort is invalid")
 	}
 	limit, err := libraryPageLimit(input.Limit)
@@ -217,13 +217,13 @@ func (service *Service) recordPlayback(
 	userID, trackID string,
 	input RecordPlaybackInput,
 ) (HistoryItemDTO, error) {
-	if !validLibraryUUID(input.PlaybackSessionID) {
+	if !ValidLibraryUUID(input.PlaybackSessionID) {
 		return HistoryItemDTO{}, apperror.Validation("playbackSessionId must be a UUID")
 	}
-	if input.PositionMS < 0 || input.PositionMS > maximumSafeJSONInteger {
+	if input.PositionMS < 0 || input.PositionMS > MaximumSafeJSONInteger {
 		return HistoryItemDTO{}, apperror.Validation("positionMs must be a non-negative integer")
 	}
-	if !validPlaybackEvent(input.Event) {
+	if !ValidPlaybackEvent(input.Event) {
 		return HistoryItemDTO{}, apperror.Validation("event is invalid")
 	}
 	occurredAt, err := time.Parse(time.RFC3339Nano, input.OccurredAt)
@@ -257,10 +257,10 @@ func (service *Service) SavePlaybackSnapshot(
 	device PlaybackDevice,
 	input SavePlaybackSnapshotInput,
 ) error {
-	if !input.State.valid(input.PauseID) {
+	if !input.State.Valid(input.PauseID) {
 		return apperror.Validation("only a paused snapshot must include a valid pauseId")
 	}
-	if !validLibraryUUID(input.QueueID) {
+	if !ValidLibraryUUID(input.QueueID) {
 		return apperror.Validation("queueId must be a UUID")
 	}
 	if input.CurrentIndex < 0 || input.CurrentIndex > math.MaxInt32 ||
@@ -268,11 +268,11 @@ func (service *Service) SavePlaybackSnapshot(
 		return apperror.Validation("currentIndex is outside the playback queue")
 	}
 	for _, id := range input.TrackIDs {
-		if !validLibraryUUID(id) {
+		if !ValidLibraryUUID(id) {
 			return apperror.Validation("trackIds must contain UUIDs")
 		}
 	}
-	if input.PositionMS < 0 || input.PositionMS > maximumSafeJSONInteger {
+	if input.PositionMS < 0 || input.PositionMS > MaximumSafeJSONInteger {
 		return apperror.Validation("positionMs must be a non-negative integer")
 	}
 	occurredAt, err := time.Parse(time.RFC3339Nano, input.OccurredAt)
@@ -290,9 +290,9 @@ func (service *Service) SavePlaybackSnapshot(
 		PauseID:      input.PauseID,
 	})
 	switch {
-	case errors.Is(err, errSnapshotQueueMismatch):
+	case errors.Is(err, ErrSnapshotQueueMismatch):
 		return apperror.Conflict(apperror.CodeVersionConflict, "Upload the current playback queue", nil)
-	case errors.Is(err, errSnapshotIndex):
+	case errors.Is(err, ErrSnapshotIndex):
 		return apperror.Validation("currentIndex is outside the playback queue")
 	default:
 		return err
@@ -308,7 +308,7 @@ func (service *Service) GetPlaybackSnapshot(
 	if err != nil {
 		return PlaybackSnapshotResponse{}, err
 	}
-	if row == nil || row.State != SnapshotPaused || row.Claimed || !row.State.valid(row.PauseID) ||
+	if row == nil || row.State != SnapshotPaused || row.Claimed || !row.State.Valid(row.PauseID) ||
 		row.Device.InstallationID == device.InstallationID ||
 		row.CurrentIndex < 0 || row.CurrentIndex >= len(row.TrackIDs) {
 		return PlaybackSnapshotResponse{}, nil
@@ -352,7 +352,7 @@ func (service *Service) GetPlaybackSnapshot(
 }
 
 func (service *Service) ConfirmPlayback(ctx context.Context, device PlaybackDevice, input ConfirmPlaybackInput) (bool, error) {
-	if !validLibraryUUID(input.PauseID) || input.Revision < 1 || input.Revision > maximumSafeJSONInteger {
+	if !ValidLibraryUUID(input.PauseID) || input.Revision < 1 || input.Revision > MaximumSafeJSONInteger {
 		return false, apperror.Validation("invalid playback pause or revision")
 	}
 	return service.repository.ConfirmPlayback(ctx, device, input)
@@ -456,11 +456,11 @@ func (service *Service) decodeHistoryCursor(scope, encoded string) (*HistoryCurs
 	return &HistoryCursor{LastPlayedAt: lastPlayedAt, TrackID: value.TrackID}, nil
 }
 
-func validFavoriteSort(value FavoriteSort) bool {
+func ValidFavoriteSort(value FavoriteSort) bool {
 	return value == FavoriteSortFavoritedDesc || value == FavoriteSortTitleAsc
 }
 
-func validPlaybackEvent(value PlaybackEvent) bool {
+func ValidPlaybackEvent(value PlaybackEvent) bool {
 	switch value {
 	case PlaybackEventStarted, PlaybackEventProgress, PlaybackEventPaused, PlaybackEventCompleted:
 		return true
@@ -473,7 +473,7 @@ func libraryPageLimit(value *int) (int, error) {
 	if value == nil {
 		return defaultPageLimit, nil
 	}
-	if *value < 1 || *value > maximumPageLimit {
+	if *value < 1 || *value > MaximumPageLimit {
 		return 0, apperror.Validation("limit must be from 1 to 100")
 	}
 	return *value, nil

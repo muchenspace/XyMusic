@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, disposePinia } from "pinia";
 import { nextTick } from "vue";
@@ -67,7 +68,7 @@ describe("album backdrop integration", () => {
       playbackSession,
       uiPreferences,
       lyricsPreferencePersistence: createTestLyricsPreferencePersistence(uiPreferences),
-      lyricsCache: new LyricsCacheService({
+      lyricsCache: new LyricsCacheService(createCancellation, {
         getLyrics: vi.fn(async () => ({
           trackId: "track-1",
           source: "EMBEDDED",
@@ -76,7 +77,7 @@ describe("album backdrop integration", () => {
           lines: [{ time: 0, text: "第一句歌词" }],
         })),
       }),
-      artworkPalette: new ArtworkPaletteService({ extract }),
+      artworkPalette: new ArtworkPaletteService(createCancellation, { extract }),
       desktopWindowController: {
         state: () => ({ maximized: false, fullscreen: false, miniMode: false }),
         subscribe: () => () => undefined,
@@ -209,12 +210,12 @@ describe("album backdrop integration", () => {
     });
     const pinia = createPinia();
     const uiPreferences = createUiPreferences();
-    const artworkPalette = new ArtworkPaletteService({ extract });
+    const artworkPalette = new ArtworkPaletteService(createCancellation, { extract });
     const services = {
       playbackSession,
       uiPreferences,
       lyricsPreferencePersistence: createTestLyricsPreferencePersistence(uiPreferences),
-      lyricsCache: new LyricsCacheService({ getLyrics: vi.fn(async () => null) }),
+      lyricsCache: new LyricsCacheService(createCancellation, { getLyrics: vi.fn(async () => null) }),
       artworkPalette,
       session: {
         serverConfig: () => ({ protocol: "https", host: "music.test", port: "443" }),

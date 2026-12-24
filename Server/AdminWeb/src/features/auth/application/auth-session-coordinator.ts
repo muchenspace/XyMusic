@@ -1,9 +1,9 @@
 import type { AuthGateway } from "@/features/auth/application/auth-gateway";
 import type { AdminSession } from "@/features/auth/domain/models";
-import { ApiError } from "@/shared/application/api-error";
+import { ServiceFailure } from "@/shared/application/failure";
 
 export interface SessionCoordinationPort {
-  setCsrfToken(token?: string): void;
+  activateSession(session: AdminSession | null): void;
   clearQueryCache(): Promise<void>;
 }
 
@@ -39,17 +39,17 @@ export class AuthSessionCoordinator {
           await this.coordination.clearQueryCache();
         }
         this.state.setSession(value);
-        this.coordination.setCsrfToken(value.csrfToken);
+        this.coordination.activateSession(value);
         this.state.setChecked(true);
         return value;
       })
       .catch(async (error: unknown) => {
         if (requestEpoch !== this.sessionEpoch) return this.state.getSession();
-        if (error instanceof ApiError && error.status === 401) {
+        if (error instanceof ServiceFailure && error.reason === "unauthenticated") {
           const hadSession = Boolean(this.state.getSession());
           this.state.setChecked(true);
           this.state.setSession(null);
-          this.coordination.setCsrfToken();
+          this.coordination.activateSession(null);
           if (hadSession) await this.coordination.clearQueryCache();
           return null;
         }
@@ -71,7 +71,7 @@ export class AuthSessionCoordinator {
         await this.coordination.clearQueryCache();
       }
       this.state.setSession(nextSession);
-      this.coordination.setCsrfToken(nextSession.csrfToken);
+      this.coordination.activateSession(nextSession);
       this.state.setChecked(true);
     } finally {
       this.state.endLoading();
@@ -87,7 +87,7 @@ export class AuthSessionCoordinator {
       failure = error;
     } finally {
       this.state.setSession(null);
-      this.coordination.setCsrfToken();
+      this.coordination.activateSession(null);
       this.state.setChecked(true);
       await this.coordination.clearQueryCache();
     }
@@ -97,7 +97,7 @@ export class AuthSessionCoordinator {
   async clear(): Promise<void> {
     this.sessionEpoch += 1;
     this.state.setSession(null);
-    this.coordination.setCsrfToken();
+    this.coordination.activateSession(null);
     this.state.setChecked(true);
     await this.coordination.clearQueryCache();
   }

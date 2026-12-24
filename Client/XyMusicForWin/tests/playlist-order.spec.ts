@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { createPinia } from "pinia";
 import { createApp, defineComponent, h } from "vue";
 import { describe, expect, it, vi } from "vitest";
@@ -18,7 +19,7 @@ describe("playlist newest-first order", () => {
       catalog: {},
       library: {},
       playlists: { getPage, reorder },
-      libraryBrowser: new LibraryBrowserService({ getPage, reorder } as never),
+      libraryBrowser: new LibraryBrowserService(createCancellation, { getPage, reorder } as never),
     } as unknown as ApplicationServices;
     let store!: ReturnType<typeof useLibraryStore>;
     const Root = defineComponent({

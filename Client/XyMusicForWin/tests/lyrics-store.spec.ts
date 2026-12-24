@@ -1,9 +1,10 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { createApp, defineComponent, h } from "vue";
 import { createPinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
-import { ApiError } from "../src/application/errors/ApiError";
+import { ApiError } from "../src/infrastructure/http/ApiError";
 import { buildLyrics } from "../src/infrastructure/lyrics/LyricsParser";
 import type { Lyrics } from "../src/domain/music";
 import { applicationServicesKey } from "../src/presentation/services";
@@ -183,7 +184,7 @@ function createServices(catalogLyrics: (trackId: string, signal?: AbortSignal) =
   };
   return {
     catalog: { lyrics: catalogLyrics },
-    lyricsCache: new LyricsCacheService({ getLyrics: catalogLyrics }),
+    lyricsCache: new LyricsCacheService(createCancellation, { getLyrics: catalogLyrics }),
     uiPreferences,
     lyricsPreferencePersistence: createTestLyricsPreferencePersistence(uiPreferences),
   } as unknown as ApplicationServices;

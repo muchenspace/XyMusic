@@ -1,4 +1,4 @@
-import { ApiError } from "@/shared/application/api-error";
+import { HttpResponseError } from "@/api/response-errors";
 import { randomUuid } from "@/utils/browser-crypto";
 import {
   apiConnectionError,
@@ -114,7 +114,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     const payload: unknown = isJson ? parseJsonResponse(responseBody) : responseBody;
     if (!response.ok) {
       const problem = responseProblem(response, payload);
-      throw new ApiError({ ...problem, status: response.status });
+      throw new HttpResponseError({ ...problem, status: response.status });
     }
     return resolveApiResourceUrls(payload) as T;
   } finally {

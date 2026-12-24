@@ -10,7 +10,7 @@ import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.core.ui.paging.mapPagedItems
-import com.xymusic.app.core.ui.paging.pagingDataFlow
+import com.xymusic.app.feature.search.adapter.paging.SearchPages
 import com.xymusic.app.feature.search.domain.SearchResult
 import com.xymusic.app.feature.search.domain.SearchUseCases
 import com.xymusic.app.feature.search.domain.model.SearchHistoryItem
@@ -42,6 +42,7 @@ class SearchViewModel
 @Inject
 constructor(
     private val useCases: SearchUseCases,
+    pages: SearchPages,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val activeSearch = MutableStateFlow<ActiveSearch?>(null)
@@ -63,7 +64,7 @@ constructor(
         activeSearch
             .flatMapLatest { active ->
                 if (active?.request?.scope == SearchScope.TRACKS) {
-                    useCases.tracks(active.request.query).pagingDataFlow()
+                    pages.pagedTracks(active.request.query)
                 } else {
                     flowOf(PagingData.empty<Track>())
                 }
@@ -74,7 +75,7 @@ constructor(
         activeSearch
             .flatMapLatest { active ->
                 if (active?.request?.scope == SearchScope.ARTISTS) {
-                    useCases.artists(active.request.query).pagingDataFlow()
+                    pages.pagedArtists(active.request.query)
                 } else {
                     flowOf(PagingData.empty<Artist>())
                 }
@@ -85,7 +86,7 @@ constructor(
         activeSearch
             .flatMapLatest { active ->
                 if (active?.request?.scope == SearchScope.ALBUMS) {
-                    useCases.albums(active.request.query).pagingDataFlow()
+                    pages.pagedAlbums(active.request.query)
                 } else {
                     flowOf(PagingData.empty<Album>())
                 }

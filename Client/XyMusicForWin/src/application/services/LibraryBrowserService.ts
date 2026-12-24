@@ -2,8 +2,8 @@ import type { Playlist, PlaylistDetail, PlaylistEntry, Track } from "../../domai
 import type { LibraryView } from "../navigation";
 import type { FavoriteSort, PlaylistSort } from "../../domain/pagination";
 import type { PlaylistUseCases } from "../use-cases/PlaylistUseCases";
-import { CancellationSource } from "../ports/Cancellation";
-import { isConnectionFailure } from "../errors/ApiError";
+import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
+import { isConnectionFailure } from "../errors/RequestFailure";
 
 export interface LibraryListSnapshot {
   tracks: Track[];
@@ -12,7 +12,7 @@ export interface LibraryListSnapshot {
 }
 
 export interface LibraryPageRequest {
-  readonly controller: CancellationSource;
+  readonly controller: CancellationToken;
   isCurrent(): boolean;
 }
 
@@ -41,17 +41,20 @@ export interface PlaylistMutationHost {
  */
 export class LibraryBrowserService {
   private requestGeneration = 0;
-  private requestController: CancellationSource | null = null;
+  private requestController: CancellationToken | null = null;
   private retryAction: { run: () => Promise<void>; connectionFailed: boolean } | null = null;
   private readonly listCache = new Map<string, LibraryListSnapshot>();
 
-  constructor(private readonly playlists: PlaylistUseCases) {}
+  constructor(
+    private readonly createCancellation: CancellationFactory,
+    private readonly playlists: PlaylistUseCases,
+  ) {}
 
   beginRequest(abortPrevious: boolean): LibraryPageRequest {
     if (abortPrevious) this.requestController?.abort();
     this.requestController = null;
     const generation = ++this.requestGeneration;
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.requestController = controller;
     return {
       controller,

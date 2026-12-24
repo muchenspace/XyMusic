@@ -1,6 +1,7 @@
 import { QueryCache, QueryClient, type VueQueryPluginOptions } from "@tanstack/vue-query";
 import { appQueryKeys } from "@/app/query-keys";
-import { ApiConnectionError, ApiError, apiErrorMessage } from "@/shared/application/api-error";
+import { apiErrorMessage } from "@/shared/presentation/error-message";
+import { ConnectionFailure, ServiceFailure } from "@/shared/application/failure";
 import type { RuntimeSettings } from "@/features/settings/domain/models";
 import type { TrackCachePort } from "@/features/music/application/track-cache-port";
 import type { ScanCachePort } from "@/features/sources/application/scan-cache-port";
@@ -11,8 +12,8 @@ import { musicQueryKeys } from "@/features/music/presentation/query-keys";
 export const ADMIN_QUERY_ERROR_EVENT = "xymusic:query-error";
 
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
-  if (error instanceof ApiConnectionError && error.kind === "aborted") return false;
-  if (error instanceof ApiError && error.status < 500) return false;
+  if (error instanceof ConnectionFailure && error.kind === "aborted") return false;
+  if (error instanceof ServiceFailure && error.reason !== "unavailable" && error.reason !== "unexpected") return false;
   return failureCount < 2;
 }
 

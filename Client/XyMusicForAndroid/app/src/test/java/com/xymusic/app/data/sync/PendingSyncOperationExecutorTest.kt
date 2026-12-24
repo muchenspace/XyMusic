@@ -10,13 +10,13 @@ import com.xymusic.app.core.database.entity.PendingSyncOperationEntity
 import com.xymusic.app.core.database.model.SyncOperationStatus
 import com.xymusic.app.core.database.model.SyncOperationType
 import com.xymusic.app.core.database.model.SyncTargetType
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.core.sync.PendingExecutionOutcome
 import com.xymusic.app.core.sync.PendingSyncOperationStore
 import com.xymusic.app.core.sync.PendingSyncOwnerGuard
 import com.xymusic.app.core.sync.PendingSyncPayloadCodec
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.library.data.remote.FavoriteItemDto
 import com.xymusic.app.feature.library.data.remote.HistoryItemDto
 import com.xymusic.app.feature.library.data.remote.LibraryProtocolException

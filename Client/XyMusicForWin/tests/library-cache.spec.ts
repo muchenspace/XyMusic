@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { createPinia } from "pinia";
 import { createApp, defineComponent, h } from "vue";
 import { describe, expect, it, vi } from "vitest";
@@ -16,7 +17,7 @@ describe("library list cache", () => {
       catalog: {},
       library: { favorites },
       playlists: {},
-      libraryBrowser: new LibraryBrowserService({} as never),
+      libraryBrowser: new LibraryBrowserService(createCancellation, {} as never),
     } as unknown as ApplicationServices;
     let store!: ReturnType<typeof useLibraryStore>;
     const Root = defineComponent({
@@ -49,7 +50,7 @@ describe("library list cache", () => {
       catalog: {},
       library: { history },
       playlists: {},
-      libraryBrowser: new LibraryBrowserService({} as never),
+      libraryBrowser: new LibraryBrowserService(createCancellation, {} as never),
     } as unknown as ApplicationServices;
     let store!: ReturnType<typeof useLibraryStore>;
     const Root = defineComponent({
@@ -88,7 +89,7 @@ describe("library list cache", () => {
     }));
     app.use(createPinia());
     app.provide(applicationServicesKey, {
-      library: { history }, libraryBrowser: new LibraryBrowserService({} as never),
+      library: { history }, libraryBrowser: new LibraryBrowserService(createCancellation, {} as never),
     } as unknown as ApplicationServices);
     app.mount(document.createElement("div"));
     await store.navigate("recent");
@@ -111,7 +112,7 @@ describe("library list cache", () => {
       catalog: {},
       library: { favorites },
       playlists: { create },
-      libraryBrowser: new LibraryBrowserService({} as never),
+      libraryBrowser: new LibraryBrowserService(createCancellation, {} as never),
     } as unknown as ApplicationServices;
     let store!: ReturnType<typeof useLibraryStore>;
     const Root = defineComponent({

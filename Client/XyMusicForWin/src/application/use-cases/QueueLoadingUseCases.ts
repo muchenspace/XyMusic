@@ -1,6 +1,6 @@
 import type { Track } from "../../domain/music";
 import type { PlaybackSource } from "../../domain/playbackState";
-import { CancellationSource } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
 import type { PlaybackSession } from "../ports/PlaybackSession";
 import type { CatalogUseCases } from "./CatalogUseCases";
 import type { PlaylistUseCases } from "./PlaylistUseCases";
@@ -35,13 +35,14 @@ export interface QueueCollectionOptions {
  * outcome to its user-facing messages.
  */
 export class QueueLoadingUseCases {
-  private controller: CancellationSource | null = null;
+  private controller: CancellationToken | null = null;
   private request = 0;
   private queueRevision: number | null = null;
   private playbackIntentRevision: number | null = null;
   private started = false;
 
   constructor(
+    private readonly createCancellation: CancellationFactory,
     private readonly playback: PlaybackSession,
     private readonly catalog: CatalogUseCases,
     private readonly playlists: PlaylistUseCases,
@@ -90,7 +91,7 @@ export class QueueLoadingUseCases {
     loadPage: (cursor: string | undefined, limit: number, signal: AbortSignal) => Promise<{ tracks: Track[]; nextCursor: string | null }>,
   ): Promise<QueueCollectionOutcome> {
     this.cancel();
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.controller = controller;
     const request = this.request;
     const isCurrent = () => request === this.request;
@@ -149,7 +150,7 @@ export class QueueLoadingUseCases {
   private async extendQueue(
     loadPage: (cursor: string | undefined, limit: number, signal: AbortSignal) => Promise<{ tracks: Track[]; nextCursor: string | null }>,
     request: number,
-    controller: CancellationSource,
+    controller: CancellationToken,
     revision: number,
     first: { tracks: Track[]; nextCursor: string | null },
   ): Promise<"completed" | "cancelled"> {
@@ -176,7 +177,7 @@ export class QueueLoadingUseCases {
     return "completed";
   }
 
-  private isActive(request: number, controller: CancellationSource): boolean {
+  private isActive(request: number, controller: CancellationToken): boolean {
     return request === this.request && this.controller === controller && !controller.aborted;
   }
 }

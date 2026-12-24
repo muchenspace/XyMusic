@@ -2,7 +2,7 @@ package adminsources
 
 import (
 	"context"
-	"os"
+	"io/fs"
 	"time"
 
 	"xymusic/server/internal/shared/idempotencyport"
@@ -11,14 +11,14 @@ import (
 // DirectoryBrowser lists directory entries and reads path metadata for the
 // administrator source browser.
 type DirectoryBrowser interface {
-	Stat(string) (os.FileInfo, error)
-	ReadDir(string) ([]os.DirEntry, error)
+	Stat(string) (fs.FileInfo, error)
+	ReadDir(string) ([]fs.DirEntry, error)
 }
 
 // RootProbe verifies that a configured music source directory is a readable
 // directory and, for read-write sources, writable.
 type RootProbe interface {
-	Stat(string) (os.FileInfo, error)
+	Stat(string) (fs.FileInfo, error)
 	Readable(string) error
 	Writable(string) error
 }

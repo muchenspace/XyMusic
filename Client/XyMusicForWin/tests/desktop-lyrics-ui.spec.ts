@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import DesktopLyricsApp from "../src/desktop-lyrics/DesktopLyricsApp.vue";
-import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
+import WordByWordLyricText from "../src/ui/WordByWordLyricText.vue";
 import type { DesktopLyricsBridge } from "../src/application/ports/DesktopLyricsBridge";
 import type { DesktopLyricsClockPayload, DesktopLyricsStatePayload } from "../src/desktop-lyrics/protocol";
 

@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { CheckCircle2, UploadCloud } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ApiError } from "@/shared/application/api-error";
-import { ARTWORK_ACCEPT, type ArtworkUploadPhase } from "@/features/music/application/artwork-upload-use-case";
-import { useArtworkUpload } from "@/app/services/music";
+import { ServiceFailure } from "@/shared/application/failure";
+import { UploadCancelled, type ArtworkUploadPhase } from "@/features/music/application/artwork-upload-use-case";
 import type { MediaUploadCompletion, MediaUploadPurpose } from "@/shared/domain/media-upload";
 
+const ARTWORK_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const props = withDefaults(defineProps<{
   targetId: string;
   purpose: MediaUploadPurpose;
@@ -19,7 +20,7 @@ const props = withDefaults(defineProps<{
   noun: "封面",
 });
 const emit = defineEmits<{ completed: [completion: MediaUploadCompletion] }>();
-const artworkUpload = useArtworkUpload();
+const { artworkUpload } = useAdminServices();
 
 const input = ref<HTMLInputElement>();
 const uploading = ref(false);
@@ -68,8 +69,8 @@ async function selected(event: Event): Promise<void> {
     completed.value = true;
     emit("completed", result);
   } catch (cause) {
-    if (!(cause instanceof DOMException && cause.name === "AbortError")) {
-      error.value = cause instanceof ApiError || cause instanceof Error ? cause.message : `${props.noun}上传失败`;
+    if (!(cause instanceof UploadCancelled) && !(cause instanceof DOMException && cause.name === "AbortError")) {
+      error.value = cause instanceof ServiceFailure || cause instanceof Error ? cause.message : `${props.noun}上传失败`;
     }
   } finally {
     uploading.value = false;

@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { describe, expect, it, vi } from "vitest";
 import type { ArtworkPaletteExtractor } from "../src/application/ports/ArtworkPaletteExtractor";
 import { ArtworkPaletteService } from "../src/application/services/ArtworkPaletteService";
@@ -25,7 +26,7 @@ describe("artwork palette service", () => {
   it("promotes a running preview to the active cover without restarting the extraction", async () => {
     const resolvers: Array<(value: ArtworkPalette) => void> = [];
     const extract = vi.fn(() => new Promise<ArtworkPalette>(resolve => resolvers.push(resolve)));
-    const service = new ArtworkPaletteService({ extract });
+    const service = new ArtworkPaletteService(createCancellation, { extract });
     const preview = service.prefetch("https://music.test/cover.jpg", "same");
     const active = service.load("https://music.test/cover.jpg", "same");
     expect(extract).toHaveBeenCalledOnce();
@@ -43,7 +44,7 @@ describe("artwork palette service", () => {
       if (url.includes("b")) return BLUE_PALETTE;
       return GREEN_PALETTE;
     });
-    const service = new ArtworkPaletteService({ extract }, 2);
+    const service = new ArtworkPaletteService(createCancellation, { extract }, 2);
 
     expect(await service.load("https://music.test/a.jpg", "asset-a:1")).toEqual({ kind: "resolved", palette: RED_PALETTE });
     expect(await service.load("https://music.test/a-rehosted.jpg", "asset-a:1")).toEqual({ kind: "resolved", palette: RED_PALETTE });
@@ -63,7 +64,7 @@ describe("artwork palette service", () => {
     const extract = vi.fn(() => new Promise<ArtworkPalette | null>((resolve) => {
       resolvePending = resolve;
     }));
-    const service = new ArtworkPaletteService({ extract });
+    const service = new ArtworkPaletteService(createCancellation, { extract });
 
     const first = service.load("https://music.test/cover.jpg", "asset-1:v1");
     const second = service.load("https://music.test/cover.jpg", "asset-1:v1");
@@ -87,7 +88,7 @@ describe("artwork palette service", () => {
         });
       }),
     };
-    const service = new ArtworkPaletteService(extractor);
+    const service = new ArtworkPaletteService(createCancellation, extractor);
 
     const first = service.load("https://music.test/first.jpg", "k1");
     const second = service.load("https://music.test/second.jpg", "k2");
@@ -110,7 +111,7 @@ describe("artwork palette service", () => {
       if (attempts === 1) throw new Error("network hiccup");
       return RED_PALETTE;
     });
-    const service = new ArtworkPaletteService({ extract });
+    const service = new ArtworkPaletteService(createCancellation, { extract });
 
     expect(await service.load("https://music.test/cover.jpg", "k1")).toEqual({ kind: "resolved", palette: null });
     expect(await service.load("https://music.test/cover.jpg", "k1")).toEqual({ kind: "resolved", palette: RED_PALETTE });
@@ -131,7 +132,7 @@ describe("artwork palette service", () => {
         });
       }),
     };
-    const service = new ArtworkPaletteService(extractor);
+    const service = new ArtworkPaletteService(createCancellation, extractor);
 
     const active = service.load("https://music.test/active.jpg", "active");
     const warmed = service.prefetch("https://music.test/handoff.jpg", "handoff");

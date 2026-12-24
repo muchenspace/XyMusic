@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createApp, defineComponent, h } from "vue";
@@ -114,6 +115,7 @@ describe("album card cover positioning and playback state", () => {
     const playlistTrack = createTrack("track-2", "album-1");
     const session = new FakePlaybackSession();
     const queueLoading = new QueueLoadingUseCases(
+      createCancellation,
       session,
       {
         albumTracksPage: vi.fn(async () => ({ items: [albumTrack], nextCursor: null })),

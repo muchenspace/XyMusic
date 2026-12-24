@@ -1,5 +1,7 @@
 package adminmetadata
 
+import metatags "xymusic/server/internal/shared/metadata"
+
 type MetadataSourceDTO struct {
 	ID                   string  `json:"id"`
 	RootID               *string `json:"rootId"`
@@ -12,17 +14,17 @@ type MetadataSourceDTO struct {
 }
 
 type MetadataDTO struct {
-	TrackID          string             `json:"trackId"`
-	Raw              MetadataSnapshot   `json:"raw"`
-	Overrides        MetadataOverrides  `json:"overrides"`
-	Effective        MetadataSnapshot   `json:"effective"`
-	OverriddenFields []string           `json:"overriddenFields"`
-	Source           *MetadataSourceDTO `json:"source"`
-	Version          int                `json:"version"`
-	LastScannedAt    *string            `json:"lastScannedAt"`
-	UpdatedBy        *string            `json:"updatedBy"`
-	CreatedAt        string             `json:"createdAt"`
-	UpdatedAt        string             `json:"updatedAt"`
+	TrackID          string                     `json:"trackId"`
+	Raw              metatags.MetadataSnapshot  `json:"raw"`
+	Overrides        metatags.MetadataOverrides `json:"overrides"`
+	Effective        metatags.MetadataSnapshot  `json:"effective"`
+	OverriddenFields []string                   `json:"overriddenFields"`
+	Source           *MetadataSourceDTO         `json:"source"`
+	Version          int                        `json:"version"`
+	LastScannedAt    *string                    `json:"lastScannedAt"`
+	UpdatedBy        *string                    `json:"updatedBy"`
+	CreatedAt        string                     `json:"createdAt"`
+	UpdatedAt        string                     `json:"updatedAt"`
 }
 
 type BatchUpdateItemDTO struct {

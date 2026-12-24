@@ -12,7 +12,7 @@ func TestAdminMediaArtworkApplierCompletesWithBoundedExecutionFence(t *testing.T
 	fence := &BatchMutationFence{
 		JobID: "job-1", ItemID: "item-1", AttemptID: "attempt-1", WorkerID: "worker-1",
 	}
-	applyContext := withBatchMutationFence(requestContext, fence)
+	applyContext := WithBatchMutationFence(requestContext, fence)
 	media := &artworkMediaStub{
 		createUpload: func(_ context.Context, _ string, key string, _ MediaCreateUploadInput) (MediaUploadReservation, bool, error) {
 			if len(key) < 8 {
@@ -33,9 +33,9 @@ func TestAdminMediaArtworkApplierCompletesWithBoundedExecutionFence(t *testing.T
 			if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 				t.Fatal("completion context is not bounded")
 			}
-			executionFence, ok := input.CompletionFence.(*artworkCompletionFence)
-			if uploadID != "upload-1" || !ok || executionFence.mutationFence != fence ||
-				executionFence.executionContext != applyContext {
+			executionFence, ok := input.CompletionFence.(*ArtworkCompletionFence)
+			if uploadID != "upload-1" || !ok || executionFence.MutationFence != fence ||
+				executionFence.ExecutionContext != applyContext {
 				t.Fatalf("completion input = %q / %#v", uploadID, input.CompletionFence)
 			}
 			return MediaUploadCompletion{UploadID: uploadID}, false, nil
@@ -57,7 +57,7 @@ func TestAdminMediaArtworkApplierCompletesWithBoundedExecutionFence(t *testing.T
 }
 
 func TestArtworkCompletionFenceAllowsDirectApplyWithoutBatchFence(t *testing.T) {
-	if err := (&artworkCompletionFence{executionContext: context.Background()}).Lock(context.Background(), nil); err != nil {
+	if err := (&ArtworkCompletionFence{ExecutionContext: context.Background()}).Lock(context.Background(), nil); err != nil {
 		t.Fatalf("direct artwork completion fence error = %v", err)
 	}
 }
@@ -83,7 +83,7 @@ func TestAdminMediaArtworkApplierCancellationDuringCompletionPreventsAttachAndCl
 				t.Fatalf("completion inherited request cancellation: %v", err)
 			}
 			cancelRequest()
-			executionFence, ok := input.CompletionFence.(*artworkCompletionFence)
+			executionFence, ok := input.CompletionFence.(*ArtworkCompletionFence)
 			if !ok {
 				t.Fatal("completion fence missing")
 			}
@@ -121,7 +121,7 @@ func TestAdminMediaArtworkApplierArtistScrape(t *testing.T) {
 	mutationFence := &BatchMutationFence{
 		JobID: "job-1", ItemID: "item-1", AttemptID: "attempt-1", WorkerID: "worker-1",
 	}
-	applyContext := withBatchMutationFence(context.Background(), mutationFence)
+	applyContext := WithBatchMutationFence(context.Background(), mutationFence)
 	candidate := ArtistCandidate{
 		Source:   SourceQMusic,
 		ID:       "qq-artist",
@@ -149,10 +149,10 @@ func TestAdminMediaArtworkApplierArtistScrape(t *testing.T) {
 			if uploadID != "upload-1" {
 				t.Fatalf("upload ID = %q", uploadID)
 			}
-			fence, ok := input.CompletionFence.(*artistArtworkCompletionFence)
-			if !ok || fence.artistID != "artist-1" || fence.expectedVersion != 3 || !fence.overwrite ||
-				fence.reason != "operator scrape" || fence.candidate.ID != "qq-artist" ||
-				fence.mutationFence != mutationFence {
+			fence, ok := input.CompletionFence.(*ArtistArtworkCompletionFence)
+			if !ok || fence.ArtistID != "artist-1" || fence.ExpectedVersion != 3 || !fence.Overwrite ||
+				fence.reason != "operator scrape" || fence.Candidate.ID != "qq-artist" ||
+				fence.MutationFence != mutationFence {
 				t.Fatalf("artist completion fence = %#v", input.CompletionFence)
 			}
 			if ctx.Err() != nil {

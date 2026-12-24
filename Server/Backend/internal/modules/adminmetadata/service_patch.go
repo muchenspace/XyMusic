@@ -5,132 +5,129 @@ import (
 	"regexp"
 
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
-// filterMetadataPatch is the metadata patch contract validator owned by the
-// service layer. The transport routes only decode JSON and delegate field
-// semantics (types, lengths, date formats) to this single service-layer
-// implementation; the service normalization layer consumes the filtered
-// patch.
-func filterMetadataPatch(input map[string]any) (map[string]any, error) {
+// FilterMetadataPatch validates field types, lengths and date formats before normalization.
+func FilterMetadataPatch(input map[string]any) (map[string]any, error) {
 	patch := make(map[string]any)
-	for _, field := range editableFields {
+	for _, field := range metatags.EditableFields {
 		name := string(field)
 		value, present := input[name]
 		if !present {
 			continue
 		}
 		switch field {
-		case FieldTitle:
-			text, ok := routeString(value, 1, 300, nil)
+		case metatags.FieldTitle:
+			text, ok := inputString(value, 1, 300, nil)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = text
-		case FieldCredits:
-			credits, err := routeCredits(value)
+		case metatags.FieldCredits:
+			credits, err := inputCredits(value)
 			if err != nil {
 				return nil, err
 			}
 			patch[name] = credits
-		case FieldAlbumArtists:
-			values, err := routeStringArray(value, 1, 100, 1, 200)
+		case metatags.FieldAlbumArtists:
+			values, err := inputStringArray(value, 1, 100, 1, 200)
 			if err != nil {
 				return nil, err
 			}
 			patch[name] = values
-		case FieldAlbum:
+		case metatags.FieldAlbum:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			text, ok := routeString(value, 1, 300, nil)
+			text, ok := inputString(value, 1, 300, nil)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = text
-		case FieldReleaseDate:
+		case metatags.FieldReleaseDate:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			text, ok := routeString(value, 1, 10, releaseDateRoutePattern)
+			text, ok := inputString(value, 1, 10, releaseDateRoutePattern)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = text
-		case FieldTrackNumber, FieldTrackTotal:
+		case metatags.FieldTrackNumber, metatags.FieldTrackTotal:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			number, ok := routeInteger(value, 1, 9_999)
+			number, ok := InputInteger(value, 1, 9_999)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = number
-		case FieldDiscNumber, FieldDiscTotal:
+		case metatags.FieldDiscNumber, metatags.FieldDiscTotal:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			number, ok := routeInteger(value, 1, 999)
+			number, ok := InputInteger(value, 1, 999)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = number
-		case FieldGenres:
-			values, err := routeStringArray(value, 0, 100, 1, 100)
+		case metatags.FieldGenres:
+			values, err := inputStringArray(value, 0, 100, 1, 100)
 			if err != nil {
 				return nil, err
 			}
 			patch[name] = values
-		case FieldBPM:
+		case metatags.FieldBPM:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			number, ok := routeNumber(value, 1, 999.99)
+			number, ok := inputNumber(value, 1, 999.99)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = number
-		case FieldISRC:
+		case metatags.FieldISRC:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			text, ok := routeString(value, 12, 12, isrcRoutePattern)
+			text, ok := inputString(value, 12, 12, isrcRoutePattern)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = text
-		case FieldComment:
+		case metatags.FieldComment:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			text, ok := routeString(value, 1, 20_000, nil)
+			text, ok := inputString(value, 1, 20_000, nil)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = text
-		case FieldCopyright:
+		case metatags.FieldCopyright:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			text, ok := routeString(value, 1, 2_000, nil)
+			text, ok := inputString(value, 1, 2_000, nil)
 			if !ok {
-				return nil, routeContractError()
+				return nil, InvalidContract()
 			}
 			patch[name] = text
-		case FieldLyrics:
+		case metatags.FieldLyrics:
 			if value == nil {
 				patch[name] = nil
 				continue
 			}
-			lyrics, err := routeLyrics(value)
+			lyrics, err := inputLyrics(value)
 			if err != nil {
 				return nil, err
 			}
@@ -140,79 +137,79 @@ func filterMetadataPatch(input map[string]any) (map[string]any, error) {
 	return patch, nil
 }
 
-func routeCredits(value any) ([]any, error) {
+func inputCredits(value any) ([]any, error) {
 	items, ok := value.([]any)
 	if !ok || len(items) < 1 || len(items) > 100 {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
 	result := make([]any, 0, len(items))
 	for _, value := range items {
 		item, ok := value.(map[string]any)
 		if !ok {
-			return nil, routeContractError()
+			return nil, InvalidContract()
 		}
-		name, err := requiredRouteString(item, "name", 1, 200, nil)
+		name, err := RequiredString(item, "name", 1, 200, nil)
 		if err != nil {
 			return nil, err
 		}
-		role, err := requiredRouteString(item, "role", 1, 20, nil)
-		if err != nil || !validCreditRole(CreditRole(role)) {
-			return nil, routeContractError()
+		role, err := RequiredString(item, "role", 1, 20, nil)
+		if err != nil || !metatags.ValidCreditRole(metatags.CreditRole(role)) {
+			return nil, InvalidContract()
 		}
 		result = append(result, map[string]any{"name": name, "role": role})
 	}
 	return result, nil
 }
 
-func routeLyrics(value any) (map[string]any, error) {
+func inputLyrics(value any) (map[string]any, error) {
 	item, ok := value.(map[string]any)
 	if !ok {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
-	content, err := requiredRouteString(item, "content", 1, 500_000, nil)
+	content, err := RequiredString(item, "content", 1, 500_000, nil)
 	if err != nil {
 		return nil, err
 	}
-	format, err := requiredRouteString(item, "format", 1, 10, nil)
+	format, err := RequiredString(item, "format", 1, 10, nil)
 	if err != nil || (format != "LRC" && format != "PLAIN") {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
-	language, err := requiredRouteString(item, "language", 1, 35, languageRoutePattern)
+	language, err := RequiredString(item, "language", 1, 35, languageRoutePattern)
 	if err != nil {
 		return nil, err
 	}
 	rawTiming, exists := item["timing"]
 	if !exists {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
 	timing, ok := rawTiming.(string)
 	if !ok {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
 	if !sharedlyrics.ValidTiming(timing) {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
 	if err := sharedlyrics.ValidateDocument(format, sharedlyrics.Timing(timing), content); err != nil {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
-	offset, ok := exactInteger(item["offsetTenths"])
+	offset, ok := metatags.ExactInteger(item["offsetTenths"])
 	if !ok || !sharedlyrics.ValidOffset(format, content, offset) {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
 	result := map[string]any{"content": content, "format": format, "language": language, "timing": timing, "offsetTenths": offset}
 	if rawTranslation, hasTranslation := item["translation"]; hasTranslation && rawTranslation != nil {
-		translation, ok := routeString(rawTranslation, 0, sharedlyrics.MaxTranslationLength, nil)
+		translation, ok := inputString(rawTranslation, 0, sharedlyrics.MaxTranslationLength, nil)
 		if !ok {
-			return nil, routeContractError()
+			return nil, InvalidContract()
 		}
 		if cleaned := sharedlyrics.NormalizeTranslation(translation); cleaned != "" {
 			result["translation"] = cleaned
 		}
 	}
 	if rawRomanization, hasRomanization := item["romanization"]; hasRomanization && rawRomanization != nil {
-		romanization, ok := routeString(rawRomanization, 0, sharedlyrics.MaxRomanizationLength, nil)
+		romanization, ok := inputString(rawRomanization, 0, sharedlyrics.MaxRomanizationLength, nil)
 		if !ok {
-			return nil, routeContractError()
+			return nil, InvalidContract()
 		}
 		if cleaned := sharedlyrics.NormalizeRomanization(romanization); cleaned != "" {
 			result["romanization"] = cleaned
@@ -221,24 +218,24 @@ func routeLyrics(value any) (map[string]any, error) {
 	return result, nil
 }
 
-func routeStringArray(value any, minItems, maxItems, minLength, maxLength int) ([]any, error) {
+func inputStringArray(value any, minItems, maxItems, minLength, maxLength int) ([]any, error) {
 	items, ok := value.([]any)
 	if !ok || len(items) < minItems || len(items) > maxItems {
-		return nil, routeContractError()
+		return nil, InvalidContract()
 	}
 	result := make([]any, 0, len(items))
 	for _, item := range items {
-		text, ok := routeString(item, minLength, maxLength, nil)
+		text, ok := inputString(item, minLength, maxLength, nil)
 		if !ok {
-			return nil, routeContractError()
+			return nil, InvalidContract()
 		}
 		result = append(result, text)
 	}
 	return result, nil
 }
 
-func routeNumber(value any, minimum, maximum float64) (float64, bool) {
-	number, ok := floatingNumber(value)
+func inputNumber(value any, minimum, maximum float64) (float64, bool) {
+	number, ok := metatags.FloatingNumber(value)
 	if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < minimum || number > maximum {
 		return 0, false
 	}

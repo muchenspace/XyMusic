@@ -30,3 +30,5 @@ type ArtistArtworkApplyResult struct {
 	Applied bool `json:"applied"`
 	Version int  `json:"version"`
 }
+
+func ArtistSourceCount() int { return len(searchableArtistSources) }

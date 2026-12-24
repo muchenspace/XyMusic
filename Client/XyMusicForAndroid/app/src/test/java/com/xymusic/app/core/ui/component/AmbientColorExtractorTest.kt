@@ -14,12 +14,12 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import com.google.common.truth.Truth.assertThat
-import com.xymusic.app.app.ServerCacheCleaner
+import com.xymusic.app.app.session.ServerCacheCleaner
 import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionInvalidator
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.player.data.media.OfflineMediaCache
 import com.xymusic.app.feature.player.domain.PlaybackGrant
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository

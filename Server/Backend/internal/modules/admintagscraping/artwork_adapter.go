@@ -51,15 +51,15 @@ func (adapter *AdminMediaArtworkApplier) ApplyAlbumArtwork(
 	); err != nil {
 		return adapter.abandonAfterFailure(ctx, actorID, upload.ID, err)
 	}
-	completionContext, cancelCompletion := artworkFollowupContext(ctx)
+	completionContext, cancelCompletion := ArtworkFollowupContext(ctx)
 	_, _, err = adapter.media.CompleteUpload(
 		completionContext,
 		actorID,
 		upload.ID,
 		uuid.NewString(),
-		MediaCompleteUploadInput{CompletionFence: &artworkCompletionFence{
-			executionContext: ctx,
-			mutationFence:    completionMutationFenceFromContext(ctx),
+		MediaCompleteUploadInput{CompletionFence: &ArtworkCompletionFence{
+			ExecutionContext: ctx,
+			MutationFence:    completionMutationFenceFromContext(ctx),
 		}},
 	)
 	cancelCompletion()
@@ -75,7 +75,7 @@ func (adapter *AdminMediaArtworkApplier) abandonAfterFailure(
 	uploadID string,
 	cause error,
 ) error {
-	cleanupContext, cancelCleanup := artworkFollowupContext(ctx)
+	cleanupContext, cancelCleanup := ArtworkFollowupContext(ctx)
 	defer cancelCleanup()
 	if cleanupErr := adapter.media.AbandonUpload(cleanupContext, actorID, uploadID); cleanupErr != nil {
 		return errors.Join(cause, cleanupErr)
@@ -83,26 +83,26 @@ func (adapter *AdminMediaArtworkApplier) abandonAfterFailure(
 	return cause
 }
 
-func artworkFollowupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func ArtworkFollowupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), artworkCompletionTimeout)
 }
 
-type artworkCompletionFence struct {
-	executionContext context.Context
-	mutationFence    artworkMutationFence
+type ArtworkCompletionFence struct {
+	ExecutionContext context.Context
+	MutationFence    artworkMutationFence
 }
 
-func (fence *artworkCompletionFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {
+func (fence *ArtworkCompletionFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {
 	if fence == nil {
 		return nil
 	}
-	if fence.executionContext != nil {
-		if err := fence.executionContext.Err(); err != nil {
+	if fence.ExecutionContext != nil {
+		if err := fence.ExecutionContext.Err(); err != nil {
 			return err
 		}
 	}
-	if fence.mutationFence == nil {
+	if fence.MutationFence == nil {
 		return nil
 	}
-	return fence.mutationFence.Lock(ctx, tx)
+	return fence.MutationFence.Lock(ctx, tx)
 }

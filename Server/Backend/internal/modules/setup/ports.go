@@ -2,7 +2,7 @@ package setup
 
 import (
 	"context"
-	"os"
+	"io/fs"
 
 	"xymusic/server/internal/config"
 )
@@ -31,6 +31,14 @@ type ConfigurationRepository interface {
 	Load(context.Context) (config.Config, bool, error)
 	Save(context.Context, config.Config) error
 	Clear(context.Context) error
+}
+
+type DatabaseFailures interface {
+	Connection(error) error
+	PermissionCheck(error) error
+	PermissionDenied(error) error
+	Inspection(error) error
+	Migration(error) error
 }
 
 type DatabaseFactory interface {
@@ -111,7 +119,7 @@ type ExecutableLocator interface {
 // FileProbe performs the read-only filesystem checks used while validating
 // setup paths. It mirrors os.Stat for the metadata the service inspects.
 type FileProbe interface {
-	Stat(string) (os.FileInfo, error)
+	Stat(string) (fs.FileInfo, error)
 }
 
 type ValidatedSource struct {

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { Activity, Album, Disc3, ListMusic, RefreshCw, Shield, Users } from "lucide-vue-next";
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { apiErrorMessage } from "@/shared/application/api-error";
+import { apiErrorMessage } from "@/shared/presentation/error-message";
 import { dashboardAudioRefetchInterval } from "@/shared/application/audio-status-refresh";
 import { appQueryKeys } from "@/app/query-keys";
 import AppButton from "@/components/AppButton.vue";
@@ -12,7 +13,6 @@ import DistributionChart from "@/components/DistributionChart.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
-import { useDashboard } from "@/app/services/dashboard";
 import type { AudioStatus } from "@/shared/domain/audio-status";
 import {
   audioStatuses,
@@ -20,7 +20,7 @@ import {
 } from "@/shared/presentation/audio-status";
 import { sourceFileStatusPresentation } from "@/features/music/presentation/audio-status";
 
-const dashboard = useDashboard();
+const { dashboard } = useAdminServices();
 const query = useQuery({
   queryKey: appQueryKeys.dashboard,
   queryFn: ({ signal }) => dashboard.execute(signal),

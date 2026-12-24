@@ -1,5 +1,6 @@
 mod credentials;
 mod desktop_lyrics;
+mod lyrics_state;
 mod media;
 mod tray;
 mod window;

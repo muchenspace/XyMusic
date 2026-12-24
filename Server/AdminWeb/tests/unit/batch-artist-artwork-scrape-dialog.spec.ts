@@ -11,7 +11,7 @@ const scraping = vi.hoisted(() => ({
   retryArtistArtworkBatch: vi.fn(),
 }));
 
-vi.mock("@/app/services/scraping", () => ({ useTagScraping: () => scraping }));
+vi.mock("@/presentation/admin-services", () => ({ useAdminServices: () => ({ tagScraping: scraping }) }));
 
 const dialogStub = {
   props: ["modelValue", "title", "description"],

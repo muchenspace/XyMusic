@@ -2,6 +2,7 @@ package com.xymusic.app.app.di
 
 import com.xymusic.app.core.data.media.CatalogLocalDataSource
 import com.xymusic.app.core.data.media.RoomCatalogLocalDataSource
+import com.xymusic.app.feature.catalog.adapter.paging.CatalogPages
 import com.xymusic.app.feature.catalog.data.CatalogTransactionRunner
 import com.xymusic.app.feature.catalog.data.DefaultCatalogRepository
 import com.xymusic.app.feature.catalog.data.RoomCatalogTransactionRunner
@@ -17,6 +18,9 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class CatalogModule {
+    @Binds
+    abstract fun bindCatalogPages(implementation: DefaultCatalogRepository): CatalogPages
+
     @Binds
     @Singleton
     abstract fun bindCatalogRepository(implementation: DefaultCatalogRepository): CatalogRepository

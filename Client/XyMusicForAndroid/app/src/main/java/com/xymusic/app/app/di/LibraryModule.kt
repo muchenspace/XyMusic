@@ -1,5 +1,6 @@
 package com.xymusic.app.app.di
 
+import com.xymusic.app.feature.library.adapter.paging.LibraryPages
 import com.xymusic.app.feature.library.data.DefaultLibraryRepository
 import com.xymusic.app.feature.library.data.remote.HttpLibraryRemoteDataSource
 import com.xymusic.app.feature.library.data.remote.LibraryRemoteDataSource
@@ -13,6 +14,9 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class LibraryModule {
+    @Binds
+    abstract fun bindLibraryPages(implementation: DefaultLibraryRepository): LibraryPages
+
     @Binds
     @Singleton
     abstract fun bindLibraryRepository(implementation: DefaultLibraryRepository): LibraryRepository

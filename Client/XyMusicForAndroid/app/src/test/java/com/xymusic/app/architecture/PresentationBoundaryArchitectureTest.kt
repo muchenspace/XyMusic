@@ -88,20 +88,14 @@ class PresentationBoundaryArchitectureTest {
     /**
      * App 模块自身 UI 层不得 import data/数据库/网络/会话/同步/安全/性能/分页基础设施。
      * 组合根包（`app.di`、`app.session`）必须装配这些适配器，按包排除；
-     * app shell 根包保留最小允许清单，其余 app 内 core 包按 fail-closed 处理。
+     * 会话状态与切换流程通过领域契约访问。
      */
     @Test
     fun appUiLayerDoesNotImportInfrastructure() {
         val violations =
             appUiLayerSourceFiles().flatMap { sourceFile ->
-                val shellAllowedImports =
-                    if (packageOf(sourceFile) == APP_SHELL_PACKAGE) {
-                        shellCompositionAllowedImports
-                    } else {
-                        emptySet()
-                    }
                 importsOf(sourceFile)
-                    .filter { importPath -> targetsAppUiInfrastructure(importPath, shellAllowedImports) }
+                    .filter { importPath -> targetsAppUiInfrastructure(importPath) }
                     .map { importPath -> "${relativePath(sourceFile)}: $importPath" }
             }
 
@@ -119,14 +113,14 @@ class PresentationBoundaryArchitectureTest {
         }
 
     /**
-     * App 模块 UI 层只允许共享工具/模型/UI 契约（见 [allowedAppUiCorePrefixes]）；
+     * App 模块 UI 层只允许共享工具/模型/UI 契约；
      * 其余 app 内 `core.*` 与 `data.*` 一律视为基础设施（fail-closed），
      * 新增包若确属契约，必须显式加入允许清单并说明原因。
      */
-    private fun targetsAppUiInfrastructure(importPath: String, shellAllowedImports: Set<String>): Boolean {
+    private fun targetsAppUiInfrastructure(importPath: String): Boolean {
         if (importPath.startsWith("com.xymusic.app.data.")) return true
         if (!importPath.startsWith("com.xymusic.app.core.")) return false
-        return allowedAppUiCorePrefixes.none(importPath::startsWith) && importPath !in shellAllowedImports
+        return allowedAppUiCorePrefixes.none(importPath::startsWith)
     }
 
     private fun presentationSourceFiles(): List<Path> {
@@ -235,8 +229,6 @@ class PresentationBoundaryArchitectureTest {
                 "retrofit2.",
             )
 
-        private const val APP_SHELL_PACKAGE = "com.xymusic.app.app"
-
         /**
          * App UI 层允许的 app 内 core 契约：
          * - core.common：共享协程/异常工具（用户认可的合法例外）；
@@ -260,26 +252,6 @@ class PresentationBoundaryArchitectureTest {
             setOf(
                 "com.xymusic.app.app.di",
                 "com.xymusic.app.app.session",
-            )
-
-        /**
-         * App shell 根包（com.xymusic.app.app）本身是组合根的一部分，精确列出其跨层依赖：
-         * - 会话契约：shell 渲染会话状态、触发恢复与失效；
-         * - HTTP 客户端 qualifier 与数据库：ServerCacheCleaner 清理旧 server 数据；
-         * - ServerRuntimeCoordinator/SessionMutationCoordinator：ServerSwitchCoordinator 切换编排。
-         * 新增条目必须在此说明原因。
-         */
-        private val shellCompositionAllowedImports =
-            setOf(
-                "com.xymusic.app.core.database.XyMusicDatabase",
-                "com.xymusic.app.core.network.ApiHttpClient",
-                "com.xymusic.app.core.network.AuthHttpClient",
-                "com.xymusic.app.core.network.MediaHttpClient",
-                "com.xymusic.app.core.network.ServerRuntimeCoordinator",
-                "com.xymusic.app.core.session.AppSessionProvider",
-                "com.xymusic.app.core.session.AppSessionState",
-                "com.xymusic.app.core.session.SessionInvalidator",
-                "com.xymusic.app.core.session.SessionMutationCoordinator",
             )
 
         private val outputPortSuffixes = listOf("Repository", "Store")

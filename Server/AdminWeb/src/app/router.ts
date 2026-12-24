@@ -1,10 +1,9 @@
+import { useAdminServices } from "@/presentation/admin-services";
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import type { SetupStatus } from "@/features/setup/domain/models";
 import { useAuthStore } from "@/stores/auth";
 import { useUiStore } from "@/stores/ui";
-import { ADMIN_AUTH_SYNC_STORAGE_KEY } from "@/shared/application/admin-auth-sync";
 import { clearSetupState, currentSetupState } from "@/app/setup-status";
-import { availableLocalStorage } from "@/utils/storage";
 
 export {
   SETUP_REQUIRED_DEDUP_MS,
@@ -66,7 +65,7 @@ router.beforeEach(async (to, from) => {
   }
   let setupStatus: SetupStatus;
   try {
-    setupStatus = await currentSetupState();
+    setupStatus = await currentSetupState(useAdminServices().setup);
   } catch {
     clearSetupState();
     return serviceUnavailableRedirect(to.fullPath);
@@ -123,9 +122,7 @@ function handleUnauthorized(): void {
   }
 }
 
-async function handleExternalAuthChange(event: StorageEvent): Promise<void> {
-  const storage = availableLocalStorage();
-  if (event.key !== ADMIN_AUTH_SYNC_STORAGE_KEY || !storage || event.storageArea !== storage) return;
+export async function handleExternalAuthChange(): Promise<void> {
   const auth = useAuthStore();
   try {
     const session = await auth.ensureSession(true);
@@ -142,10 +139,8 @@ async function handleExternalAuthChange(event: StorageEvent): Promise<void> {
 }
 
 window.addEventListener("xymusic:unauthorized", handleUnauthorized);
-window.addEventListener("storage", handleExternalAuthChange);
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     window.removeEventListener("xymusic:unauthorized", handleUnauthorized);
-    window.removeEventListener("storage", handleExternalAuthChange);
   });
 }

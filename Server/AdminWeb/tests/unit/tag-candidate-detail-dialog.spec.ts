@@ -8,7 +8,7 @@ const scraping = vi.hoisted(() => ({
   artworkUrl: vi.fn((url: string) => `/proxy?url=${encodeURIComponent(url)}`),
 }));
 
-vi.mock("@/app/services/scraping", () => ({ useTagScraping: () => scraping }));
+vi.mock("@/presentation/admin-services", () => ({ useAdminServices: () => ({ tagScraping: scraping }) }));
 
 const dialogStub = {
   props: ["modelValue", "title", "description", "width"],

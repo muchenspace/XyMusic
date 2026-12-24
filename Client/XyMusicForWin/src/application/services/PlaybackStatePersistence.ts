@@ -28,6 +28,7 @@ export class PlaybackStatePersistence {
     private readonly playbackState: PlaybackStateUseCases,
     private readonly diagnostics: Diagnostics,
     private readonly scheduler: TaskScheduler,
+    private readonly now: () => number,
   ) {}
 
   get persistedPosition(): number {
@@ -152,7 +153,7 @@ export class PlaybackStatePersistence {
       this.snapshotDirty = false;
       return;
     }
-    const savedAt = new Date().toISOString();
+    const savedAt = new Date(this.now()).toISOString();
     const persisted = { ...snapshot, savedAt };
     try {
       this.playbackState.save(persisted);
@@ -192,7 +193,7 @@ export class PlaybackStatePersistence {
     try {
       this.playbackState.checkpoint({
         ...checkpoint,
-        savedAt: new Date().toISOString(),
+        savedAt: new Date(this.now()).toISOString(),
         snapshotSavedAt: saved.savedAt,
       });
       this.saved = { ...saved, currentIndex: checkpoint.currentIndex, position: checkpoint.position };

@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { nextTick } from "vue";
@@ -138,7 +139,7 @@ describe("browser context menu guard", () => {
       playbackSession,
       uiPreferences,
       lyricsPreferencePersistence: createTestLyricsPreferencePersistence(uiPreferences),
-      lyricsCache: new LyricsCacheService({
+      lyricsCache: new LyricsCacheService(createCancellation, {
         getLyrics: vi.fn(async () => lyrics),
       }),
       desktopWindowController: {

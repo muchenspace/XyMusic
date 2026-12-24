@@ -8,21 +8,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"xymusic/server/internal/config"
+	"xymusic/server/internal/shared/workerinfo"
 )
 
 const (
 	DefaultFreshness = 45 * time.Second
 	DefaultCacheTTL  = 500 * time.Millisecond
 )
-
-type Snapshot struct {
-	Mode         string  `json:"mode"`
-	State        string  `json:"state"`
-	Responsive   bool    `json:"responsive"`
-	Synchronized bool    `json:"synchronized"`
-	Available    bool    `json:"available"`
-	UpdatedAt    *string `json:"updatedAt"`
-}
 
 type Document struct {
 	PID         int    `json:"pid,omitempty"`
@@ -56,13 +50,13 @@ type Monitor struct {
 type cachedSnapshot struct {
 	fingerprint string
 	expiresAt   time.Time
-	value       Snapshot
+	value       workerinfo.Snapshot
 }
 
 type pendingSnapshot struct {
 	fingerprint string
 	done        chan struct{}
-	value       Snapshot
+	value       workerinfo.Snapshot
 }
 
 func New(options Options) (*Monitor, error) {
@@ -102,7 +96,11 @@ func New(options Options) (*Monitor, error) {
 	}, nil
 }
 
-func (monitor *Monitor) Status(ctx context.Context, expectedFingerprint string) Snapshot {
+func (monitor *Monitor) StatusForConfig(ctx context.Context, cfg config.Config) workerinfo.Snapshot {
+	return monitor.Status(ctx, ConfigurationFingerprint(cfg))
+}
+
+func (monitor *Monitor) Status(ctx context.Context, expectedFingerprint string) workerinfo.Snapshot {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -143,7 +141,7 @@ func (monitor *Monitor) Status(ctx context.Context, expectedFingerprint string) 
 	return value
 }
 
-func (monitor *Monitor) read(expectedFingerprint string) Snapshot {
+func (monitor *Monitor) read(expectedFingerprint string) workerinfo.Snapshot {
 	content, err := monitor.readFile(monitor.path)
 	if err != nil {
 		return Unavailable()
@@ -155,7 +153,7 @@ func (monitor *Monitor) read(expectedFingerprint string) Snapshot {
 	return Evaluate(document, expectedFingerprint, monitor.now(), monitor.freshness, monitor.processAlive)
 }
 
-func Evaluate(document Document, expectedFingerprint string, now time.Time, freshness time.Duration, alive func(int) bool) Snapshot {
+func Evaluate(document Document, expectedFingerprint string, now time.Time, freshness time.Duration, alive func(int) bool) workerinfo.Snapshot {
 	state := strings.TrimSpace(document.State)
 	if state == "" {
 		state = "UNKNOWN"
@@ -173,15 +171,15 @@ func Evaluate(document Document, expectedFingerprint string, now time.Time, fres
 		value := updated.UTC().Format(time.RFC3339Nano)
 		updatedAt = &value
 	}
-	return Snapshot{
+	return workerinfo.Snapshot{
 		Mode: "external", State: state, Responsive: responsive,
 		Synchronized: synchronized, Available: responsive && synchronized,
 		UpdatedAt: updatedAt,
 	}
 }
 
-func Unavailable() Snapshot {
-	return Snapshot{
+func Unavailable() workerinfo.Snapshot {
+	return workerinfo.Snapshot{
 		Mode: "external", State: "UNAVAILABLE", Responsive: false,
 		Synchronized: false, Available: false, UpdatedAt: nil,
 	}

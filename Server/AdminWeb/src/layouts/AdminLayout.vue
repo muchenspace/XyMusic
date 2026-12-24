@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import {
   Activity,
@@ -24,7 +25,6 @@ import { computed, defineAsyncComponent, ref } from "vue";
 import { loadRouteLocation, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useUiStore } from "@/stores/ui";
-import { useHealth } from "@/app/services/health";
 import { appQueryKeys } from "@/app/query-keys";
 import BaseDialog from "@/components/BaseDialog.vue";
 import xymusicIcon from "@/assets/xymusic.png";
@@ -33,7 +33,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const ui = useUiStore();
-const health = useHealth();
+const { health } = useAdminServices();
 const colorMode = useColorMode({ storageKey: "xymusic-theme", attribute: "class" });
 const catalogOpen = ref(true);
 const quickSearch = ref("");

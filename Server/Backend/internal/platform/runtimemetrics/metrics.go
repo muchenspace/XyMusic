@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"xymusic/server/internal/shared/runtimeinfo"
 )
 
 const (
@@ -19,37 +21,6 @@ const (
 type Options struct {
 	SampleLimit    int
 	SampleInterval time.Duration
-}
-
-type RequestSnapshot struct {
-	Total            uint64  `json:"total"`
-	InFlight         int64   `json:"inFlight"`
-	Errors           uint64  `json:"errors"`
-	ErrorRate        float64 `json:"errorRate"`
-	Slow             uint64  `json:"slow"`
-	AverageLatencyMS float64 `json:"averageLatencyMs"`
-	P95LatencyMS     float64 `json:"p95LatencyMs"`
-	MaximumLatencyMS float64 `json:"maximumLatencyMs"`
-	Sampled          int     `json:"sampled"`
-}
-
-type EventLoopSnapshot struct {
-	LagMS        float64 `json:"lagMs"`
-	MaximumLagMS float64 `json:"maximumLagMs"`
-}
-
-type MemorySnapshot struct {
-	RSSBytes       uint64 `json:"rssBytes"`
-	HeapUsedBytes  uint64 `json:"heapUsedBytes"`
-	HeapTotalBytes uint64 `json:"heapTotalBytes"`
-	ExternalBytes  uint64 `json:"externalBytes"`
-}
-
-type Snapshot struct {
-	CollectedSince string            `json:"collectedSince"`
-	Requests       RequestSnapshot   `json:"requests"`
-	EventLoop      EventLoopSnapshot `json:"eventLoop"`
-	Memory         MemorySnapshot    `json:"memory"`
 }
 
 type Collector struct {
@@ -135,20 +106,20 @@ func (collector *Collector) RequestFinished(status int, duration time.Duration) 
 	collector.mu.Unlock()
 }
 
-func (collector *Collector) Snapshot() Snapshot {
+func (collector *Collector) Snapshot() runtimeinfo.Snapshot {
 	if collector == nil {
-		return Snapshot{}
+		return runtimeinfo.Snapshot{}
 	}
 	collector.mu.Lock()
 	durations := append([]float64(nil), collector.durations[:collector.durationCount]...)
-	requests := RequestSnapshot{
+	requests := runtimeinfo.RequestSnapshot{
 		Total: collector.requestCount, InFlight: collector.inFlightRequests,
 		Errors: collector.errorCount, Slow: collector.slowRequestCount,
 		ErrorRate:        ratio(float64(collector.errorCount), float64(collector.requestCount)),
 		AverageLatencyMS: ratio(collector.durationTotalMS, float64(collector.requestCount)),
 		MaximumLatencyMS: collector.maximumDurationMS, Sampled: collector.durationCount,
 	}
-	eventLoop := EventLoopSnapshot{
+	eventLoop := runtimeinfo.EventLoopSnapshot{
 		LagMS: collector.eventLoopLagMS, MaximumLagMS: collector.maximumLoopLagMS,
 	}
 	startedAt := collector.startedAt
@@ -168,11 +139,11 @@ func (collector *Collector) Snapshot() Snapshot {
 	if memory.Sys > memory.HeapSys {
 		external = memory.Sys - memory.HeapSys
 	}
-	return Snapshot{
+	return runtimeinfo.Snapshot{
 		CollectedSince: startedAt.Truncate(time.Millisecond).Format("2006-01-02T15:04:05.000Z"),
 		Requests:       requests,
 		EventLoop:      eventLoop,
-		Memory: MemorySnapshot{
+		Memory: runtimeinfo.MemorySnapshot{
 			RSSBytes: memory.Sys, HeapUsedBytes: memory.HeapAlloc,
 			HeapTotalBytes: memory.HeapSys, ExternalBytes: external,
 		},

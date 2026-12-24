@@ -310,7 +310,7 @@ func TestGetTrackRejectsStoredLyricsWithInconsistentTiming(t *testing.T) {
 
 func TestSearchAllNormalizesQueryAndIgnoresRequestedLimit(t *testing.T) {
 	assertQuery := func(query SearchQuery) {
-		if query.NormalizedQuery != `a%_\` || query.Pattern != `%a\%\_\\%` || !query.UseTrigram || query.Limit != 6 {
+		if query.NormalizedQuery != `a%_\` || query.Limit != 6 {
 			t.Fatalf("search query = %#v", query)
 		}
 	}

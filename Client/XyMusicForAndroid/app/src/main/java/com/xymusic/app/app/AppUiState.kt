@@ -1,8 +1,9 @@
 package com.xymusic.app.app
 
 import androidx.compose.runtime.Immutable
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.domain.server.ServerEndpoint
+import com.xymusic.app.domain.server.ServerSwitchState
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.domain.settings.DnsSettings
 import com.xymusic.app.domain.settings.ThemePreference
 

@@ -3,16 +3,19 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const sourceRoot = path.resolve(import.meta.dirname, "../src");
-const layerRoots = ["domain", "application", "infrastructure", "presentation", "desktop-lyrics"] as const;
+const layerRoots = ["domain", "application", "infrastructure", "presentation", "desktop-lyrics", "ui"] as const;
 const forbiddenImports: Record<(typeof layerRoots)[number], ReadonlySet<string>> = {
-  domain: new Set(["application", "infrastructure", "presentation", "desktop-lyrics"]),
-  application: new Set(["infrastructure", "presentation", "desktop-lyrics"]),
-  infrastructure: new Set(["presentation", "desktop-lyrics"]),
-  presentation: new Set(["infrastructure"]),
-  "desktop-lyrics": new Set(["infrastructure", "presentation"]),
+  domain: new Set(["application", "infrastructure", "presentation", "desktop-lyrics", "ui", "bootstrap"]),
+  application: new Set(["infrastructure", "presentation", "desktop-lyrics", "ui", "bootstrap"]),
+  infrastructure: new Set(["presentation", "desktop-lyrics", "ui", "bootstrap"]),
+  presentation: new Set(["infrastructure", "bootstrap"]),
+  "desktop-lyrics": new Set(["infrastructure", "presentation", "bootstrap"]),
+  ui: new Set(["application", "infrastructure", "presentation", "desktop-lyrics", "bootstrap"]),
 };
 // shared may depend on domain only; everything above domain is off-limits.
 const sharedForbiddenImports: ReadonlySet<string> = new Set([
+  "ui",
+  "bootstrap",
   "application",
   "infrastructure",
   "presentation",
@@ -20,6 +23,23 @@ const sharedForbiddenImports: ReadonlySet<string> = new Set([
 ]);
 
 describe("source architecture boundaries", () => {
+  it("isolates host calls, UI frameworks and HTTP status decisions from the core", () => {
+    const violations: string[] = [];
+    for (const layer of ["domain", "application", "shared"]) {
+      for (const file of sourceFiles(path.join(sourceRoot, layer))) {
+        const text = readFileSync(file, "utf8");
+        if (/\b(?:crypto|document|navigator|window)\.\w+|\b(?:Date\.now|new Date|new AbortController)\(\s*\)|\.status\s*[!=<>]+\s*[45]\d\d\b/u.test(text)
+          || /(?:from\s*|import\s*\(\s*)["'][^.]/u.test(text)) violations.push(relative(file));
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("isolates native lyrics state from Tauri, OS and serialization details", () => {
+    const core = readFileSync(path.resolve(sourceRoot, "../src-tauri/src/lyrics_state.rs"), "utf8");
+    expect(core).not.toMatch(/\b(?:tauri|windows|serde|serde_json|keyring)::|#\[serde\b/u);
+  });
+
   it("keeps dependencies pointing inward", () => {
     const violations: string[] = [];
     for (const sourceLayer of layerRoots) {
@@ -228,11 +248,8 @@ describe("source architecture boundaries", () => {
   it("keeps dynamic imports inside the same layer boundaries", () => {
     const violations: string[] = [];
     const dynamicPattern = /import\s*\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/gu;
-    // The composition root may reference any layer when wiring window entries.
-    const compositionRoots = new Set(["infrastructure/container.ts"]);
     for (const sourceLayer of layerRoots) {
       for (const file of sourceFiles(path.join(sourceRoot, sourceLayer))) {
-        if (compositionRoots.has(relative(file))) continue;
         const source = readFileSync(file, "utf8");
         for (const match of source.matchAll(dynamicPattern)) {
           const target = path.resolve(path.dirname(file), match[1]!);

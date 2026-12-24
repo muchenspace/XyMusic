@@ -2,8 +2,8 @@ package com.xymusic.app.feature.playlist.data
 
 import com.xymusic.app.core.database.dao.CatalogDao
 import com.xymusic.app.core.database.dao.PlaylistDao
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetail
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi

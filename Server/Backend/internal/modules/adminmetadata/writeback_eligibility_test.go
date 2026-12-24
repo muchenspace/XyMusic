@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 func TestPresentMetadataIncludesWritebackBlockReason(t *testing.T) {
-	raw, err := json.Marshal(MetadataSnapshot{
-		Title: "Track", Credits: []MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+	raw, err := json.Marshal(metatags.MetadataSnapshot{
+		Title: "Track", Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -17,7 +19,7 @@ func TestPresentMetadataIncludesWritebackBlockReason(t *testing.T) {
 	now := time.Now().UTC()
 	mode, trackStatus := "READ_ONLY", "READY"
 	enabled := true
-	dto, err := presentMetadata(MetadataRecord{
+	dto, err := PresentMetadata(MetadataRecord{
 		TrackID: "track", Raw: raw, Overrides: overrides, Version: 1, CreatedAt: now, UpdatedAt: now,
 		Source: &MetadataSourceRecord{
 			ID: "source", SourcePath: "album/song.flac", Status: "READY",

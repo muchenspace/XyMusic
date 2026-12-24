@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"xymusic/server/internal/shared/idempotencyport"
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 type Store interface {
@@ -43,7 +44,7 @@ type WritebackCommit struct {
 	OutputSHA256   string
 	OutputSize     int64
 	OutputModified time.Time
-	Metadata       MetadataSnapshot
+	Metadata       metatags.MetadataSnapshot
 }
 
 type ArtworkDownloader interface {

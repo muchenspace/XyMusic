@@ -1,5 +1,5 @@
 import type { Album, Playlist, SearchResults, SearchScope, Track } from "../../domain/music";
-import { CancellationSource } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
 import type { TaskScheduler } from "../ports/TaskScheduler";
 import type { CatalogUseCases } from "../use-cases/CatalogUseCases";
 
@@ -31,18 +31,19 @@ export interface SearchProjection {
  */
 export class HomeFeedService {
   private loadRequest = 0;
-  private loadController: CancellationSource | null = null;
+  private loadController: CancellationToken | null = null;
   private randomAlbumsRequest = 0;
-  private randomAlbumsController: CancellationSource | null = null;
+  private randomAlbumsController: CancellationToken | null = null;
   private randomTracksRequest = 0;
-  private randomTracksController: CancellationSource | null = null;
-  private searchController: CancellationSource | null = null;
+  private randomTracksController: CancellationToken | null = null;
+  private searchController: CancellationToken | null = null;
   private cancelSearchTimer: (() => void) | null = null;
   private failedSearchScope: SearchScope | "initial" | null = null;
   private readonly searchCache = new Map<string, SearchResults>();
   private readonly resultIds = new WeakMap<readonly { id: string }[], Set<string>>();
 
   constructor(
+    private readonly createCancellation: CancellationFactory,
     private readonly catalog: CatalogUseCases,
     private readonly scheduler: TaskScheduler,
   ) {}
@@ -50,7 +51,7 @@ export class HomeFeedService {
   async loadPlaylists(): Promise<FeedRequestOutcome<Playlist[]>> {
     const request = ++this.loadRequest;
     this.loadController?.abort();
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.loadController = controller;
     try {
       const loaded = await this.catalog.homePlaylists(controller.signal);
@@ -67,7 +68,7 @@ export class HomeFeedService {
   async loadRandomAlbums(): Promise<FeedRequestOutcome<Album[]>> {
     const request = ++this.randomAlbumsRequest;
     this.randomAlbumsController?.abort();
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.randomAlbumsController = controller;
     try {
       const albums = await this.catalog.randomAlbums(5, controller.signal);
@@ -84,7 +85,7 @@ export class HomeFeedService {
   async loadRandomTracks(): Promise<FeedRequestOutcome<Track[]>> {
     const request = ++this.randomTracksRequest;
     this.randomTracksController?.abort();
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.randomTracksController = controller;
     try {
       const tracks = await this.catalog.randomTracks(10, controller.signal);
@@ -150,7 +151,7 @@ export class HomeFeedService {
     const result = projection.results();
     const cursor = result?.nextCursors?.[scope];
     if (!query || projection.resultsQuery() !== query || !result || !cursor || projection.isSearching() || projection.loadingScope()) return;
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.searchController?.abort();
     this.searchController = controller;
     projection.setLoadingScope(scope);
@@ -222,7 +223,7 @@ export class HomeFeedService {
   }
 
   private async performSearch(query: string, cacheKey: string, projection: SearchProjection): Promise<void> {
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.searchController = controller;
     try {
       const result = await this.catalog.search(query, controller.signal);
@@ -246,7 +247,7 @@ export class HomeFeedService {
     }
   }
 
-  private isCurrentSearch(controller: CancellationSource, query: string, result: SearchResults, projection: SearchProjection): boolean {
+  private isCurrentSearch(controller: CancellationToken, query: string, result: SearchResults, projection: SearchProjection): boolean {
     return this.searchController === controller
       && !controller.aborted
       && projection.query() === query

@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { Camera, KeyRound, Laptop, Pencil, Plus, RefreshCw, RotateCcw, Search, Shield, Trash2, UserRound, X } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
 import { computed, reactive, ref, watch } from "vue";
-import { ApiError, apiErrorMessage } from "@/shared/application/api-error";
+import { apiErrorMessage } from "@/shared/presentation/error-message";
+import { ServiceFailure } from "@/shared/application/failure";
 import { invalidateAdminUserQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
@@ -16,9 +18,9 @@ import StatePanel from "@/components/StatePanel.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
 import type { UserRole, UserSessionSummary, UserStatus, UserSummary } from "@/features/users/domain/models";
-import { buildUserSaveCommand, validateUserEditor } from "@/features/users/application/user-editor";
+import { validateUserEditor } from "@/features/users/presentation/user-validation";
+import { buildUserSaveCommand } from "@/features/users/application/user-editor";
 import { userQueryKeys } from "@/features/users/presentation/query-keys";
-import { useUserAdmin } from "@/app/services/users";
 import { DEFAULT_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { useAuthStore } from "@/stores/auth";
@@ -27,7 +29,7 @@ import { formatDate, formatRelative } from "@/utils/format";
 
 const auth = useAuthStore();
 const ui = useUiStore();
-const userAdmin = useUserAdmin();
+const { userAdmin } = useAdminServices();
 const search = ref("");
 const debouncedSearch = refDebounced(search, 300);
 const status = ref("");
@@ -134,7 +136,7 @@ function save(): void { if (validateEditor()) { actionError.value = ""; saveMuta
 const passwordMutation = useMutation({
   mutationFn: () => userAdmin.resetPassword(selected.value!.id, selected.value!.version, passwordForm.password),
   onSuccess: async () => { allowPasswordClose = true; passwordOpen.value = false; ui.notify("success", "用户密码已重置", "该用户的已有会话已被撤销"); await refreshUsers(); },
-  onError: (error) => { actionError.value = error instanceof ApiError ? error.message : "密码重置失败"; },
+  onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "密码重置失败"; },
 });
 function resetPassword(): void {
   actionError.value = passwordForm.password.length < 6 ? "新密码至少 6 个字符" : "";

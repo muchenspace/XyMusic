@@ -6,15 +6,15 @@ import (
 	"time"
 
 	"xymusic/server/internal/modules/setup"
-	"xymusic/server/internal/platform/runtimemetrics"
-	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/runtimeinfo"
+	"xymusic/server/internal/shared/workerinfo"
 )
 
 func TestSystemInformationDTOIncludesInjectedRuntimeMetrics(t *testing.T) {
 	now := time.Date(2026, time.July, 16, 12, 0, 5, 0, time.UTC)
-	wantMetrics := runtimemetrics.Snapshot{
+	wantMetrics := runtimeinfo.Snapshot{
 		CollectedSince: "2026-07-16T12:00:00.000Z",
-		Requests: runtimemetrics.RequestSnapshot{
+		Requests: runtimeinfo.RequestSnapshot{
 			Total: 7, InFlight: 1, Errors: 2, ErrorRate: 2.0 / 7.0, Sampled: 7,
 		},
 	}
@@ -28,7 +28,7 @@ func TestSystemInformationDTOIncludesInjectedRuntimeMetrics(t *testing.T) {
 	result := service.systemInformationDTO(
 		setup.RuntimeSnapshot{Source: setup.RuntimeSourceManaged},
 		"16.4", "202607160001", nil,
-		workerstatus.Snapshot{Available: true},
+		workerinfo.Snapshot{Available: true},
 		QueueDTO{Cleanup: 2, Total: 2},
 	)
 	if result.ApplicationVersion != "1.2.3" || result.UptimeSeconds != 5 ||
@@ -38,7 +38,7 @@ func TestSystemInformationDTOIncludesInjectedRuntimeMetrics(t *testing.T) {
 }
 
 type runtimeMetricsStub struct {
-	snapshot runtimemetrics.Snapshot
+	snapshot runtimeinfo.Snapshot
 }
 
-func (stub runtimeMetricsStub) Snapshot() runtimemetrics.Snapshot { return stub.snapshot }
+func (stub runtimeMetricsStub) Snapshot() runtimeinfo.Snapshot { return stub.snapshot }

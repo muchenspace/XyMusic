@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
 	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/pagination"
+	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
 
@@ -35,8 +35,8 @@ func NewServiceWithOptions(store Store, metadata MetadataMutator, cursors *pagin
 func (service *Service) List(ctx context.Context, input ListInput) (JobPageDTO, error) {
 	search := strings.TrimSpace(input.Search)
 	input.Search = search
-	if httpx.JavascriptStringLength(search) > 200 || !validStatusFilter(input.Status) ||
-		!validTypeFilter(input.Type) || !validSort(input.Sort) || !validOrder(input.Order) {
+	if textlength.UTF16(search) > 200 || !ValidStatusFilter(input.Status) ||
+		!ValidTypeFilter(input.Type) || !ValidSort(input.Sort) || !ValidOrder(input.Order) {
 		return JobPageDTO{}, apperror.Validation("Job filters are invalid")
 	}
 	sort := input.Sort
@@ -195,27 +195,27 @@ func optionalReason(value *string) (*string, error) {
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*value)
-	if trimmed == "" || httpx.JavascriptStringLength(trimmed) > 500 {
+	if trimmed == "" || textlength.UTF16(trimmed) > 500 {
 		return nil, apperror.Validation("reason is invalid")
 	}
 	return &trimmed, nil
 }
 
-func validStatusFilter(value JobStatus) bool {
+func ValidStatusFilter(value JobStatus) bool {
 	return value == "" || value == JobStatusQueued || value == JobStatusRunning ||
 		value == JobStatusSucceeded || value == JobStatusFailed || value == JobStatusCanceled
 }
 
-func validTypeFilter(value JobType) bool {
+func ValidTypeFilter(value JobType) bool {
 	return value == "" || value == JobTypeSourceScan || value == JobTypeTagWrite
 }
 
-func validSort(value SortField) bool {
+func ValidSort(value SortField) bool {
 	return value == "" || value == SortCreatedAt || value == SortUpdatedAt || value == SortStatus ||
 		value == SortType || value == SortTitle
 }
 
-func validOrder(value SortOrder) bool {
+func ValidOrder(value SortOrder) bool {
 	return value == "" || value == SortAscending || value == SortDescending
 }
 

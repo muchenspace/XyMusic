@@ -15,7 +15,7 @@ import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.core.ui.media.toPlayerQueueItem
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.core.ui.paging.mapPagedItems
-import com.xymusic.app.core.ui.paging.pagingDataFlow
+import com.xymusic.app.feature.library.adapter.paging.LibraryPages
 import com.xymusic.app.feature.library.domain.LibraryResult
 import com.xymusic.app.feature.library.domain.LibraryUseCases
 import com.xymusic.app.feature.library.domain.model.PlaybackHistoryItem
@@ -78,6 +78,7 @@ class LibraryViewModel
 @Inject
 constructor(
     private val libraryUseCases: LibraryUseCases,
+    pages: LibraryPages,
     private val playlistUseCases: PlaylistUseCases,
     private val playerUseCases: PlayerUseCases,
     private val offlineTrackUseCases: OfflineTrackUseCases,
@@ -101,16 +102,14 @@ constructor(
     val effects = mutableEffects.asSharedFlow()
 
     val favorites =
-        libraryUseCases
-            .favorites()
-            .pagingDataFlow()
+        pages
+            .favoriteTracks()
             .mapPagedItems { track -> track.toUi() }
             .cachedIn(viewModelScope)
 
     val history =
-        libraryUseCases
-            .history()
-            .pagingDataFlow()
+        pages
+            .playbackHistory()
             .mapPagedItems { item -> item.toUi() }
             .cachedIn(viewModelScope)
 

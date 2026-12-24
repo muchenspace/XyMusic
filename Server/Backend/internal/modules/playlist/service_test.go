@@ -200,7 +200,7 @@ func TestAddTrackPresentsMutationAndMapsDomainErrors(t *testing.T) {
 		{ErrDuplicateTrack, apperror.CodeTrackAlreadyInPlaylist},
 		{ErrPlaylistFull, apperror.CodeResourceConflict},
 		{ErrInsertAfterMissing, apperror.CodeResourceNotFound},
-		{versionConflict("playlist-1", 2, 3), apperror.CodeVersionConflict},
+		{VersionConflict("playlist-1", 2, 3), apperror.CodeVersionConflict},
 	} {
 		if mapped := mapStoreError(test.err); !apperror.IsCode(mapped, test.code) {
 			t.Fatalf("mapStoreError(%v) = %v", test.err, mapped)

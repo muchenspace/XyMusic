@@ -7,7 +7,7 @@ import (
 
 const (
 	MaxPlaylistEntries = 100_000
-	positionShift      = 1_000_000
+	PositionShift      = 1_000_000
 )
 
 type Sort string

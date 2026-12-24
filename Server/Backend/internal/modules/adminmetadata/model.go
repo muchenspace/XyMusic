@@ -4,49 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"xymusic/server/internal/platform/mediafile"
 	"xymusic/server/internal/shared/requestdto"
 )
-
-type CreditRole = mediafile.CreditRole
-
-const (
-	CreditPrimary  = mediafile.CreditPrimary
-	CreditFeatured = mediafile.CreditFeatured
-	CreditComposer = mediafile.CreditComposer
-	CreditLyricist = mediafile.CreditLyricist
-	CreditProducer = mediafile.CreditProducer
-)
-
-type EditableField = mediafile.EditableField
-
-const (
-	FieldTitle        = mediafile.FieldTitle
-	FieldCredits      = mediafile.FieldCredits
-	FieldAlbumArtists = mediafile.FieldAlbumArtists
-	FieldAlbum        = mediafile.FieldAlbum
-	FieldReleaseDate  = mediafile.FieldReleaseDate
-	FieldTrackNumber  = mediafile.FieldTrackNumber
-	FieldTrackTotal   = mediafile.FieldTrackTotal
-	FieldDiscNumber   = mediafile.FieldDiscNumber
-	FieldDiscTotal    = mediafile.FieldDiscTotal
-	FieldGenres       = mediafile.FieldGenres
-	FieldBPM          = mediafile.FieldBPM
-	FieldISRC         = mediafile.FieldISRC
-	FieldComment      = mediafile.FieldComment
-	FieldCopyright    = mediafile.FieldCopyright
-	FieldLyrics       = mediafile.FieldLyrics
-)
-
-var editableFields = mediafile.EditableFields
-
-type MetadataCredit = mediafile.MetadataCredit
-
-type MetadataLyrics = mediafile.MetadataLyrics
-
-type MetadataSnapshot = mediafile.MetadataSnapshot
-
-type MetadataOverrides = mediafile.MetadataOverrides
 
 type MetadataRecord struct {
 	TrackID       string

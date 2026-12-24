@@ -7,13 +7,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/setup"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/workerinfo"
+	"xymusic/server/internal/transport/setup"
 )
 
 type WorkerStatusMonitor interface {
-	Status(context.Context, string) workerstatus.Snapshot
+	Status(context.Context, string) workerinfo.Snapshot
 }
 
 // HandlerOptions configures the listener-lifetime control HTTP application.
@@ -21,7 +22,7 @@ type WorkerStatusMonitor interface {
 // application runtime exists.
 type HandlerOptions struct {
 	Manager             *Manager
-	Setup               setup.API
+	Setup               setuphttp.API
 	RegisterAdminRoutes httpserver.RouteRegistrar
 	CORS                httpserver.CORSConfig
 	RequestLimits       httpserver.RequestLimits
@@ -55,7 +56,7 @@ func NewHandler(options HandlerOptions) (*gin.Engine, error) {
 		PanicHandler:     options.PanicHandler,
 		RegisterRoutes: func(engine *gin.Engine) {
 			if options.Setup != nil {
-				setup.RegisterRoutes(engine, options.Setup)
+				setuphttp.RegisterRoutes(engine, options.Setup)
 			}
 			if options.RegisterAdminRoutes != nil {
 				options.RegisterAdminRoutes(engine)
@@ -79,7 +80,7 @@ func (readiness controlReadiness) Report(ctx context.Context) (int, any) {
 	if runtimeReady && readiness.manager.Check(ctx) != nil {
 		runtimeReady = false
 	}
-	var worker *workerstatus.Snapshot
+	var worker *workerinfo.Snapshot
 	reason := "runtime_unavailable"
 	ready := false
 	if runtimeReady {

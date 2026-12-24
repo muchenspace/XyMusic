@@ -8,12 +8,6 @@ class SearchUseCases(private val repository: SearchRepository) {
 
     suspend fun refreshOverview(query: SearchQuery) = repository.refreshOverview(query)
 
-    fun tracks(query: SearchQuery) = repository.pagedTracks(query)
-
-    fun artists(query: SearchQuery) = repository.pagedArtists(query)
-
-    fun albums(query: SearchQuery) = repository.pagedAlbums(query)
-
     fun observeHistory() = repository.observeHistory()
 
     suspend fun record(query: SearchQuery, scope: SearchScope) = repository.record(query, scope)

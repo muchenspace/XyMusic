@@ -5,7 +5,7 @@ import { createLyricWordProgressSampler } from "../../domain/lyricsTimeline";
 import { resolveSecondaryLyricText, type ActiveSecondaryTrack } from "../../domain/secondaryLyrics";
 import { smoothLyricEmphasis } from "./lyricsTransition";
 import { lyricsPlaybackPositionKey } from "./lyricsPlaybackPosition";
-import WordByWordLyricText from "../../shared/lyrics/WordByWordLyricText.vue";
+import WordByWordLyricText from "../../ui/WordByWordLyricText.vue";
 
 const props = defineProps<{
   line: LyricLine;

@@ -32,7 +32,6 @@ kotlin {
 
 dependencies {
     api(project(":core:model"))
-    api(project(":domain"))
 
     api(libs.androidx.paging.runtime)
     api(libs.kotlinx.coroutines.core)

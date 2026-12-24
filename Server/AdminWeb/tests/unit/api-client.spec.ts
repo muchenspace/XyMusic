@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetApiClientAuthState, setCsrfToken } from "@/api/auth-session";
 import { apiRequest } from "@/api/transport";
-import { ADMIN_AUTH_SYNC_STORAGE_KEY } from "@/shared/application/admin-auth-sync";
-import { ApiError } from "@/shared/application/api-error";
+import { ADMIN_AUTH_SYNC_STORAGE_KEY } from "@/api/auth-sync";
+import { HttpResponseError } from "@/api/response-errors";
 
 describe("admin API client", () => {
   beforeEach(() => {
@@ -71,9 +71,9 @@ describe("admin API client", () => {
 
     const error = await apiRequest("/api/v1/admin/settings").catch((cause: unknown) => cause);
 
-    expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).message).toBe("当前账号没有执行此操作的权限");
-    expect((error as ApiError).problem.detail).toBe("Administrator role is required");
+    expect(error).toBeInstanceOf(HttpResponseError);
+    expect((error as HttpResponseError).message).toBe("当前账号没有执行此操作的权限");
+    expect((error as HttpResponseError).problem.detail).toBe("Administrator role is required");
   });
 
   it("includes the server suggestion and trace ID in actionable errors", async () => {
@@ -87,10 +87,10 @@ describe("admin API client", () => {
 
     const error = await apiRequest("/api/setup/complete", { method: "POST", body: {} }).catch((cause: unknown) => cause);
 
-    expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).message).toContain("初始化在数据库清除阶段失败。");
-    expect((error as ApiError).message).toContain("处理建议：检查数据库权限后再重试。");
-    expect((error as ApiError).message).toContain("追踪 ID：trace-setup-123");
+    expect(error).toBeInstanceOf(HttpResponseError);
+    expect((error as HttpResponseError).message).toContain("初始化在数据库清除阶段失败。");
+    expect((error as HttpResponseError).message).toContain("处理建议：检查数据库权限后再重试。");
+    expect((error as HttpResponseError).message).toContain("追踪 ID：trace-setup-123");
   });
 
   it("honors a request-specific timeout", async () => {
@@ -158,8 +158,8 @@ describe("admin API client", () => {
 
     const error = await apiRequest("/api/v1/admin/albums/merge", { method: "POST", body: {} }).catch((cause: unknown) => cause);
 
-    expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).problem).toMatchObject({
+    expect(error).toBeInstanceOf(HttpResponseError);
+    expect((error as HttpResponseError).problem).toMatchObject({
       conflictType: "DUPLICATE_ALBUM",
       expectedVersion: 3,
       currentVersion: 4,
@@ -191,9 +191,9 @@ describe("admin API client", () => {
       body: { expectedVersion: 4 },
     }).catch((cause: unknown) => cause);
 
-    expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).message).toContain("音源扫描仍在进行，请等待扫描结束后重试");
-    expect((error as ApiError).message).toContain("trace-media-conflict");
+    expect(error).toBeInstanceOf(HttpResponseError);
+    expect((error as HttpResponseError).message).toContain("音源扫描仍在进行，请等待扫描结束后重试");
+    expect((error as HttpResponseError).message).toContain("trace-media-conflict");
   });
 });
 

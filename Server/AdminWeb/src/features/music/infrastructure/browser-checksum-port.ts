@@ -6,7 +6,7 @@ import type { ChecksumPort } from "@/features/music/application/checksum-port";
  * files do not block the UI thread, and falls back to the main thread when
  * workers are unavailable or fail. Uses the shared browser crypto helpers.
  */
-export class BrowserChecksumPort implements ChecksumPort {
+export class BrowserChecksumPort implements ChecksumPort<File> {
   async checksum(file: File, signal?: AbortSignal): Promise<string> {
     throwIfAborted(signal);
     if (typeof Worker !== "undefined") {

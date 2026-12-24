@@ -1,7 +1,7 @@
+import { useAdminServices } from "@/presentation/admin-services";
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import type { AdminSession } from "@/features/auth/domain/models";
-import { createAuthSessionCoordinator } from "@/app/services/auth";
 
 export const useAuthStore = defineStore("auth", () => {
   const session = ref<AdminSession | null>(null);
@@ -22,7 +22,7 @@ export const useAuthStore = defineStore("auth", () => {
   const profile = computed(() => session.value?.user ?? null);
   const isAuthenticated = computed(() => Boolean(session.value));
 
-  const coordinator = createAuthSessionCoordinator({
+  const coordinator = useAdminServices().createAuthSessionCoordinator({
     getSession: () => session.value,
     setSession: (value) => { session.value = value; },
     getChecked: () => checked.value,

@@ -1,15 +1,10 @@
 package com.xymusic.app.app.trackactions
 
-import androidx.paging.PagingData
 import com.google.common.truth.Truth.assertThat
-import com.xymusic.app.core.model.media.Track
-import com.xymusic.app.core.paging.asPagedStream
-import com.xymusic.app.domain.paging.PagedStream
 import com.xymusic.app.feature.library.domain.LibraryRepository
 import com.xymusic.app.feature.library.domain.LibraryResult
 import com.xymusic.app.feature.library.domain.LibraryUseCases
 import com.xymusic.app.feature.library.domain.model.FavoriteSort
-import com.xymusic.app.feature.library.domain.model.PlaybackHistoryItem
 import com.xymusic.app.feature.library.domain.model.PlaybackProgressCommand
 import com.xymusic.app.feature.player.domain.OfflineTrack
 import com.xymusic.app.feature.player.domain.OfflineTrackRepository
@@ -114,11 +109,6 @@ private class FakeLibraryRepository : LibraryRepository {
     var blockFirstCall = false
 
     override fun observeIsFavorite(trackId: String): Flow<Boolean> = stateFor(trackId)
-
-    override fun favoriteTracks(): PagedStream<Track> = flowOf(PagingData.empty<Track>()).asPagedStream()
-
-    override fun playbackHistory(): PagedStream<PlaybackHistoryItem> =
-        flowOf(PagingData.empty<PlaybackHistoryItem>()).asPagedStream()
 
     override suspend fun refreshFavorites(sort: FavoriteSort): LibraryResult<Unit> = LibraryResult.Success(Unit)
 

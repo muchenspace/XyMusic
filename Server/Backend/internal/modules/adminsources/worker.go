@@ -20,7 +20,7 @@ var (
 	ErrScanLeaseLost = errors.New("library scan lost its lease before cleanup")
 )
 
-const scanControlPoll = 500 * time.Millisecond
+const ScanControlPoll = 500 * time.Millisecond
 
 type WorkerOptions struct {
 	Store         WorkerStore
@@ -109,7 +109,7 @@ func (worker *Worker) Initialize(ctx context.Context) error {
 	dismissed := false
 	if strings.TrimSpace(directory) != "" {
 		var err error
-		dismissed, err = worker.store.IsDefaultRootDismissed(ctx, normalizeRootPath(directory))
+		dismissed, err = worker.store.IsDefaultRootDismissed(ctx, NormalizeRootPath(directory))
 		if err != nil {
 			return err
 		}
@@ -122,7 +122,7 @@ func (worker *Worker) Initialize(ctx context.Context) error {
 				name = "Music"
 			}
 		}
-		mutation, err := validateRootInput(worker.rootDirectory, worker.rootProbe, RootMutation{
+		mutation, err := ValidateRootInput(worker.rootDirectory, worker.rootProbe, RootMutation{
 			Name: name, Path: directory, Mode: RootMode(worker.defaultRoot.Mode),
 			Enabled: worker.defaultRoot.Enabled, ScanOnStartup: worker.defaultRoot.SyncOnStartup,
 			ScanIntervalMinutes: cloneInt(worker.defaultRoot.ScanIntervalMinutes),
@@ -212,7 +212,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 			}
 			now := worker.now()
 			controlMu.Lock()
-			if !lastControlAt.IsZero() && now.Sub(lastControlAt) < scanControlPoll {
+			if !lastControlAt.IsZero() && now.Sub(lastControlAt) < ScanControlPoll {
 				cancelled, owned := cachedCancelled, cachedOwned
 				controlMu.Unlock()
 				if !owned {
@@ -277,7 +277,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 		case errors.Is(scanErr, ErrScanRootUnavailable):
 			code = scanRootUnavailableCode
 		case errors.Is(scanErr, ErrEmptyScanCleanupRequiresConfirmation):
-			code = scanEmptyCleanupRequiredCode
+			code = ScanEmptyCleanupRequiredCode
 		}
 		failure = &ScanFailure{Code: code, Detail: truncateError(scanErr)}
 	}

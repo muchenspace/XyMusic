@@ -35,7 +35,7 @@ import {
   resolveLyricLineIndex,
   resolveLyricPlaybackRenderPlan,
 } from "../domain/lyricsTimeline";
-import WordByWordLyricText from "../shared/lyrics/WordByWordLyricText.vue";
+import WordByWordLyricText from "../ui/WordByWordLyricText.vue";
 
 const MIN_WAKE_DELAY_MS = 4;
 const READY_RETRY_INITIAL_DELAY_MS = 250;
@@ -297,16 +297,16 @@ function requestNext(): void {
 function requestFontScale(delta: number): void {
   const nextScale = clamp(fontScale.value + delta, 0.75, 1.5);
   optimisticFontScale.value = nextScale;
-  sendAction(createDesktopLyricsFontScaleAction(nextScale));
+  sendAction(createDesktopLyricsFontScaleAction(nextScale, Date.now()));
 }
 
 function requestColor(action: "set-text-color" | "set-highlight-color", event: Event): void {
-  sendAction(createDesktopLyricsColorAction(action, (event.target as HTMLInputElement).value));
+  sendAction(createDesktopLyricsColorAction(action, (event.target as HTMLInputElement).value, Date.now()));
 }
 
 function requestLock(): void {
   optimisticLocked.value = true;
-  sendAction(createDesktopLyricsLockAction());
+  sendAction(createDesktopLyricsLockAction(Date.now()));
 }
 
 function requestClose(): void {

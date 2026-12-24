@@ -3,6 +3,8 @@ package runtimemetrics
 import (
 	"testing"
 	"time"
+
+	"xymusic/server/internal/shared/runtimeinfo"
 )
 
 func TestCollectorPreservesLegacySnapshotFieldsAndStatistics(t *testing.T) {
@@ -27,7 +29,7 @@ func TestCollectorPreservesLegacySnapshotFieldsAndStatistics(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339Nano, snapshot.CollectedSince); err != nil {
 		t.Fatalf("collectedSince = %q: %v", snapshot.CollectedSince, err)
 	}
-	want := RequestSnapshot{
+	want := runtimeinfo.RequestSnapshot{
 		Total: 4, Errors: 1, ErrorRate: 0.25, Slow: 1,
 		AverageLatencyMS: 550, P95LatencyMS: 1500, MaximumLatencyMS: 1500, Sampled: 4,
 	}

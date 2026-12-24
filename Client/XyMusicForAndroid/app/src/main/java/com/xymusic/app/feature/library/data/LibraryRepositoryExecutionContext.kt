@@ -2,11 +2,11 @@ package com.xymusic.app.feature.library.data
 
 import com.xymusic.app.core.network.ServerGeneration
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.domain.error.DomainError
 import com.xymusic.app.domain.error.DomainErrorReason
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.library.data.remote.LibraryRemoteException
 import com.xymusic.app.feature.library.domain.LibraryResult
 import java.io.IOException

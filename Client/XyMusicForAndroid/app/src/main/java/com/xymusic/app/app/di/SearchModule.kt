@@ -1,5 +1,6 @@
 package com.xymusic.app.app.di
 
+import com.xymusic.app.feature.search.adapter.paging.SearchPages
 import com.xymusic.app.feature.search.data.DefaultSearchRepository
 import com.xymusic.app.feature.search.data.RoomSearchOverviewStore
 import com.xymusic.app.feature.search.data.SearchOverviewStore
@@ -15,6 +16,9 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class SearchModule {
+    @Binds
+    abstract fun bindSearchPages(implementation: DefaultSearchRepository): SearchPages
+
     @Binds
     @Singleton
     abstract fun bindSearchRepository(implementation: DefaultSearchRepository): SearchRepository

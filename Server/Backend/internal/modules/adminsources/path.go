@@ -14,7 +14,7 @@ import (
 	"xymusic/server/internal/shared/apperror"
 )
 
-func validateRootInput(rootDirectory string, probe RootProbe, input RootMutation) (RootMutation, error) {
+func ValidateRootInput(rootDirectory string, probe RootProbe, input RootMutation) (RootMutation, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > 120 {
 		return RootMutation{}, apperror.Validation("Music source name is invalid")
@@ -58,7 +58,7 @@ func validateRootInput(rootDirectory string, probe RootProbe, input RootMutation
 		return RootMutation{}, err
 	}
 	input.Path = path
-	input.NormalizedPath = normalizeRootPath(path)
+	input.NormalizedPath = NormalizeRootPath(path)
 	if input.Enabled {
 		input.Status = RootStatusUnknown
 	} else {
@@ -67,7 +67,7 @@ func validateRootInput(rootDirectory string, probe RootProbe, input RootMutation
 	return input, nil
 }
 
-func readBrowseDirectories(browser DirectoryBrowser, rootDirectory, value string) (string, []DirectoryDTO, error) {
+func ReadBrowseDirectories(browser DirectoryBrowser, rootDirectory, value string) (string, []DirectoryDTO, error) {
 	path := strings.TrimSpace(value)
 	if path == "" {
 		path = rootDirectory
@@ -108,7 +108,7 @@ func validatePatterns(patterns []string) ([]string, error) {
 	result := make([]string, 0, len(patterns))
 	for _, pattern := range patterns {
 		value := strings.TrimSpace(pattern)
-		if _, err := compileLibraryGlob(value); err != nil {
+		if _, err := CompileLibraryGlob(value); err != nil {
 			return nil, apperror.Validation("Music source pattern is invalid")
 		}
 		if _, exists := seen[value]; exists {
@@ -120,7 +120,7 @@ func validatePatterns(patterns []string) ([]string, error) {
 	return result, nil
 }
 
-func compileLibraryGlob(pattern string) (*regexp.Regexp, error) {
+func CompileLibraryGlob(pattern string) (*regexp.Regexp, error) {
 	value := strings.ReplaceAll(strings.TrimSpace(norm.NFKC.String(pattern)), "\\", "/")
 	if value == "" || utf8.RuneCountInString(value) > 500 {
 		return nil, errors.New("library source pattern is invalid")
@@ -152,7 +152,7 @@ func compileLibraryGlob(pattern string) (*regexp.Regexp, error) {
 
 // sourcePathKey retains distinct filenames that Unicode normalization would
 // collapse. Windows lookups retain the scanner's case-insensitive behavior.
-func sourcePathKey(path string) string {
+func SourcePathKey(path string) string {
 	value := filepath.ToSlash(path)
 	if runtime.GOOS == "windows" {
 		return strings.ToLower(value)
@@ -160,7 +160,7 @@ func sourcePathKey(path string) string {
 	return value
 }
 
-func normalizeRootPath(path string) string {
+func NormalizeRootPath(path string) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		absolute = filepath.Clean(path)

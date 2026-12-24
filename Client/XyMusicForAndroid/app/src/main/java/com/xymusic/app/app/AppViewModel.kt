@@ -5,9 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.xymusic.app.R
 import com.xymusic.app.core.common.DefaultDispatcher
 import com.xymusic.app.core.common.runCatchingPreservingCancellation
-import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.domain.server.ServerConfigUseCases
 import com.xymusic.app.domain.server.ServerEndpoint
+import com.xymusic.app.domain.server.ServerSwitchCoordinator
+import com.xymusic.app.domain.session.AppSessionProvider
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import dagger.Lazy
 import dagger.hilt.android.lifecycle.HiltViewModel

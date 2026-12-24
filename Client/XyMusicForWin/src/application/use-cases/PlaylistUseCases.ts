@@ -1,6 +1,6 @@
 import type { Playlist, PlaylistDetail, PlaylistMetadata } from "../../domain/music";
 import type { PlaylistSort } from "../../domain/pagination";
-import { CancellationSource } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
 import type { PlaylistRepository } from "../ports/PlaylistRepository";
 
 export type PlaylistPickerOutcome =
@@ -10,9 +10,12 @@ export type PlaylistPickerOutcome =
 
 export class PlaylistUseCases {
   private pickerRequest = 0;
-  private pickerController: CancellationSource | null = null;
+  private pickerController: CancellationToken | null = null;
 
-  constructor(private readonly repository: PlaylistRepository) {}
+  constructor(
+    private readonly createCancellation: CancellationFactory,
+    private readonly repository: PlaylistRepository,
+  ) {}
 
   list(sort: PlaylistSort, cursor?: string, limit = 50, signal?: AbortSignal) { return this.repository.list(sort, cursor, limit, signal); }
   get(playlistId: string, signal?: AbortSignal) { return this.repository.get(playlistId, signal); }
@@ -34,7 +37,7 @@ export class PlaylistUseCases {
    * first; later pages append unseen items after the visible list.
    */
   async listForPicker(cursor: string | undefined, visible: readonly Playlist[]): Promise<PlaylistPickerOutcome> {
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.pickerController = controller;
     const request = ++this.pickerRequest;
     try {

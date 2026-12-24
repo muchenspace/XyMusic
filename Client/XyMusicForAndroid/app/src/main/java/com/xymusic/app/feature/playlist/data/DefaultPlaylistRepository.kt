@@ -6,8 +6,8 @@ import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.database.dao.CatalogDao
 import com.xymusic.app.core.database.dao.PlaylistDao
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
-import com.xymusic.app.core.session.AppSessionProvider
 import com.xymusic.app.core.session.SessionMutationCoordinator
+import com.xymusic.app.domain.session.AppSessionProvider
 import com.xymusic.app.feature.playlist.data.remote.PlaylistRemoteDataSource
 import com.xymusic.app.feature.playlist.domain.PlaylistRepository
 import com.xymusic.app.feature.playlist.domain.PlaylistResult

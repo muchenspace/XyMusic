@@ -19,6 +19,10 @@ try {
     & (Join-Path $PSScriptRoot 'go.ps1') test '-v' `
         ./internal/modules/admincatalog `
         ./internal/modules/adminsettings `
+        ./internal/adapters/admincatalog `
+        ./internal/adapters/adminsettings `
+        ./internal/transport/admincatalog `
+        ./internal/transport/adminsettings `
         -count=1
     exit $LASTEXITCODE
 }

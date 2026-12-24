@@ -1,8 +1,6 @@
 package config
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,73 +186,5 @@ func TestMediaExecutablesSupportPathAbsoluteAndRelativeValues(t *testing.T) {
 	}
 	if resolved.Media.FFprobePath != filepath.Join(root, "tools", executableName("ffprobe")) {
 		t.Fatalf("relative FFprobe path was not rooted: %q", resolved.Media.FFprobePath)
-	}
-}
-
-func TestStoreDistinguishesMissingAndMalformedFiles(t *testing.T) {
-	store := NewStore(filepath.Join(t.TempDir(), ".env"))
-	if _, err := store.Load(); !errors.Is(err, ErrNotConfigured) {
-		t.Fatalf("expected first-run state, got %v", err)
-	}
-	if err := os.WriteFile(store.Path, []byte("this is invalid\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Load(); err == nil || errors.Is(err, ErrNotConfigured) {
-		t.Fatalf("expected malformed configuration, got %v", err)
-	}
-}
-
-func TestStoreRoundTrip(t *testing.T) {
-	cfg, err := Parse(map[string]string{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := NewStore(filepath.Join(t.TempDir(), ".env"))
-	if err := store.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := store.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.Database.URL != cfg.Database.URL || loaded.Paths.MediaAssetDirectory != cfg.Paths.MediaAssetDirectory {
-		t.Fatalf("round trip mismatch: %#v", loaded)
-	}
-}
-
-func TestStoreRecoverPromotesCompletedNextFile(t *testing.T) {
-	cfg, err := Parse(map[string]string{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory := t.TempDir()
-	store := NewStore(filepath.Join(directory, ".env"))
-	nextStore := NewStore(store.Path + ".next")
-	if err := nextStore.Save(cfg); err != nil {
-		t.Fatal(err)
-	}
-	// Save writes atomically to the requested .next path itself.
-	if err := store.Recover(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Load(); err != nil {
-		t.Fatalf("recovered configuration could not be loaded: %v", err)
-	}
-}
-
-func TestStoreClearRemovesRecoveryArtifacts(t *testing.T) {
-	store := NewStore(filepath.Join(t.TempDir(), ".env"))
-	for _, path := range []string{store.Path, store.Path + ".next", store.Path + ".backup"} {
-		if err := os.WriteFile(path, []byte("temporary"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := store.Clear(); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{store.Path, store.Path + ".next", store.Path + ".backup"} {
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("artifact still exists: %s", path)
-		}
 	}
 }

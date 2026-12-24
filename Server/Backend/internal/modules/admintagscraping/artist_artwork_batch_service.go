@@ -235,10 +235,10 @@ func (service *ArtistArtworkBatchService) Create(
 	actorID string,
 	input CreateArtistArtworkBatchInput,
 ) (ArtistArtworkBatchCreateResult, error) {
-	if err := validateCreateArtistArtworkBatch(input); err != nil {
+	if err := ValidateCreateArtistArtworkBatch(input); err != nil {
 		return ArtistArtworkBatchCreateResult{}, err
 	}
-	input.Options.Reason = normalizeText(input.Options.Reason)
+	input.Options.Reason = NormalizeText(input.Options.Reason)
 	jobID, selected, excluded, err := service.store.CreateArtistArtworkBatch(
 		ctx, actorID, input, service.maxAttempts,
 	)
@@ -619,7 +619,7 @@ func (service *ArtistArtworkBatchService) executeItem(
 	if !claim.Target.PerformerRole {
 		return artistArtworkBatchExecution{status: ItemSkipped, message: "Artist no longer has a primary or featured performer role"}
 	}
-	if !artistArtworkScrapeNameEligible(claim.Target) {
+	if !ArtistArtworkScrapeNameEligible(claim.Target) {
 		return artistArtworkBatchExecution{status: ItemSkipped, message: "Placeholder artists cannot receive scraped artwork"}
 	}
 	if !claim.Job.Options.Overwrite && claim.Target.HasArtwork {
@@ -842,7 +842,7 @@ func artistArtworkBatchConflict(err error) bool {
 
 func reliableArtistArtworkMatch(name string, candidate ArtistCandidate) bool {
 	if strings.TrimSpace(candidate.ID) == "" || strings.TrimSpace(candidate.ImageURL) == "" ||
-		!isArtistSearchableSource(candidate.Source) {
+		!IsArtistSearchableSource(candidate.Source) {
 		return false
 	}
 	expected := normalizeForTagMatch(name)
@@ -860,7 +860,7 @@ func reliableArtistArtworkMatch(name string, candidate ArtistCandidate) bool {
 	return false
 }
 
-func validateCreateArtistArtworkBatch(input CreateArtistArtworkBatchInput) error {
+func ValidateCreateArtistArtworkBatch(input CreateArtistArtworkBatchInput) error {
 	if len(input.Items) < 1 || len(input.Items) > 200 {
 		return apperror.Validation("An artist artwork batch must contain 1 to 200 artists")
 	}
@@ -875,18 +875,18 @@ func validateCreateArtistArtworkBatch(input CreateArtistArtworkBatchInput) error
 		seen[item.ArtistID] = struct{}{}
 	}
 	if len(input.Options.Sources) < 1 || len(input.Options.Sources) > len(searchableArtistSources) ||
-		!uniqueSources(input.Options.Sources) {
+		!UniqueSources(input.Options.Sources) {
 		return apperror.Validation("Artist artwork batch sources are invalid")
 	}
 	if input.Options.Overwrite {
 		return apperror.Validation("Artist artwork batches cannot overwrite existing artwork")
 	}
 	for _, source := range input.Options.Sources {
-		if !isArtistSearchableSource(source) {
+		if !IsArtistSearchableSource(source) {
 			return apperror.Validation("Artist artwork batch sources are invalid")
 		}
 	}
-	reason := normalizeText(input.Options.Reason)
+	reason := NormalizeText(input.Options.Reason)
 	if reason != "" && (javascriptLength(reason) < 2 || javascriptLength(reason) > 500) {
 		return apperror.Validation("Artist artwork batch reason is invalid")
 	}
@@ -902,8 +902,8 @@ func presentArtistArtworkBatch(
 		ID: job.ID, RequestedBy: job.RequestedBy, Options: job.Options, Status: job.Status,
 		Total: job.Total, Processed: job.Processed, Succeeded: job.Succeeded, Failed: job.Failed,
 		Skipped: max(0, job.Processed-job.Succeeded-job.Failed), CancelRequested: job.CancelRequested,
-		StartedAt: optionalTimestamp(job.StartedAt), CompletedAt: optionalTimestamp(job.CompletedAt),
-		CreatedAt: formatTimestamp(job.CreatedAt), UpdatedAt: formatTimestamp(job.UpdatedAt),
+		StartedAt: OptionalTimestamp(job.StartedAt), CompletedAt: OptionalTimestamp(job.CompletedAt),
+		CreatedAt: FormatTimestamp(job.CreatedAt), UpdatedAt: FormatTimestamp(job.UpdatedAt),
 		PartialItems: partial, Items: make([]ArtistArtworkBatchItemDTO, 0, len(items)),
 	}
 	for _, item := range items {
@@ -911,10 +911,10 @@ func presentArtistArtworkBatch(
 			ID: item.ID, JobID: item.JobID, ArtistID: item.ArtistID,
 			ExpectedVersion: item.ExpectedVersion, Position: item.Position, Status: item.Status,
 			Attempts: item.Attempts, MaxAttempts: item.MaxAttempts,
-			NextAttemptAt: formatTimestamp(item.NextAttemptAt), Candidate: item.Candidate,
-			Source: item.Source, Message: item.Message, StartedAt: optionalTimestamp(item.StartedAt),
-			CompletedAt: optionalTimestamp(item.CompletedAt), CreatedAt: formatTimestamp(item.CreatedAt),
-			UpdatedAt: formatTimestamp(item.UpdatedAt),
+			NextAttemptAt: FormatTimestamp(item.NextAttemptAt), Candidate: item.Candidate,
+			Source: item.Source, Message: item.Message, StartedAt: OptionalTimestamp(item.StartedAt),
+			CompletedAt: OptionalTimestamp(item.CompletedAt), CreatedAt: FormatTimestamp(item.CreatedAt),
+			UpdatedAt: FormatTimestamp(item.UpdatedAt),
 		})
 	}
 	return result

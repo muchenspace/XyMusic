@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { onUnmounted, ref, watch } from "vue";
 import AppButton from "@/components/AppButton.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
@@ -11,12 +12,11 @@ import {
   batchJobStatusPresentation,
 } from "@/features/scraping/presentation/batch-status";
 import { useBatchPolling } from "@/features/scraping/presentation/use-batch-polling";
-import { useTagScraping } from "@/app/services/scraping";
 
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ artists: ArtistSummary[] }>();
 const emit = defineEmits<{ completed: [] }>();
-const scraping = useTagScraping();
+const { tagScraping: scraping } = useAdminServices();
 
 const sources = ref<ArtistSource[]>(["qmusic"]);
 const job = ref<ArtistArtworkBatch>();

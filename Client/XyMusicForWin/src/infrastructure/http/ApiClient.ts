@@ -178,7 +178,6 @@ function combineAbortSignals(
   };
 }
 
-export { ApiError } from "./ApiError";
 export { normalizeServerUrl } from "./url";
 export { toStoredSession, toUserProfile } from "./AuthSessionManager";
 export type { ApiRequestInit } from "./HttpTransport";

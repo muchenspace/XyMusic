@@ -88,10 +88,10 @@ const (
 	SnapshotInactive  SnapshotState = "INACTIVE"
 )
 
-func (state SnapshotState) valid(pauseID string) bool {
+func (state SnapshotState) Valid(pauseID string) bool {
 	switch state {
 	case SnapshotPaused:
-		return validLibraryUUID(pauseID)
+		return ValidLibraryUUID(pauseID)
 	case SnapshotPlaying, SnapshotCompleted, SnapshotInactive:
 		return pauseID == ""
 	default:
@@ -123,6 +123,6 @@ type PlaybackSnapshotFilter struct {
 }
 
 var (
-	errSnapshotQueueMismatch = errors.New("playback snapshot queue does not match")
-	errSnapshotIndex         = errors.New("playback snapshot index is out of range")
+	ErrSnapshotQueueMismatch = errors.New("playback snapshot queue does not match")
+	ErrSnapshotIndex         = errors.New("playback snapshot index is out of range")
 )

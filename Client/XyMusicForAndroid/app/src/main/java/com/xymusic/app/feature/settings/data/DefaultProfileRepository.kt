@@ -6,8 +6,6 @@ import com.xymusic.app.core.network.ApiHttpClient
 import com.xymusic.app.core.network.ServerGeneration
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.network.baseUrl
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionInvalidator
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.data.network.ProblemResponseParser
@@ -15,6 +13,8 @@ import com.xymusic.app.data.network.auth.IdempotencyKeyGenerator
 import com.xymusic.app.domain.error.DomainError
 import com.xymusic.app.domain.error.DomainErrorReason
 import com.xymusic.app.domain.server.ServerConfigRepository
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.settings.data.remote.CreateAvatarUploadRequestDto
 import com.xymusic.app.feature.settings.data.remote.CurrentUserDto
 import com.xymusic.app.feature.settings.data.remote.ProfileApi

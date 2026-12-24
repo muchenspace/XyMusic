@@ -1,17 +1,17 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { Mic2, Search, Sparkles } from "lucide-vue-next";
 import { computed, onUnmounted, ref, watch } from "vue";
 import AppButton from "@/components/AppButton.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import type { ArtistSummary } from "@/features/music/domain/models";
 import type { ArtistCandidate, ArtistSearchSource } from "@/features/scraping/domain/models";
-import { useTagScraping } from "@/app/services/scraping";
 import { useUiStore } from "@/stores/ui";
 
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ artist?: ArtistSummary }>();
 const emit = defineEmits<{ applied: [version: number] }>();
-const scraping = useTagScraping();
+const { tagScraping: scraping } = useAdminServices();
 const ui = useUiStore();
 
 const source = ref<ArtistSearchSource>("smart");

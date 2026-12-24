@@ -16,8 +16,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
 	"xymusic/server/internal/shared/lyrics"
+	"xymusic/server/internal/shared/textlength"
 )
 
 var defaultSmartSources = []Source{SourceQMusic, SourceNetease, SourceKugou}
@@ -65,15 +65,15 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 func (service *Service) Search(ctx context.Context, input SearchInput) ([]Candidate, error) {
 	searchText := ""
 	if input.Query != nil {
-		searchText = cleanScrapedText(*input.Query)
+		searchText = CleanScrapedText(*input.Query)
 	}
 	if searchText == "" && input.Title != nil {
-		searchText = cleanScrapedText(*input.Title)
+		searchText = CleanScrapedText(*input.Title)
 	}
 	if searchText == "" {
 		return nil, apperror.Validation("Search text must not be empty")
 	}
-	if input.Source != SourceSmart && !isSearchableSource(input.Source) {
+	if input.Source != SourceSmart && !IsSearchableSource(input.Source) {
 		return nil, apperror.Validation("The music platform source is invalid")
 	}
 	sources := []Source{input.Source}
@@ -82,7 +82,7 @@ func (service *Service) Search(ctx context.Context, input SearchInput) ([]Candid
 		if input.Verbatim {
 			verbatimSources := make([]Source, 0, len(sources))
 			for _, s := range sources {
-				if isVerbatimSource(s) {
+				if IsVerbatimSource(s) {
 					verbatimSources = append(verbatimSources, s)
 				}
 			}
@@ -91,7 +91,7 @@ func (service *Service) Search(ctx context.Context, input SearchInput) ([]Candid
 			}
 			sources = verbatimSources
 		}
-	} else if input.Verbatim && !isVerbatimSource(input.Source) {
+	} else if input.Verbatim && !IsVerbatimSource(input.Source) {
 		return nil, unsupportedVerbatimSourceError()
 	}
 
@@ -129,10 +129,10 @@ func (service *Service) Search(ctx context.Context, input SearchInput) ([]Candid
 	scored := make([]Candidate, 0, len(candidates))
 	for _, candidate := range candidates {
 		titleScore, artistScore, albumScore, score := scoreCandidate(input, candidate)
-		candidate.TitleScore = floatPointer(titleScore)
-		candidate.ArtistScore = floatPointer(artistScore)
-		candidate.AlbumScore = floatPointer(albumScore)
-		candidate.Score = floatPointer(score)
+		candidate.TitleScore = FloatPointer(titleScore)
+		candidate.ArtistScore = FloatPointer(artistScore)
+		candidate.AlbumScore = FloatPointer(albumScore)
+		candidate.Score = FloatPointer(score)
 		if input.Source != SourceSmart || titleScore > 0 {
 			scored = append(scored, candidate)
 		}
@@ -236,7 +236,7 @@ func (service *Service) apply(
 	if err := validateVerbatimCandidate(input.Candidate, input.Verbatim); err != nil {
 		return ApplyResult{}, err
 	}
-	reason := normalizeText(input.Reason)
+	reason := NormalizeText(input.Reason)
 	if (reason != "" && javascriptLength(reason) > 500) || input.ExpectedVersion < 1 {
 		return ApplyResult{}, apperror.Validation("A valid expectedVersion is required")
 	}
@@ -253,8 +253,8 @@ func (service *Service) apply(
 			return ApplyResult{}, err
 		}
 	}
-	if trackIsArchived(current.TrackStatus) {
-		return ApplyResult{}, archivedTrackError(trackID)
+	if TrackIsArchived(current.TrackStatus) {
+		return ApplyResult{}, ArchivedTrackError(trackID)
 	}
 	if err := checkApplyCancellation(ctx, input); err != nil {
 		return ApplyResult{}, err
@@ -287,7 +287,7 @@ func (service *Service) apply(
 		set("title", candidate.Name, current.Effective.Title, current.Effective.Title == "")
 	}
 	if input.Fields.Artist {
-		names := splitArtists(candidate.Artist)
+		names := SplitArtists(candidate.Artist)
 		credits := make([]MetadataCredit, 0, len(names))
 		for _, name := range names {
 			credits = append(credits, MetadataCredit{Name: name, Role: "PRIMARY"})
@@ -559,7 +559,7 @@ func validSmartSources(input []Source) []Source {
 	seen := make(map[Source]struct{}, len(input))
 	result := make([]Source, 0, len(input))
 	for _, source := range input {
-		if !isSearchableSource(source) {
+		if !IsSearchableSource(source) {
 			continue
 		}
 		if _, exists := seen[source]; exists {
@@ -580,18 +580,18 @@ func validateCandidate(candidate Candidate) error {
 		candidate.DurationMS < 0 || candidate.DurationMS > 24*60*60*1_000 {
 		return apperror.Validation("The scraping candidate is missing required fields")
 	}
-	if !isSearchableSource(candidate.Source) {
+	if !IsSearchableSource(candidate.Source) {
 		return apperror.Validation("The scraping candidate source is invalid")
 	}
 	return nil
 }
 
-func isVerbatimSource(source Source) bool {
+func IsVerbatimSource(source Source) bool {
 	return source == SourceQMusic || source == SourceNetease || source == SourceKugou
 }
 
 func validateVerbatimCandidate(candidate Candidate, verbatim bool) error {
-	if verbatim && !isVerbatimSource(candidate.Source) {
+	if verbatim && !IsVerbatimSource(candidate.Source) {
 		return unsupportedVerbatimSourceError()
 	}
 	return nil
@@ -601,7 +601,7 @@ func unsupportedVerbatimSourceError() error {
 	return apperror.Validation("The music platform source does not support verbatim lyrics")
 }
 
-func cleanScrapedText(value any) string {
+func CleanScrapedText(value any) string {
 	if value == nil {
 		return ""
 	}
@@ -609,7 +609,7 @@ func cleanScrapedText(value any) string {
 }
 
 func normalizeForTagMatch(value any) string {
-	cleaned := strings.ToLower(norm.NFKC.String(cleanScrapedText(value)))
+	cleaned := strings.ToLower(norm.NFKC.String(CleanScrapedText(value)))
 	return strings.Map(func(character rune) rune {
 		if unicode.IsSpace(character) || character == '\u3000' {
 			return -1
@@ -639,7 +639,7 @@ func tagMatchScore(left, right any) float64 {
 }
 
 func tagArtistMatchScore(left, right any) float64 {
-	artists := splitArtists(cleanScrapedText(right))
+	artists := SplitArtists(CleanScrapedText(right))
 	if len(artists) > 1 {
 		limit := min(2, len(artists))
 		score := 0.0
@@ -739,7 +739,7 @@ func matchesMissingFields(metadata MetadataSnapshot, fields []MissingField) bool
 	return false
 }
 
-func splitArtists(value string) []string {
+func SplitArtists(value string) []string {
 	parts := artistSeparator.Split(value, -1)
 	seen := make(map[string]struct{}, len(parts))
 	result := make([]string, 0, min(100, len(parts)))
@@ -802,12 +802,12 @@ func emptyCandidateValue(value any) bool {
 }
 
 func sameMetadataValue(left, right any) bool {
-	leftJSON, leftErr := json.Marshal(normalizeComparable(left))
-	rightJSON, rightErr := json.Marshal(normalizeComparable(right))
+	leftJSON, leftErr := json.Marshal(NormalizeComparable(left))
+	rightJSON, rightErr := json.Marshal(NormalizeComparable(right))
 	return leftErr == nil && rightErr == nil && string(leftJSON) == string(rightJSON)
 }
 
-func normalizeComparable(value any) any {
+func NormalizeComparable(value any) any {
 	if value == nil {
 		return nil
 	}
@@ -825,7 +825,7 @@ func normalizeComparable(value any) any {
 func normalizeJSONValue(value any) any {
 	switch typed := value.(type) {
 	case string:
-		return normalizeText(typed)
+		return NormalizeText(typed)
 	case []any:
 		result := make([]any, len(typed))
 		for index, child := range typed {
@@ -843,7 +843,7 @@ func normalizeJSONValue(value any) any {
 	}
 }
 
-func normalizeText(value string) string {
+func NormalizeText(value string) string {
 	return strings.Join(strings.Fields(norm.NFKC.String(strings.TrimSpace(value))), " ")
 }
 
@@ -868,10 +868,11 @@ func uniqueStrings(values []string) []string {
 }
 
 func javascriptLength(value string) int {
-	return httpx.JavascriptStringLength(value)
+	return textlength.UTF16(value)
 }
 
-func floatPointer(value float64) *float64 { return &value }
+func FloatPointer(value float64) *float64 { return &value }
+
 func valueOrZero(value *float64) float64 {
 	if value == nil {
 		return 0

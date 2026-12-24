@@ -47,7 +47,7 @@ func (service *Service) ListArtists(ctx context.Context, input ListInput) (Artis
 		input.Order = SortAscending
 	}
 	input.Search = strings.TrimSpace(input.Search)
-	if !oneOf(input.Sort, "name", "createdAt", "updatedAt") || !validOrder(input.Order) {
+	if !oneOf(input.Sort, "name", "createdAt", "updatedAt") || !ValidOrder(input.Order) {
 		return ArtistPageDTO{}, apperror.Validation("Artist query is invalid")
 	}
 	page, err := pagination.ParseCursor(input.Page, input.PageSize, defaultCatalogPageSize)
@@ -111,7 +111,7 @@ func (service *Service) ListAlbums(ctx context.Context, input ListInput) (AlbumP
 		input.Order = SortDescending
 	}
 	input.Search = strings.TrimSpace(input.Search)
-	if !oneOf(input.Sort, "title", "createdAt", "updatedAt", "releaseDate") || !validOrder(input.Order) {
+	if !oneOf(input.Sort, "title", "createdAt", "updatedAt", "releaseDate") || !ValidOrder(input.Order) {
 		return AlbumPageDTO{}, apperror.Validation("Album query is invalid")
 	}
 	page, err := pagination.ParseCursor(input.Page, input.PageSize, defaultCatalogPageSize)
@@ -335,8 +335,8 @@ func (service *Service) ListTracks(ctx context.Context, input TrackListInput) (T
 		input.Order = SortDescending
 	}
 	input.Search = strings.TrimSpace(input.Search)
-	if !oneOf(input.Sort, "title", "createdAt", "updatedAt", "status") || !validOrder(input.Order) ||
-		!validAudioStatusFilter(input.Status) || !validMetadataStatusFilter(input.MetadataStatus) {
+	if !oneOf(input.Sort, "title", "createdAt", "updatedAt", "status") || !ValidOrder(input.Order) ||
+		!ValidAudioStatusFilter(input.Status) || !ValidMetadataStatusFilter(input.MetadataStatus) {
 		return TrackPageDTO{}, apperror.Validation("Track query is invalid")
 	}
 
@@ -591,13 +591,13 @@ func formatTimestamp(value time.Time) string {
 	return timeformat.Timestamp(value)
 }
 
-func validOrder(value SortOrder) bool { return value == SortAscending || value == SortDescending }
+func ValidOrder(value SortOrder) bool { return value == SortAscending || value == SortDescending }
 
-func validAudioStatusFilter(value AudioStatus) bool {
+func ValidAudioStatusFilter(value AudioStatus) bool {
 	return value == "" || audiostatus.Valid(value)
 }
 
-func validMetadataStatusFilter(value MetadataStatus) bool {
+func ValidMetadataStatusFilter(value MetadataStatus) bool {
 	return value == "" || value == MetadataNormal || value == MetadataPendingWrite ||
 		value == MetadataWriteFailed
 }

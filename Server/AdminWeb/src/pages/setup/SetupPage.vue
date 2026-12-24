@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,13 +23,13 @@ import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, defineComponent, h, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { z } from "zod";
-import { ApiError, apiErrorMessage } from "@/shared/application/api-error";
+import { apiErrorMessage } from "@/shared/presentation/error-message";
+import { ServiceFailure } from "@/shared/application/failure";
 import type { SetupCompleteInput, SetupValidationResult } from "@/features/setup/domain/models";
 import {
   setupStepSchemas,
   validateSetupComplete,
-} from "@/features/setup/application/setup-form";
-import { useSetup } from "@/app/services/setup";
+} from "@/features/setup/presentation/setup-form";
 import { canAdvanceSetupStep } from "@/features/setup/application/setup-navigation";
 import { appQueryKeys } from "@/app/query-keys";
 import AppButton from "@/components/AppButton.vue";
@@ -39,7 +40,7 @@ import { useUiStore } from "@/stores/ui";
 import xymusicIcon from "@/assets/xymusic.png";
 
 const router = useRouter();
-const setup = useSetup();
+const { setup } = useAdminServices();
 const ui = useUiStore();
 const current = ref(0);
 const reveal = reactive({ database: false, admin: false });
@@ -117,8 +118,8 @@ function setupErrorMessage(error: unknown, fallback: string): string {
 }
 
 function applyServerFieldErrors(error: unknown): void {
-  if (!(error instanceof ApiError) || !error.problem.fieldErrors) return;
-  for (const [field, messages] of Object.entries(error.problem.fieldErrors)) {
+  if (!(error instanceof ServiceFailure) || !error.details.fieldErrors) return;
+  for (const [field, messages] of Object.entries(error.details.fieldErrors)) {
     const localField = field.split(".").filter(Boolean).at(-1);
     const message = messages.find((entry) => entry.trim());
     if (localField && message) fieldErrors.value[localField] = message;
@@ -134,17 +135,17 @@ function resetDatabaseDecisionForRetry(): void {
 }
 
 function focusFailedSetupStage(error: unknown): void {
-  if (!(error instanceof ApiError)) return;
-  if (error.problem.decisionResource === "database") {
+  if (!(error instanceof ServiceFailure)) return;
+  if (error.details.decisionResource === "database") {
     resetDatabaseDecisionForRetry();
     return;
   }
-  if (error.problem.decisionResource === "storage") {
+  if (error.details.decisionResource === "storage") {
     requireStorageDecision();
     current.value = 3;
     return;
   }
-  const stage = error.problem.setupStage ?? "";
+  const stage = error.details.setupStage ?? "";
   const target = stage.startsWith("listener") || stage.startsWith("http") ? 0
     : stage.startsWith("path") ? 1
       : stage.startsWith("database") ? 2

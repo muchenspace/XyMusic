@@ -4,12 +4,9 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import ServiceUnavailablePage from "@/pages/ServiceUnavailablePage.vue";
-import { useSetup } from "@/app/services/setup";
+import { adminServices } from "@/app/bootstrap";
+import { adminServicesKey } from "@/presentation/admin-services";
 import { useAuthStore } from "@/stores/auth";
-
-vi.mock("@/app/services/setup", () => ({
-  useSetup: vi.fn(),
-}));
 
 describe("ServiceUnavailablePage", () => {
   afterEach(() => {
@@ -17,14 +14,15 @@ describe("ServiceUnavailablePage", () => {
   });
 
   it("stays on the unavailable page when setup is ready but the admin session probe still fails", async () => {
-    vi.mocked(useSetup).mockReturnValue({
-      status: vi.fn().mockResolvedValue({ setupRequired: false, phase: "READY" }),
-    } as never);
-
+    vi.spyOn(adminServices.setup, "status").mockResolvedValue({
+      setupRequired: false,
+      configured: true,
+      configurationSource: "managed",
+      platform: "linux",
+      runtime: { phase: "READY", generation: 1, source: "managed" },
+    });
     const pinia = createPinia();
     setActivePinia(pinia);
-    const auth = useAuthStore();
-    vi.spyOn(auth, "ensureSession").mockRejectedValueOnce(new Error("503 Service Unavailable"));
 
     const router = createRouter({
       history: createMemoryHistory(),
@@ -40,9 +38,12 @@ describe("ServiceUnavailablePage", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = mount(ServiceUnavailablePage, {
       global: {
+        provide: { [adminServicesKey as symbol]: adminServices },
         plugins: [pinia, router, [VueQueryPlugin, { queryClient: client }]],
       },
     });
+    const auth = useAuthStore(pinia);
+    vi.spyOn(auth, "ensureSession").mockRejectedValueOnce(new Error("503 Service Unavailable"));
     await flushPromises();
 
     expect(auth.ensureSession).toHaveBeenCalledWith(true);

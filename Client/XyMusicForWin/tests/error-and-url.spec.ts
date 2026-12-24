@@ -69,3 +69,19 @@ function namedError(name: string): Error {
   error.name = name;
   return error;
 }
+
+describe("HTTP failure translation", () => {
+  it.each([408, 500, 502, 503, 504])("marks transient HTTP %i as retryable", (status) => {
+    const error = new ApiError("test", status);
+    expect(error.retryable).toBe(true);
+    expect(error.connectionFailed).toBe(false);
+  });
+
+  it.each([400, 401, 403, 404, 409, 413, 429, 501])("preserves terminal HTTP %i", (status) => {
+    expect(new ApiError("test", status).retryable).toBe(false);
+  });
+
+  it.each(["NETWORK_ERROR", "REQUEST_TIMEOUT"])("recognizes %s independently of HTTP", (code) => {
+    expect(new ApiError("test", 0, code)).toMatchObject({ retryable: true, connectionFailed: true });
+  });
+});

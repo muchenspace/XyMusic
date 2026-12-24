@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { nextTick, shallowRef } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
+import WordByWordLyricText from "../src/ui/WordByWordLyricText.vue";
 
 describe("word-by-word lyric component layout", () => {
   afterEach(() => {

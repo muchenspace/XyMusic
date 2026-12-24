@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { Check, Mic2, Pencil, RefreshCw, Search, Sparkles, X } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from "vue";
-import { ApiError } from "@/shared/application/api-error";
+import { ServiceFailure } from "@/shared/application/failure";
 import { invalidateAdminMusicQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
@@ -16,7 +17,6 @@ import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import type { ArtistSummary, MusicPage } from "@/features/music/domain/models";
-import { useMusicAdmin } from "@/app/services/music";
 import { DEFAULT_CATALOG_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
@@ -26,7 +26,7 @@ import { formatDate } from "@/utils/format";
 type ArtistListQueryKey = readonly ["admin", "artists", { page: number; pageSize: number; search: string; cursor: string }];
 
 const ui = useUiStore();
-const musicAdmin = useMusicAdmin();
+const { musicAdmin } = useAdminServices();
 const search = ref("");
 const debounced = refDebounced(search, 300);
 const { page, pageSize, cursor, changePage, changePageSize } = useCursorPagination({
@@ -156,7 +156,7 @@ const saveMutation = useMutation({
     await refresh();
   },
   onError: (error) => {
-    actionError.value = error instanceof ApiError || error instanceof Error ? error.message : "艺术家保存失败";
+    actionError.value = error instanceof ServiceFailure || error instanceof Error ? error.message : "艺术家保存失败";
   },
 });
 

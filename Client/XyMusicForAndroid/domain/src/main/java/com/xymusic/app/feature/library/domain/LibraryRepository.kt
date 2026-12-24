@@ -1,19 +1,12 @@
 package com.xymusic.app.feature.library.domain
 
-import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.domain.error.DomainError
-import com.xymusic.app.domain.paging.PagedStream
 import com.xymusic.app.feature.library.domain.model.FavoriteSort
-import com.xymusic.app.feature.library.domain.model.PlaybackHistoryItem
 import com.xymusic.app.feature.library.domain.model.PlaybackProgressCommand
 import kotlinx.coroutines.flow.Flow
 
 interface LibraryRepository {
     fun observeIsFavorite(trackId: String): Flow<Boolean>
-
-    fun favoriteTracks(): PagedStream<Track>
-
-    fun playbackHistory(): PagedStream<PlaybackHistoryItem>
 
     suspend fun refreshFavorites(sort: FavoriteSort = FavoriteSort.FAVORITED_DESC): LibraryResult<Unit>
 

@@ -42,7 +42,7 @@ describe("desktop lyrics controller", () => {
         highlightColor: "#123456",
       })),
     });
-    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
 
     await controller.initialize();
 
@@ -84,7 +84,7 @@ describe("desktop lyrics controller", () => {
       }),
     });
     const preferences = createPreferences();
-    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
 
     const initializing = controller.initialize();
     await fullscreenStarted.promise;
@@ -113,7 +113,7 @@ describe("desktop lyrics controller", () => {
           : Promise.resolve({ ...state(), requestedVisible: visible, visible });
       }),
     });
-    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
 
     const older = controller.setVisible(true);
     const newer = controller.setVisible(false);
@@ -142,7 +142,7 @@ describe("desktop lyrics controller", () => {
       }),
     });
     const preferences = createPreferences();
-    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
 
     await controller.setVisible(true);
     await controller.setVisible(false);
@@ -164,7 +164,7 @@ describe("desktop lyrics controller", () => {
       }),
     });
     const preferences = createPreferences();
-    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, preferences, new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
     await controller.initialize();
     preferences.writeDesktopLyricsVisible.mockClear();
     preferences.writeDesktopLyricsLocked.mockClear();
@@ -188,7 +188,7 @@ describe("desktop lyrics controller", () => {
       onWindowState: vi.fn(() => windowStateRegistration.promise),
       onAction: vi.fn(() => actionRegistration.promise),
     });
-    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
     const removeRequests = controller.subscribePlaybackRequests(() => undefined);
     const initializing = controller.initialize();
 
@@ -212,7 +212,7 @@ describe("desktop lyrics controller", () => {
         return () => undefined;
       }),
     });
-    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
     const requests: string[] = [];
     controller.subscribePlaybackRequests((request) => requests.push(request));
     await waitFor(() => Boolean(actionListener));
@@ -230,7 +230,7 @@ describe("desktop lyrics controller", () => {
     const scheduler = new ManualTaskScheduler();
     const lifecycle = new FakePageLifecycle();
     const preferences = createPreferences();
-    const controller = new DesktopLyricsController(createIntegration(), preferences, scheduler, lifecycle);
+    const controller = new DesktopLyricsController(createIntegration(), preferences, scheduler, lifecycle, "test-epoch");
 
     controller.setFontScale(1.1);
     controller.setFontScale(1.24);
@@ -255,7 +255,7 @@ describe("desktop lyrics controller", () => {
         return clockCalls === 1 ? firstClock.promise : Promise.resolve();
       }),
     });
-    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
     await controller.initialize();
     await controller.setVisible(true);
     const clock = (positionSeconds: number) => ({
@@ -286,7 +286,7 @@ describe("desktop lyrics controller", () => {
       sendSnapshot: vi.fn(async (snapshot: { revision?: number; transportEpoch: string }) => { sent.push(snapshot); }),
       sendClock: vi.fn(async (clock: { revision?: number; transportEpoch: string }) => { sent.push(clock); }),
     });
-    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle());
+    const controller = new DesktopLyricsController(integration, createPreferences(), new ManualTaskScheduler(), new FakePageLifecycle(), "test-epoch");
     await controller.initialize();
     await controller.setVisible(true);
 
@@ -297,7 +297,7 @@ describe("desktop lyrics controller", () => {
     expect(sent.length).toBeGreaterThanOrEqual(2);
     expect(sent.every((message) => Number.isFinite(message.revision))).toBe(true);
     expect(sent.slice(1).every((message, index) => message.revision! > sent[index]!.revision!)).toBe(true);
-    expect(new Set(sent.map((message) => message.transportEpoch)).size).toBe(1);
+    expect(new Set(sent.map((message) => message.transportEpoch))).toEqual(new Set(["test-epoch"]));
     expect(sent[0]!.transportEpoch).toMatch(/\S/u);
 
     controller.dispose();

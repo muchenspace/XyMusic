@@ -9,13 +9,13 @@ import com.xymusic.app.core.network.auth.RefreshAttemptStore
 import com.xymusic.app.core.security.SessionTokens
 import com.xymusic.app.core.security.TokenVault
 import com.xymusic.app.core.session.ActiveSessionIdentity
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.core.session.SessionInvalidator
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.core.session.SessionStateController
 import com.xymusic.app.core.sync.PendingSyncScheduler
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import java.time.Clock
 import java.util.concurrent.CancellationException
 import javax.inject.Inject

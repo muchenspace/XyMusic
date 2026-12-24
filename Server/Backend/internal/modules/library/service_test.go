@@ -418,7 +418,7 @@ func TestSavePlaybackSnapshotValidatesQueueAndMapsProgressConflicts(t *testing.T
 		"out of bounds":      func(v *SavePlaybackSnapshotInput) { v.CurrentIndex = 2 },
 		"negative index":     func(v *SavePlaybackSnapshotInput) { v.CurrentIndex = -1 },
 		"negative position":  func(v *SavePlaybackSnapshotInput) { v.PositionMS = -1 },
-		"unsafe position":    func(v *SavePlaybackSnapshotInput) { v.PositionMS = maximumSafeJSONInteger + 1 },
+		"unsafe position":    func(v *SavePlaybackSnapshotInput) { v.PositionMS = MaximumSafeJSONInteger + 1 },
 		"invalid event time": func(v *SavePlaybackSnapshotInput) { v.OccurredAt = "invalid" },
 		"future event time":  func(v *SavePlaybackSnapshotInput) { v.OccurredAt = "2026-07-16T08:06:00Z" },
 	} {
@@ -439,11 +439,11 @@ func TestSavePlaybackSnapshotValidatesQueueAndMapsProgressConflicts(t *testing.T
 	}
 	progress := valid
 	progress.TrackIDs = nil
-	writeErr = errSnapshotQueueMismatch
+	writeErr = ErrSnapshotQueueMismatch
 	if err := service.SavePlaybackSnapshot(ctx, device, progress); !apperror.IsCode(err, apperror.CodeVersionConflict) {
 		t.Fatalf("missing queue error = %v", err)
 	}
-	writeErr = errSnapshotIndex
+	writeErr = ErrSnapshotIndex
 	if err := service.SavePlaybackSnapshot(ctx, device, progress); !apperror.IsCode(err, apperror.CodeValidationError) {
 		t.Fatalf("invalid progress index error = %v", err)
 	}

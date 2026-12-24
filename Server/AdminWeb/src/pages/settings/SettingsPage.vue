@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { AlertTriangle, CheckCircle2, Database, HardDrive, Info, Library, LockKeyhole, RefreshCw, Save, ShieldCheck, Wrench } from "lucide-vue-next";
 import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
-import { ApiError } from "@/shared/application/api-error";
+import { ServiceFailure } from "@/shared/application/failure";
 import AppButton from "@/components/AppButton.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import PageHeader from "@/components/PageHeader.vue";
@@ -18,13 +19,12 @@ import {
 } from "@/features/settings/application/settings-editor";
 import { appQueryKeys } from "@/app/query-keys";
 import { applyAdminSettings, invalidateAdminSettingsDependents } from "@/app/query-client";
-import { useSettingsAdmin } from "@/app/services/settings";
 import { useUiStore } from "@/stores/ui";
 import { formatBytes, formatDuration } from "@/utils/format";
 
 type Tab = "database" | "storage" | "media" | "library" | "access" | "system";
 const ui = useUiStore();
-const settingsAdmin = useSettingsAdmin();
+const { settingsAdmin } = useAdminServices();
 const confirmDialog = useConfirmDialog();
 const tab = ref<Tab>("database");
 const actionError = ref("");
@@ -99,10 +99,10 @@ const tabs = [
 function locked(section: "database" | "storage" | "mediaTools" | "localLibrary" | "registration" | "security" | "http", field: string): boolean { return settingsQuery.data.value?.[section].lockedFields.includes(field) ?? false; }
 function resetMessages(): void { actionError.value = ""; testMessage.value = ""; }
 function detailedApiError(error: unknown, fallback: string): string {
-  if (!(error instanceof ApiError)) return fallback;
-  const detail = error.problem.detail?.trim();
+  if (!(error instanceof ServiceFailure)) return fallback;
+  const detail = error.details.detail?.trim();
   const message = detail || error.message;
-  return error.problem.traceId ? `${message}（追踪 ID：${error.problem.traceId}）` : message;
+  return error.details.traceId ? `${message}（追踪 ID：${error.details.traceId}）` : message;
 }
 async function reloadSettings(): Promise<void> {
   if (dirty.value && !(await confirmDialog.requestConfirm({

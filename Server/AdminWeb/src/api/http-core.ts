@@ -1,4 +1,4 @@
-import { ApiConnectionError, ApiError, type ProblemDetails } from "@/shared/application/api-error";
+import { HttpConnectionError, HttpResponseError, type ProblemDetails } from "@/api/response-errors";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 export const REQUEST_TIMEOUT_MS = 20_000;
@@ -40,16 +40,16 @@ export function createTimeoutSignal(parent: AbortSignal | null | undefined, time
   };
 }
 
-export function apiConnectionError(error: unknown, signal: AbortSignal): ApiConnectionError {
+export function apiConnectionError(error: unknown, signal: AbortSignal): HttpConnectionError {
   const errorName = namedError(error);
   const reasonName = namedError(signal.reason);
   if (errorName === "TimeoutError" || reasonName === "TimeoutError") {
-    return new ApiConnectionError("timeout", error);
+    return new HttpConnectionError("timeout", error);
   }
   if (signal.aborted || errorName === "AbortError") {
-    return new ApiConnectionError("aborted", error);
+    return new HttpConnectionError("aborted", error);
   }
-  return new ApiConnectionError("network", error);
+  return new HttpConnectionError("network", error);
 }
 
 export function namedError(value: unknown): string | undefined {
@@ -69,7 +69,7 @@ export function parseJsonResponse(body: string): unknown {
   try {
     return JSON.parse(body);
   } catch {
-    throw new ApiError({
+    throw new HttpResponseError({
       title: "服务器响应格式无效",
       status: 502,
       detail: "服务器返回了无法解析的 JSON 响应",

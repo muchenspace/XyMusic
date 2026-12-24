@@ -4,7 +4,7 @@ import {
   setupCompleteSchema,
   setupStepSchemas,
   validateSetupComplete,
-} from "@/features/setup/application/setup-form";
+} from "@/features/setup/presentation/setup-form";
 
 describe("setup administrator form", () => {
   it("validates IPv4 and IPv6 listeners independently", () => {

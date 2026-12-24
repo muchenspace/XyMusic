@@ -10,14 +10,14 @@ import (
 
 	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
 	"xymusic/server/internal/shared/pagination"
+	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
 
 const (
 	defaultPageLimit = 20
-	maximumPageLimit = 100
+	MaximumPageLimit = 100
 )
 
 type ServiceDependencies struct {
@@ -62,7 +62,7 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 }
 
 func (service *Service) ListOwned(ctx context.Context, ownerID string, input ListOwnedInput) (PageDTO, error) {
-	if !validSort(input.Sort) {
+	if !ValidSort(input.Sort) {
 		return PageDTO{}, apperror.Validation("sort is invalid")
 	}
 	limit, err := pageLimit(input.Limit)
@@ -435,7 +435,7 @@ func mapStoreError(err error) error {
 
 func validateName(value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
-	length := httpx.JavascriptStringLength(trimmed)
+	length := textlength.UTF16(trimmed)
 	if length < 1 || length > 100 {
 		return "", apperror.Validation("name must contain 1 to 100 characters")
 	}
@@ -447,13 +447,13 @@ func validateDescription(value *string) (*string, error) {
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*value)
-	if httpx.JavascriptStringLength(trimmed) > 1000 {
+	if textlength.UTF16(trimmed) > 1000 {
 		return nil, apperror.Validation("description cannot exceed 1000 characters")
 	}
 	return &trimmed, nil
 }
 
-func validSort(value Sort) bool {
+func ValidSort(value Sort) bool {
 	switch value {
 	case SortUpdatedDesc, SortNameAsc, SortNameDesc:
 		return true
@@ -466,7 +466,7 @@ func pageLimit(value *int) (int, error) {
 	if value == nil {
 		return defaultPageLimit, nil
 	}
-	if *value < 1 || *value > maximumPageLimit {
+	if *value < 1 || *value > MaximumPageLimit {
 		return 0, apperror.Validation("limit must be from 1 to 100")
 	}
 	return *value, nil
@@ -553,7 +553,7 @@ func formatTimestamp(value time.Time) string {
 	return timeformat.Timestamp(value)
 }
 
-func marshalBody(value any) (json.RawMessage, error) {
+func MarshalBody(value any) (json.RawMessage, error) {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return nil, err

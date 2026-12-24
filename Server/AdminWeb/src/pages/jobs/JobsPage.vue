@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { AlertTriangle, Ban, Clock3, Eye, FileCog, RefreshCw, RotateCcw, Search, Wifi, WifiOff } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { refDebounced } from "@vueuse/core";
-import { ApiError, apiErrorMessage } from "@/shared/application/api-error";
+import { apiErrorMessage } from "@/shared/presentation/error-message";
+import { ServiceFailure } from "@/shared/application/failure";
 import { invalidateAdminJobEventQueries, invalidateAdminJobQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
@@ -15,14 +17,13 @@ import VirtualTable from "@/components/VirtualTable.vue";
 import type { JobEventSubscription } from "@/features/jobs/application/job-admin-gateway";
 import type { JobDetail, JobSummary, MetadataWritebackJob } from "@/features/jobs/domain/models";
 import { jobQueryKeys } from "@/features/jobs/presentation/query-keys";
-import { useJobAdmin } from "@/app/services/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { useUiStore } from "@/stores/ui";
 import { formatDate, humanize } from "@/utils/format";
 
 const ui = useUiStore();
-const jobAdmin = useJobAdmin();
+const { jobAdmin } = useAdminServices();
 const status = ref("");
 const type = ref("");
 const search = ref("");
@@ -157,8 +158,8 @@ onBeforeUnmount(() => {
 });
 function details(job: JobSummary): void { selectedId.value = job.id; detailOpen.value = true; }
 async function refresh(): Promise<void> { await invalidateAdminJobQueries(); }
-const retryMutation = useMutation({ mutationFn: (job: JobSummary) => jobAdmin.retry(job.id), onSuccess: async () => { ui.notify("success", "任务已重新入队"); await refresh(); }, onError: (error) => ui.notify("error", "任务重试失败", error instanceof ApiError ? error.message : undefined) });
-const cancelMutation = useMutation({ mutationFn: (job: JobSummary) => jobAdmin.cancel(job.id), onSuccess: async () => { ui.notify("success", "任务取消请求已提交"); await refresh(); }, onError: (error) => ui.notify("error", "取消任务失败", error instanceof ApiError ? error.message : undefined) });
+const retryMutation = useMutation({ mutationFn: (job: JobSummary) => jobAdmin.retry(job.id), onSuccess: async () => { ui.notify("success", "任务已重新入队"); await refresh(); }, onError: (error) => ui.notify("error", "任务重试失败", error instanceof ServiceFailure ? error.message : undefined) });
+const cancelMutation = useMutation({ mutationFn: (job: JobSummary) => jobAdmin.cancel(job.id), onSuccess: async () => { ui.notify("success", "任务取消请求已提交"); await refresh(); }, onError: (error) => ui.notify("error", "取消任务失败", error instanceof ServiceFailure ? error.message : undefined) });
 function percent(job: JobSummary): number { return Math.max(0, Math.min(100, job.progress)); }
 function retrySelected(): void { if (selected.value) retryMutation.mutate(selected.value); }
 function askWriteback(job: MetadataWritebackJob, action: "retry" | "cancel"): void { selectedWriteback.value = job; writebackAction.value = action; writebackActionOpen.value = true; }

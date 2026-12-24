@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SerialTaskQueue } from "../src/application/services/SerialTaskQueue";
+import { SerialTaskQueue } from "../src/shared/scheduling/SerialTaskQueue";
 
 describe("serial task queue", () => {
   it("runs later window transitions after an earlier transition fails", async () => {

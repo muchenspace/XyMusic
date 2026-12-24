@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { CloudOff, RefreshCw } from "lucide-vue-next";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
@@ -6,13 +7,12 @@ import { useRoute, useRouter } from "vue-router";
 import { cacheSetupState, SETUP_STATUS_STALE_MS } from "@/app/setup-status";
 import { appQueryKeys } from "@/app/query-keys";
 import AppButton from "@/components/AppButton.vue";
-import { useSetup } from "@/app/services/setup";
 import xymusicIcon from "@/assets/xymusic.png";
 import { useAuthStore } from "@/stores/auth";
 
 const route = useRoute();
 const router = useRouter();
-const setup = useSetup();
+const { setup } = useAdminServices();
 const auth = useAuthStore();
 const navigating = ref(false);
 

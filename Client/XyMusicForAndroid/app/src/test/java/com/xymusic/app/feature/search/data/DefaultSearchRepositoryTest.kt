@@ -12,9 +12,9 @@ import com.xymusic.app.core.data.media.remote.RemotePage
 import com.xymusic.app.core.data.media.remote.TrackSummaryDto
 import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionMutationCoordinator
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.search.data.remote.SearchOverviewRemote
 import com.xymusic.app.feature.search.data.remote.SearchRemoteDataSource
 import com.xymusic.app.feature.search.domain.SearchResult

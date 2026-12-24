@@ -7,17 +7,17 @@ import (
 )
 
 const (
-	archivedTrackStatus       = "ARCHIVED"
+	ArchivedTrackStatus       = "ARCHIVED"
 	archivedTrackErrorReason  = "TRACK_ARCHIVED"
 	archivedTrackErrorMessage = "Archived tracks cannot be scraped or modified"
 	archivedBatchItemMessage  = "曲目已归档，任务已取消，不再处理"
 )
 
-func trackIsArchived(status string) bool {
-	return strings.EqualFold(strings.TrimSpace(status), archivedTrackStatus)
+func TrackIsArchived(status string) bool {
+	return strings.EqualFold(strings.TrimSpace(status), ArchivedTrackStatus)
 }
 
-func archivedTrackError(trackID string) error {
+func ArchivedTrackError(trackID string) error {
 	metadata := map[string]any{"reason": archivedTrackErrorReason}
 	if trackID != "" {
 		metadata["trackId"] = trackID
@@ -29,7 +29,7 @@ func archivedTrackError(trackID string) error {
 	)
 }
 
-func isArchivedTrackError(err error) bool {
+func IsArchivedTrackError(err error) bool {
 	applicationError, ok := apperror.As(err)
 	if !ok || applicationError.Code != apperror.CodeInvalidStateTransition {
 		return false

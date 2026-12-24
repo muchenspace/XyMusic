@@ -10,6 +10,7 @@ import (
 
 	"xymusic/server/internal/modules/adminjobs"
 	"xymusic/server/internal/shared/apperror"
+	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/tagwriteback"
@@ -36,7 +37,7 @@ func (service *Service) Metadata(ctx context.Context, trackID string) (MetadataD
 	if err != nil {
 		return MetadataDTO{}, err
 	}
-	return presentMetadata(record)
+	return PresentMetadata(record)
 }
 
 func (service *Service) Update(
@@ -47,11 +48,11 @@ func (service *Service) Update(
 	if input.ExpectedVersion < 1 {
 		return MetadataDTO{}, apperror.Validation("expectedVersion is invalid")
 	}
-	patch, err := NormalizeMetadataPatch(input.Patch)
+	patch, err := metatags.NormalizeMetadataPatch(input.Patch)
 	if err != nil {
 		return MetadataDTO{}, err
 	}
-	if _, err := UpdateMetadataOverrides(MetadataOverrides{}, patch); err != nil {
+	if _, err := metatags.UpdateMetadataOverrides(metatags.MetadataOverrides{}, patch); err != nil {
 		return MetadataDTO{}, err
 	}
 	if err := service.store.EnsureMetadata(ctx, []string{trackID}); err != nil {
@@ -64,7 +65,7 @@ func (service *Service) Update(
 	if err != nil {
 		return MetadataDTO{}, err
 	}
-	return presentMetadata(record)
+	return PresentMetadata(record)
 }
 
 func (service *Service) BatchUpdate(
@@ -76,15 +77,15 @@ func (service *Service) BatchUpdate(
 		return BatchUpdateDTO{}, apperror.Validation("A batch metadata edit must contain 1 to 200 tracks")
 	}
 	if len(input.Items) > 20 {
-		if _, containsLyrics := input.Patch[string(FieldLyrics)]; containsLyrics {
+		if _, containsLyrics := input.Patch[string(metatags.FieldLyrics)]; containsLyrics {
 			return BatchUpdateDTO{}, apperror.Validation("Batch lyric edits are limited to 20 tracks")
 		}
 	}
-	patch, err := NormalizeMetadataPatch(input.Patch)
+	patch, err := metatags.NormalizeMetadataPatch(input.Patch)
 	if err != nil {
 		return BatchUpdateDTO{}, err
 	}
-	if _, err := UpdateMetadataOverrides(MetadataOverrides{}, patch); err != nil {
+	if _, err := metatags.UpdateMetadataOverrides(metatags.MetadataOverrides{}, patch); err != nil {
 		return BatchUpdateDTO{}, err
 	}
 	trackIDs := make([]string, 0, len(input.Items))
@@ -141,7 +142,7 @@ func (service *Service) ListWritebacks(
 	ctx context.Context,
 	input WritebackListInput,
 ) (WritebackJobPageDTO, error) {
-	if !validWritebackStatus(input.Status, true) {
+	if !ValidWritebackStatus(input.Status, true) {
 		return WritebackJobPageDTO{}, apperror.Validation("Metadata writeback filters are invalid")
 	}
 	page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
@@ -261,16 +262,16 @@ func (adapter *AdminJobsAdapter) Cancel(
 	return err
 }
 
-func presentMetadata(record MetadataRecord) (MetadataDTO, error) {
-	raw, err := decodeSnapshot(record.Raw)
+func PresentMetadata(record MetadataRecord) (MetadataDTO, error) {
+	raw, err := metatags.DecodeSnapshot(record.Raw)
 	if err != nil {
 		return MetadataDTO{}, err
 	}
-	overrides, err := decodeOverrides(record.Overrides)
+	overrides, err := metatags.DecodeOverrides(record.Overrides)
 	if err != nil {
 		return MetadataDTO{}, err
 	}
-	effective, err := ApplyMetadataOverrides(raw, overrides)
+	effective, err := metatags.ApplyMetadataOverrides(raw, overrides)
 	if err != nil {
 		return MetadataDTO{}, err
 	}
@@ -302,7 +303,7 @@ func presentMetadata(record MetadataRecord) (MetadataDTO, error) {
 	}
 	return MetadataDTO{
 		TrackID: record.TrackID, Raw: raw, Overrides: overrides, Effective: effective,
-		OverriddenFields: sortedOverrideFields(overrides), Source: source,
+		OverriddenFields: metatags.SortedOverrideFields(overrides), Source: source,
 		Version: record.Version, LastScannedAt: formatOptionalTimestamp(record.LastScannedAt),
 		UpdatedBy: record.UpdatedBy, CreatedAt: formatTimestamp(record.CreatedAt),
 		UpdatedAt: formatTimestamp(record.UpdatedAt),
@@ -336,13 +337,13 @@ func validateVersionReason(input VersionReasonInput) (VersionReasonInput, error)
 
 func validateReason(value string) (string, error) {
 	value = strings.Join(strings.Fields(norm.NFKC.String(value)), " ")
-	if javascriptLength(value) > 500 {
+	if metatags.JavaScriptLength(value) > 500 {
 		return "", apperror.Validation("A reason of at most 500 characters is allowed")
 	}
 	return value, nil
 }
 
-func validWritebackStatus(value WritebackStatus, allowEmpty bool) bool {
+func ValidWritebackStatus(value WritebackStatus, allowEmpty bool) bool {
 	return (allowEmpty && value == "") || value == WritebackPending || value == WritebackProcessing ||
 		value == WritebackReady || value == WritebackFailed || value == WritebackCancelled
 }

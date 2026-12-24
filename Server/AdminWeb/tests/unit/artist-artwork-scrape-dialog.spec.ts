@@ -11,7 +11,7 @@ const scraping = vi.hoisted(() => ({
 }));
 const notify = vi.hoisted(() => vi.fn());
 
-vi.mock("@/app/services/scraping", () => ({ useTagScraping: () => scraping }));
+vi.mock("@/presentation/admin-services", () => ({ useAdminServices: () => ({ tagScraping: scraping }) }));
 vi.mock("@/stores/ui", () => ({ useUiStore: () => ({ notify }) }));
 
 const dialogStub = {

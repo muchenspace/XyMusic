@@ -146,8 +146,6 @@ type ListAlbumsQuery struct {
 type SearchQuery struct {
 	UserID          string
 	NormalizedQuery string
-	Pattern         string
-	UseTrigram      bool
 	After           *SearchCursor
 	Limit           int
 }

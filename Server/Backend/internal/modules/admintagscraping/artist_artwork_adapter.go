@@ -21,9 +21,9 @@ func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
 	artwork DownloadedArtwork,
 ) error {
 	details := artistArtworkDetailsFromContext(ctx)
-	details.reason = normalizeText(details.reason)
+	details.reason = NormalizeText(details.reason)
 	if expectedVersion < 1 || (details.reason != "" && (javascriptLength(details.reason) < 2 || javascriptLength(details.reason) > 500)) ||
-		validateArtistCandidate(details.candidate) != nil {
+		ValidateArtistCandidate(details.candidate) != nil {
 		return apperror.Validation("Artist artwork apply context is invalid")
 	}
 	digest := sha256.Sum256(artwork.Bytes)
@@ -46,20 +46,20 @@ func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
 	); err != nil {
 		return adapter.abandonAfterFailure(ctx, actorID, upload.ID, err)
 	}
-	completionContext, cancelCompletion := artworkFollowupContext(ctx)
+	completionContext, cancelCompletion := ArtworkFollowupContext(ctx)
 	_, _, err = adapter.media.CompleteUpload(
 		completionContext,
 		actorID,
 		upload.ID,
 		uuid.NewString(),
-		MediaCompleteUploadInput{CompletionFence: &artistArtworkCompletionFence{
+		MediaCompleteUploadInput{CompletionFence: &ArtistArtworkCompletionFence{
 			executionContext: ctx,
-			mutationFence:    completionMutationFenceFromContext(ctx),
-			artistID:         artistID,
-			expectedVersion:  expectedVersion,
-			overwrite:        overwrite,
+			MutationFence:    completionMutationFenceFromContext(ctx),
+			ArtistID:         artistID,
+			ExpectedVersion:  expectedVersion,
+			Overwrite:        overwrite,
 			reason:           details.reason,
-			candidate:        details.candidate,
+			Candidate:        details.candidate,
 		}},
 	)
 	cancelCompletion()
@@ -69,17 +69,17 @@ func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
 	return nil
 }
 
-type artistArtworkCompletionFence struct {
+type ArtistArtworkCompletionFence struct {
 	executionContext context.Context
-	mutationFence    artworkMutationFence
-	artistID         string
-	expectedVersion  int
-	overwrite        bool
+	MutationFence    artworkMutationFence
+	ArtistID         string
+	ExpectedVersion  int
+	Overwrite        bool
 	reason           string
-	candidate        ArtistCandidate
+	Candidate        ArtistCandidate
 }
 
-func (fence *artistArtworkCompletionFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {
+func (fence *ArtistArtworkCompletionFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {
 	if fence == nil {
 		return nil
 	}
@@ -88,40 +88,40 @@ func (fence *artistArtworkCompletionFence) Lock(ctx context.Context, tx artworkc
 			return err
 		}
 	}
-	if fence.mutationFence != nil {
-		if err := fence.mutationFence.Lock(ctx, tx); err != nil {
+	if fence.MutationFence != nil {
+		if err := fence.MutationFence.Lock(ctx, tx); err != nil {
 			return err
 		}
 	}
-	if fence.artistID == "" || fence.expectedVersion < 1 {
+	if fence.ArtistID == "" || fence.ExpectedVersion < 1 {
 		return apperror.Validation("Artist artwork completion fence is invalid")
 	}
-	target, err := tx.LockArtistArtworkTarget(ctx, fence.artistID)
+	target, err := tx.LockArtistArtworkTarget(ctx, fence.ArtistID)
 	if err != nil {
 		return err
 	}
 	if target == nil {
 		return apperror.NotFound("Artist was not found")
 	}
-	if target.Version != fence.expectedVersion {
+	if target.Version != fence.ExpectedVersion {
 		return apperror.Conflict(apperror.CodeVersionConflict, "Artist version is stale", map[string]any{
-			"expectedVersion": fence.expectedVersion,
+			"expectedVersion": fence.ExpectedVersion,
 			"currentVersion":  target.Version,
 		})
 	}
-	if target.HasArtwork && !fence.overwrite {
+	if target.HasArtwork && !fence.Overwrite {
 		return apperror.Conflict(
 			apperror.CodeResourceConflict,
 			"Artist already has artwork; enable overwrite to replace it",
-			map[string]any{"artistId": fence.artistID},
+			map[string]any{"artistId": fence.ArtistID},
 		)
 	}
-	if successFence, ok := fence.mutationFence.(artistArtworkSuccessFence); ok {
-		if err := successFence.CommitSuccess(ctx, tx, fence.candidate); err != nil {
+	if successFence, ok := fence.MutationFence.(artistArtworkSuccessFence); ok {
+		if err := successFence.CommitSuccess(ctx, tx, fence.Candidate); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-var _ MediaCompletionFence = (*artistArtworkCompletionFence)(nil)
+var _ MediaCompletionFence = (*ArtistArtworkCompletionFence)(nil)

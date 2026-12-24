@@ -19,13 +19,13 @@ func TestPresentRootUsesLatestScanAsStatusAuthority(t *testing.T) {
 			CompletedAt: &completedAt, CreatedAt: completedAt.Add(-time.Minute), UpdatedAt: completedAt,
 		},
 	}
-	dto := presentRoot(view)
+	dto := PresentRoot(view)
 	if dto.Status != RootStatusReady || dto.LastError != nil || dto.LastScanAt == nil || *dto.LastScanAt != formatTimestamp(completedAt) {
 		t.Fatalf("completed root presentation = %#v", dto)
 	}
 
 	view.LatestRun.RootVersion = 3
-	dto = presentRoot(view)
+	dto = PresentRoot(view)
 	if dto.Status != RootStatusUnknown || dto.LastError != nil {
 		t.Fatalf("stale completed root presentation = %#v", dto)
 	}
@@ -36,7 +36,7 @@ func TestPresentRootNeverLeavesTerminalScanAsScanning(t *testing.T) {
 	lastScanAt := now.Add(-time.Hour)
 	for _, status := range []ScanStatus{ScanStatusPending, ScanStatusCancelled} {
 		t.Run(string(status), func(t *testing.T) {
-			dto := presentRoot(RootView{
+			dto := PresentRoot(RootView{
 				Root: Root{
 					ID: "root", Name: "Music", Path: "music", Mode: RootModeReadWrite,
 					Enabled: true, Status: RootStatusScanning, LastScanAt: &lastScanAt, Version: 2,
@@ -57,7 +57,7 @@ func TestPresentRootNeverLeavesTerminalScanAsScanning(t *testing.T) {
 func TestPresentRootKeepsActualActiveScanAboveTerminalLatestRun(t *testing.T) {
 	now := time.Date(2026, 8, 26, 3, 4, 5, 0, time.UTC)
 	lastScanAt := now.Add(-time.Hour)
-	dto := presentRoot(RootView{
+	dto := PresentRoot(RootView{
 		Root: Root{
 			ID: "root", Name: "Music", Path: "music", Mode: RootModeReadWrite,
 			Enabled: true, Status: RootStatusScanning, LastScanAt: &lastScanAt, Version: 3,
@@ -76,7 +76,7 @@ func TestPresentRootKeepsActualActiveScanAboveTerminalLatestRun(t *testing.T) {
 
 func TestPresentRootTreatsQueuedScanAsActive(t *testing.T) {
 	now := time.Date(2026, 8, 26, 4, 5, 6, 0, time.UTC)
-	dto := presentRoot(RootView{
+	dto := PresentRoot(RootView{
 		Root: Root{
 			ID: "root", Name: "Music", Path: "music", Mode: RootModeReadWrite,
 			Enabled: true, Status: RootStatusReady, Version: 2,

@@ -29,7 +29,7 @@ func TestBatchMutationFenceLockRejectsCancellationBeforeItemLock(t *testing.T) {
 	}
 	// Cancellation takes precedence over the terminal job status.
 	tx := &fenceTxStub{t: t, job: batchJobState(JobCancelled, true)}
-	if err := fence.Lock(context.Background(), tx); !errors.Is(err, errBatchCancellationRequested) {
+	if err := fence.Lock(context.Background(), tx); !errors.Is(err, ErrBatchCancellationRequested) {
 		t.Fatalf("Lock() error = %v, want cancellation", err)
 	}
 	tx.assertCalls("tag job job-1")

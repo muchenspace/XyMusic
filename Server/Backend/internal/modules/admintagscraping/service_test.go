@@ -471,7 +471,7 @@ func TestApplyReturnsVersionConflictBeforeSideEffects(t *testing.T) {
 func TestApplyRejectsArchivedTrackBeforeSideEffects(t *testing.T) {
 	albumID := "album"
 	metadata := metadataFixture(1)
-	metadata.TrackStatus = archivedTrackStatus
+	metadata.TrackStatus = ArchivedTrackStatus
 	metadata.Source = &MetadataSource{ID: "source", CanWriteBack: true}
 	store := &storeStub{metadata: metadata, albumID: &albumID}
 	artwork := &artworkStub{}
@@ -488,7 +488,7 @@ func TestApplyRejectsArchivedTrackBeforeSideEffects(t *testing.T) {
 		Reason:    "archived track guard",
 	})
 	applicationError, ok := apperror.As(err)
-	if !ok || !isArchivedTrackError(err) || applicationError.Metadata["trackId"] != "track" {
+	if !ok || !IsArchivedTrackError(err) || applicationError.Metadata["trackId"] != "track" {
 		t.Fatalf("error = %#v", err)
 	}
 	if store.updateCalls != 0 || store.writebackCalls != 0 || artwork.calls != 0 {
@@ -843,6 +843,7 @@ type storeStub struct {
 func (stub *storeStub) Metadata(context.Context, string) (TrackMetadata, error) {
 	return stub.metadata, stub.metadataErr
 }
+
 func (stub *storeStub) MetadataBatch(_ context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
 	if stub.metadataErr != nil {
 		return nil, stub.metadataErr
@@ -857,6 +858,7 @@ func (stub *storeStub) MetadataBatch(_ context.Context, trackIDs []string) (map[
 	}
 	return result, nil
 }
+
 func (stub *storeStub) UpdateMetadata(_ context.Context, _, _ string, _ int, patch MetadataPatch, _ string) (TrackMetadata, error) {
 	stub.updateCalls++
 	stub.patch = patch
@@ -865,49 +867,61 @@ func (stub *storeStub) UpdateMetadata(_ context.Context, _, _ string, _ int, pat
 	}
 	return stub.updatedMetadata, nil
 }
+
 func (stub *storeStub) TrackAlbumID(context.Context, string) (*string, error) {
 	return stub.albumID, stub.albumErr
 }
+
 func (stub *storeStub) EnqueueWriteback(_ context.Context, _, _ string, expected int, _ string) (WritebackJob, error) {
 	stub.writebackCalls++
 	stub.writebackExpectedVersion = expected
 	return stub.writeback, stub.writebackErr
 }
+
 func (stub *storeStub) ValidateBatchWriteback(_ context.Context, items []BatchItemInput) error {
 	stub.validateBatchWritebackCalls++
 	stub.validateBatchWritebackItems = append([]BatchItemInput(nil), items...)
 	return stub.validateBatchWritebackErr
 }
+
 func (stub *storeStub) CreateBatch(_ context.Context, _ string, input CreateBatchInput) (string, error) {
 	stub.createBatchCalls++
 	stub.createBatchInput = input
 	stub.createBatchInput.Items = append([]BatchItemInput(nil), input.Items...)
 	return stub.createBatchID, stub.batchErr
 }
+
 func (stub *storeStub) Batch(context.Context, string, *time.Time) (BatchJobRecord, []BatchItemRecord, error) {
 	return stub.batchJob, stub.batchItems, stub.batchErr
 }
+
 func (stub *storeStub) RequestBatchCancel(context.Context, string) error {
 	stub.cancelRequests++
 	return stub.cancelErr
 }
+
 func (stub *storeStub) RetryBatch(context.Context, string) error {
 	stub.retryRequests++
 	return stub.retryErr
 }
+
 func (stub *storeStub) RecoverExpiredBatchItems(context.Context, time.Time) error {
 	stub.recoverCalls++
 	return nil
 }
+
 func (stub *storeStub) ClaimBatchItems(context.Context, string, time.Time, time.Duration, int) (BatchClaimResult, error) {
 	return stub.claim, stub.claimErr
 }
+
 func (stub *storeStub) RenewBatchItemLease(context.Context, string, string, string, string, time.Time) (BatchLeaseControl, error) {
 	return BatchLeaseControl{Owned: true, CancelRequested: stub.cancelled}, nil
 }
+
 func (stub *storeStub) BatchCancelRequested(context.Context, string) (bool, error) {
 	return stub.cancelled, nil
 }
+
 func (stub *storeStub) RetryBatchItem(
 	context.Context,
 	string,
@@ -921,6 +935,7 @@ func (stub *storeStub) RetryBatchItem(
 ) (BatchLeaseControl, error) {
 	return BatchLeaseControl{Owned: true}, nil
 }
+
 func (stub *storeStub) CompleteBatchItems(_ context.Context, _, _ string, completions []BatchItemCompletion, _ time.Time) ([]string, error) {
 	ids := make([]string, 0, len(completions))
 	for _, completion := range completions {
@@ -928,9 +943,11 @@ func (stub *storeStub) CompleteBatchItems(_ context.Context, _, _ string, comple
 	}
 	return ids, nil
 }
+
 func (stub *storeStub) ReleaseBatchItem(context.Context, string, string, string, time.Time) error {
 	return nil
 }
+
 func (stub *storeStub) FinishBatch(context.Context, string, time.Time) (bool, error) {
 	return true, nil
 }

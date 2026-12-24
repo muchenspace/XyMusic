@@ -1,7 +1,7 @@
 import type { Lyrics } from "../../domain/music";
 import type { CatalogRepository } from "../ports/CatalogRepository";
-import { CancellationSource } from "../ports/Cancellation";
-import { isConnectionFailure } from "../errors/ApiError";
+import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
+import { isConnectionFailure } from "../errors/RequestFailure";
 
 export type LyricsLoadOutcome =
   | { readonly kind: "success"; readonly value: Lyrics | null }
@@ -22,10 +22,13 @@ export interface CachedLyricsRestore {
 export class LyricsCacheService {
   private currentTrackId = "";
   private request = 0;
-  private controller: CancellationSource | null = null;
+  private controller: CancellationToken | null = null;
   private readonly cache = new Map<string, Lyrics | null>();
 
-  constructor(private readonly catalog: Pick<CatalogRepository, "getLyrics">) {}
+  constructor(
+    private readonly createCancellation: CancellationFactory,
+    private readonly catalog: Pick<CatalogRepository, "getLyrics">,
+  ) {}
 
   /** True while the same track already has an in-flight request. */
   isDuplicate(trackId: string): boolean {
@@ -46,7 +49,7 @@ export class LyricsCacheService {
     this.controller = null;
     const request = ++this.request;
     this.currentTrackId = trackId;
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     this.controller = controller;
     try {
       const latest = await this.catalog.getLyrics(trackId, controller.signal);

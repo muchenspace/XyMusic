@@ -1,4 +1,4 @@
-import { ApiError } from "@/shared/application/api-error";
+import { HttpResponseError } from "@/api/response-errors";
 import { buildApiUrl, problemDetailsFromPayload, UPLOAD_TIMEOUT_MS } from "@/api/http-core";
 import { csrfToken, refreshAdminSession, setCsrfToken } from "@/api/auth-session";
 
@@ -43,7 +43,7 @@ function uploadBinaryOnce(path: string, body: Blob, options: BinaryUploadOptions
       } catch {
         payload = request.responseText || undefined;
       }
-      reject(new ApiError(problemDetailsFromPayload(request.status, request.statusText, payload, "上传失败")));
+      reject(new HttpResponseError(problemDetailsFromPayload(request.status, request.statusText, payload, "上传失败")));
     });
     request.addEventListener("error", () => { cleanup(); reject(new Error("上传连接中断，请检查网络后重试")); });
     request.addEventListener("abort", () => { cleanup(); reject(new DOMException("上传已取消", "AbortError")); });
@@ -66,11 +66,11 @@ export async function uploadBinary(path: string, body: Blob, options: BinaryUplo
   try {
     await uploadBinaryOnce(path, body, options);
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401 && await refreshAdminSession()) {
+    if (error instanceof HttpResponseError && error.status === 401 && await refreshAdminSession()) {
       await uploadBinaryOnce(path, body, options);
       return;
     }
-    if (error instanceof ApiError && error.status === 401) {
+    if (error instanceof HttpResponseError && error.status === 401) {
       setCsrfToken();
       window.dispatchEvent(new CustomEvent("xymusic:unauthorized"));
     }

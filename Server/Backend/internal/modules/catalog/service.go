@@ -13,15 +13,15 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
 	"xymusic/server/internal/shared/pagination"
+	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
 
 const (
 	defaultPageLimit = 20
-	maximumPageLimit = 100
+	MaximumPageLimit = 100
 	maximumRandom    = 50
 )
 
@@ -63,7 +63,7 @@ func (s *Service) ListTracks(ctx context.Context, userID string, input ListTrack
 	if err != nil {
 		return TrackPageDTO{}, err
 	}
-	if !validTrackSort(input.Sort) {
+	if !ValidTrackSort(input.Sort) {
 		return TrackPageDTO{}, apperror.Validation("sort is invalid")
 	}
 	if input.Sort == TrackSortAlbumOrderAsc && input.AlbumID == "" {
@@ -102,7 +102,7 @@ func (s *Service) ListTracks(ctx context.Context, userID string, input ListTrack
 }
 
 func (s *Service) RandomTracks(ctx context.Context, userID string, requestedLimit int) (RandomTracksDTO, error) {
-	limit, err := randomLimit(requestedLimit)
+	limit, err := RandomLimit(requestedLimit)
 	if err != nil {
 		return RandomTracksDTO{}, err
 	}
@@ -215,7 +215,7 @@ func (s *Service) ListArtists(ctx context.Context, input ListArtistsInput) (Arti
 	if err != nil {
 		return ArtistPageDTO{}, err
 	}
-	if !validArtistSort(input.Sort) {
+	if !ValidArtistSort(input.Sort) {
 		return ArtistPageDTO{}, apperror.Validation("sort is invalid")
 	}
 	scope := fmt.Sprintf("artists:%s", input.Sort)
@@ -269,7 +269,7 @@ func (s *Service) ListAlbums(ctx context.Context, input ListAlbumsInput) (AlbumP
 	if err != nil {
 		return AlbumPageDTO{}, err
 	}
-	if !validAlbumSort(input.Sort) {
+	if !ValidAlbumSort(input.Sort) {
 		return AlbumPageDTO{}, apperror.Validation("sort is invalid")
 	}
 	scope := fmt.Sprintf("albums:%s:%s", input.Sort, input.ArtistID)
@@ -303,7 +303,7 @@ func (s *Service) ListAlbums(ctx context.Context, input ListAlbumsInput) (AlbumP
 }
 
 func (s *Service) RandomAlbums(ctx context.Context, requestedLimit int) (RandomAlbumsDTO, error) {
-	limit, err := randomLimit(requestedLimit)
+	limit, err := RandomLimit(requestedLimit)
 	if err != nil {
 		return RandomAlbumsDTO{}, err
 	}
@@ -335,10 +335,10 @@ func (s *Service) GetAlbum(ctx context.Context, albumID string) (AlbumDetailDTO,
 
 func (s *Service) Search(ctx context.Context, userID string, input SearchInput) (SearchResultDTO, error) {
 	query := strings.TrimSpace(input.Query)
-	if query == "" || httpx.JavascriptStringLength(query) > 200 {
+	if query == "" || textlength.UTF16(query) > 200 {
 		return SearchResultDTO{}, apperror.Validation("q must contain 1 to 200 characters")
 	}
-	if !validSearchScope(input.Scope) {
+	if !ValidSearchScope(input.Scope) {
 		return SearchResultDTO{}, apperror.Validation("scope is invalid")
 	}
 	if input.Scope == SearchScopeAll && input.Cursor != "" {
@@ -394,7 +394,7 @@ func (s *Service) Search(ctx context.Context, userID string, input SearchInput) 
 }
 
 func (s *Service) searchTracks(ctx context.Context, userID, query, encoded string, limit int) (TrackPageDTO, error) {
-	normalized, pattern := normalizedSearch(query)
+	normalized := strings.ToLower(norm.NFKC.String(query))
 	scope := searchCursorScope(SearchScopeTracks, normalized)
 	cursor, err := decodeSimpleCursor(s.cursors, scope, encoded)
 	if err != nil {
@@ -403,8 +403,6 @@ func (s *Service) searchTracks(ctx context.Context, userID, query, encoded strin
 	rows, err := s.repository.SearchTracks(ctx, SearchQuery{
 		UserID:          userID,
 		NormalizedQuery: normalized,
-		Pattern:         pattern,
-		UseTrigram:      httpx.JavascriptStringLength(normalized) >= 3,
 		After:           cursor,
 		Limit:           limit + 1,
 	})
@@ -429,7 +427,7 @@ func (s *Service) searchTracks(ctx context.Context, userID, query, encoded strin
 }
 
 func (s *Service) searchArtists(ctx context.Context, query, encoded string, limit int) (ArtistPageDTO, error) {
-	normalized, pattern := normalizedSearch(query)
+	normalized := strings.ToLower(norm.NFKC.String(query))
 	scope := searchCursorScope(SearchScopeArtists, normalized)
 	cursor, err := decodeSimpleCursor(s.cursors, scope, encoded)
 	if err != nil {
@@ -437,8 +435,6 @@ func (s *Service) searchArtists(ctx context.Context, query, encoded string, limi
 	}
 	rows, err := s.repository.SearchArtists(ctx, SearchQuery{
 		NormalizedQuery: normalized,
-		Pattern:         pattern,
-		UseTrigram:      httpx.JavascriptStringLength(normalized) >= 3,
 		After:           cursor,
 		Limit:           limit + 1,
 	})
@@ -463,7 +459,7 @@ func (s *Service) searchArtists(ctx context.Context, query, encoded string, limi
 }
 
 func (s *Service) searchAlbums(ctx context.Context, query, encoded string, limit int) (AlbumPageDTO, error) {
-	normalized, pattern := normalizedSearch(query)
+	normalized := strings.ToLower(norm.NFKC.String(query))
 	scope := searchCursorScope(SearchScopeAlbums, normalized)
 	cursor, err := decodeSimpleCursor(s.cursors, scope, encoded)
 	if err != nil {
@@ -471,8 +467,6 @@ func (s *Service) searchAlbums(ctx context.Context, query, encoded string, limit
 	}
 	rows, err := s.repository.SearchAlbums(ctx, SearchQuery{
 		NormalizedQuery: normalized,
-		Pattern:         pattern,
-		UseTrigram:      httpx.JavascriptStringLength(normalized) >= 3,
 		After:           cursor,
 		Limit:           limit + 1,
 	})
@@ -721,20 +715,20 @@ func pageLimit(value *int) (int, error) {
 	if value == nil {
 		return defaultPageLimit, nil
 	}
-	if *value < 1 || *value > maximumPageLimit {
+	if *value < 1 || *value > MaximumPageLimit {
 		return 0, apperror.Validation("limit must be from 1 to 100")
 	}
 	return *value, nil
 }
 
-func randomLimit(value int) (int, error) {
+func RandomLimit(value int) (int, error) {
 	if value < 1 || value > maximumRandom {
 		return 0, apperror.Validation("limit must be from 1 to 50")
 	}
 	return value, nil
 }
 
-func validTrackSort(value TrackSort) bool {
+func ValidTrackSort(value TrackSort) bool {
 	switch value {
 	case TrackSortPublishedDesc, TrackSortTitleAsc, TrackSortTitleDesc, TrackSortAlbumOrderAsc:
 		return true
@@ -743,11 +737,11 @@ func validTrackSort(value TrackSort) bool {
 	}
 }
 
-func validArtistSort(value ArtistSort) bool {
+func ValidArtistSort(value ArtistSort) bool {
 	return value == ArtistSortNameAsc || value == ArtistSortNameDesc
 }
 
-func validAlbumSort(value AlbumSort) bool {
+func ValidAlbumSort(value AlbumSort) bool {
 	switch value {
 	case AlbumSortReleaseDateDesc, AlbumSortTitleAsc, AlbumSortTitleDesc:
 		return true
@@ -756,7 +750,7 @@ func validAlbumSort(value AlbumSort) bool {
 	}
 }
 
-func validSearchScope(value SearchScope) bool {
+func ValidSearchScope(value SearchScope) bool {
 	switch value {
 	case SearchScopeAll, SearchScopeTracks, SearchScopeArtists, SearchScopeAlbums:
 		return true
@@ -778,12 +772,6 @@ func firstPage[T any](records []T, limit int) ([]T, bool) {
 		return records, false
 	}
 	return records[:limit], true
-}
-
-func normalizedSearch(value string) (string, string) {
-	normalized := strings.ToLower(norm.NFKC.String(value))
-	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return normalized, "%" + replacer.Replace(normalized) + "%"
 }
 
 func searchCursorScope(scope SearchScope, normalizedQuery string) string {

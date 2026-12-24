@@ -1,3 +1,4 @@
+import { presentFailure } from "../src/presentation/utils/errorMessage";
 import { describe, expect, it, vi } from "vitest";
 import type { Diagnostics } from "../src/application/ports/Diagnostics";
 import type { DesktopWindow } from "../src/application/ports/DesktopWindow";
@@ -14,7 +15,7 @@ describe("desktop window controller", () => {
       },
     });
     const scheduler = new ManualTaskScheduler();
-    const controller = new DesktopWindowController(desktop, diagnostics(), scheduler);
+    const controller = new DesktopWindowController(desktop, diagnostics(), scheduler, presentFailure);
 
     await controller.initialize();
     expect(desktop.isMaximized).toHaveBeenCalledOnce();
@@ -51,7 +52,7 @@ describe("desktop window controller", () => {
         .mockResolvedValueOnce(true),
     });
     const scheduler = new ManualTaskScheduler();
-    const controller = new DesktopWindowController(desktop, diagnostics(), scheduler);
+    const controller = new DesktopWindowController(desktop, diagnostics(), scheduler, presentFailure);
 
     await controller.initialize();
     resized();
@@ -71,7 +72,7 @@ describe("desktop window controller", () => {
   it("serializes mini-mode reversal and publishes only the latest request", async () => {
     const first = deferred<void>();
     const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
-    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler(), presentFailure);
     const observed: boolean[] = [];
     controller.subscribe((state) => observed.push(state.miniMode));
 
@@ -93,7 +94,7 @@ describe("desktop window controller", () => {
       if (!enabled) throw new Error("native error");
     });
     const error = vi.fn();
-    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), { ...diagnostics(), error }, new ManualTaskScheduler());
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), { ...diagnostics(), error }, new ManualTaskScheduler(), presentFailure);
 
     const entering = controller.setMiniMode(true);
     const exiting = controller.setMiniMode(false);
@@ -108,7 +109,7 @@ describe("desktop window controller", () => {
   it("resets immediately and undoes an in-flight mini-mode enable", async () => {
     const first = deferred<void>();
     const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
-    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler(), presentFailure);
     const entering = controller.setMiniMode(true);
     await settle();
     const resetting = controller.resetMiniMode();
@@ -124,7 +125,7 @@ describe("desktop window controller", () => {
   it("reverts native mini mode when the selected track disappears during the transition", async () => {
     const first = deferred<void>();
     const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
-    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler(), presentFailure);
     let trackAvailable = false;
     await controller.setMiniMode(true, () => trackAvailable);
     expect(setMiniMode).not.toHaveBeenCalled();
@@ -144,7 +145,7 @@ describe("desktop window controller", () => {
   it("ignores in-flight and queued mini-mode changes after disposal", async () => {
     const first = deferred<void>();
     const setMiniMode = vi.fn(async (_enabled: boolean) => undefined).mockReturnValueOnce(first.promise);
-    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(createDesktop({ setMiniMode }), diagnostics(), new ManualTaskScheduler(), presentFailure);
     const entering = controller.setMiniMode(true);
     await settle();
     const exiting = controller.setMiniMode(false);
@@ -160,7 +161,7 @@ describe("desktop window controller", () => {
     const registration = deferred<() => void>();
     const remove = vi.fn();
     const desktop = createDesktop({ onResized: () => registration.promise });
-    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler(), presentFailure);
 
     const initialization = controller.initialize();
     controller.dispose();
@@ -175,7 +176,7 @@ describe("desktop window controller", () => {
     const desktop = createDesktop({
       toggleFullscreen: vi.fn(async () => { throw new Error("native failure"); }),
     });
-    const controller = new DesktopWindowController(desktop, diagnostics(warn), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(desktop, diagnostics(warn), new ManualTaskScheduler(), presentFailure);
 
     await controller.initialize();
     await expect(controller.toggleFullscreen()).rejects.toThrow("native failure");
@@ -189,7 +190,7 @@ describe("desktop window controller", () => {
       isMaximized: vi.fn(async () => true),
       isFullscreen: vi.fn(async () => true),
     });
-    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler(), presentFailure);
 
     await controller.initialize();
 
@@ -207,7 +208,7 @@ describe("desktop window controller", () => {
         return removeFocus;
       }),
     });
-    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler(), presentFailure);
 
     const initializing = controller.initialize();
     await settle();
@@ -229,7 +230,7 @@ describe("desktop window controller", () => {
     const registration = deferred<() => void>();
     const remove = vi.fn();
     const desktop = createDesktop({ onFocusChanged: () => registration.promise });
-    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler());
+    const controller = new DesktopWindowController(desktop, diagnostics(), new ManualTaskScheduler(), presentFailure);
 
     const initialization = controller.initialize();
     controller.dispose();

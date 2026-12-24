@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { GitMerge } from "lucide-vue-next";
 import { useMutation } from "@tanstack/vue-query";
 import { computed, reactive, watch } from "vue";
-import { ApiError } from "@/shared/application/api-error";
+import { ServiceFailure } from "@/shared/application/failure";
 import { buildAlbumMergeCommand, createAlbumMergeDraft } from "@/features/music/application/album-merge";
 import type { AlbumMergeResult, AlbumSummary } from "@/features/music/domain/models";
-import { useMusicAdmin } from "@/app/services/music";
 import { useUiStore } from "@/stores/ui";
 import { formatDate } from "@/utils/format";
 import AppButton from "./AppButton.vue";
@@ -17,7 +17,7 @@ const props = defineProps<{
   preferredAlbumId?: string;
 }>();
 const emit = defineEmits<{ merged: [result: AlbumMergeResult] }>();
-const musicAdmin = useMusicAdmin();
+const { musicAdmin } = useAdminServices();
 const ui = useUiStore();
 const draft = reactive(createAlbumMergeDraft(props.albums, props.preferredAlbumId));
 const selectedAlbums = computed(() => props.albums.filter((album) => draft.selectedIds.includes(album.id)));
@@ -46,7 +46,7 @@ const mutation = useMutation({
     emit("merged", result);
   },
 });
-const errorMessage = computed(() => mutation.error.value instanceof ApiError || mutation.error.value instanceof Error
+const errorMessage = computed(() => mutation.error.value instanceof ServiceFailure || mutation.error.value instanceof Error
   ? mutation.error.value.message
   : "");
 watch(open, (isOpen) => { if (isOpen) mutation.reset(); });

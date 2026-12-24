@@ -13,11 +13,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"xymusic/server/internal/adapters/setup"
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/platform/runtimemetrics"
 	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/workerinfo"
 )
 
 func TestControlHandlerStaysAvailableWithoutRuntimeAndForwardsAfterActivation(t *testing.T) {
@@ -146,7 +148,7 @@ func TestControlReadinessRequiresSynchronizedWorker(t *testing.T) {
 	if err := manager.Initialize(context.Background(), cfg, setup.RuntimeSourceManaged); err != nil {
 		t.Fatal(err)
 	}
-	monitor := &fakeWorkerMonitor{snapshot: workerstatus.Snapshot{
+	monitor := &fakeWorkerMonitor{snapshot: workerinfo.Snapshot{
 		Mode: "external", State: "RUNNING", Responsive: true,
 		Synchronized: true, Available: true,
 	}}
@@ -177,20 +179,21 @@ func TestControlHandlerRegistersRealSetupServiceWithoutEnvironmentFile(t *testin
 	configured := false
 	root := t.TempDir()
 	service, err := setup.NewService(setup.Options{
+		DatabaseErrors:      setupadapter.DatabaseErrors{},
 		RootDirectory:       root,
 		ConfiguredAtStartup: &configured,
 		Runtime:             manager,
-		Store:               setup.NewFileConfigurationRepository(filepath.Join(root, "missing.env")),
-		Databases:           setup.ProductionDatabaseFactory{},
-		MediaStorage:        setup.ProductionMediaStorageFactory{},
-		MediaTool:           setup.CommandMediaTool{},
-		ListenerProbe:       setup.NetworkListenerProbe{},
-		SourceValidator:     setup.OSSourceValidator{},
-		Passwords:           setup.SecurityPasswordHasher{},
+		Store:               setupadapter.NewFileConfigurationRepository(filepath.Join(root, "missing.env")),
+		Databases:           setupadapter.ProductionDatabaseFactory{},
+		MediaStorage:        setupadapter.ProductionMediaStorageFactory{},
+		MediaTool:           setupadapter.CommandMediaTool{},
+		ListenerProbe:       setupadapter.NetworkListenerProbe{},
+		SourceValidator:     setupadapter.OSSourceValidator{},
+		Passwords:           setupadapter.SecurityPasswordHasher{},
 		SecretGenerator:     func() (string, error) { return strings.Repeat("s", 43), nil },
-		Executables:         setup.ProductionExecutableLocator{},
-		Files:               setup.ProductionFileProbe{},
-		MigrationProbe:      setup.ProductionMigrationProbe{},
+		Executables:         setupadapter.ProductionExecutableLocator{},
+		Files:               setupadapter.ProductionFileProbe{},
+		MigrationProbe:      setupadapter.ProductionMigrationProbe{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -252,11 +255,11 @@ func performControlRequest(handler http.Handler, method, path string) *httptest.
 type fakeSetupAPI struct{}
 
 type fakeWorkerMonitor struct {
-	snapshot    workerstatus.Snapshot
+	snapshot    workerinfo.Snapshot
 	fingerprint string
 }
 
-func (monitor *fakeWorkerMonitor) Status(_ context.Context, fingerprint string) workerstatus.Snapshot {
+func (monitor *fakeWorkerMonitor) Status(_ context.Context, fingerprint string) workerinfo.Snapshot {
 	monitor.fingerprint = fingerprint
 	return monitor.snapshot
 }

@@ -22,7 +22,7 @@ describe("playback grant cache resume freshness", () => {
           expiresAt: new Date(now.getTime() + 300_000).toISOString(),
         }),
     } as unknown as PlaybackUseCases;
-    const cache = new PlaybackGrantCache(playback);
+    const cache = new PlaybackGrantCache(playback, () => Date.now());
 
     await cache.get("track-1");
     const valid = await cache.getForResume("track-1");

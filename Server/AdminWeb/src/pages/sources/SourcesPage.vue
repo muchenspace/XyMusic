@@ -1,13 +1,13 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { AlertTriangle, ChevronRight, Clock3, Folder, FolderOpen, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { useDocumentVisibility } from "@vueuse/core";
 import { computed, defineComponent, h, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { z } from "zod";
 import { scanCachePort } from "@/app/query-client";
-import { useHealth } from "@/app/services/health";
 import { appQueryKeys } from "@/app/query-keys";
-import { ApiError } from "@/shared/application/api-error";
+import { ServiceFailure } from "@/shared/application/failure";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
@@ -20,15 +20,13 @@ import { sourceScanProgress } from "@/features/sources/application/scan-queue-he
 import { scanQueuePresentation, sourceScanRefetchInterval } from "@/features/sources/presentation/scan-queue-presentation";
 import { sourceQueryKeys } from "@/features/sources/presentation/query-keys";
 import type { LibrarySource, LibrarySourceInput, SourceScan } from "@/features/sources/domain/models";
-import { useSourceAdmin } from "@/app/services/sources";
 import { DEFAULT_CATALOG_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { useUiStore } from "@/stores/ui";
 import { formatDate, formatRelative } from "@/utils/format";
 
 const ui = useUiStore();
-const sourceAdmin = useSourceAdmin();
-const health = useHealth();
+const { sourceAdmin, health } = useAdminServices();
 const readinessQuery = useQuery({
   queryKey: appQueryKeys.serviceReadiness,
   queryFn: ({ signal }) => health.execute(signal),
@@ -164,7 +162,7 @@ function validate(): boolean {
 }
 async function refresh(): Promise<void> { await scanCachePort.refresh(); }
 async function refreshCatalog(): Promise<void> { await scanCachePort.refreshCatalog(); }
-const saveMutation = useMutation({ mutationFn: () => sourceAdmin.save(form.id || null, input(), form.expectedVersion), onSuccess: async () => { allowEditorClose = true; editorOpen.value = false; ui.notify("success", form.id ? "音源配置已更新" : "音源已添加"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ApiError ? error.message : "保存音源失败"; } });
+const saveMutation = useMutation({ mutationFn: () => sourceAdmin.save(form.id || null, input(), form.expectedVersion), onSuccess: async () => { allowEditorClose = true; editorOpen.value = false; ui.notify("success", form.id ? "音源配置已更新" : "音源已添加"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "保存音源失败"; } });
 function save(): void { if (validate()) { actionError.value = ""; saveMutation.mutate(); } }
 const browseQuery = useQuery({
   queryKey: computed(() => sourceQueryKeys.browse(browseRequestPath.value, { page: browsePage.value, pageSize: directoryPageSize.value, cursor: browseCursor.value })),
@@ -174,7 +172,7 @@ const browseQuery = useQuery({
 function browse(): void { resetBrowsePaging(); browseRequestPath.value = browsePath.value.trim(); }
 function openDirectory(path: string): void { resetBrowsePaging(); browsePath.value = path; browseRequestPath.value = path; }
 function chooseDirectory(path: string): void { form.path = path; browseOpen.value = false; }
-const deleteMutation = useMutation({ mutationFn: () => sourceAdmin.delete(selected.value!.id, selected.value!.version), onSuccess: async () => { allowDeleteClose = true; deleteOpen.value = false; ui.notify("success", "音源已移除"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ApiError ? error.message : "移除音源失败"; } });
+const deleteMutation = useMutation({ mutationFn: () => sourceAdmin.delete(selected.value!.id, selected.value!.version), onSuccess: async () => { allowDeleteClose = true; deleteOpen.value = false; ui.notify("success", "音源已移除"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "移除音源失败"; } });
 watch(editorOpen, (value) => { if (!value && saveMutation.isPending.value && !allowEditorClose) editorOpen.value = true; allowEditorClose = false; });
 watch(deleteOpen, (value) => { if (!value && deleteMutation.isPending.value && !allowDeleteClose) deleteOpen.value = true; allowDeleteClose = false; });
 watch(() => scansQuery.data.value?.items, (items) => {
@@ -217,10 +215,10 @@ const scanMutation = useMutation({
     await refresh();
   },
   onError: (error, { source, confirmRunId }) => {
-    const message = error instanceof ApiError ? error.message : "扫描请求失败";
+    const message = error instanceof ServiceFailure ? error.message : "扫描请求失败";
     scanActivity.markFailed(source, message);
-    ui.notify("error", error instanceof ApiError && error.status === 503 ? "后台 Worker 不可用" : "无法启动扫描", message);
-    if (confirmRunId && error instanceof ApiError && error.status === 409) {
+    ui.notify("error", error instanceof ServiceFailure && error.reason === "unavailable" ? "后台 Worker 不可用" : "无法启动扫描", message);
+    if (confirmRunId && error instanceof ServiceFailure && error.reason === "conflict") {
       cleanupConfirmation.value = undefined;
       void refresh();
     }
@@ -235,7 +233,7 @@ function confirmEmptyCleanup(): void {
   if (!confirmation || !workerCanScan.value || scanMutation.isPending.value) return;
   scanMutation.mutate({ source: confirmation.source, confirmRunId: confirmation.runId });
 }
-const cancelMutation = useMutation({ mutationFn: (scan: SourceScan) => sourceAdmin.cancelScan(scan.rootId, scan.id), onSuccess: async () => { ui.notify("success", "扫描取消请求已提交"); await scansQuery.refetch(); }, onError: (error) => ui.notify("error", "取消扫描失败", error instanceof ApiError ? error.message : undefined) });
+const cancelMutation = useMutation({ mutationFn: (scan: SourceScan) => sourceAdmin.cancelScan(scan.rootId, scan.id), onSuccess: async () => { ui.notify("success", "扫描取消请求已提交"); await scansQuery.refetch(); }, onError: (error) => ui.notify("error", "取消扫描失败", error instanceof ServiceFailure ? error.message : undefined) });
 function progress(scan: SourceScan): number { return sourceScanProgress(scan); }
 function scanHealth(scan: SourceScan) { return scanQueuePresentation(scan, workerAvailable.value, scanNow.value); }
 function scanStatusLabel(scan: SourceScan): string {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { ArrowLeft, Disc3, FileAudio, GitMerge, RefreshCw } from "lucide-vue-next";
 import { useQuery } from "@tanstack/vue-query";
@@ -12,7 +13,6 @@ import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
 import { invalidateAdminMusicQueries } from "@/app/query-client";
-import { useMusicAdmin } from "@/app/services/music";
 import type { AlbumMergeResult, AlbumSummary } from "@/features/music/domain/models";
 import { DEFAULT_CATALOG_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
@@ -22,7 +22,7 @@ import { formatDuration } from "@/utils/format";
 
 const route = useRoute();
 const router = useRouter();
-const musicAdmin = useMusicAdmin();
+const { musicAdmin } = useAdminServices();
 const ui = useUiStore();
 const albumId = computed(() => String(route.params.id));
 const mergeOpen = ref(false);

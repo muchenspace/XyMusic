@@ -7,7 +7,7 @@ import androidx.paging.cachedIn
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.core.ui.paging.mapPagedItems
-import com.xymusic.app.core.ui.paging.pagingDataFlow
+import com.xymusic.app.feature.catalog.adapter.paging.CatalogPages
 import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.CatalogUseCases
 import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
@@ -162,6 +162,7 @@ class AlbumDetailViewModel
 constructor(
     savedStateHandle: SavedStateHandle,
     private val useCases: CatalogUseCases,
+    pages: CatalogPages,
 ) : ViewModel() {
     private val albumId: String = savedStateHandle.requiredId(CatalogRouteArgs.AlbumId)
     private val isRefreshing = MutableStateFlow(false)
@@ -186,13 +187,13 @@ constructor(
         )
 
     val tracks =
-        useCases
-            .tracks(
+        pages
+            .pagedTracks(
                 TrackQuery(
                     albumId = albumId,
                     sort = TrackSort.ALBUM_ORDER_ASC,
                 ),
-            ).pagingDataFlow().mapPagedItems { it.toUi() }
+            ).mapPagedItems { it.toUi() }
             .cachedIn(viewModelScope)
 
     init {
@@ -229,6 +230,7 @@ class ArtistDetailViewModel
 constructor(
     savedStateHandle: SavedStateHandle,
     private val useCases: CatalogUseCases,
+    pages: CatalogPages,
 ) : ViewModel() {
     private val artistId: String = savedStateHandle.requiredId(CatalogRouteArgs.ArtistId)
     private val isRefreshing = MutableStateFlow(false)
@@ -253,23 +255,23 @@ constructor(
         )
 
     val albums =
-        useCases
-            .albums(
+        pages
+            .pagedAlbums(
                 AlbumQuery(
                     artistId = artistId,
                     sort = AlbumSort.RELEASE_DATE_DESC,
                 ),
-            ).pagingDataFlow().mapPagedItems { it.toUi() }
+            ).mapPagedItems { it.toUi() }
             .cachedIn(viewModelScope)
 
     val tracks =
-        useCases
-            .tracks(
+        pages
+            .pagedTracks(
                 TrackQuery(
                     artistId = artistId,
                     sort = TrackSort.PUBLISHED_DESC,
                 ),
-            ).pagingDataFlow().mapPagedItems { it.toUi() }
+            ).mapPagedItems { it.toUi() }
             .cachedIn(viewModelScope)
 
     init {

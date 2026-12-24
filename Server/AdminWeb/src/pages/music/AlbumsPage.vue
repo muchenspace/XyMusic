@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { AlertTriangle, Album as AlbumIcon, GitMerge, Pencil, RefreshCw, Search } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
@@ -17,7 +18,6 @@ import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import type { AlbumDuplicateGroup, AlbumDuplicateSummary, AlbumSummary, CreditRole, MusicPage } from "@/features/music/domain/models";
-import { useMusicAdmin } from "@/app/services/music";
 import { DEFAULT_CATALOG_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
@@ -29,7 +29,7 @@ type AlbumDuplicatesQueryKey = readonly ["admin", "albums", "duplicates", { page
 
 const router = useRouter();
 const ui = useUiStore();
-const musicAdmin = useMusicAdmin();
+const { musicAdmin } = useAdminServices();
 const search = ref("");
 const debounced = refDebounced(search, 300);
 const { page, pageSize, cursor, changePage, changePageSize } = useCursorPagination({

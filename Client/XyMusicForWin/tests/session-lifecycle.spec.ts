@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { createPinia } from "pinia";
 import { flushPromises } from "@vue/test-utils";
@@ -5,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackSnapshot } from "../src/application/ports/PlaybackSnapshotRepository";
 import type { ApplicationServices } from "../src/application/services";
 import { HomeFeedService } from "../src/application/services/HomeFeedService";
-import { ApiError } from "../src/application/errors/ApiError";
+import { ApiError } from "../src/infrastructure/http/ApiError";
 import { LibraryBrowserService } from "../src/application/services/LibraryBrowserService";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
 import type { Track } from "../src/domain/music";
@@ -261,7 +262,7 @@ function createServices(
   };
   return {
     catalog,
-    homeFeed: new HomeFeedService(catalog as never, {
+    homeFeed: new HomeFeedService(createCancellation, catalog as never, {
       delay: (callback: () => void) => {
         const handle = window.setTimeout(callback, 0);
         return () => window.clearTimeout(handle);
@@ -276,7 +277,7 @@ function createServices(
       preference: "capsule", check: vi.fn(), attach: vi.fn(), detach: vi.fn(), dismiss: vi.fn(),
       markPresented: vi.fn(), ignore: vi.fn(),
     },
-    libraryBrowser: new LibraryBrowserService({} as never),
+    libraryBrowser: new LibraryBrowserService(createCancellation, {} as never),
     playlists: {},
     playbackSession: new FakePlaybackSession({
       restore: (ownerKey) => {
@@ -352,7 +353,7 @@ function createServices(
       writeLyricsTextColor() {},
       writeLyricsHighlightColor() {},
     },
-    lyricsCache: new LyricsCacheService({ getLyrics: vi.fn(async () => null) }),
+    lyricsCache: new LyricsCacheService(createCancellation, { getLyrics: vi.fn(async () => null) }),
   } as unknown as ApplicationServices;
 }
 

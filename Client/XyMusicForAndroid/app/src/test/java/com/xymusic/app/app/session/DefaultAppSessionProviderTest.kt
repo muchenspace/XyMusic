@@ -8,9 +8,9 @@ import com.xymusic.app.core.security.AccessToken
 import com.xymusic.app.core.security.RefreshToken
 import com.xymusic.app.core.security.SessionTokens
 import com.xymusic.app.core.security.TokenVault
-import com.xymusic.app.core.session.AppSessionState
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.core.sync.PendingSyncScheduler
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.support.InMemoryPendingAccountCleanupStore
 import com.xymusic.app.support.InMemoryRefreshAttemptStore
 import com.xymusic.app.support.InMemoryTokenVault

@@ -9,6 +9,7 @@ import (
 
 	"xymusic/server/internal/app"
 	"xymusic/server/internal/config"
+	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/workerstatus"
 )
 
@@ -18,7 +19,7 @@ func runWorkerProcess(
 	root string,
 	configurationPath string,
 ) int {
-	store := config.NewStore(configurationPath)
+	store := configstore.NewStore(configurationPath)
 	statusPath := configurationPath + ".worker-status"
 	var runtime *app.Runtime
 	var fingerprint string

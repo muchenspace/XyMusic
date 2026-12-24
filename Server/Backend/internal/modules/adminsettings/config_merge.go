@@ -13,7 +13,7 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
+	"xymusic/server/internal/shared/textlength"
 )
 
 func mergeSettings(current config.Config, input UpdateInput) (config.Config, error) {
@@ -426,5 +426,5 @@ func optionalText(value string, maximum int, field string) (string, error) {
 	return result, nil
 }
 
-func textLength(value string) int    { return httpx.JavascriptStringLength(value) }
+func textLength(value string) int    { return textlength.UTF16(value) }
 func validation(detail string) error { return apperror.Validation(detail) }

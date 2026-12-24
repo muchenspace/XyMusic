@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { createPinia } from "pinia";
 import { flushPromises } from "@vue/test-utils";
 import { createApp, defineComponent, h, nextTick } from "vue";
@@ -36,7 +37,7 @@ describe("presentation store disposal", () => {
     };
     const services = {
       catalog,
-      homeFeed: new HomeFeedService(catalog as never, timerScheduler()),
+      homeFeed: new HomeFeedService(createCancellation, catalog as never, timerScheduler()),
     } as unknown as ApplicationServices;
     const { store } = mountStore(useHomeStore, services);
 
@@ -62,7 +63,7 @@ describe("presentation store disposal", () => {
         .mockResolvedValueOnce({ items: [{ id: "a" }, { id: "c" }], nextCursor: null }),
     };
     const { store } = mountStore(useHomeStore, {
-      homeFeed: new HomeFeedService(catalog as never, timerScheduler()),
+      homeFeed: new HomeFeedService(createCancellation, catalog as never, timerScheduler()),
     } as unknown as ApplicationServices);
     store.updateSearch("needle");
     await vi.advanceTimersByTimeAsync(300);
@@ -85,7 +86,7 @@ describe("presentation store disposal", () => {
       randomTracks: async () => [{ id: "ready" }],
     };
     const { store } = mountStore(useHomeStore, {
-      homeFeed: new HomeFeedService(catalog as never, timerScheduler()),
+      homeFeed: new HomeFeedService(createCancellation, catalog as never, timerScheduler()),
     } as unknown as ApplicationServices);
     const initial = store.load();
     await flushPromises();
@@ -109,7 +110,7 @@ describe("presentation store disposal", () => {
         }),
       },
       playlists: {},
-      libraryBrowser: new LibraryBrowserService({} as never),
+      libraryBrowser: new LibraryBrowserService(createCancellation, {} as never),
     } as unknown as ApplicationServices;
     const { store: library } = mountStore(useLibraryStore, libraryServices);
 
@@ -126,7 +127,7 @@ describe("presentation store disposal", () => {
     });
     const lyricServices = {
       catalog: { lyrics: catalogLyrics },
-      lyricsCache: new LyricsCacheService({ getLyrics: catalogLyrics } as never),
+      lyricsCache: new LyricsCacheService(createCancellation, { getLyrics: catalogLyrics } as never),
       uiPreferences: lyricPreferences,
       lyricsPreferencePersistence: createTestLyricsPreferencePersistence(lyricPreferences),
     } as unknown as ApplicationServices;

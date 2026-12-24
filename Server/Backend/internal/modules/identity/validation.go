@@ -7,18 +7,18 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
+	"xymusic/server/internal/shared/textlength"
 )
 
 var (
-	registrationUsernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
+	registrationusernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
 	installationIDPattern       = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	idempotencyKeyPattern       = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)
 	bearerTokenPattern          = regexp.MustCompile(`(?i)^Bearer\s+(.+)$`)
 )
 
 func NormalizeUsername(value string) string {
-	return strings.ToLower(norm.NFKC.String(trimSpace(value)))
+	return strings.ToLower(norm.NFKC.String(TrimSpace(value)))
 }
 
 func IsDevicePlatform(value DevicePlatform) bool {
@@ -41,15 +41,15 @@ func BearerToken(authorization string) (string, error) {
 	return match[1], nil
 }
 
-func validateRegistration(username, password string) error {
-	if !registrationUsernamePattern.MatchString(username) {
+func ValidateRegistration(username, password string) error {
+	if !registrationusernamePattern.MatchString(username) {
 		return apperror.Validation("username must match ^[A-Za-z0-9_]{3,32}$")
 	}
 	return validatePassword(password, 8)
 }
 
-func validateLogin(input LoginInput) error {
-	usernameLength := httpx.JavascriptStringLength(input.Username)
+func ValidateLogin(input LoginInput) error {
+	usernameLength := textlength.UTF16(input.Username)
 	if usernameLength < 3 || usernameLength > 32 {
 		return apperror.Validation("username must contain 3 to 32 characters")
 	}
@@ -60,7 +60,7 @@ func validateLogin(input LoginInput) error {
 }
 
 func validatePassword(password string, minimum int) error {
-	length := httpx.JavascriptStringLength(password)
+	length := textlength.UTF16(password)
 	if length < minimum || length > 128 {
 		if minimum == 8 {
 			return apperror.Validation("password must contain 8 to 128 characters")
@@ -77,19 +77,19 @@ func validateDevice(device DeviceInfoInput) error {
 	if !IsDevicePlatform(device.Platform) {
 		return apperror.Validation("device.platform must be ANDROID, WINDOWS or WEB")
 	}
-	nameLength := httpx.JavascriptStringLength(trimSpace(device.Name))
+	nameLength := textlength.UTF16(TrimSpace(device.Name))
 	if nameLength < 1 || nameLength > 100 {
 		return apperror.Validation("device.name is invalid")
 	}
-	appVersionLength := httpx.JavascriptStringLength(trimSpace(device.AppVersion))
+	appVersionLength := textlength.UTF16(TrimSpace(device.AppVersion))
 	if appVersionLength < 1 || appVersionLength > 40 {
 		return apperror.Validation("device.appVersion is invalid")
 	}
 	return nil
 }
 
-func validateRefreshInput(refreshToken, idempotencyKey string) error {
-	length := httpx.JavascriptStringLength(refreshToken)
+func ValidateRefreshInput(refreshToken, idempotencyKey string) error {
+	length := textlength.UTF16(refreshToken)
 	if length < 32 || length > 4096 {
 		return apperror.Validation("refreshToken is invalid")
 	}
@@ -124,6 +124,6 @@ func sessionRevoked(detail string) error {
 	return apperror.Unauthorized(apperror.CodeSessionRevoked, detail)
 }
 
-func trimSpace(value string) string {
+func TrimSpace(value string) string {
 	return strings.TrimSpace(value)
 }

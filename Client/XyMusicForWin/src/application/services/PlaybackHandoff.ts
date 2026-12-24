@@ -1,4 +1,4 @@
-import { CancellationSource } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
 import type { Diagnostics } from "../ports/Diagnostics";
 import type { PlaybackSession, PlaybackSessionState } from "../ports/PlaybackSession";
 import type {
@@ -22,7 +22,7 @@ interface Upload {
 interface Account {
   ownerKey: string;
   progress: HandoffProgress;
-  cancellation: CancellationSource;
+  cancellation: CancellationToken;
   uploading: boolean;
   latestRemoteMs: number;
   pending?: Upload;
@@ -41,7 +41,7 @@ function selectionChanged(before: PlaybackSessionState, after: PlaybackSessionSt
 export class PlaybackHandoff {
   private account?: Account;
   private unsubscribe?: () => void;
-  private read?: CancellationSource;
+  private read?: CancellationToken;
   private candidate?: PlaybackSnapshot;
   private applied?: { pauseId: string; queueVersion: number };
   private cancelExpiry?: () => void;
@@ -50,6 +50,7 @@ export class PlaybackHandoff {
   private mode: PlaybackHandoffMode;
 
   constructor(
+    private readonly createCancellation: CancellationFactory,
     private readonly player: PlaybackSession,
     private readonly remote: PlaybackSnapshotRepository,
     private readonly local: PlaybackHandoffPreferences,
@@ -76,7 +77,7 @@ export class PlaybackHandoff {
     const account: Account = {
       ownerKey,
       progress: this.local.readHandoffProgress(ownerKey),
-      cancellation: new CancellationSource(),
+      cancellation: this.createCancellation(),
       uploading: false,
       latestRemoteMs: 0,
       queueId: "",
@@ -136,7 +137,7 @@ export class PlaybackHandoff {
     const account = this.account;
     const state = this.player.state();
     if (!account || this.read || this.candidate || !this.player.canApplyHandoff()) return;
-    const request = new CancellationSource();
+    const request = this.createCancellation();
     this.read = request;
     try {
       const snapshot = await this.remote.readSnapshot(request.signal, account.progress);
@@ -169,7 +170,7 @@ export class PlaybackHandoff {
   private watchPause(snapshot: PlaybackSnapshot): void {
     this.cancelRecheck = this.scheduler.delay(async () => {
       if (this.candidate !== snapshot) return;
-      const request = new CancellationSource();
+      const request = this.createCancellation();
       this.read = request;
       const valid = await this.remote.confirmPlayback(snapshot, false, request.signal).catch(() => false);
       if (this.read !== request || request.aborted || this.candidate !== snapshot) return;
@@ -191,7 +192,7 @@ export class PlaybackHandoff {
     this.rememberHandled(account, snapshot);
     this.dismiss();
     if (!this.player.canApplyHandoff()) return false;
-    const request = new CancellationSource();
+    const request = this.createCancellation();
     this.read = request;
     try {
       const valid = await this.remote.confirmPlayback(snapshot, true, request.signal);

@@ -2,7 +2,7 @@ import { onScopeDispose, ref, type Ref } from "vue";
 import { defineStore } from "pinia";
 import type { Album, Playlist, SearchResults, SearchScope, Track } from "../../domain/music";
 import type { FeedRequestOutcome, SearchProjection } from "../../application/services/HomeFeedService";
-import { isConnectionFailure } from "../../application/errors/ApiError";
+import { isConnectionFailure } from "../../application/errors/RequestFailure";
 import { useApplicationServices } from "../services";
 import { errorMessage } from "../utils/errorMessage";
 

@@ -3,6 +3,7 @@ package com.xymusic.app.feature.catalog.data
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
+import androidx.paging.PagingData
 import androidx.paging.map
 import com.xymusic.app.core.data.media.CatalogLocalDataSource
 import com.xymusic.app.core.data.media.CatalogRemoteMediator
@@ -25,9 +26,8 @@ import com.xymusic.app.core.model.media.ArtistReference
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
-import com.xymusic.app.core.paging.asPagedStream
 import com.xymusic.app.domain.error.DomainError
-import com.xymusic.app.domain.paging.PagedStream
+import com.xymusic.app.feature.catalog.adapter.paging.CatalogPages
 import com.xymusic.app.feature.catalog.data.remote.CatalogRemoteDataSource
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
@@ -56,8 +56,9 @@ constructor(
     private val clock: Clock,
     private val refreshExecutor: CatalogRefreshExecutor,
     private val serverRuntimeCoordinator: ServerRuntimeCoordinator,
-) : CatalogRepository {
-    override fun pagedTracks(query: TrackQuery): PagedStream<Track> {
+) : CatalogRepository,
+    CatalogPages {
+    override fun pagedTracks(query: TrackQuery): Flow<PagingData<Track>> {
         val collectionKey = query.collectionKey()
         return Pager(
             config = pagingConfig(),
@@ -74,10 +75,10 @@ constructor(
                 mergeItems = local::mergeTrackSummaries,
             ),
             pagingSourceFactory = { local.pagedTracks(collectionKey) },
-        ).flow.map { pagingData -> pagingData.map { it.toDomain() } }.asPagedStream()
+        ).flow.map { pagingData -> pagingData.map { it.toDomain() } }
     }
 
-    override fun pagedArtists(query: ArtistQuery): PagedStream<Artist> {
+    override fun pagedArtists(query: ArtistQuery): Flow<PagingData<Artist>> {
         val collectionKey = query.collectionKey()
         return Pager(
             config = pagingConfig(),
@@ -94,10 +95,10 @@ constructor(
                 mergeItems = local::mergeArtistSummaries,
             ),
             pagingSourceFactory = { local.pagedArtists(collectionKey) },
-        ).flow.map { pagingData -> pagingData.map { it.toDomain() } }.asPagedStream()
+        ).flow.map { pagingData -> pagingData.map { it.toDomain() } }
     }
 
-    override fun pagedAlbums(query: AlbumQuery): PagedStream<Album> {
+    override fun pagedAlbums(query: AlbumQuery): Flow<PagingData<Album>> {
         val collectionKey = query.collectionKey()
         return Pager(
             config = pagingConfig(),
@@ -114,7 +115,7 @@ constructor(
                 mergeItems = local::mergeAlbumSummaries,
             ),
             pagingSourceFactory = { local.pagedAlbums(collectionKey) },
-        ).flow.map { pagingData -> pagingData.map { it.toDomain() } }.asPagedStream()
+        ).flow.map { pagingData -> pagingData.map { it.toDomain() } }
     }
 
     override suspend fun randomAlbums(limit: Int): CatalogResult<List<Album>> {

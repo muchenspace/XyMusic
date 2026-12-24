@@ -15,6 +15,7 @@ type artistArtworkSuccessFence interface {
 }
 
 type artworkMutationFenceContextKey struct{}
+
 type artistArtworkDetailsContextKey struct{}
 
 type artistArtworkDetails struct {
@@ -36,7 +37,7 @@ func completionMutationFenceFromContext(ctx context.Context) artworkMutationFenc
 	if fence, ok := ctx.Value(artworkMutationFenceContextKey{}).(artworkMutationFence); ok {
 		return fence
 	}
-	return batchMutationFenceFromContext(ctx)
+	return BatchMutationFenceFromContext(ctx)
 }
 
 func withArtistArtworkDetails(

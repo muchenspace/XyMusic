@@ -21,7 +21,7 @@ import {
   type DesktopLyricsFullscreenBehavior,
   type UserInterfacePreferences,
 } from "../ports/UserInterfacePreferences";
-import { SerialTaskQueue } from "./SerialTaskQueue";
+import { SerialTaskQueue } from "../../shared/scheduling/SerialTaskQueue";
 
 /**
  * Serializes native desktop-lyrics window updates, keeps its durable
@@ -35,7 +35,6 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
   private readonly playbackRequestListeners = new Set<(request: DesktopLyricsPlaybackRequest) => void>();
   private readonly transitions = new SerialTaskQueue();
   private readonly removePageHide: () => void;
-  private readonly transportEpoch = createDesktopLyricsTransportEpoch();
   private stateValue: DesktopLyricsControllerState;
   private initialized = false;
   private initializePromise: Promise<void> | null = null;
@@ -73,6 +72,7 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
     private readonly preferences: UserInterfacePreferences,
     private readonly scheduler: TaskScheduler,
     pageLifecycle: PageLifecycle,
+    private readonly transportEpoch: string,
   ) {
     const stored = preferences.readDesktopLyrics();
     this.stateValue = freezeState({
@@ -553,10 +553,3 @@ export const FONT_SCALE_PERSIST_DEBOUNCE_MS = 180;
 const CLOCK_INTERVAL_MS = 250;
 const CLOCK_JUMP_SECONDS = 0.75;
 const SNAPSHOT_STYLE_DEBOUNCE_MS = 120;
-
-function createDesktopLyricsTransportEpoch(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `desktop-lyrics-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}

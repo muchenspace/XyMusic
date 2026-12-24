@@ -123,7 +123,7 @@ function isGraphemeContinuation(codePoint: number): boolean {
 export function shouldReanchorLyricPlaybackClock(
   current: LyricPlaybackClock,
   next: LyricPlaybackClock,
-  nowMs = Date.now(),
+  nowMs: number,
 ): boolean {
   const expectedPosition = interpolateLyricPlaybackSeconds(current, nowMs);
   return (
@@ -135,7 +135,7 @@ export function shouldReanchorLyricPlaybackClock(
 
 export function interpolateLyricPlaybackSeconds(
   clock: LyricPlaybackClock,
-  nowMs = Date.now(),
+  nowMs: number,
 ): number {
   const position = Math.max(0, finiteNumber(clock.positionSeconds));
   if (!clock.isPlaying) return position;

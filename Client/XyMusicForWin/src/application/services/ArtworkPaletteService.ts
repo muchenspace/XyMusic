@@ -1,6 +1,6 @@
 import type { ArtworkPalette } from "../../domain/artworkPalette";
 import type { ArtworkPaletteExtractor } from "../ports/ArtworkPaletteExtractor";
-import { CancellationSource } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
 
 export type ArtworkPaletteLoadOutcome =
   | { readonly kind: "resolved"; readonly palette: ArtworkPalette | null }
@@ -10,7 +10,7 @@ export const MAX_ARTWORK_PALETTE_CACHE_ENTRIES = 256;
 
 interface PaletteExtraction {
   readonly key: string;
-  readonly controller: CancellationSource;
+  readonly controller: CancellationToken;
   readonly result: Promise<ArtworkPaletteLoadOutcome>;
 }
 
@@ -24,6 +24,7 @@ export class ArtworkPaletteService {
   private warming: PaletteExtraction | null = null;
 
   constructor(
+    private readonly createCancellation: CancellationFactory,
     private readonly extractor: ArtworkPaletteExtractor,
     private readonly maxEntries = MAX_ARTWORK_PALETTE_CACHE_ENTRIES,
   ) {}
@@ -92,7 +93,7 @@ export class ArtworkPaletteService {
   }
 
   private start(url: string, key: string): PaletteExtraction {
-    const controller = new CancellationSource();
+    const controller = this.createCancellation();
     const result = this.extract(url, key, controller);
     const job = { key, controller, result };
     void result.then(() => {
@@ -102,7 +103,7 @@ export class ArtworkPaletteService {
     return job;
   }
 
-  private async extract(url: string, key: string, controller: CancellationSource): Promise<ArtworkPaletteLoadOutcome> {
+  private async extract(url: string, key: string, controller: CancellationToken): Promise<ArtworkPaletteLoadOutcome> {
     let palette: ArtworkPalette | null = null;
     try {
       palette = await this.extractor.extract(url, controller.signal);

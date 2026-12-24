@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { AlertTriangle, Archive, Check, Disc3, FileAudio, ListFilter, Pencil, RefreshCw, RotateCcw, Save, Search, Sparkles, Tags, Trash2, Upload, X } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
@@ -6,7 +7,7 @@ import type { QueryFunctionContext } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, useRoute } from "vue-router";
-import { ApiError } from "@/shared/application/api-error";
+import { ServiceFailure } from "@/shared/application/failure";
 import { invalidateAdminMusicQueries, trackCachePort } from "@/app/query-client";
 import { trackListAudioRefetchInterval } from "@/shared/application/audio-status-refresh";
 import AppButton from "@/components/AppButton.vue";
@@ -24,7 +25,6 @@ import VirtualTable from "@/components/VirtualTable.vue";
 import { useConfirmDialog } from "@/shared/presentation/use-confirm-dialog";
 import type { MusicPage, PermanentDeleteTracksJob, TrackMetadataRecord, TrackSummary, TrackTagPatch } from "@/features/music/domain/models";
 import type { ApplyTagResult } from "@/features/scraping/domain/models";
-import { useMusicAdmin, useTrackMetadataSave } from "@/app/services/music";
 import { TrackWritebackFailedError } from "@/features/music/application/track-metadata-save";
 import { freshTrackMetadataRecord, resolveMetadataEditorSyncAction } from "@/features/music/application/track-metadata-session";
 import { createPermanentDeleteJobState } from "@/features/music/presentation/permanent-delete-job-state";
@@ -50,8 +50,7 @@ interface TagEditBaseline {
 
 const route = useRoute();
 const ui = useUiStore();
-const musicAdmin = useMusicAdmin();
-const trackMetadataSave = useTrackMetadataSave();
+const { musicAdmin, trackMetadataSave } = useAdminServices();
 const search = ref(typeof route.query.search === "string" ? route.query.search : "");
 const debouncedSearch = refDebounced(search, 300);
 const status = ref("READY");
@@ -361,7 +360,7 @@ async function saveMetadata(): Promise<void> {
     savingMetadata.value = false;
   }
 }
-const stateMutation = useMutation({ mutationFn: ({ track, action }: { track: TrackSummary; action: TrackStateAction }) => musicAdmin.setTrackState(track.id, track.version, action), onSuccess: async (_, variables) => { if (variables.action === "archive") { allowArchiveClose = true; archiveOpen.value = false; } removeSelected([variables.track.id]); const title = variables.action === "archive" ? "曲目已移入回收站" : variables.action === "restore" ? "曲目已恢复" : "曲目已恢复为可用"; ui.notify("success", title); await refresh(); }, onError: (error) => { actionError.value = error instanceof ApiError ? error.message : "更新曲目状态失败"; ui.notify("error", "更新曲目状态失败", actionError.value); } });
+const stateMutation = useMutation({ mutationFn: ({ track, action }: { track: TrackSummary; action: TrackStateAction }) => musicAdmin.setTrackState(track.id, track.version, action), onSuccess: async (_, variables) => { if (variables.action === "archive") { allowArchiveClose = true; archiveOpen.value = false; } removeSelected([variables.track.id]); const title = variables.action === "archive" ? "曲目已移入回收站" : variables.action === "restore" ? "曲目已恢复" : "曲目已恢复为可用"; ui.notify("success", title); await refresh(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "更新曲目状态失败"; ui.notify("error", "更新曲目状态失败", actionError.value); } });
 
 const batchRestoreMutation = useMutation({
   mutationFn: () => musicAdmin.batchRestoreTracks(batchRestoreTargets.value),

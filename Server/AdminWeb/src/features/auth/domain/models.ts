@@ -14,5 +14,4 @@ export interface AdminProfile {
 
 export interface AdminSession {
   user: AdminProfile;
-  csrfToken?: string;
 }

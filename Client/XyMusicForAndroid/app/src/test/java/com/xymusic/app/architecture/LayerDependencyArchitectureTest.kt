@@ -15,6 +15,23 @@ import org.junit.Test
  */
 class LayerDependencyArchitectureTest {
     @Test
+    fun dataAndServiceAdaptersDoNotDependOnUi() {
+        val shared = sharedCoreSourceFiles() + sharedSourceFiles(dataSourceRoot)
+        val violations = (shared + kotlinSourceFiles(featureSourceRoot))
+            .filter { file ->
+                val source = packageOf(file)
+                featureLayerOf(source) in setOf("data", "adapter", "service") ||
+                    source.startsWith("com.xymusic.app.data.") ||
+                    (source.startsWith("com.xymusic.app.core.") && !source.startsWith("com.xymusic.app.core.ui."))
+            }.flatMap { file ->
+                importsOf(file)
+                    .filter { it.startsWith("com.xymusic.app.core.ui.") || featureLayerOf(it) == "presentation" }
+                    .map { "${relativePath(file)}: $it" }
+            }
+        assertNoViolations("Data and service adapters must be independent of UI types.", violations)
+    }
+
+    @Test
     fun sharedCoreDoesNotDependOnFeatureImplementations() {
         val violations = sharedCoreSourceFiles().flatMap { sourceFile ->
             val sourceModule = ArchitectureModules.moduleOf(sourceFile)

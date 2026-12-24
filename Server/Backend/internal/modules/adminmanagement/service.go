@@ -12,8 +12,8 @@ import (
 
 	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/httpx"
 	"xymusic/server/internal/shared/pagination"
+	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
 
@@ -71,7 +71,7 @@ func (service *Service) Dashboard(ctx context.Context) (DashboardDTO, error) {
 func (service *Service) ListUsers(ctx context.Context, input ListUsersInput) (UserPageDTO, error) {
 	query := strings.TrimSpace(input.Query)
 	input.Query = query
-	if httpx.JavascriptStringLength(query) > 100 || !validRoleFilter(input.Role) || !validStatusFilter(input.Status) {
+	if textlength.UTF16(query) > 100 || !validRoleFilter(input.Role) || !validStatusFilter(input.Status) {
 		return UserPageDTO{}, apperror.Validation("User filters are invalid")
 	}
 	page, err := pagination.ParseCursor(input.Page, input.PageSize, 25)
@@ -198,7 +198,7 @@ func (service *Service) CreateUser(ctx context.Context, input CreateUserInput) (
 	if err != nil {
 		return UserDetailDTO{}, err
 	}
-	if !validRole(input.Role) {
+	if !ValidRole(input.Role) {
 		return UserDetailDTO{}, apperror.Validation("role is invalid")
 	}
 	passwordHash, err := service.passwords.Hash(input.Password)
@@ -340,17 +340,17 @@ func validateUpdateInput(input UpdateUserInput) error {
 	if !input.Username.Set && !input.DisplayName.Set && !input.Bio.Set && !input.Role.Set && !input.Status.Set {
 		return apperror.Validation("At least one user field must change")
 	}
-	if input.Role.Set && !validRole(input.Role.Value) {
+	if input.Role.Set && !ValidRole(input.Role.Value) {
 		return apperror.Validation("role is invalid")
 	}
-	if input.Status.Set && !validStatus(input.Status.Value) {
+	if input.Status.Set && !ValidStatus(input.Status.Value) {
 		return apperror.Validation("status is invalid")
 	}
 	return nil
 }
 
 func validatePassword(value string) error {
-	length := httpx.JavascriptStringLength(value)
+	length := textlength.UTF16(value)
 	if length < 6 || length > 128 {
 		return apperror.Validation("password must contain 6 to 128 characters")
 	}
@@ -359,7 +359,7 @@ func validatePassword(value string) error {
 
 func requiredText(value string, maximum int, field string) (string, error) {
 	result := strings.TrimSpace(value)
-	if result == "" || httpx.JavascriptStringLength(result) > maximum {
+	if result == "" || textlength.UTF16(result) > maximum {
 		return "", apperror.Validation(field + " is invalid")
 	}
 	return result, nil
@@ -370,7 +370,7 @@ func nullableText(value *string, maximum int, field string) (*string, error) {
 		return nil, nil
 	}
 	result := strings.TrimSpace(*value)
-	if httpx.JavascriptStringLength(result) > maximum {
+	if textlength.UTF16(result) > maximum {
 		return nil, apperror.Validation(field + " is invalid")
 	}
 	if result == "" {
@@ -379,15 +379,15 @@ func nullableText(value *string, maximum int, field string) (*string, error) {
 	return &result, nil
 }
 
-func validRole(value UserRole) bool { return value == RoleUser || value == RoleAdmin }
+func ValidRole(value UserRole) bool { return value == RoleUser || value == RoleAdmin }
 
-func validRoleFilter(value UserRole) bool { return value == "" || validRole(value) }
+func validRoleFilter(value UserRole) bool { return value == "" || ValidRole(value) }
 
-func validStatus(value UserStatus) bool {
+func ValidStatus(value UserStatus) bool {
 	return value == StatusActive || value == StatusSuspended || value == StatusDeleted
 }
 
-func validStatusFilter(value UserStatus) bool { return value == "" || validStatus(value) }
+func validStatusFilter(value UserStatus) bool { return value == "" || ValidStatus(value) }
 
 func normalizeUsername(value string) string {
 	return strings.ToLower(strings.TrimSpace(norm.NFKC.String(value)))
@@ -419,3 +419,5 @@ func nonNilCounts(input map[string]int) map[string]int {
 var (
 	usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
 )
+
+func ValidUsername(value string) bool { return usernamePattern.MatchString(value) }

@@ -15,14 +15,14 @@ import (
 	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/clock"
-	"xymusic/server/internal/shared/httpx"
+	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
 
 const (
-	maximumActiveAvatarUploads = 3
-	avatarUploadByteBudget     = 15 * 1024 * 1024
-	completionLease            = 10 * time.Minute
+	MaximumActiveAvatarUploads = 3
+	AvatarUploadByteBudget     = 15 * 1024 * 1024
+	CompletionLease            = 10 * time.Minute
 	completionWaitAttempts     = 50
 	completionWaitInterval     = 200 * time.Millisecond
 )
@@ -263,7 +263,7 @@ func (s *Service) CompleteAvatarUpload(
 				uploadID,
 				completionToken,
 				now,
-				completionLease,
+				CompletionLease,
 			)
 			if err != nil {
 				return identity.CurrentUserDTO{}, err
@@ -363,7 +363,7 @@ func validateProfileChanges(input UpdateProfileInput) (ProfileChanges, error) {
 	changes := ProfileChanges{}
 	if input.DisplayName.Set {
 		name := strings.TrimSpace(input.DisplayName.Value)
-		if length := httpx.JavascriptStringLength(name); length < 1 || length > 64 {
+		if length := textlength.UTF16(name); length < 1 || length > 64 {
 			return ProfileChanges{}, apperror.Validation("displayName must contain 1 to 64 characters")
 		}
 		changes.DisplayNameSet = true
@@ -373,7 +373,7 @@ func validateProfileChanges(input UpdateProfileInput) (ProfileChanges, error) {
 		changes.BioSet = true
 		if input.Bio.Value != nil {
 			bio := strings.TrimSpace(*input.Bio.Value)
-			if length := httpx.JavascriptStringLength(bio); length > 500 {
+			if length := textlength.UTF16(bio); length > 500 {
 				return ProfileChanges{}, apperror.Validation("bio must contain at most 500 characters")
 			}
 			changes.Bio = &bio
@@ -383,7 +383,7 @@ func validateProfileChanges(input UpdateProfileInput) (ProfileChanges, error) {
 }
 
 func validateCreateAvatarInput(input CreateAvatarUploadInput, maxBytes int64) error {
-	if length := httpx.JavascriptStringLength(input.FileName); length < 1 || length > 255 {
+	if length := textlength.UTF16(input.FileName); length < 1 || length > 255 {
 		return apperror.Validation("fileName must contain 1 to 255 characters")
 	}
 	if input.ContentType != "image/jpeg" && input.ContentType != "image/png" && input.ContentType != "image/webp" {
@@ -416,3 +416,5 @@ func (contextSleeper) Sleep(ctx context.Context, duration time.Duration) error {
 		return nil
 	}
 }
+
+func ValidChecksum(value string) bool { return checksumPattern.MatchString(value) }

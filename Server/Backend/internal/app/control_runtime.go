@@ -10,12 +10,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"xymusic/server/internal/adapters/setup"
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/control"
-	"xymusic/server/internal/modules/adminweb"
 	"xymusic/server/internal/modules/setup"
+	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/transport/adminweb"
 )
 
 // ControlRuntimeOptions carries the already-resolved process inputs needed to
@@ -50,6 +52,7 @@ type ControlRuntimeError struct {
 func (failure *ControlRuntimeError) Error() string {
 	return failure.Operation + ": " + failure.Err.Error()
 }
+
 func (failure *ControlRuntimeError) Unwrap() error { return failure.Err }
 
 // NewControlRuntime assembles the control plane exactly as the previous inline
@@ -85,7 +88,7 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 	if err != nil {
 		return nil, &ControlRuntimeError{Operation: "configure worker status monitor", Err: err}
 	}
-	settingsStore := config.NewStore(configurationPath)
+	settingsStore := configstore.NewStore(configurationPath)
 	var manager *control.Manager
 	factory := control.RuntimeFactoryFunc(func(buildContext context.Context, candidate config.Config) (control.ManagedRuntime, error) {
 		runtime, err := Bootstrap(buildContext, candidate, Options{
@@ -126,29 +129,30 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 		}
 	}()
 	setupService, err := setup.NewService(setup.Options{
-		RootDirectory: options.RootDirectory,
+		DatabaseErrors: setupadapter.DatabaseErrors{},
+		RootDirectory:  options.RootDirectory,
 		ActualListener: setup.ActualListener{
 			IPv4: setup.ListenerAddress{Host: options.Listeners.IPv4Host, Port: options.Listeners.IPv4Port},
 			IPv6: setup.ListenerAddress{Host: options.Listeners.IPv6Host, Port: options.Listeners.IPv6Port},
 		},
 		ConfiguredAtStartup: &options.Configured,
 		Runtime:             manager,
-		Store:               setup.NewFileConfigurationRepository(configurationPath),
-		Databases:           setup.ProductionDatabaseFactory{},
-		MediaStorage:        setup.ProductionMediaStorageFactory{},
-		MediaTool:           setup.CommandMediaTool{},
-		ListenerProbe:       setup.NetworkListenerProbe{},
-		SourceValidator:     setup.OSSourceValidator{},
-		Passwords:           setup.SecurityPasswordHasher{},
-		SecretGenerator:     setup.ProductionSecretGenerator,
-		Executables:         setup.ProductionExecutableLocator{},
-		Files:               setup.ProductionFileProbe{},
-		MigrationProbe:      setup.ProductionMigrationProbe{},
+		Store:               setupadapter.NewFileConfigurationRepository(configurationPath),
+		Databases:           setupadapter.ProductionDatabaseFactory{},
+		MediaStorage:        setupadapter.ProductionMediaStorageFactory{},
+		MediaTool:           setupadapter.CommandMediaTool{},
+		ListenerProbe:       setupadapter.NetworkListenerProbe{},
+		SourceValidator:     setupadapter.OSSourceValidator{},
+		Passwords:           setupadapter.SecurityPasswordHasher{},
+		SecretGenerator:     setupadapter.ProductionSecretGenerator,
+		Executables:         setupadapter.ProductionExecutableLocator{},
+		Files:               setupadapter.ProductionFileProbe{},
+		MigrationProbe:      setupadapter.ProductionMigrationProbe{},
 	})
 	if err != nil {
 		return nil, &ControlRuntimeError{Operation: "create setup service", Err: err}
 	}
-	adminAssets, err := adminweb.New(options.AdminWebDirectory)
+	adminAssets, err := adminwebhttp.New(options.AdminWebDirectory)
 	if err != nil {
 		return nil, &ControlRuntimeError{Operation: "configure admin web assets", Err: err}
 	}

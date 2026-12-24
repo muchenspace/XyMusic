@@ -19,6 +19,7 @@ import (
 	"xymusic/server/internal/app"
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
+	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	"xymusic/server/internal/platform/httpserver"
 )
@@ -60,7 +61,7 @@ func run(arguments []string) int {
 	}
 	absRoot := root
 	configurationPath := filepath.Join(absRoot, ".env")
-	store := config.NewStore(configurationPath)
+	store := configstore.NewStore(configurationPath)
 	if err := store.Recover(); err != nil {
 		fmt.Fprintln(os.Stderr, "recover configuration:", err)
 		return 1

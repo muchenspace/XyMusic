@@ -1,7 +1,8 @@
 import type { CatalogRepository } from "../../application/ports/CatalogRepository";
 import type { Album, Artist, Lyrics, SearchResults, Track } from "../../domain/music";
 import type { AlbumSort, CursorPage, TrackSort } from "../../domain/pagination";
-import { ApiClient, ApiError } from "../http/ApiClient";
+import { ApiError } from "../http/ApiError";
+import { ApiClient } from "../http/ApiClient";
 import { collectPages, paginationError } from "../http/cursorPagination";
 import { mapAlbum, mapArtist, mapTrack } from "../http/musicMappers";
 import type { AlbumDto, PageDto, RandomResponseDto, SearchResponseDto, TrackDetailDto, TrackDto } from "../http/musicDtos";

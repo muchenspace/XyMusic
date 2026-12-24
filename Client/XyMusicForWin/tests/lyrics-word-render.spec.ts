@@ -1,3 +1,4 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { nextTick } from "vue";
@@ -5,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApplicationServices } from "../src/application/services";
 import type { Track } from "../src/domain/music";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
-import WordByWordLyricText from "../src/shared/lyrics/WordByWordLyricText.vue";
+import WordByWordLyricText from "../src/ui/WordByWordLyricText.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
@@ -179,7 +180,7 @@ function services(playbackSession: FakePlaybackSession): ApplicationServices {
   };
   return {
     catalog: { lyrics: vi.fn(async () => null) },
-    lyricsCache: new LyricsCacheService({ getLyrics: vi.fn(async () => null) }),
+    lyricsCache: new LyricsCacheService(createCancellation, { getLyrics: vi.fn(async () => null) }),
     playbackSession,
     desktopWindowController: {
       state: () => ({ maximized: false, fullscreen: false }),

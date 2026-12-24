@@ -159,8 +159,8 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Registrati
 	if !s.registrationEnabled {
 		return RegistrationDTO{}, apperror.Forbidden("当前服务器未开放用户注册，请联系管理员开启注册功能。")
 	}
-	username := trimSpace(input.Username)
-	if err := validateRegistration(username, input.Password); err != nil {
+	username := TrimSpace(input.Username)
+	if err := ValidateRegistration(username, input.Password); err != nil {
 		return RegistrationDTO{}, err
 	}
 	normalizedUsername := NormalizeUsername(username)
@@ -230,7 +230,7 @@ func (s *Service) Refresh(
 	refreshToken string,
 	idempotencyKey string,
 ) (RefreshResult, error) {
-	if err := validateRefreshInput(refreshToken, idempotencyKey); err != nil {
+	if err := ValidateRefreshInput(refreshToken, idempotencyKey); err != nil {
 		return RefreshResult{}, err
 	}
 	tokenHash := s.secrets.HashSecret(refreshToken)
@@ -341,8 +341,8 @@ func (s *Service) createSession(
 	}
 	now := s.clock.Now().UTC()
 	refreshExpiresAt := now.Add(s.refreshTokenTTL)
-	device.Name = trimSpace(device.Name)
-	device.AppVersion = trimSpace(device.AppVersion)
+	device.Name = TrimSpace(device.Name)
+	device.AppVersion = TrimSpace(device.AppVersion)
 	session, err := s.repository.CreateSession(ctx, CreateSessionParams{
 		UserID:                user.ID,
 		Device:                device,

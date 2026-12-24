@@ -15,6 +15,7 @@ import (
 
 	"xymusic/server/internal/app"
 	"xymusic/server/internal/config"
+	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	"xymusic/server/internal/platform/localmedia"
 	platformsecurity "xymusic/server/internal/platform/security"
@@ -29,7 +30,7 @@ func TestProductionDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.NewStore(absoluteEnvironmentPath).Load()
+	cfg, err := configstore.NewStore(absoluteEnvironmentPath).Load()
 	if err != nil {
 		t.Fatalf("load production configuration: %v", err)
 	}
@@ -109,7 +110,7 @@ func TestGoRuntimeHealthWithProductionDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.NewStore(absoluteEnvironmentPath).Load()
+	cfg, err := configstore.NewStore(absoluteEnvironmentPath).Load()
 	if err != nil {
 		t.Fatal(err)
 	}

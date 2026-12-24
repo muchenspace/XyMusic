@@ -66,7 +66,7 @@ func (service *Service) Browse(_ context.Context, path string, query PageQuery) 
 	if page.Page > 1 && query.Cursor == "" {
 		return BrowseDTO{}, apperror.Validation("cursor is required for deep directory pages")
 	}
-	resolvedPath, directories, err := readBrowseDirectories(service.browser, service.rootDirectory, path)
+	resolvedPath, directories, err := ReadBrowseDirectories(service.browser, service.rootDirectory, path)
 	if err != nil {
 		return BrowseDTO{}, err
 	}
@@ -129,7 +129,7 @@ func (service *Service) ListRoots(ctx context.Context, query PageQuery) (RootLis
 	}
 	items := make([]RootDTO, 0, len(views))
 	for _, view := range views {
-		items = append(items, presentRoot(view))
+		items = append(items, PresentRoot(view))
 	}
 	result := RootListDTO{Items: items, Page: page.Page, PageSize: page.PageSize, Total: total, TotalPages: pagination.TotalPages(total, page.PageSize)}
 	if hasNext && len(views) > 0 {
@@ -147,7 +147,7 @@ func (service *Service) Root(ctx context.Context, rootID string) (RootDTO, error
 	if err != nil {
 		return RootDTO{}, err
 	}
-	return presentRoot(view), nil
+	return PresentRoot(view), nil
 }
 
 func (service *Service) CreateRoot(
@@ -157,7 +157,7 @@ func (service *Service) CreateRoot(
 	if input.Enabled == nil || input.ScanOnStartup == nil || input.IncludePatterns == nil || input.ExcludePatterns == nil {
 		return RootDTO{}, contractValidationError()
 	}
-	mutation, err := validateRootInput(service.rootDirectory, service.probe, RootMutation{
+	mutation, err := ValidateRootInput(service.rootDirectory, service.probe, RootMutation{
 		Name: input.Name, Path: input.Path, Mode: input.Mode,
 		Enabled: *input.Enabled, ScanOnStartup: *input.ScanOnStartup,
 		ScanIntervalMinutes: cloneJSONInt(input.ScanIntervalMinutes),
@@ -171,7 +171,7 @@ func (service *Service) CreateRoot(
 	if err != nil {
 		return RootDTO{}, err
 	}
-	return presentRoot(view), nil
+	return PresentRoot(view), nil
 }
 
 func (service *Service) UpdateRoot(
@@ -188,7 +188,7 @@ func (service *Service) UpdateRoot(
 		return RootDTO{}, err
 	}
 	if current.Version != expectedVersion {
-		return RootDTO{}, versionConflict(expectedVersion, current.Version)
+		return RootDTO{}, VersionConflict(expectedVersion, current.Version)
 	}
 	mutation := RootMutation{
 		Name: current.Name, Path: current.Path, Mode: current.Mode,
@@ -221,7 +221,7 @@ func (service *Service) UpdateRoot(
 	if input.ExcludePatterns.Set {
 		mutation.ExcludePatterns = cloneStrings(input.ExcludePatterns.Value)
 	}
-	mutation, err = validateRootInput(service.rootDirectory, service.probe, mutation)
+	mutation, err = ValidateRootInput(service.rootDirectory, service.probe, mutation)
 	if err != nil {
 		return RootDTO{}, err
 	}
@@ -231,7 +231,7 @@ func (service *Service) UpdateRoot(
 	if err != nil {
 		return RootDTO{}, err
 	}
-	return presentRoot(view), nil
+	return PresentRoot(view), nil
 }
 
 func (service *Service) DeleteRoot(
@@ -411,7 +411,7 @@ func (service *Service) CancelScan(
 	return CancelledDTO{Cancelled: true}, nil
 }
 
-func presentRoot(view RootView) RootDTO {
+func PresentRoot(view RootView) RootDTO {
 	root := view.Root
 	root.Status, root.LastScanAt, root.LastError = effectiveRootState(root, view.LatestRun, view.ScanActive)
 	var latest *ScanRunDTO
@@ -427,7 +427,7 @@ func presentRoot(view RootView) RootDTO {
 		ID: root.ID, Name: root.Name, Path: root.Path, Mode: root.Mode,
 		Enabled: root.Enabled, ScanOnStartup: root.ScanOnStartup,
 		ScanIntervalMinutes: cloneInt(root.ScanIntervalMinutes),
-		IncludePatterns:     nonNilStrings(root.IncludePatterns), ExcludePatterns: nonNilStrings(root.ExcludePatterns),
+		IncludePatterns:     NonNilStrings(root.IncludePatterns), ExcludePatterns: NonNilStrings(root.ExcludePatterns),
 		Status: root.Status, LastScanAt: formatOptionalTimestamp(root.LastScanAt),
 		LastError: lastError,
 		FileCount: view.Counts.FileCount, FailedFileCount: view.Counts.FailedFileCount,
@@ -529,7 +529,7 @@ func cloneJSONInt(value *JSONInteger) *int {
 	return &cloned
 }
 
-func nonNilStrings(values []string) []string {
+func NonNilStrings(values []string) []string {
 	if len(values) == 0 {
 		return []string{}
 	}
@@ -543,7 +543,7 @@ func cloneStrings(values []string) []string {
 	return append([]string{}, values...)
 }
 
-func versionConflict(expected, current int) error {
+func VersionConflict(expected, current int) error {
 	return apperror.Conflict(apperror.CodeVersionConflict, "Music source version is stale", map[string]any{
 		"expectedVersion": expected, "currentVersion": current,
 	})

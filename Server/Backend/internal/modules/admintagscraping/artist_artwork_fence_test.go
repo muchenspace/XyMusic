@@ -32,9 +32,9 @@ func TestArtistArtworkCompletionFenceLocksJobThenItemThenArtist(t *testing.T) {
 			return true, nil
 		},
 	}
-	fence := &artistArtworkCompletionFence{
-		mutationFence: mutation, artistID: "artist-1", expectedVersion: 3, overwrite: true,
-		candidate: candidate,
+	fence := &ArtistArtworkCompletionFence{
+		MutationFence: mutation, ArtistID: "artist-1", ExpectedVersion: 3, Overwrite: true,
+		Candidate: candidate,
 	}
 	if err := fence.Lock(context.Background(), tx); err != nil {
 		t.Fatal(err)
@@ -60,8 +60,8 @@ func TestArtistArtworkCompletionFenceRejectsInvalidTargetBeforeRecordingSuccess(
 			tx := &fenceTxStub{
 				t: t, job: batchJobState(JobRunning, false), item: activeBatchItemState(), artist: test.artist,
 			}
-			fence := &artistArtworkCompletionFence{
-				mutationFence: mutation, artistID: "artist-1", expectedVersion: 3,
+			fence := &ArtistArtworkCompletionFence{
+				MutationFence: mutation, ArtistID: "artist-1", ExpectedVersion: 3,
 			}
 			if err := fence.Lock(context.Background(), tx); !apperror.IsCode(err, test.expected) {
 				t.Fatalf("Lock() error = %v, want %s", err, test.expected)
@@ -75,8 +75,8 @@ func TestArtistArtworkCompletionFenceStopsBeforeArtistLockWhenOwnershipIsLost(t 
 	mutation := &ArtistArtworkBatchMutationFence{
 		JobID: "job-1", ItemID: "item-1", AttemptID: "attempt-1", WorkerID: "worker-1",
 	}
-	fence := &artistArtworkCompletionFence{
-		mutationFence: mutation, artistID: "artist-1", expectedVersion: 1,
+	fence := &ArtistArtworkCompletionFence{
+		MutationFence: mutation, ArtistID: "artist-1", ExpectedVersion: 1,
 	}
 	tx := &fenceTxStub{t: t, job: batchJobState(JobRunning, false)}
 	if err := fence.Lock(context.Background(), tx); !errors.Is(err, ErrArtistArtworkBatchLeaseLost) {

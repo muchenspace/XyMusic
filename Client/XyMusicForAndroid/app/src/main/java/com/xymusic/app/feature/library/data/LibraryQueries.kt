@@ -7,8 +7,8 @@ import androidx.paging.map
 import com.xymusic.app.core.data.media.toDomain
 import com.xymusic.app.core.database.dao.LibraryDao
 import com.xymusic.app.core.model.media.Track
-import com.xymusic.app.core.session.AppSessionProvider
-import com.xymusic.app.core.session.AppSessionState
+import com.xymusic.app.domain.session.AppSessionProvider
+import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.library.domain.model.PlaybackHistoryItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow

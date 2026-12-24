@@ -1,6 +1,5 @@
 package com.xymusic.app.app.playback
 
-import androidx.paging.PagingData
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
 import com.xymusic.app.core.model.media.Album
@@ -9,18 +8,13 @@ import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.ArtistReference
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
-import com.xymusic.app.core.paging.asPagedStream
 import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.domain.error.DomainError
-import com.xymusic.app.domain.paging.PagedStream
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.CatalogUseCases
-import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
-import com.xymusic.app.feature.catalog.domain.model.ArtistQuery
-import com.xymusic.app.feature.catalog.domain.model.TrackQuery
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.PlayerUseCases
@@ -289,13 +283,6 @@ private class FakeAlbumCatalogRepository(
         resumeAlbum?.await()
         return albumTracksResult
     }
-
-    override fun pagedTracks(query: TrackQuery): PagedStream<Track> = flowOf(PagingData.empty<Track>()).asPagedStream()
-
-    override fun pagedArtists(query: ArtistQuery): PagedStream<Artist> =
-        flowOf(PagingData.empty<Artist>()).asPagedStream()
-
-    override fun pagedAlbums(query: AlbumQuery): PagedStream<Album> = flowOf(PagingData.empty<Album>()).asPagedStream()
 
     override suspend fun randomAlbums(limit: Int): CatalogResult<List<Album>> = CatalogResult.Success(emptyList())
 

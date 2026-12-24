@@ -1,13 +1,13 @@
 package com.xymusic.app.app.di
 
 import androidx.media3.common.util.UnstableApi
-import com.xymusic.app.app.ServerCacheCleaner
-import com.xymusic.app.app.ServerDataCleaner
 import com.xymusic.app.app.session.DefaultAppSessionProvider
-import com.xymusic.app.core.session.AppSessionProvider
+import com.xymusic.app.app.session.ServerCacheCleaner
 import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.core.session.SessionInvalidator
 import com.xymusic.app.core.session.SessionStateController
+import com.xymusic.app.domain.server.ServerDataCleaner
+import com.xymusic.app.domain.session.AppSessionProvider
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn

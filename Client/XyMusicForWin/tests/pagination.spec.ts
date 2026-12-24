@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, type ApiClient } from "../src/infrastructure/http/ApiClient";
+import { ApiError } from "../src/infrastructure/http/ApiError";
+import { type ApiClient } from "../src/infrastructure/http/ApiClient";
 import {
   collectContinuation,
   mapCursorPage,

@@ -1,6 +1,5 @@
 package com.xymusic.app.feature.player.presentation
 
-import androidx.paging.PagingData
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
@@ -12,8 +11,6 @@ import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
-import com.xymusic.app.core.paging.asPagedStream
-import com.xymusic.app.domain.paging.PagedStream
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
@@ -22,9 +19,6 @@ import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogResult
-import com.xymusic.app.feature.catalog.domain.model.AlbumQuery
-import com.xymusic.app.feature.catalog.domain.model.ArtistQuery
-import com.xymusic.app.feature.catalog.domain.model.TrackQuery
 import com.xymusic.app.feature.player.domain.LyricsSource
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueUseCases
@@ -758,13 +752,6 @@ private class RefreshingCatalogRepository(
         return CatalogResult.Success(Unit)
     }
 
-    override fun pagedTracks(query: TrackQuery): PagedStream<Track> = flowOf(PagingData.empty<Track>()).asPagedStream()
-
-    override fun pagedArtists(query: ArtistQuery): PagedStream<Artist> =
-        flowOf(PagingData.empty<Artist>()).asPagedStream()
-
-    override fun pagedAlbums(query: AlbumQuery): PagedStream<Album> = flowOf(PagingData.empty<Album>()).asPagedStream()
-
     override suspend fun randomAlbums(limit: Int): CatalogResult<List<Album>> = CatalogResult.Success(emptyList())
 
     override suspend fun randomTracks(limit: Int): CatalogResult<List<Track>> = CatalogResult.Success(emptyList())
@@ -824,13 +811,6 @@ private class BlockingRefreshCatalogRepository(trackId: String) : CatalogReposit
         allowRefreshToFinish.await()
         return CatalogResult.Success(Unit)
     }
-
-    override fun pagedTracks(query: TrackQuery): PagedStream<Track> = flowOf(PagingData.empty<Track>()).asPagedStream()
-
-    override fun pagedArtists(query: ArtistQuery): PagedStream<Artist> =
-        flowOf(PagingData.empty<Artist>()).asPagedStream()
-
-    override fun pagedAlbums(query: AlbumQuery): PagedStream<Album> = flowOf(PagingData.empty<Album>()).asPagedStream()
 
     override suspend fun randomAlbums(limit: Int): CatalogResult<List<Album>> = CatalogResult.Success(emptyList())
 

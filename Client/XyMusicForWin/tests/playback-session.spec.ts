@@ -1,3 +1,5 @@
+import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
+import { presentFailure } from "../src/presentation/utils/errorMessage";
 import { describe, expect, it, vi } from "vitest";
 import type { AudioPlayer, AudioSnapshot } from "../src/application/ports/AudioPlayer";
 import type { Diagnostics } from "../src/application/ports/Diagnostics";
@@ -17,7 +19,7 @@ import type { PlaybackDesktopIntegration } from "../src/application/services/Pla
 import type { PlaybackPreferences } from "../src/application/services/PlaybackPreferences";
 import type { PlaybackStatePersistence } from "../src/application/services/PlaybackStatePersistence";
 import { PlaybackSession } from "../src/application/services/PlaybackSession";
-import { ApiError } from "../src/application/errors/ApiError";
+import { ApiError } from "../src/infrastructure/http/ApiError";
 
 describe("playback session", () => {
   it.each([403, 404, 429])("does not repeatedly request a rejected grant (%i)", async (status) => {
@@ -220,7 +222,7 @@ describe("playback session", () => {
     const getPage = vi.fn(async (_playlistId: string, cursor?: string) => cursor
       ? page.promise
       : { entries: first, nextCursor: "page-2" });
-    const queues = new QueueLoadingUseCases(harness.session, {} as CatalogUseCases, { getPage } as unknown as PlaylistUseCases);
+    const queues = new QueueLoadingUseCases(createCancellation, harness.session, {} as CatalogUseCases, { getPage } as unknown as PlaylistUseCases);
     const collection = queues.playPlaylist("playlist");
     await vi.waitFor(() => expect(getPage).toHaveBeenCalledTimes(2));
     const revision = harness.session.state().queueVersion;
@@ -1167,6 +1169,7 @@ function createHarness(options: {
   } as unknown as PlaybackDesktopIntegration;
   let identifier = 0;
   const session = new PlaybackSession(
+    createCancellation,
     audio,
     { record: vi.fn(async () => undefined) } as unknown as PlaybackUseCases,
     grantCache,
@@ -1178,6 +1181,7 @@ function createHarness(options: {
     scheduler(),
     lifecycle,
     { next: () => `session-${++identifier}` } as SessionIdGenerator,
+    presentFailure,
   );
   return { session, audio, lifecycle, preferences, persistence, grants, desktop };
 }

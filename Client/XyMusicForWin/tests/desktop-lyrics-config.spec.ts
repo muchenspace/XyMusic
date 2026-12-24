@@ -85,7 +85,7 @@ describe("desktop lyrics Tauri configuration", () => {
     expect(mainSource).toContain('import("./bootstrapDesktopLyricsWindow")');
     expect(mainSource.indexOf("bootstrapDesktopLyricsWindow")).toBeLessThan(mainSource.indexOf('import("./App.vue")'));
     expect(lyricsEntry).toContain('from "./desktop-lyrics"');
-    expect(lyricsEntry).not.toContain("infrastructure/container");
+    expect(lyricsEntry).not.toContain("bootstrap/services");
   });
 });
 

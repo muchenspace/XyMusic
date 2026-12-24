@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"xymusic/server/internal/platform/runtimemetrics"
-	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/runtimeinfo"
+	"xymusic/server/internal/shared/workerinfo"
 )
 
 type OptionalNullableString struct {
@@ -228,18 +228,18 @@ type QueueDTO struct {
 }
 
 type SystemInformationDTO struct {
-	ApplicationVersion  string                  `json:"applicationVersion"`
-	RuntimeVersion      string                  `json:"runtimeVersion"`
-	Platform            string                  `json:"platform"`
-	Architecture        string                  `json:"architecture"`
-	UptimeSeconds       int64                   `json:"uptimeSeconds"`
-	DatabaseVersion     string                  `json:"databaseVersion"`
-	MigrationVersion    string                  `json:"migrationVersion"`
-	FFmpegVersion       *string                 `json:"ffmpegVersion"`
-	DataDirectory       string                  `json:"dataDirectory"`
-	ConfigurationFile   string                  `json:"configurationFile"`
-	ConfigurationSource string                  `json:"configurationSource"`
-	Worker              workerstatus.Snapshot   `json:"worker"`
-	Metrics             runtimemetrics.Snapshot `json:"metrics"`
-	Queues              QueueDTO                `json:"queues"`
+	ApplicationVersion  string               `json:"applicationVersion"`
+	RuntimeVersion      string               `json:"runtimeVersion"`
+	Platform            string               `json:"platform"`
+	Architecture        string               `json:"architecture"`
+	UptimeSeconds       int64                `json:"uptimeSeconds"`
+	DatabaseVersion     string               `json:"databaseVersion"`
+	MigrationVersion    string               `json:"migrationVersion"`
+	FFmpegVersion       *string              `json:"ffmpegVersion"`
+	DataDirectory       string               `json:"dataDirectory"`
+	ConfigurationFile   string               `json:"configurationFile"`
+	ConfigurationSource string               `json:"configurationSource"`
+	Worker              workerinfo.Snapshot  `json:"worker"`
+	Metrics             runtimeinfo.Snapshot `json:"metrics"`
+	Queues              QueueDTO             `json:"queues"`
 }

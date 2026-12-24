@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAdminServices } from "@/presentation/admin-services";
 import { Check, Eye, Search, Sparkles } from "lucide-vue-next";
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import AppButton from "@/components/AppButton.vue";
@@ -12,13 +13,12 @@ import {
   writebackBlockedMessage,
 } from "@/features/music/presentation/writeback-capability";
 import { defaultScrapingFields, type ApplyTagResult, type SearchSource, type TagCandidate } from "@/features/scraping/domain/models";
-import { useTagScraping } from "@/app/services/scraping";
 import { useUiStore } from "@/stores/ui";
 
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ track?: TrackSummary; expectedVersion?: number; writebackSource?: TrackMetadataRecord["source"] }>();
 const emit = defineEmits<{ applied: [result: ApplyTagResult] }>();
-const scraping = useTagScraping();
+const { tagScraping: scraping } = useAdminServices();
 const ui = useUiStore();
 const source = ref<SearchSource>("smart");
 const verbatim = ref(false);
