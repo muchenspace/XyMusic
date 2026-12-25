@@ -863,11 +863,11 @@ internal fun playerStateWithPublishedPosition(
             previous.currentQueueItemId != null
     val currentQueueItemId =
         if (retainPreviousItem) previous.currentQueueItemId else controllerState.currentQueueItemId
-    val queueItemChanged =
-        currentQueueItemId != previous.currentQueueItemId && !retainPreviousItem
+    // The first item can already carry a restored position while playback is paused.
+    val resetProgress = previous.currentQueueItemId != null && previous.currentQueueItemId != currentQueueItemId
     val resolvedPositionMs = when {
         publishedPositionMs != null -> publishedPositionMs
-        queueItemChanged -> 0L
+        resetProgress -> 0L
         else -> controllerState.positionMs
     }.coerceAtLeast(0)
     return controllerState.copy(
@@ -878,12 +878,12 @@ internal fun playerStateWithPublishedPosition(
         nextPositionDiscontinuitySequence(
             previous = previous,
             currentQueueItemId = currentQueueItemId,
-            explicitDiscontinuity = positionDiscontinuity || queueItemChanged,
+            explicitDiscontinuity = positionDiscontinuity,
         ),
         bufferedPositionMs =
         when {
             retainPreviousItem -> previous.bufferedPositionMs
-            queueItemChanged -> 0L
+            resetProgress -> 0L
             else -> controllerState.bufferedPositionMs
         },
         durationMs = if (retainPreviousItem) previous.durationMs else controllerState.durationMs,

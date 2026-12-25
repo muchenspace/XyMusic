@@ -157,6 +157,46 @@ class Media3PlayerRepositoryTest {
     }
 
     @Test
+    fun coldStartPublishesPausedProgressWhetherTheQueueArrivesAtAttachOrLater() {
+        val connecting = PlayerState(connectionState = PlayerConnectionState.CONNECTING)
+        val connected = PlayerState(connectionState = PlayerConnectionState.CONNECTED)
+        val restored = connected.copy(
+            currentQueueItemId = "queue-1",
+            positionMs = 83_456,
+            bufferedPositionMs = 90_000,
+            durationMs = 180_000,
+        )
+
+        for ((previous, discontinuity) in listOf(connecting to false, connected to true)) {
+            val published = playerStateWithPublishedPosition(
+                previous = previous,
+                controllerState = restored,
+                publishedPositionMs = null,
+                sampledAtElapsedRealtimeMs = 20_000,
+                positionDiscontinuity = discontinuity,
+            )
+
+            assertThat(published.positionMs).isEqualTo(83_456L)
+            assertThat(published.bufferedPositionMs).isEqualTo(90_000L)
+            assertThat(published.positionDiscontinuitySequence).isEqualTo(1L)
+            assertThat(published.isPlaying).isFalse()
+        }
+    }
+
+    @Test
+    fun explicitSeekTakesPriorityOverTheFirstRestoredPosition() {
+        val published = playerStateWithPublishedPosition(
+            previous = PlayerState(),
+            controllerState = PlayerState(currentQueueItemId = "queue-1", positionMs = 83_456),
+            publishedPositionMs = 12_345,
+            sampledAtElapsedRealtimeMs = 20_000,
+            positionDiscontinuity = true,
+        )
+
+        assertThat(published.positionMs).isEqualTo(12_345L)
+    }
+
+    @Test
     fun coldStartSeekPublishesTheTargetBeforeTheControllerTimelineIsRestored() {
         val previous =
             PlayerState(
