@@ -108,7 +108,11 @@ sealed class MainSecondaryDestination(val route: String) {
 
     data object Settings : MainSecondaryDestination("main/settings")
 
+    data object Journal : MainSecondaryDestination("main/journal")
+
+    data object Memories : MainSecondaryDestination("main/memories")
+
     companion object {
-        val screens: List<MainSecondaryDestination> = listOf(Library, Search, Settings)
+        val screens: List<MainSecondaryDestination> = listOf(Library, Search, Settings, Journal, Memories)
     }
 }

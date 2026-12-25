@@ -28,4 +28,5 @@ data class RecordPlaybackRequestDto(
     val positionMs: Long,
     val occurredAt: String,
     val event: String,
+    val listenedMs: Long = 0L,
 )

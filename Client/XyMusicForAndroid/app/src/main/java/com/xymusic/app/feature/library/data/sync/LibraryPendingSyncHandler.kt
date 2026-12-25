@@ -69,6 +69,7 @@ constructor(
                     positionMs = payload.positionMs,
                     occurredAt = payload.occurredAt,
                     event = payload.event,
+                    listenedMs = payload.listenedMs,
                 ),
             )
         ownerGuard.mutateIfActive(operation.ownerUserId) {

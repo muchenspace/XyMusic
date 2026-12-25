@@ -223,6 +223,9 @@ func (service *Service) recordPlayback(
 	if input.PositionMS < 0 || input.PositionMS > MaximumSafeJSONInteger {
 		return HistoryItemDTO{}, apperror.Validation("positionMs must be a non-negative integer")
 	}
+	if input.ListenedMS < 0 || input.ListenedMS > (7*24*time.Hour).Milliseconds() {
+		return HistoryItemDTO{}, apperror.Validation("listenedMs is outside the playback session range")
+	}
 	if !ValidPlaybackEvent(input.Event) {
 		return HistoryItemDTO{}, apperror.Validation("event is invalid")
 	}
@@ -238,6 +241,7 @@ func (service *Service) recordPlayback(
 		return HistoryItemDTO{}, err
 	}
 	history, err := service.repository.UpsertPlayback(ctx, PlaybackWrite{
+		ListenedMS:        input.ListenedMS,
 		UserID:            userID,
 		TrackID:           trackID,
 		PlaybackSessionID: input.PlaybackSessionID,

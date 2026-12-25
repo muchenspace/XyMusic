@@ -46,6 +46,8 @@ import com.xymusic.app.app.trackactions.TrackActionsViewModel
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.media.CatalogPlayback
 import com.xymusic.app.domain.server.ServerEndpoint
+import com.xymusic.app.feature.library.presentation.JournalDraft
+import com.xymusic.app.feature.library.presentation.JournalEditorHost
 import com.xymusic.app.feature.player.presentation.PlaybackArtwork
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffCapsule
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffTransition
@@ -386,7 +388,16 @@ private fun PlayerOverlayContent(
     onAddToPlaylist: (String) -> Unit,
     modifier: Modifier,
 ) {
+    val draft = remember { mutableStateOf<JournalDraft?>(null) }
     PlayerScreen(
+        onWriteNote = {
+            uiState.player.currentItem?.let { item ->
+                draft.value = JournalDraft(item.trackId, item.title, playbackPosition.value.toLong())
+            }
+        },
+        noteEditor = { drawBackdrop ->
+            JournalEditorHost(draft, drawBackdrop) { draft.value = null }
+        },
         uiState = uiState,
         artwork = artwork,
         onBack = onBack,

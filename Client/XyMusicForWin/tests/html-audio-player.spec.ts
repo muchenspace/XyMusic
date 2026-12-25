@@ -17,6 +17,27 @@ describe("HTML audio volume normalization", () => {
 });
 
 describe("HTML audio preloading", () => {
+  it("excludes pauses, seeks and stalls from listening time", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    const audio = stubAudio();
+    const player = new HtmlAudioPlayer();
+    await player.play();
+    audio[0]!.dispatchEvent(new Event("playing"));
+    vi.advanceTimersByTime(2300);
+    audio[0]!.dispatchEvent(new Event("waiting"));
+    vi.advanceTimersByTime(8000);
+    audio[0]!.currentTime = 120;
+    audio[0]!.dispatchEvent(new Event("playing"));
+    vi.advanceTimersByTime(500);
+    audio[0]!.dispatchEvent(new Event("seeking"));
+    vi.advanceTimersByTime(700);
+    audio[0]!.dispatchEvent(new Event("playing"));
+    vi.advanceTimersByTime(200);
+    player.pause();
+    vi.advanceTimersByTime(5000);
+    expect(player.listeningTimeMs()).toBe(3000);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();

@@ -40,7 +40,7 @@ watch(() => props.open, async (open) => {
     await nextTick();
     const initial = dialogElement.value?.querySelector<HTMLElement>("[autofocus]")
       ?? dialogElement.value?.querySelector<HTMLElement>(focusableSelector);
-    (initial ?? dialogElement.value)?.focus();
+    (initial ?? dialogElement.value)?.focus({ preventScroll: true });
     return;
   }
   setFocusGuard(false);
@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
         tabindex="-1"
         @keydown="onKeydown"
       >
-        <GlassSurface :diffusion="18" />
+        <slot name="background"><GlassSurface :diffusion="18" /></slot>
         <header class="app-dialog__header">
           <div>
             <h2 :id="titleId">{{ title }}</h2>

@@ -10,6 +10,8 @@ import com.xymusic.app.feature.catalog.domain.CatalogRepository
 import com.xymusic.app.feature.catalog.domain.CatalogUseCases
 import com.xymusic.app.feature.library.domain.LibraryRepository
 import com.xymusic.app.feature.library.domain.LibraryUseCases
+import com.xymusic.app.feature.library.domain.MemoriesRepository
+import com.xymusic.app.feature.library.domain.MemoriesUseCases
 import com.xymusic.app.feature.player.domain.OfflineTrackRepository
 import com.xymusic.app.feature.player.domain.OfflineTrackUseCases
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
@@ -45,6 +47,9 @@ object UseCaseModule {
 
     @Provides
     fun provideLibraryUseCases(repository: LibraryRepository): LibraryUseCases = LibraryUseCases(repository)
+
+    @Provides
+    fun provideMemoriesUseCases(repository: MemoriesRepository): MemoriesUseCases = MemoriesUseCases(repository)
 
     @Provides
     fun providePlayerUseCases(repository: PlayerRepository): PlayerUseCases = PlayerUseCases(repository)

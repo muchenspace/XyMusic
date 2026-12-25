@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -17,7 +18,15 @@ import (
 type Baseline struct {
 	CreatedAt int64
 	SQL       []string
+	steps     []migrationStep
 }
+
+type migrationStep struct {
+	version int64
+	end     int
+}
+
+var migrationTag = regexp.MustCompile(`^[0-9]{4}_[a-z0-9_]+$`)
 
 func ReadBaseline(directory string) (Baseline, error) {
 	data, err := os.ReadFile(filepath.Join(directory, "meta", "_journal.json"))
@@ -33,23 +42,31 @@ func ReadBaseline(directory string) (Baseline, error) {
 	if err := json.Unmarshal(data, &journal); err != nil {
 		return Baseline{}, fmt.Errorf("parse schema manifest: %w", err)
 	}
-	if len(journal.Entries) != 1 || journal.Entries[0].Tag != "0000_initial" || journal.Entries[0].When < 1 {
-		return Baseline{}, errors.New("schema manifest must contain only 0000_initial")
+	if len(journal.Entries) == 0 || journal.Entries[0].Tag != "0000_initial" {
+		return Baseline{}, errors.New("schema manifest must start with 0000_initial")
 	}
-	contents, err := os.ReadFile(filepath.Join(directory, "0000_initial.sql"))
-	if err != nil {
-		return Baseline{}, fmt.Errorf("read database baseline: %w", err)
-	}
-	var statements []string
-	for _, statement := range strings.Split(string(contents), "--> statement-breakpoint") {
-		if sql := strings.TrimSpace(statement); sql != "" {
-			statements = append(statements, sql)
+	var baseline Baseline
+	for i, entry := range journal.Entries {
+		if !migrationTag.MatchString(entry.Tag) || !strings.HasPrefix(entry.Tag, fmt.Sprintf("%04d_", i)) || entry.When <= baseline.CreatedAt {
+			return Baseline{}, errors.New("invalid or unordered schema migration")
 		}
+		contents, err := os.ReadFile(filepath.Join(directory, entry.Tag+".sql"))
+		if err != nil {
+			return Baseline{}, fmt.Errorf("read database migration: %w", err)
+		}
+		before := len(baseline.SQL)
+		for _, statement := range strings.Split(string(contents), "--> statement-breakpoint") {
+			if sql := strings.TrimSpace(statement); sql != "" {
+				baseline.SQL = append(baseline.SQL, sql)
+			}
+		}
+		if len(baseline.SQL) == before {
+			return Baseline{}, errors.New("database migration is empty")
+		}
+		baseline.CreatedAt = entry.When
+		baseline.steps = append(baseline.steps, migrationStep{entry.When, len(baseline.SQL)})
 	}
-	if len(statements) == 0 {
-		return Baseline{}, errors.New("database baseline is empty")
-	}
-	return Baseline{CreatedAt: journal.Entries[0].When, SQL: statements}, nil
+	return baseline, nil
 }
 
 type schemaReader interface {
@@ -57,23 +74,28 @@ type schemaReader interface {
 }
 
 func (baseline Baseline) Installed(ctx context.Context, db schemaReader) (bool, error) {
+	offset, err := baseline.appliedStatements(ctx, db)
+	return offset == len(baseline.SQL), err
+}
+
+func (baseline Baseline) appliedStatements(ctx context.Context, db schemaReader) (int, error) {
 	var initialized bool
 	if err := db.QueryRow(ctx, "SELECT to_regclass('public.schema_migrations') IS NOT NULL").Scan(&initialized); err != nil {
-		return false, fmt.Errorf("inspect database baseline: %w", err)
+		return 0, fmt.Errorf("inspect database baseline: %w", err)
 	}
 	if !initialized {
-		return false, nil
+		return 0, nil
 	}
-	var matches bool
-	if err := db.QueryRow(ctx, `
-		SELECT count(*) = 1 AND count(*) FILTER (WHERE created_at = $1) = 1
-		FROM public.schema_migrations`, baseline.CreatedAt).Scan(&matches); err != nil {
-		return false, fmt.Errorf("read database baseline: %w", err)
+	var current int64
+	if err := db.QueryRow(ctx, `SELECT CASE WHEN count(*)=1 THEN max(created_at) ELSE -1 END FROM public.schema_migrations`).Scan(&current); err != nil {
+		return 0, fmt.Errorf("read database baseline: %w", err)
 	}
-	if !matches {
-		return false, errors.New("database schema does not match the current XyMusic baseline")
+	for _, step := range baseline.steps {
+		if step.version == current {
+			return step.end, nil
+		}
 	}
-	return true, nil
+	return 0, errors.New("database schema does not match the current XyMusic baseline")
 }
 
 // Create the schema and its marker atomically. Concurrent starters share the
@@ -95,19 +117,23 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, directory string) er
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('xymusic.schema-migrations', 0))"); err != nil {
 		return fmt.Errorf("lock database initialization: %w", err)
 	}
-	installed, err := baseline.Installed(ctx, tx)
+	offset, err := baseline.appliedStatements(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if installed {
+	if offset == len(baseline.SQL) {
 		return tx.Commit(ctx)
 	}
-	for index, statement := range baseline.SQL {
+	for index, statement := range baseline.SQL[offset:] {
 		if _, err := tx.Exec(ctx, statement); err != nil {
-			return fmt.Errorf("apply database baseline statement %d: %w", index, err)
+			return fmt.Errorf("apply database migration statement %d: %w", index+offset, err)
 		}
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO public.schema_migrations (created_at) VALUES ($1)", baseline.CreatedAt); err != nil {
+	marker := "INSERT INTO public.schema_migrations (created_at) VALUES ($1)"
+	if offset > 0 {
+		marker = "UPDATE public.schema_migrations SET created_at=$1"
+	}
+	if _, err := tx.Exec(ctx, marker, baseline.CreatedAt); err != nil {
 		return fmt.Errorf("record database baseline: %w", err)
 	}
 	return tx.Commit(ctx)

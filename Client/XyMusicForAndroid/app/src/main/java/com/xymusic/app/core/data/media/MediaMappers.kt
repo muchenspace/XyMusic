@@ -141,6 +141,18 @@ private fun albumWriteModel(
     )
 }
 
+internal fun TrackSummaryDto.toDomainTrack(): Track = Track(
+    id = id,
+    title = title,
+    artists = artists.map { artist -> ArtistReference(artist.id, artist.name) },
+    album = album?.let { item -> AlbumReference(item.id, item.title) },
+    artwork = artwork.toDomainArtwork(),
+    durationMs = durationMs,
+    trackNumber = trackNumber,
+    discNumber = discNumber,
+    publishedAtEpochMillis = Instant.parse(publishedAt).toEpochMilli(),
+)
+
 internal fun TrackSummaryDto.toWriteModel(cachedAtEpochMs: Long): TrackWriteModel = trackWriteModel(
     id = id,
     title = title,

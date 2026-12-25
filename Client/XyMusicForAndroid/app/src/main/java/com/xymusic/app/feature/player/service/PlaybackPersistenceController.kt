@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.player.service
 
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -62,6 +63,7 @@ internal class PlaybackPersistenceController(
     private var activePlaybackSessionId: String? = null
     private var activePlaybackQueueItemId: String? = null
     private var lastCheckpoint: PlaybackCheckpoint? = null
+    private val listening = ListeningClock(SystemClock::elapsedRealtime)
     private var activePauseId: String? = null
     private var timerPause = false
     private var snapshotTrackIds: List<String>? = null
@@ -413,6 +415,7 @@ internal class PlaybackPersistenceController(
                 player.duration.takeUnless { it == C.TIME_UNSET }?.coerceAtLeast(0) ?: 0,
             ),
             occurredAtEpochMillis = clock.millis(),
+            listenedMs = listening.elapsedMs(),
             event = event,
         ).also {
             if (updateHistory) lastCheckpoint = it
@@ -436,12 +439,14 @@ internal class PlaybackPersistenceController(
         val queueItemId = player.currentMediaItem?.mediaId ?: return false
         if (activePlaybackSessionId != null && activePlaybackQueueItemId == queueItemId) return false
         activePlaybackSessionId = UUID.randomUUID().toString()
+        listening.reset(player.isPlaying)
         activePlaybackQueueItemId = queueItemId
         lastCheckpoint = null
         return true
     }
 
     private fun resetPlaybackSession() {
+        listening.reset(false)
         activePauseId = null
         timerPause = false
         activePlaybackSessionId = null
@@ -531,6 +536,7 @@ internal class PlaybackPersistenceController(
                 lastCheckpoint
                     ?.takeUnless { it.event == PlaybackEventType.PAUSED }
                     ?.copy(
+                        listenedMs = listening.elapsedMs(),
                         positionMs =
                         oldPosition.mediaItem?.globalPlaybackPositionMs(oldPosition.positionMs)
                             ?: oldPosition.positionMs.coerceAtLeast(0),
@@ -543,6 +549,7 @@ internal class PlaybackPersistenceController(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                listening.setPlaying(isPlaying)
                 if (isPlaying) {
                     activePauseId = null
                     timerPause = false
@@ -597,6 +604,7 @@ internal class PlaybackPersistenceController(
                     lastCheckpoint
                         ?.takeUnless { it.event == PlaybackEventType.PAUSED }
                         ?.copy(
+                            listenedMs = listening.elapsedMs(),
                             occurredAtEpochMillis = clock.millis(),
                             event =
                             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || repeated) {

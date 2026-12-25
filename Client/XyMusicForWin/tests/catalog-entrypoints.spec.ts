@@ -27,14 +27,14 @@ describe("catalog entry points", () => {
     expect(wrapper.find(".sidebar-brand svg").exists()).toBe(false);
     const dock = wrapper.findAll(".sidebar-nav button");
     expect(dock.map(button => button.attributes("aria-label"))).toEqual([
-      "发现音乐", "最近播放", "歌单库", "喜欢的音乐",
+      "发现音乐", "最近播放", "歌单库", "喜欢的音乐", "音乐手账", "音乐回忆",
     ]);
     for (const button of dock) {
       expect(button.text()).toBe(button.attributes("aria-label"));
       expect(button.find("svg").exists()).toBe(true);
     }
     for (const button of dock) await button.trigger("click");
-    expect(wrapper.emitted("navigate")).toEqual([["discover"], ["recent"], ["playlists"], ["favorites"]]);
+    expect(wrapper.emitted("navigate")).toEqual([["discover"], ["recent"], ["playlists"], ["favorites"], ["journal"], ["memories"]]);
 
     await wrapper.setProps({ active: "favorites" });
     expect(wrapper.get(".nav-item.active").attributes("aria-label")).toBe("喜欢的音乐");

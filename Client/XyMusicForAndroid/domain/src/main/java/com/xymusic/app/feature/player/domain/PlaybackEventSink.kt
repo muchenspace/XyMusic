@@ -10,6 +10,7 @@ data class PlaybackCheckpoint(
     val durationMs: Long,
     val occurredAtEpochMillis: Long,
     val event: PlaybackEventType,
+    val listenedMs: Long = 0L,
 )
 
 typealias PlaybackEventType = PlaybackEvent

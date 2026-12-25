@@ -287,7 +287,7 @@ describe("desktop library and playback API contract", () => {
     const repository = new HttpPlaybackRepository(api.client);
 
     await expect(repository.getPlaybackGrant("track/1")).resolves.toEqual(grant);
-    await repository.recordPlayback("track/1", "session-1", 1234.6, "PROGRESS");
+    await repository.recordPlayback("track/1", "session-1", 1234.6, "PROGRESS", 456.3);
 
     expect(api.paths()).toEqual([
       "api/v1/tracks/track%2F1/playback",
@@ -297,7 +297,7 @@ describe("desktop library and playback API contract", () => {
     expect(parseBody(api.calls[0])).toEqual({});
     expect(api.calls[1]?.init.method).toBe("PUT");
     expect(new Headers(api.calls[1]?.init.headers).get("Idempotency-Key")).toBeTruthy();
-    expect(parseBody(api.calls[1])).toMatchObject({ playbackSessionId: "session-1", positionMs: 1235, event: "PROGRESS" });
+    expect(parseBody(api.calls[1])).toMatchObject({ playbackSessionId: "session-1", positionMs: 1235, listenedMs: 456, event: "PROGRESS" });
     expect(Number.isNaN(Date.parse(String(parseBody(api.calls[1]).occurredAt)))).toBe(false);
   });
 
@@ -319,7 +319,7 @@ describe("desktop library and playback API contract", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       await api.request("api/v1/tracks");
-      await new HttpPlaybackRepository(api).recordPlayback("track-1", "session-1", 500, "START");
+      await new HttpPlaybackRepository(api).recordPlayback("track-1", "session-1", 500, "STARTED", 0);
       const recordCall = fetchMock.mock.calls[1];
       const sentBody = JSON.parse(String((recordCall?.[1] as RequestInit | undefined)?.body)) as { occurredAt: string };
       expect(Math.abs(Date.parse(sentBody.occurredAt) - Date.parse(serverTime))).toBeLessThan(5_000);

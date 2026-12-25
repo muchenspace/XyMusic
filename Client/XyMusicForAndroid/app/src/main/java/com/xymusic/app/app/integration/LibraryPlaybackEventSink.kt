@@ -24,6 +24,7 @@ constructor(private val libraryRepository: LibraryRepository) :
                     positionMs = checkpoint.positionMs,
                     occurredAtEpochMillis = checkpoint.occurredAtEpochMillis,
                     event = checkpoint.event,
+                    listenedMs = checkpoint.listenedMs,
                 ),
             )
         check(result is LibraryResult.Success) { "Unable to durably store playback checkpoint" }

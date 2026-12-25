@@ -3,6 +3,7 @@ import type { ApplicationServices } from "../application/services";
 import { CatalogUseCases } from "../application/use-cases/CatalogUseCases";
 import { FavoriteUseCases } from "../application/use-cases/FavoriteUseCases";
 import { LibraryUseCases } from "../application/use-cases/LibraryUseCases";
+import { MemoriesUseCases } from "../application/use-cases/MemoriesUseCases";
 import { PlaybackUseCases } from "../application/use-cases/PlaybackUseCases";
 import { PlaybackStateUseCases } from "../application/use-cases/PlaybackStateUseCases";
 import { PlaylistUseCases } from "../application/use-cases/PlaylistUseCases";
@@ -29,6 +30,7 @@ import { TauriDesktopLyrics } from "../infrastructure/windows/TauriDesktopLyrics
 import { ApiClient } from "../infrastructure/http/ApiClient";
 import { HttpCatalogRepository } from "../infrastructure/repositories/HttpCatalogRepository";
 import { HttpLibraryRepository } from "../infrastructure/repositories/HttpLibraryRepository";
+import { HttpMemoriesRepository } from "../infrastructure/repositories/HttpMemoriesRepository";
 import { HttpPlaybackRepository } from "../infrastructure/repositories/HttpPlaybackRepository";
 import { HttpPlaylistRepository } from "../infrastructure/repositories/HttpPlaylistRepository";
 import { HttpSessionRepository } from "../infrastructure/repositories/HttpSessionRepository";
@@ -84,6 +86,7 @@ export function createApplicationServices(): ApplicationServices {
   return {
     catalog: catalogUseCases,
     library: libraryUseCases,
+    memories: new MemoriesUseCases(new HttpMemoriesRepository(api), playbackSession, sessionIds),
     playlists: playlistUseCases,
     playbackSession,
     playbackHandoff: new PlaybackHandoff(

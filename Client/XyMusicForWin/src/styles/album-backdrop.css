@@ -46,6 +46,16 @@
   background-repeat: no-repeat;
 }
 
+/* Composite the gradient separately from the rounded panel and its text. */
+.journal-dialog .album-backdrop-layers {
+  isolation: isolate;
+  transform: translateZ(0);
+}
+
+.journal-dialog .album-backdrop-layer {
+  background-size: 100% 100%;
+}
+
 .album-backdrop-layer.is-entering {
   opacity: 1;
   will-change: opacity;

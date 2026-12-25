@@ -3,11 +3,13 @@ package com.xymusic.app.feature.player.presentation
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -345,6 +347,22 @@ class PlayerScreenComposeTest {
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(70_000f) }
         composeRule.waitForIdle()
         assertThat(seeks).containsExactly(70_000L)
+    }
+
+    @Test
+    fun writingANoteUsesTheSameBackdropAsThePlayer() {
+        val playerBackdrop: DrawScope.() -> Unit = { drawRect(Color.Blue) }
+        val writing = mutableStateOf(false)
+        var editorBackdrop: (DrawScope.() -> Unit)? = null
+        composeRule.setPlayerScreen(
+            uiState = PlayerUiState(player = playerState()),
+            artwork = PlaybackArtwork(null, playerBackdrop),
+            onWriteNote = { writing.value = true },
+            noteEditor = { if (writing.value) editorBackdrop = it },
+        )
+
+        composeRule.openPlayerOption(resourceString(R.string.journal_write))
+        composeRule.runOnIdle { assertThat(editorBackdrop).isSameInstanceAs(playerBackdrop) }
     }
 
     @Test
@@ -837,6 +855,7 @@ class PlayerScreenComposeTest {
 
     private fun ComposeContentTestRule.setPlayerScreen(
         uiState: PlayerUiState,
+        artwork: PlaybackArtwork? = null,
         onBack: () -> Unit = {},
         onTogglePlayback: () -> Unit = {},
         onSeek: (Long) -> Unit = {},
@@ -849,12 +868,16 @@ class PlayerScreenComposeTest {
         onSleepTimerChange: (Int?) -> Unit = {},
         onToggleFavorite: () -> Unit = {},
         onAddToPlaylist: () -> Unit = {},
+        onWriteNote: (() -> Unit)? = null,
+        noteEditor: @Composable (DrawScope.() -> Unit) -> Unit = {},
     ) {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 PlayerScreen(
-                    artwork = rememberPlaybackArtwork(uiState, mainBackdropEnabled = false),
+                    artwork = artwork ?: rememberPlaybackArtwork(uiState, mainBackdropEnabled = false),
                     uiState = uiState,
+                    onWriteNote = onWriteNote,
+                    noteEditor = noteEditor,
                     onBack = onBack,
                     onTogglePlayback = onTogglePlayback,
                     onSeek = onSeek,

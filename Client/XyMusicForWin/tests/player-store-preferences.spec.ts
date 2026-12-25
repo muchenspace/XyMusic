@@ -202,6 +202,7 @@ function createServices(audio: AudioPlayer, writeVolume: (value: number) => void
 }
 
 class FakeAudioPlayer implements AudioPlayer {
+  listeningTimeMs(): number { return 0; }
   readonly volumes: number[] = [];
 
   load(): Promise<void> { return Promise.resolve(); }

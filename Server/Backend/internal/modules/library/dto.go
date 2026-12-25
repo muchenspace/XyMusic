@@ -27,6 +27,7 @@ type ListHistoryInput struct {
 }
 
 type RecordPlaybackInput struct {
+	ListenedMS        int64         `json:"listenedMs,omitempty"`
 	PlaybackSessionID string        `json:"playbackSessionId"`
 	PositionMS        int64         `json:"positionMs"`
 	OccurredAt        string        `json:"occurredAt"`

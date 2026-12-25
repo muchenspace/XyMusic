@@ -7,5 +7,5 @@ export interface PlaybackRepository {
     trackId: string,
     signal?: AbortSignal,
   ): Promise<PlaybackGrant>;
-  recordPlayback(trackId: string, sessionId: string, positionMs: number, event: PlaybackEvent): Promise<void>;
+  recordPlayback(trackId: string, sessionId: string, positionMs: number, event: PlaybackEvent, listenedMs: number): Promise<void>;
 }

@@ -9,6 +9,7 @@ import (
 )
 
 type Store interface {
+	MemoriesStore
 	ListFavorites(context.Context, ListFavoritesQuery) ([]FavoriteRecord, error)
 	PlayableTrackExists(context.Context, string) (bool, error)
 	TrackExists(context.Context, string) (bool, error)

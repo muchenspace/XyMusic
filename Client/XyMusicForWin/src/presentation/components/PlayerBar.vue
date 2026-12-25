@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { NotebookPen } from "@lucide/vue";
+import { useJournalStore } from "../stores/journalStore";
 import { Check, Ellipsis, Heart, ListMusic, LoaderCircle, Monitor, PanelTopOpen, Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward } from "@lucide/vue";
 import { PLAY_MODE_ORDER, type PlayMode } from "../../application/playbackMode";
 import type { PlaybackBackdropColors } from "../../domain/artworkPalette";
@@ -15,6 +17,7 @@ import PlayerVolume from "./PlayerVolume.vue";
 defineProps<{ colors?: PlaybackBackdropColors | null }>();
 defineEmits<{ favorite: [track: Track] }>();
 const player = usePlayerStore();
+const journal = useJournalStore();
 const desktopLyrics = useDesktopLyricsStore();
 const windowControls = useDesktopWindowStore();
 const modes = {
@@ -114,6 +117,9 @@ async function enterMiniMode(): Promise<void> {
       <PlayerVolume />
       <PlayerMenu class="extras-menu" label="更多播放选项">
         <template #icon><Ellipsis :size="22" /></template>
+        <button type="button" role="menuitem" tabindex="-1" @click="journal.write(player.currentTrack, player.currentTime, 'player')">
+          <NotebookPen :size="17" />写音乐手账
+        </button>
         <button type="button" role="menuitemcheckbox" tabindex="-1" :aria-checked="desktopLyrics.visible" @click="desktopLyrics.toggleVisible">
           <Monitor :size="17" />桌面歌词
           <Check v-if="desktopLyrics.visible" :size="16" aria-hidden="true" />

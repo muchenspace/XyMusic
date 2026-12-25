@@ -59,6 +59,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   private stateValue: PlaybackSessionState;
   private loadRequest = 0;
   private playbackSessionId: string;
+  private listeningBaselineMs = 0;
   private lastCheckpoint = 0;
   private pauseId?: string;
   private loadController: CancellationToken | null = null;
@@ -962,6 +963,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     });
     const selectedSessionId = this.sessionIds.next();
     this.playbackSessionId = selectedSessionId;
+    this.listeningBaselineMs = this.audio.listeningTimeMs();
     this.playbackSessionStarted = false;
     this.lastCheckpoint = initialPosition;
     this.lastNativePosition = -1;
@@ -1066,7 +1068,8 @@ export class PlaybackSession implements PlaybackSessionPort {
         : event === "COMPLETED" ? "COMPLETED" : "PLAYING";
       this.publishCheckpoint(position, state);
     }
-    await this.playback.record(track.id, sessionId, position * 1000, event).catch(() => undefined);
+    const listenedMs = Math.max(0, this.audio.listeningTimeMs() - this.listeningBaselineMs);
+    await this.playback.record(track.id, sessionId, position * 1000, event, listenedMs).catch(() => undefined);
   }
 
   private invalidatePause(): void {
@@ -1169,6 +1172,7 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.activeGrant = prefetchedGrant;
       const duration = snapshot.duration || track.duration;
       this.playbackSessionId = nextSessionId;
+      this.listeningBaselineMs = this.audio.listeningTimeMs();
       this.playbackSessionStarted = true;
       this.lastCheckpoint = snapshot.currentTime;
       this.lastNativePosition = snapshot.currentTime;

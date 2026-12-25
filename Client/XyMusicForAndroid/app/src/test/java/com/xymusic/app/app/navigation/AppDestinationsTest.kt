@@ -46,6 +46,8 @@ class AppDestinationsTest {
                 "main/library",
                 "main/search",
                 "main/settings",
+                "main/journal",
+                "main/memories",
             ).inOrder()
         assertThat(secondaryRoutes).containsNoDuplicates()
         assertThat(secondaryRoutes.intersect(mainRoutes.toSet())).isEmpty()

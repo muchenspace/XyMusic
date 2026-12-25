@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { BookOpen, ChartNoAxesColumn } from "@lucide/vue";
 import { History, Heart, LayoutGrid, ListMusic, LoaderCircle, LogOut, Plus, Search, Settings } from "@lucide/vue";
 import brandMark from "../../assets/brand-mark-512.webp";
 import type { UserSession } from "../../application/ports/SessionRepository";
@@ -28,6 +29,8 @@ const navigationItems = [
   { view: "recent", title: "最近播放", icon: History },
   { view: "playlists", title: "歌单库", icon: ListMusic },
   { view: "favorites", title: "喜欢的音乐", icon: Heart },
+  { view: "journal", title: "音乐手账", icon: BookOpen },
+  { view: "memories", title: "音乐回忆", icon: ChartNoAxesColumn },
 ] as const;
 const initials = computed(() => (props.user.displayName || props.user.username).trim().slice(0, 1).toUpperCase());
 const activeIndex = computed(() => navigationItems.findIndex(item => item.view === props.active));

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestReadBaselineRejectsIncrementalScripts(t *testing.T) {
+func TestReadBaselineRejectsInvalidMigrationName(t *testing.T) {
 	directory := t.TempDir()
 	if err := os.Mkdir(filepath.Join(directory, "meta"), 0o700); err != nil {
 		t.Fatal(err)
@@ -16,16 +16,19 @@ func TestReadBaselineRejectsIncrementalScripts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "meta", "_journal.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadBaseline(directory); err == nil || !strings.Contains(err.Error(), "only 0000_initial") {
-		t.Fatalf("expected rejection of a multi-entry manifest, got %v", err)
+	if err := os.WriteFile(filepath.Join(directory, "0000_initial.sql"), []byte("SELECT 1;"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadBaseline(directory); err == nil || !strings.Contains(err.Error(), "invalid or unordered") {
+		t.Fatalf("expected rejection of an unnumbered migration, got %v", err)
 	}
 }
 
-func TestSingleDatabaseBaseline(t *testing.T) {
+func TestDatabaseMigrationChain(t *testing.T) {
 	directory := filepath.Join("..", "..", "..", "migrations")
 	files, err := filepath.Glob(filepath.Join(directory, "*.sql"))
-	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "0000_initial.sql" {
-		t.Fatalf("expected only 0000_initial.sql, got %v: %v", files, err)
+	if err != nil || len(files) != 2 || filepath.Base(files[0]) != "0000_initial.sql" || filepath.Base(files[1]) != "0001_music_memories.sql" {
+		t.Fatalf("unexpected migration files %v: %v", files, err)
 	}
 	baseline, err := ReadBaseline(directory)
 	if err != nil {
@@ -33,6 +36,8 @@ func TestSingleDatabaseBaseline(t *testing.T) {
 	}
 	sql := strings.ToUpper(strings.Join(baseline.SQL, "\n"))
 	for _, expected := range []string{
+		"CREATE TABLE MUSIC_JOURNAL",
+		"CREATE TABLE LISTENING_SESSIONS",
 		"CREATE INDEX LIBRARY_SCAN_RUNS_UPDATED_AT_INDEX ON LIBRARY_SCAN_RUNS (UPDATED_AT)",
 		"CREATE INDEX METADATA_WRITEBACK_JOBS_UPDATED_AT_INDEX ON METADATA_WRITEBACK_JOBS (UPDATED_AT)",
 		"CREATE TABLE PLAYBACK_SNAPSHOTS",

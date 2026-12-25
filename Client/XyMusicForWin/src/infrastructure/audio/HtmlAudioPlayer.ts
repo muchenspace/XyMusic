@@ -28,6 +28,21 @@ export class HtmlAudioPlayer implements AudioPlayer {
   private transitionGains: TransitionGains | null = null;
   private updateTimer: number | null = null;
   private lastProgressUpdateAt = 0;
+  private listened = 0;
+  private playingSince: number | null = null;
+
+  listeningTimeMs(): number {
+    return this.listened + (this.playingSince === null ? 0 : performance.now() - this.playingSince);
+  }
+
+  private readonly resumeListening = () => {
+    if (!this.audio.paused && !this.audio.seeking) this.playingSince ??= performance.now();
+  };
+
+  private readonly suspendListening = () => {
+    this.listened = this.listeningTimeMs();
+    this.playingSince = null;
+  };
   private lastEmittedSnapshot: AudioSnapshot | null = null;
   private preparedUrl = "";
   private configuredVolume = 1;
@@ -227,6 +242,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
     this.audio = nextAudio;
     this.preloadAudio = previousAudio;
     this.bindActiveAudio(this.audio);
+    this.resumeListening();
     onActivated?.();
     this.emitImmediateUpdate();
     this.startUpdateLoop();
@@ -263,12 +279,14 @@ export class HtmlAudioPlayer implements AudioPlayer {
   }
 
   pause(): void {
+    this.suspendListening();
     this.releaseTransitionAudio();
     this.audio.pause();
     this.stopUpdateLoop();
   }
 
   stop(): void {
+    this.suspendListening();
     this.cancelTransition();
     this.loadSequence += 1;
     this.cancelPendingLoad();
@@ -365,6 +383,10 @@ export class HtmlAudioPlayer implements AudioPlayer {
   }
 
   private bindActiveAudio(audio: HTMLAudioElement): void {
+    audio.addEventListener("playing", this.resumeListening);
+    for (const event of ["pause", "waiting", "seeking", "ended", "error", "emptied"]) {
+      audio.addEventListener(event, this.suspendListening);
+    }
     audio.addEventListener("timeupdate", this.emitProgressUpdate);
     audio.addEventListener("durationchange", this.handleDurationChange);
     audio.addEventListener("play", this.handlePlay);
@@ -375,6 +397,11 @@ export class HtmlAudioPlayer implements AudioPlayer {
   }
 
   private unbindActiveAudio(audio: HTMLAudioElement): void {
+    this.suspendListening();
+    audio.removeEventListener("playing", this.resumeListening);
+    for (const event of ["pause", "waiting", "seeking", "ended", "error", "emptied"]) {
+      audio.removeEventListener(event, this.suspendListening);
+    }
     audio.removeEventListener("timeupdate", this.emitProgressUpdate);
     audio.removeEventListener("durationchange", this.handleDurationChange);
     audio.removeEventListener("play", this.handlePlay);

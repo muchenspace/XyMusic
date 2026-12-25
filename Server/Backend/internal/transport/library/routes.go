@@ -21,6 +21,7 @@ import (
 )
 
 type API interface {
+	MemoriesAPI
 	ListFavorites(context.Context, string, library.ListFavoritesInput) (library.FavoritePageDTO, error)
 	AddFavorite(context.Context, string, string) (library.FavoriteItemDTO, error)
 	RemoveFavorite(context.Context, string, string) error
@@ -58,6 +59,7 @@ func NewRoutes(service API, authenticator Authenticator) (*Routes, error) {
 
 func (routes *Routes) Register(router gin.IRouter) {
 	library := router.Group("/api/v1/library")
+	routes.registerMemories(library)
 	library.GET("/favorites", httpserver.Handle(routes.listFavorites))
 	library.PUT("/favorites/:trackId", httpserver.Handle(routes.addFavorite))
 	library.DELETE("/favorites/:trackId", httpserver.Handle(routes.removeFavorite))
@@ -317,6 +319,7 @@ func optionalLibraryLimit(c *gin.Context) (*int, error) {
 }
 
 type playbackJSON struct {
+	ListenedMS        int64                  `json:"listenedMs"`
 	PlaybackSessionID *string                `json:"playbackSessionId"`
 	PositionMS        *json.Number           `json:"positionMs"`
 	OccurredAt        *string                `json:"occurredAt"`
@@ -361,6 +364,7 @@ func decodePlaybackJSON(c *gin.Context) (library.RecordPlaybackInput, error) {
 		return library.RecordPlaybackInput{}, routeLibraryValidationError()
 	}
 	return library.RecordPlaybackInput{
+		ListenedMS:        body.ListenedMS,
 		PlaybackSessionID: *body.PlaybackSessionID,
 		PositionMS:        positionMS,
 		OccurredAt:        *body.OccurredAt,

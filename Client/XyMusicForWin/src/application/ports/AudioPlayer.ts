@@ -20,6 +20,7 @@ export interface AudioPlayer {
   seek(seconds: number): void;
   setVolume(volume: number): void;
   snapshot(): AudioSnapshot;
+  listeningTimeMs(): number;
   onUpdate(listener: (snapshot: AudioSnapshot) => void): () => void;
   onEnded(listener: () => void): () => void;
   onError(listener: (message: string) => void): () => void;

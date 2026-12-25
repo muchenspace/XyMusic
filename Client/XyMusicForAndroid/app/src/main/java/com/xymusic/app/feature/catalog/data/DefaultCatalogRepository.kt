@@ -16,11 +16,11 @@ import com.xymusic.app.core.data.media.remote.TrackDetailDto
 import com.xymusic.app.core.data.media.remote.TrackSummaryDto
 import com.xymusic.app.core.data.media.toDomain
 import com.xymusic.app.core.data.media.toDomainArtwork
+import com.xymusic.app.core.data.media.toDomainTrack
 import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.database.dao.CatalogRemoteKeyDao
 import com.xymusic.app.core.database.model.CatalogItemType
 import com.xymusic.app.core.model.media.Album
-import com.xymusic.app.core.model.media.AlbumReference
 import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.ArtistReference
 import com.xymusic.app.core.model.media.Track
@@ -36,7 +36,6 @@ import com.xymusic.app.feature.catalog.domain.model.ArtistQuery
 import com.xymusic.app.feature.catalog.domain.model.TrackQuery
 import com.xymusic.app.feature.catalog.domain.model.TrackSort
 import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import javax.inject.Inject
@@ -317,18 +316,6 @@ private fun AlbumSummaryDto.toRandomDomain(): Album = Album(
     },
     trackCount = trackCount,
     description = null,
-)
-
-private fun TrackSummaryDto.toDomainTrack(): Track = Track(
-    id = id,
-    title = title,
-    artists = artists.map { artist -> ArtistReference(artist.id, artist.name) },
-    album = album?.let { item -> AlbumReference(item.id, item.title) },
-    artwork = artwork.toDomainArtwork(),
-    durationMs = durationMs,
-    trackNumber = trackNumber,
-    discNumber = discNumber,
-    publishedAtEpochMillis = Instant.parse(publishedAt).toEpochMilli(),
 )
 
 private const val MIN_RANDOM_LIMIT = 1

@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -56,6 +57,8 @@ internal fun PlayerScreen(
     isFavorite: Boolean = false,
     dismissGestureModifier: Modifier = Modifier,
     onToggleLyricsTranslation: () -> Unit = {},
+    onWriteNote: (() -> Unit)? = null,
+    noteEditor: @Composable (DrawScope.() -> Unit) -> Unit = {},
 ) {
     val portraitPagerState =
         rememberPagerState(
@@ -106,6 +109,7 @@ internal fun PlayerScreen(
                 backdropPath = uiState.backdropPath,
                 isPlaying = uiState.player.shouldPauseOnToggle,
             )
+        noteEditor(drawBackdrop)
         if (!isLandscape && showSpeedDialog) {
             PlayerChoiceDialog(
                 title = stringResource(R.string.player_playback_speed),
@@ -177,6 +181,7 @@ internal fun PlayerScreen(
                             LandscapePlayerPage.NowPlaying ->
                                 LandscapeNowPlayingContent(
                                     item = current,
+                                    onWriteNote = onWriteNote,
                                     uiState = uiState,
                                     playbackPosition = displayedPlaybackPosition,
                                     onSeek = onSeek,
@@ -239,6 +244,7 @@ internal fun PlayerScreen(
                             Column(modifier = Modifier.fillMaxSize()) {
                                 PlayerTopBar(
                                     item = current,
+                                    onWriteNote = onWriteNote,
                                     drawBackdrop = drawBackdrop,
                                     showTrackInfo = portraitPagerState.currentPage != PlayerContentTab.Artwork.ordinal,
                                     isFavorite = isFavorite,

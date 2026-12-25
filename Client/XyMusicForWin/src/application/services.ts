@@ -12,6 +12,7 @@ import type { LyricsPreferencePersistence } from "./services/LyricsPreferencePer
 import type { CatalogUseCases } from "./use-cases/CatalogUseCases";
 import type { FavoriteUseCases } from "./use-cases/FavoriteUseCases";
 import type { LibraryUseCases } from "./use-cases/LibraryUseCases";
+import type { MemoriesUseCases } from "./use-cases/MemoriesUseCases";
 import type { PlaylistUseCases } from "./use-cases/PlaylistUseCases";
 import type { QueueLoadingUseCases } from "./use-cases/QueueLoadingUseCases";
 import type { SessionUseCases } from "./use-cases/SessionUseCases";
@@ -19,6 +20,7 @@ import type { SessionUseCases } from "./use-cases/SessionUseCases";
 export interface ApplicationServices {
   catalog: CatalogUseCases;
   library: LibraryUseCases;
+  memories: MemoriesUseCases;
   playlists: PlaylistUseCases;
   playbackSession: PlaybackSession;
   playbackHandoff: PlaybackHandoff;

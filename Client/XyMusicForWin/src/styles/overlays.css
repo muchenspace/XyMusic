@@ -49,6 +49,21 @@
 .dialog-fade-enter-from, .dialog-fade-leave-to { opacity: 0; }
 .dialog-fade-enter-from .app-dialog, .dialog-fade-leave-to .app-dialog { opacity: 0; transform: translateY(12px) scale(0.96); }
 
+.journal-dialog .app-dialog { box-shadow: none; outline: 1px solid var(--player-border); }
+.journal-surface { position: absolute; inset: 0; z-index: -1; background: var(--surface-solid); pointer-events: none; }
+/* Start on the first paint. Avoid scaling and fading the editable text a second time. */
+.journal-dialog.dialog-fade-enter-active {
+  animation: journal-appear var(--motion-fast) var(--ease-emphasized) both;
+  transition: none;
+}
+.journal-dialog.dialog-fade-enter-active .app-dialog {
+  opacity: 1;
+  transform: none;
+  transition: none;
+  will-change: auto;
+}
+@keyframes journal-appear { from { opacity: 0; } to { opacity: 1; } }
+
 .lyrics-surface {
   position: absolute;
   inset: 0;

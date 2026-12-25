@@ -30,6 +30,7 @@ import com.xymusic.app.feature.auth.data.remote.PublicAuthApi
 import com.xymusic.app.feature.auth.data.remote.SessionAuthApi
 import com.xymusic.app.feature.catalog.data.remote.CatalogApi
 import com.xymusic.app.feature.library.data.remote.LibraryApi
+import com.xymusic.app.feature.library.data.remote.MemoriesApi
 import com.xymusic.app.feature.player.data.remote.PlaybackApi
 import com.xymusic.app.feature.player.data.remote.PlaybackSnapshotApi
 import com.xymusic.app.feature.playlist.data.remote.PlaylistApi
@@ -220,14 +221,6 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideLibraryApi(
-        @ApiBaseUrl apiBaseUrl: HttpUrl,
-        @ApiCallFactory callFactory: Call.Factory,
-        json: Json,
-    ): LibraryApi = retrofit(apiBaseUrl, callFactory, json).create(LibraryApi::class.java)
-
-    @Provides
-    @Singleton
     fun providePlaylistApi(
         @ApiBaseUrl apiBaseUrl: HttpUrl,
         @ApiCallFactory callFactory: Call.Factory,
@@ -241,13 +234,6 @@ object NetworkModule {
         @ApiCallFactory callFactory: Call.Factory,
         json: Json,
     ): ProfileApi = retrofit(apiBaseUrl, callFactory, json).create(ProfileApi::class.java)
-
-    private fun retrofit(apiBaseUrl: HttpUrl, callFactory: Call.Factory, json: Json): Retrofit = Retrofit
-        .Builder()
-        .baseUrl(apiBaseUrl)
-        .callFactory(callFactory)
-        .addConverterFactory(json.asConverterFactory(JSON_MEDIA_TYPE))
-        .build()
 
     // Reuse TLS configuration and connections, but isolate each client's async call slots.
     // API calls can be waiting synchronously in the authenticator for an async auth call.
@@ -263,7 +249,6 @@ object NetworkModule {
     private const val AUTH_CALL_TIMEOUT_SECONDS = 30L
     private const val API_CALL_TIMEOUT_SECONDS = 45L
     private val PLACEHOLDER_API_BASE_URL = "https://localhost/".toHttpUrl()
-    private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     private val sharedConnectionPool = ConnectionPool()
     private val baseClient by lazy {
         OkHttpClient.Builder()
@@ -275,3 +260,32 @@ object NetworkModule {
             .build()
     }
 }
+
+@Module
+@InstallIn(SingletonComponent::class)
+object LibraryNetworkModule {
+    @Provides
+    @Singleton
+    fun provideLibraryApi(
+        @ApiBaseUrl apiBaseUrl: HttpUrl,
+        @ApiCallFactory callFactory: Call.Factory,
+        json: Json,
+    ): LibraryApi = retrofit(apiBaseUrl, callFactory, json).create(LibraryApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideMemoriesApi(
+        @ApiBaseUrl apiBaseUrl: HttpUrl,
+        @ApiCallFactory callFactory: Call.Factory,
+        json: Json,
+    ): MemoriesApi = retrofit(apiBaseUrl, callFactory, json).create(MemoriesApi::class.java)
+}
+
+private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+private fun retrofit(apiBaseUrl: HttpUrl, callFactory: Call.Factory, json: Json): Retrofit = Retrofit
+    .Builder()
+    .baseUrl(apiBaseUrl)
+    .callFactory(callFactory)
+    .addConverterFactory(json.asConverterFactory(JSON_MEDIA_TYPE))
+    .build()

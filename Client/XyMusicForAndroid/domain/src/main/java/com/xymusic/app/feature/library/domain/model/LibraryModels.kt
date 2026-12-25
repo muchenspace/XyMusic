@@ -38,11 +38,13 @@ data class PlaybackProgressCommand(
     val positionMs: Long,
     val occurredAtEpochMillis: Long,
     val event: PlaybackEvent,
+    val listenedMs: Long = 0L,
 ) {
     init {
         requireUuid(trackId, "trackId")
         requireUuid(playbackSessionId, "playbackSessionId")
         require(positionMs >= 0) { "positionMs cannot be negative" }
+        require(listenedMs >= 0) { "listenedMs cannot be negative" }
         require(occurredAtEpochMillis > 0) { "occurredAtEpochMillis must be positive" }
     }
 }

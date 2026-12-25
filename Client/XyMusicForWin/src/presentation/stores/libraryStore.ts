@@ -62,8 +62,8 @@ export const useLibraryStore = defineStore("library-view", () => {
       loading.value = false;
       return;
     }
-    loading.value = view !== "discover" && view !== "settings";
-    if (view === "discover" || view === "settings") return;
+    loading.value = view === "recent" || view === "favorites" || view === "playlists";
+    if (!loading.value) return;
     await libraryBrowser.runPage<LibraryPageResult>({
       abortPrevious: true,
       load: (signal) => loadLibraryPage(view, undefined, signal),
@@ -471,7 +471,10 @@ export const useLibraryStore = defineStore("library-view", () => {
   return { activeView, tracks, playlists, selectedPlaylist, detailOpen, heading, loading, loadingMore, detailLoadingMore, playlistMutating, error, retryAvailable, nextCursor, detailNextCursor, favoriteSort, playlistSort, visibleTracks, navigate, refreshRecent, retry, loadMore, loadMoreCollection, changeSort, openAlbum, openArtist, openPlaylist, createPlaylist, updatePlaylist, deletePlaylist, addTrack, removeEntry, removeEntries, moveEntry, reorderEntries, removeFavorite, setFavorite, setPlaylists, cancelPending, reset };
 });
 
-const VIEW_TITLES: Record<LibraryView, string> = { discover: "发现音乐", recent: "最近播放", favorites: "喜欢的音乐", playlists: "我的歌单", settings: "设置" };
+const VIEW_TITLES: Record<LibraryView, string> = {
+  discover: "发现音乐", recent: "最近播放", favorites: "喜欢的音乐", playlists: "我的歌单",
+  journal: "音乐手账", memories: "音乐回忆", settings: "设置",
+};
 const PAGE_SIZE = 50;
 const DETAIL_PAGE_SIZE = 100;
 

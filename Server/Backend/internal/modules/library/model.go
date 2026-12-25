@@ -62,6 +62,7 @@ type ListHistoryQuery struct {
 }
 
 type PlaybackWrite struct {
+	ListenedMS        int64
 	UserID            string
 	TrackID           string
 	PlaybackSessionID string

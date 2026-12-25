@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
@@ -64,6 +65,7 @@ internal fun PlayerTopBar(
     onShowSpeed: () -> Unit,
     onShowSleepTimer: () -> Unit,
     layoutSpec: PlayerLayoutSpec,
+    onWriteNote: (() -> Unit)? = null,
 ) {
     Box(
         modifier =
@@ -83,6 +85,7 @@ internal fun PlayerTopBar(
         )
         PlayerTopBarTrackInfo(item = item, visible = showTrackInfo, artworkSize = layoutSpec.topBarArtworkSize)
         PlayerTopBarActions(
+            onWriteNote = onWriteNote,
             isFavorite = isFavorite,
             drawBackdrop = drawBackdrop,
             onToggleFavorite = onToggleFavorite,
@@ -147,6 +150,7 @@ private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: Boolean, artw
 
 @Composable
 private fun PlayerTopBarActions(
+    onWriteNote: (() -> Unit)?,
     isFavorite: Boolean,
     drawBackdrop: DrawScope.() -> Unit,
     onToggleFavorite: () -> Unit,
@@ -180,6 +184,7 @@ private fun PlayerTopBarActions(
                 onClick = { menuExpanded = true },
             )
             PlayerOptionsMenu(
+                onWriteNote = onWriteNote,
                 expanded = menuExpanded,
                 drawBackdrop = drawBackdrop,
                 isFavorite = isFavorite,
@@ -209,6 +214,7 @@ private fun PlayerTopBarActions(
 
 @Composable
 private fun PlayerOptionsMenu(
+    onWriteNote: (() -> Unit)?,
     expanded: Boolean,
     drawBackdrop: DrawScope.() -> Unit,
     isFavorite: Boolean,
@@ -254,6 +260,16 @@ private fun PlayerOptionsMenu(
             icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
             onClick = onAddToPlaylist,
         )
+        if (onWriteNote != null) {
+            PlayerDropdownMenuItem(
+                text = stringResource(R.string.journal_write),
+                icon = Icons.AutoMirrored.Outlined.NoteAdd,
+                onClick = {
+                    onDismiss()
+                    onWriteNote()
+                },
+            )
+        }
         PlayerDropdownMenuItem(
             text = playbackSpeedLabel,
             icon = Icons.Default.GraphicEq,

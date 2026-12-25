@@ -6,6 +6,7 @@ import PlaybackLayer from "./presentation/components/PlaybackLayer.vue";
 import PlaybackHandoffCapsule from "./presentation/components/PlaybackHandoffCapsule.vue";
 import MiniPlayer from "./presentation/components/MiniPlayer.vue";
 import LoginView from "./presentation/components/LoginView.vue";
+import JournalDialog from "./presentation/components/JournalDialog.vue";
 import AlbumBackdropLayers from "./presentation/components/ui/AlbumBackdropLayers.vue";
 import ToastHost from "./presentation/components/ui/ToastHost.vue";
 import DesktopShell from "./presentation/layouts/DesktopShell.vue";
@@ -22,6 +23,7 @@ import { useHomeStore } from "./presentation/stores/homeStore";
 import { useDesktopLyricsStore } from "./presentation/stores/desktopLyricsStore";
 import { useDesktopWindowStore } from "./presentation/stores/desktopWindowStore";
 import { useLibraryStore } from "./presentation/stores/libraryStore";
+import { useJournalStore } from "./presentation/stores/journalStore";
 import { useLyricsStore } from "./presentation/stores/lyricsStore";
 import { useNavigationStore } from "./presentation/stores/navigationStore";
 import { usePlayerStore } from "./presentation/stores/playerStore";
@@ -30,6 +32,7 @@ import { useThemeStore } from "./presentation/stores/themeStore";
 import { useToastStore } from "./presentation/stores/toastStore";
 
 const SettingsView = defineAsyncComponent(() => import("./presentation/components/SettingsView.vue"));
+const MemoriesView = defineAsyncComponent(() => import("./presentation/views/MemoriesView.vue"));
 const DiscoverView = defineAsyncComponent(() => import("./presentation/views/DiscoverView.vue"));
 const SearchView = defineAsyncComponent(() => import("./presentation/views/SearchView.vue"));
 const loadCollection = () => import("./presentation/views/CollectionView.vue");
@@ -50,6 +53,9 @@ const lyrics = useLyricsStore();
 const navigation = useNavigationStore();
 const player = usePlayerStore();
 const session = useSessionStore();
+const journal = useJournalStore();
+const journalOwner = computed(() => JSON.stringify([session.serverConfig, session.session?.user.id]));
+watch(journalOwner, () => { journal.draft = null; });
 const theme = useThemeStore();
 const playbackBackdrop = usePlaybackBackdrop({ theme: () => theme.theme });
 const windowBackdropStyle = computed(() =>
@@ -367,6 +373,11 @@ function playCurrentCollectionTrack(index: number): void {
             @refresh-random-tracks="refreshRandomTracks"
           />
 
+          <MemoriesView
+            v-else-if="currentLibraryView === 'journal' || currentLibraryView === 'memories'"
+            :key="`${journalOwner}-${currentLibraryView}`"
+            :view="currentLibraryView"
+          />
           <SettingsView
             v-else-if="currentLibraryView === 'settings'"
             :user="session.session.user"
@@ -466,6 +477,7 @@ function playCurrentCollectionTrack(index: number): void {
           />
         </template>
         <template #overlays>
+          <JournalDialog :backdrop-style="playbackBackdrop.hasAlbumBackdrop.value ? playbackBackdrop.style.value : undefined" />
           <QueuePanel v-if="queueMounted" />
           <PlaylistDialog v-if="editorMounted" :open="playlistDialogOpen" :playlist="editingPlaylist" :busy="dialogBusy" :error="dialogError" @close="playlistDialogOpen = false" @save="savePlaylist" />
           <AddToPlaylistDialog v-if="pickerMounted" :track="addTrack" :playlists="addPlaylists" :busy="dialogBusy" :loading="addPlaylistsLoading" :retry-available="addPlaylistsRetryAvailable" :has-more="addPlaylistsHasMore" :error="addDialogError" @close="closeAddToPlaylist" @load-more="loadMoreAddPlaylists" @retry="retryAddPlaylists" @select="addToPlaylist" />

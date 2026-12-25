@@ -183,6 +183,7 @@ internal class LibraryHistoryOperations(
                     command.positionMs,
                     occurredAt,
                     command.event.name,
+                    command.listenedMs,
                 ),
             )
         val progressPrefix = playbackProgressKeyPrefix(command.playbackSessionId)

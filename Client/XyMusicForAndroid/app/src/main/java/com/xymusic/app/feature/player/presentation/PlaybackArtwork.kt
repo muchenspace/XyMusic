@@ -14,9 +14,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -29,6 +31,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.flow.collectLatest
 
 /** One artwork request per current cover, shared by the mini bar, navigation and expanded player. */
 internal class PlaybackArtwork(val palette: ArtworkAmbientPalette?, val mainBackdrop: (DrawScope.() -> Unit)?)
@@ -124,17 +127,22 @@ internal fun secondaryDriftAngle(elapsedNanos: Long): Float =
 @Composable
 private fun rememberAmbientDriftTime(active: Boolean): LongState {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val window = LocalWindowInfo.current
     val clock = remember { AmbientDriftClock() }
     val elapsed = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(active, lifecycle) {
+    LaunchedEffect(active, lifecycle, window) {
         if (!active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var lastFrame = withFrameNanos { it }
-            val advance: (Long) -> Unit = { frame ->
-                if (clock.advanceBy(frame - lastFrame)) elapsed.longValue = clock.elapsedNanos
-                lastFrame = frame
+            // The editor shares this draw function. Keep the gradient and its phase while it has focus.
+            snapshotFlow { window.isWindowFocused }.collectLatest { focused ->
+                if (!focused) return@collectLatest
+                var lastFrame = withFrameNanos { it }
+                val advance: (Long) -> Unit = { frame ->
+                    if (clock.advanceBy(frame - lastFrame)) elapsed.longValue = clock.elapsedNanos
+                    lastFrame = frame
+                }
+                while (true) withFrameNanos(advance)
             }
-            while (true) withFrameNanos(advance)
         }
     }
     return elapsed

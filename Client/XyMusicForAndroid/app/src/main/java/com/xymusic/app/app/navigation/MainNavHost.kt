@@ -25,6 +25,7 @@ import com.xymusic.app.feature.catalog.presentation.AlbumDetailRoute
 import com.xymusic.app.feature.catalog.presentation.ArtistDetailRoute
 import com.xymusic.app.feature.library.presentation.LibraryScreen
 import com.xymusic.app.feature.library.presentation.LibraryTab
+import com.xymusic.app.feature.library.presentation.MemoriesScreen
 import com.xymusic.app.feature.playlist.presentation.PlaylistRoute
 import com.xymusic.app.feature.playlist.presentation.PlaylistRouteArgs
 import com.xymusic.app.feature.search.presentation.SearchScreen
@@ -134,6 +135,12 @@ private fun NavGraphBuilder.addPrimaryRoutes(navController: NavHostController, h
             chromeInsets = hostState.chromeInsets,
         ) {
             MineScreen(
+                onJournal = {
+                    navController.navigate(MainSecondaryDestination.Journal.route) { launchSingleTop = true }
+                },
+                onMemories = {
+                    navController.navigate(MainSecondaryDestination.Memories.route) { launchSingleTop = true }
+                },
                 onPlaylistClick = { navController.navigate(PlaylistDestination.Detail.createRoute(it)) },
                 onOpenLibrary = { tab ->
                     navController.navigate(libraryRoute(tab)) {
@@ -151,6 +158,20 @@ private fun NavGraphBuilder.addPrimaryRoutes(navController: NavHostController, h
 }
 
 private fun NavGraphBuilder.addSecondaryRoutes(navController: NavHostController, hostState: MainNavHostState) {
+    listOf(MainSecondaryDestination.Journal, MainSecondaryDestination.Memories).forEach { destination ->
+        composable(route = destination.route) {
+            MainNavigationRouteLayout(
+                layout = MainNavigationContentLayout.Secondary,
+                config = hostState.layoutConfig,
+                chromeInsets = hostState.chromeInsets,
+            ) {
+                MemoriesScreen(
+                    journal = destination == MainSecondaryDestination.Journal,
+                    onBack = navController::navigateUp,
+                )
+            }
+        }
+    }
     composable(route = MainSecondaryDestination.Search.route) {
         MainNavigationRouteLayout(
             layout = MainNavigationContentLayout.Secondary,

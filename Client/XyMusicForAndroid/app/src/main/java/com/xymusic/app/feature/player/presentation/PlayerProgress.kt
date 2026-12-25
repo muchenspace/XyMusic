@@ -9,7 +9,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -20,6 +22,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -59,11 +62,12 @@ internal fun rememberPlaybackPositionState(
     highFrequency: Boolean = true,
 ): State<Float> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val window = LocalWindowInfo.current
     val position = remember(playerFlow) {
         mutableFloatStateOf(initialPlaybackPositionMs(playerFlow.value, SystemClock.elapsedRealtimeNanos()))
     }
     // A mode change must interrupt a pending mini-bar delay before the first expanded frame.
-    LaunchedEffect(playerFlow, lifecycle, highFrequency) {
+    LaunchedEffect(playerFlow, lifecycle, highFrequency, window) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var latest = playerFlow.value
             var ticker: Job? = null
@@ -77,7 +81,10 @@ internal fun rememberPlaybackPositionState(
                     position.floatValue = player.positionMs.toFloat()
                 } else if (ticker == null) {
                     ticker = launch(start = CoroutineStart.UNDISPATCHED) {
-                        tickPlaybackPosition(position, highFrequency) { latest }
+                        // A modal owns the frame budget while editing. Keep the underlying clock on coarse ticks.
+                        snapshotFlow { highFrequency && window.isWindowFocused }.collectLatest { perFrame ->
+                            tickPlaybackPosition(position, perFrame) { latest }
+                        }
                     }
                 } else if (discontinuity) {
                     position.floatValue = anchoredPlaybackPositionMsPrecise(player, SystemClock.elapsedRealtimeNanos())

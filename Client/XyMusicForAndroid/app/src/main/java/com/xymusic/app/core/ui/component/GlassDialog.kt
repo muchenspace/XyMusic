@@ -1,11 +1,16 @@
 package com.xymusic.app.core.ui.component
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -29,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -48,46 +56,87 @@ internal fun GlassDialog(
     subtitle: String? = null,
     maxWidth: Dp = 420.dp,
     drawBackdrop: (DrawScope.() -> Unit)? = null,
+    fillWindow: Boolean = false,
     actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val glass = MaterialTheme.xyColors.glass
     val spacing = MaterialTheme.spacing
+    val frame = Modifier.widthIn(max = maxWidth).fillMaxWidth().glassDialogFrame(drawBackdrop, fillWindow)
+    GlassDialogWindow(onDismissRequest, modifier, fillWindow) { compact ->
+        val verticalPadding = if (compact) spacing.small else spacing.medium
+        val scroll = rememberScrollState()
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+            Column(modifier = if (compact) frame.verticalScroll(scroll) else frame) {
+                GlassDialogHeader(title, subtitle, onDismissRequest)
+                HorizontalDivider(thickness = 0.5.dp, color = glass.edge)
+                val body = if (compact) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)
+                Column(
+                    modifier = body.fillMaxWidth().padding(
+                        horizontal = spacing.cardPadding,
+                        vertical = verticalPadding,
+                    ),
+                    content = content,
+                )
+                GlassDialogActions(actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.glassDialogFrame(drawBackdrop: (DrawScope.() -> Unit)?, fillWindow: Boolean): Modifier {
     val shape = MaterialTheme.shapes.large
+    val tint = MaterialTheme.xyColors.glass.panel.copy(alpha = if (drawBackdrop == null) 1f else 0.78f)
+    if (fillWindow) {
+        // One rounded clip for both the backdrop and the controls, with no extra shadow layer.
+        return clip(shape)
+            .drawBehind {
+                drawBackdrop?.invoke(this)
+                drawRect(tint)
+            }
+            .border(0.5.dp, MaterialTheme.xyColors.floatingBorder, shape)
+            .pointerInput(Unit) {} // Taps on empty panel areas must not reach the dismissal layer.
+    }
     val backdrop = if (drawBackdrop != null) Modifier.clip(shape).drawBehind(drawBackdrop) else Modifier
-    val tint = glass.panel.copy(alpha = if (drawBackdrop == null) 1f else 0.78f)
-    val frame = Modifier
-        .widthIn(max = maxWidth)
-        .fillMaxWidth()
-        .then(backdrop)
-        .glassSurface(GlassKind.Panel, shape, tint)
+    return then(backdrop).glassSurface(GlassKind.Panel, shape, tint)
+}
+
+@Composable
+private fun GlassDialogWindow(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier,
+    fillWindow: Boolean,
+    content: @Composable (compact: Boolean) -> Unit,
+) {
+    // Read the already measured host window, not the dialog's initial sizing pass or IME insets.
+    val compactWindow = if (fillWindow) {
+        val size = LocalWindowInfo.current.containerSize
+        size.height < with(LocalDensity.current) { 360.dp.roundToPx() } || size.width > size.height
+    } else {
+        false
+    }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        BoxWithConstraints(
-            modifier = modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Keep the entire form reachable even when a landscape keyboard leaves only a few lines.
-            val compact = maxHeight < 360.dp
-            val verticalPadding = if (compact) spacing.small else spacing.medium
-            val scroll = rememberScrollState()
-            CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
-                Column(modifier = if (compact) frame.verticalScroll(scroll) else frame) {
-                    GlassDialogHeader(title, subtitle, onDismissRequest)
-                    HorizontalDivider(thickness = 0.5.dp, color = glass.edge)
-                    val body = if (compact) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)
-                    Column(
-                        modifier = body.fillMaxWidth().padding(
-                            horizontal = spacing.cardPadding,
-                            vertical = verticalPadding,
-                        ),
-                        content = content,
-                    )
-                    GlassDialogActions(actions)
-                }
+        val margins = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        if (fillWindow) {
+            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Spacer(
+                    Modifier.matchParentSize().pointerInput(onDismissRequest) {
+                        detectTapGestures { onDismissRequest() }
+                    },
+                )
+                Box(Modifier.safeDrawingPadding().then(margins)) { content(compactWindow) }
+            }
+        } else {
+            BoxWithConstraints(
+                modifier = modifier.safeDrawingPadding().imePadding().then(margins),
+                contentAlignment = Alignment.Center,
+            ) {
+                content(maxHeight < 360.dp)
             }
         }
     }

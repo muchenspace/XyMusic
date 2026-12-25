@@ -357,6 +357,7 @@ func (auth *libraryAuthStub) Authenticate(_ context.Context, authorization strin
 }
 
 type libraryAPIStub struct {
+	MemoriesAPI
 	calls map[string]int
 
 	userID         string

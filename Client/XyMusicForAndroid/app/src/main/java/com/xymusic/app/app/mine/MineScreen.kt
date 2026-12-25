@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +92,8 @@ internal object MineTestTags {
 
 @Composable
 fun MineScreen(
+    onJournal: () -> Unit,
+    onMemories: () -> Unit,
     onPlaylistClick: (String) -> Unit,
     onOpenLibrary: (LibraryTab) -> Unit,
     onOpenSettings: () -> Unit,
@@ -146,6 +150,8 @@ fun MineScreen(
             onOpenLibrary = onOpenLibrary,
             onOpenSettings = onOpenSettings,
             onCreatePlaylist = { showCreatePlaylist = true },
+            onJournal = onJournal,
+            onMemories = onMemories,
             modifier = Modifier.padding(contentPadding),
         )
     }
@@ -160,11 +166,15 @@ internal fun MineContent(
     onOpenSettings: () -> Unit,
     onCreatePlaylist: () -> Unit,
     modifier: Modifier = Modifier,
+    onJournal: () -> Unit = {},
+    onMemories: () -> Unit = {},
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             if (isWideLandscape(maxWidth, maxHeight)) {
                 LandscapeMineContent(
+                    onJournal = onJournal,
+                    onMemories = onMemories,
                     settingsUiState = settingsUiState,
                     libraryUiState = libraryUiState,
                     onPlaylistClick = onPlaylistClick,
@@ -175,6 +185,8 @@ internal fun MineContent(
                 )
             } else {
                 PortraitMineContent(
+                    onJournal = onJournal,
+                    onMemories = onMemories,
                     settingsUiState = settingsUiState,
                     libraryUiState = libraryUiState,
                     onPlaylistClick = onPlaylistClick,
@@ -191,6 +203,8 @@ internal fun MineContent(
 
 @Composable
 private fun PortraitMineContent(
+    onJournal: () -> Unit,
+    onMemories: () -> Unit,
     settingsUiState: SettingsUiState,
     libraryUiState: LibraryUiState,
     onPlaylistClick: (String) -> Unit,
@@ -218,6 +232,7 @@ private fun PortraitMineContent(
         item(key = "library-links") {
             LibraryLinks(onOpenLibrary = onOpenLibrary)
         }
+        item(key = "memory-links") { MemoryLinks(onJournal, onMemories) }
         item(key = "playlist-header") {
             PlaylistHeader(
                 onOpenLibrary = { onOpenLibrary(LibraryTab.Playlists) },
@@ -268,6 +283,8 @@ private fun PortraitMineContent(
 
 @Composable
 private fun LandscapeMineContent(
+    onJournal: () -> Unit,
+    onMemories: () -> Unit,
     settingsUiState: SettingsUiState,
     libraryUiState: LibraryUiState,
     onPlaylistClick: (String) -> Unit,
@@ -304,6 +321,7 @@ private fun LandscapeMineContent(
             item(key = "library-links") {
                 LibraryLinks(onOpenLibrary = onOpenLibrary, compact = true)
             }
+            item(key = "memory-links") { MemoryLinks(onJournal, onMemories) }
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(132.dp),
@@ -458,6 +476,20 @@ private fun MineSectionTitle(title: String, compact: Boolean = false) {
         ),
         style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
     )
+}
+
+@Composable
+private fun MemoryLinks(onJournal: () -> Unit, onMemories: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        TextButton(onClick = onJournal, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Outlined.AutoStories, null, Modifier.size(18.dp))
+            Text(stringResource(R.string.music_journal), Modifier.padding(start = 6.dp))
+        }
+        TextButton(onClick = onMemories, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Outlined.BarChart, null, Modifier.size(18.dp))
+            Text(stringResource(R.string.music_memories), Modifier.padding(start = 6.dp))
+        }
+    }
 }
 
 @Composable

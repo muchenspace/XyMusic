@@ -203,7 +203,7 @@ func (connection *productionInstallationDatabase) Reset(ctx context.Context) err
 		track_delete_batch_items, track_delete_batches,
 		metadata_writeback_jobs, track_metadata,
 		library_scan_runs, local_music_source_tracks, dismissed_default_library_roots, library_roots, local_music_sources,
-		media_uploads, playback_snapshots, play_history, favorite_tracks,
+		media_uploads, music_journal, listening_sessions, playback_snapshots, play_history, favorite_tracks,
 		playlist_tracks, playlists, lyrics, track_artists, tracks,
 		album_artists, albums, artists, user_profiles, media_assets,
 		idempotency_records, rate_limit_buckets, refresh_tokens, auth_sessions, users

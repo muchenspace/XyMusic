@@ -1187,6 +1187,7 @@ function createHarness(options: {
 }
 
 class FakeAudioPlayer implements AudioPlayer {
+  listeningTimeMs(): number { return 0; }
   private snapshotValue: AudioSnapshot = { currentTime: 0, duration: 180, paused: true };
   private loadResult: Promise<void> = Promise.resolve();
   private readonly updateListeners = new Set<(snapshot: AudioSnapshot) => void>();

@@ -181,25 +181,28 @@ func (repository *Repository) ListHistory(
 }
 
 func (repository *Repository) UpsertPlayback(ctx context.Context, input library.PlaybackWrite) (library.HistoryRecord, error) {
-	started := input.Event == library.PlaybackEventStarted
+	tx, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return library.HistoryRecord{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	started, err := recordListeningSession(ctx, tx, input)
+	if err != nil {
+		return library.HistoryRecord{}, err
+	}
 	completed := input.Event == library.PlaybackEventCompleted
-	row := repository.pool.QueryRow(ctx, `
+	row := tx.QueryRow(ctx, `
 		INSERT INTO play_history (
 			user_id, track_id, last_position_ms, play_count, last_played_at,
 			completed, last_playback_session_id, updated_at
 		) VALUES ($1, $2, $3, CASE WHEN $6 THEN 1 ELSE 0 END, $4, $7, $5, $8)
 		ON CONFLICT (user_id, track_id) DO UPDATE SET
-			last_position_ms = excluded.last_position_ms,
-			play_count = CASE
-				WHEN $6 AND play_history.last_playback_session_id <> excluded.last_playback_session_id
-					THEN play_history.play_count + 1
-				ELSE play_history.play_count
-			END,
-			last_played_at = excluded.last_played_at,
-			completed = excluded.completed,
-			last_playback_session_id = excluded.last_playback_session_id,
-			updated_at = $8
-		WHERE play_history.last_played_at <= excluded.last_played_at
+			play_count = play_history.play_count + excluded.play_count,
+			last_position_ms = CASE WHEN play_history.last_played_at <= excluded.last_played_at THEN excluded.last_position_ms ELSE play_history.last_position_ms END,
+			last_played_at = greatest(play_history.last_played_at, excluded.last_played_at),
+			completed = CASE WHEN play_history.last_played_at <= excluded.last_played_at THEN excluded.completed ELSE play_history.completed END,
+			last_playback_session_id = CASE WHEN play_history.last_played_at <= excluded.last_played_at THEN excluded.last_playback_session_id ELSE play_history.last_playback_session_id END,
+			updated_at = CASE WHEN play_history.last_played_at <= excluded.last_played_at OR $6 THEN excluded.updated_at ELSE play_history.updated_at END
 		RETURNING track_id, last_position_ms, play_count, last_played_at,
 		          completed, last_playback_session_id, updated_at`,
 		input.UserID,
@@ -212,25 +215,36 @@ func (repository *Repository) UpsertPlayback(ctx context.Context, input library.
 		input.UpdatedAt,
 	)
 	result, err := scanHistory(row)
-	if err == nil {
-		return result, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil {
 		return library.HistoryRecord{}, fmt.Errorf("upsert play history: %w", err)
 	}
-	result, err = repository.findHistory(ctx, input.UserID, input.TrackID)
-	if err != nil {
-		return library.HistoryRecord{}, fmt.Errorf("read play history after stale event: %w", err)
-	}
-	return result, nil
+	return result, tx.Commit(ctx)
 }
 
-func (repository *Repository) findHistory(ctx context.Context, userID, trackID string) (library.HistoryRecord, error) {
-	return scanHistory(repository.pool.QueryRow(ctx, `
-		SELECT track_id, last_position_ms, play_count, last_played_at,
-		       completed, last_playback_session_id, updated_at
-		FROM play_history
-		WHERE user_id = $1 AND track_id = $2`, userID, trackID))
+// Only the increase in the player's monotonic session total counts. Android can
+// coalesce offline checkpoints, and a retry can arrive after a more recent sample.
+func recordListeningSession(ctx context.Context, tx pgx.Tx, p library.PlaybackWrite) (bool, error) {
+	_, err := tx.Exec(ctx, `INSERT INTO listening_sessions(user_id,track_id,session_id,last_event_at)
+		VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, p.UserID, p.TrackID, p.PlaybackSessionID, p.OccurredAt)
+	if err != nil {
+		return false, err
+	}
+	var previous int64
+	var hasStart bool
+	err = tx.QueryRow(ctx, `SELECT listened_ms, started_at IS NOT NULL FROM listening_sessions
+		WHERE user_id=$1 AND track_id=$2 AND session_id=$3 FOR UPDATE`, p.UserID, p.TrackID, p.PlaybackSessionID).Scan(&previous, &hasStart)
+	if err != nil {
+		return false, err
+	}
+	start := p.Event == library.PlaybackEventStarted
+	delta := max(int64(0), p.ListenedMS-previous)
+	_, err = tx.Exec(ctx, `UPDATE listening_sessions SET
+		started_at = CASE WHEN $5 THEN least(started_at,$4::timestamptz) ELSE started_at END,
+		last_event_at = greatest(last_event_at,$4), listened_ms = greatest(listened_ms,$6),
+		played = played + tstzmultirange(tstzrange($7,$4,'[)'))
+		WHERE user_id=$1 AND track_id=$2 AND session_id=$3`, p.UserID, p.TrackID, p.PlaybackSessionID,
+		p.OccurredAt, start, p.ListenedMS, p.OccurredAt.Add(-time.Duration(delta)*time.Millisecond))
+	return start && !hasStart, err
 }
 
 const playbackSnapshotColumns = `installation_id, source_platform, queue_id, track_ids::text[],

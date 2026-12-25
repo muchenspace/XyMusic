@@ -529,6 +529,7 @@ func (adapter *replayIdempotency) ExecutePlayback(
 }
 
 type libraryStoreStub struct {
+	MemoriesStore
 	listFavorites       func(context.Context, ListFavoritesQuery) ([]FavoriteRecord, error)
 	playableTrackExists func(context.Context, string) (bool, error)
 	trackExists         func(context.Context, string) (bool, error)

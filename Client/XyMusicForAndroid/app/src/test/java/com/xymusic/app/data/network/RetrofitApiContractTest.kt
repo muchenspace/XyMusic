@@ -1,6 +1,7 @@
 package com.xymusic.app.data.network
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.app.di.LibraryNetworkModule
 import com.xymusic.app.app.di.NetworkModule
 import com.xymusic.app.core.data.media.remote.RandomCatalogRequestDto
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
@@ -14,6 +15,8 @@ import com.xymusic.app.feature.auth.data.remote.RegisterRequestDto
 import com.xymusic.app.feature.auth.data.remote.SessionAuthApi
 import com.xymusic.app.feature.catalog.data.remote.CatalogApi
 import com.xymusic.app.feature.library.data.remote.LibraryApi
+import com.xymusic.app.feature.library.data.remote.MemoriesApi
+import com.xymusic.app.feature.library.data.remote.NoteWriteDto
 import com.xymusic.app.feature.library.data.remote.RecordPlaybackRequestDto as LibraryRecordPlaybackRequestDto
 import com.xymusic.app.feature.player.data.remote.PlaybackApi
 import com.xymusic.app.feature.player.data.remote.PlaybackRequestDto
@@ -82,6 +85,7 @@ class RetrofitApiContractTest {
             "history",
             "recordPlayback",
         )
+        assertApiSurface(MemoriesApi::class.java, "report", "journal", "save", "delete")
         assertApiSurface(PlaybackApi::class.java, "grant", "recordHistory")
         assertApiSurface(SearchApi::class.java, "search")
         assertApiSurface(
@@ -291,7 +295,7 @@ class RetrofitApiContractTest {
     @Test
     fun libraryApiContracts() = runTest {
         val fixture = protectedFixture()
-        val api = NetworkModule.provideLibraryApi(server.url("/"), fixture.client, json)
+        val api = LibraryNetworkModule.provideLibraryApi(server.url("/"), fixture.client, json)
 
         val favorites = request { api.favorites(cursor = "favorite-cursor", limit = 40, sort = "addedAt") }
         assertProtectedRequest(favorites, method = "GET", path = "/api/v1/library/favorites")
@@ -314,6 +318,7 @@ class RetrofitApiContractTest {
                     idempotencyKey = "library-history-key",
                     request =
                     LibraryRecordPlaybackRequestDto(
+                        listenedMs = 4_200,
                         playbackSessionId = "playback-session-1",
                         positionMs = 12_345,
                         occurredAt = "2026-07-17T00:00:00Z",
@@ -327,7 +332,24 @@ class RetrofitApiContractTest {
             path = "/api/v1/library/history/track-1",
             idempotencyKey = "library-history-key",
         )
-        assertPlaybackBody(record)
+        assertPlaybackBody(record, listenedMs = 4_200)
+    }
+
+    @Test
+    fun memoriesUseAuthenticatedRequestsAndVersionedWrites() = runTest {
+        val fixture = protectedFixture()
+        val api = LibraryNetworkModule.provideMemoriesApi(server.url("/"), fixture.client, json)
+        val report = request { api.report("2026-12-24", "Asia/Shanghai") }
+        assertProtectedRequest(report, method = "GET", path = "/api/v1/library/memories")
+        assertQuery(report, "date" to "2026-12-24", "zone" to "Asia/Shanghai")
+        val notes = request { api.journal("晚风", "next") }
+        assertProtectedRequest(notes, method = "GET", path = "/api/v1/library/journal")
+        assertQuery(notes, "q" to "晚风", "cursor" to "next")
+        val save = request { api.save("note", NoteWriteDto("song", "晚风", 42_000, 2)) }
+        assertProtectedRequest(save, method = "PUT", path = "/api/v1/library/journal/note")
+        val remove = request { api.delete("note", 3) }
+        assertProtectedRequest(remove, method = "DELETE", path = "/api/v1/library/journal/note")
+        assertQuery(remove, "version" to "3")
     }
 
     @Test
@@ -578,11 +600,12 @@ class RetrofitApiContractTest {
         assertThat(json.parseToJsonElement(request.body.readUtf8())).isEqualTo(expected)
     }
 
-    private fun assertPlaybackBody(request: RecordedRequest) {
+    private fun assertPlaybackBody(request: RecordedRequest, listenedMs: Long? = null) {
         assertJsonBody(
             request,
             buildJsonObject {
                 put("playbackSessionId", "playback-session-1")
+                if (listenedMs != null) put("listenedMs", listenedMs)
                 put("positionMs", 12_345)
                 put("occurredAt", "2026-07-17T00:00:00Z")
                 put("event", "PROGRESS")
