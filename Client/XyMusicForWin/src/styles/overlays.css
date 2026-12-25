@@ -130,12 +130,16 @@
 .lyrics-scroll-frame {
   min-height: 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 86%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 86%, transparent 100%);
+  /* Each 1x1002 mask has 1000 alpha samples plus one guard row at either
+     edge. Keep the guards outside the viewport so fractional Windows scaling
+     never clips the mask at a moving subpixel boundary. */
+  mask-image: url("../assets/lyrics-fade-synced.png");
+  mask-size: 100% 100.2%;
+  mask-position: center;
+  mask-repeat: no-repeat;
 }
 .lyrics-scroll-frame.plain {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
+  mask-image: url("../assets/lyrics-fade-plain.png");
 }
 .lyrics-scroll {
   overflow-anchor: none;

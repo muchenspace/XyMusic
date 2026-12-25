@@ -29,12 +29,15 @@ LYRICS_SCREENSHOT_PATH = ARTIFACTS / "playback-performance-lyrics.png"
 ACCESS_TOKEN = "performance-smoke-access"
 TRACK_ID = "track-1"
 STREAM_PATH = f"/api/v1/playback/streams/{TRACK_ID}"
+COVER_PATH = "/api/v1/assets/11111111-1111-1111-1111-111111111111/12345"
 ALBUM_ID = "album-1"
 HISTORY_CURSOR = "history-page-2"
 REOPEN_COUNT = 4
 PAGE_SWITCH_COUNT = 3
 FIRST_OPEN_EVENT_THRESHOLD_MS = 16
 FIRST_OPEN_BUDGET_MS = 100
+FIRST_OPEN_EARLY_MS = 125
+PLAYBACK_TRANSITION_MS = 400
 
 
 def make_track(index: int) -> dict[str, object]:
@@ -43,7 +46,7 @@ def make_track(index: int) -> dict[str, object]:
         "title": f"Performance Track {index:03d}",
         "artists": [{"id": "artist-1", "name": "Performance Artist"}],
         "album": {"id": ALBUM_ID, "title": "Performance Album"},
-        "artwork": {"url": f"{APP_URL}/api/v1/smoke-cover", "cacheKey": "smoke-cover"},
+        "artwork": {"url": f"{APP_URL}{COVER_PATH}", "cacheKey": "smoke-cover"},
         "durationMs": 24_000,
         "isFavorite": False,
         "publishedAt": "2026-08-02T00:00:00.000Z",
@@ -157,7 +160,7 @@ class LocalApi:
         query = parse_qs(parsed.query)
         self.requests.append({"method": method, "path": path, "query": query})
 
-        if path == "/api/v1/smoke-cover" and method == "GET":
+        if path == COVER_PATH and method == "GET":
             route.fulfill(
                 content_type="image/svg+xml",
                 body='<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">'
@@ -385,9 +388,9 @@ def stop_frame_sampler(page: Page, name: str) -> dict[str, float | int]:
 
 
 def observe_first_open(page: Page) -> None:
-    """Track the actual click through presentation, including work after the JS handler."""
-    page.evaluate("""threshold => {
-      const state = window.firstPlaybackOpen = { samples: 0, clicks: 0, durationMs: null };
+    """Include long frames that start before a boundary and finish after it."""
+    page.evaluate("""({threshold, duration}) => {
+      const state = { samples: 0, clicks: 0, durationMs: null, frames: [] };
       const mounts = new MutationObserver(records => {
         for (const record of records) {
           for (const node of record.addedNodes) {
@@ -403,6 +406,16 @@ def observe_first_open(page: Page) -> None:
         }
       });
       timing.observe({type: 'event', durationThreshold: threshold});
+      let previous;
+      const tick = now => {
+        if (state.clicks && previous !== undefined && now > state.startedAt) {
+          state.frames.push({start: previous - state.startedAt, gap: now - previous});
+          if (now >= state.startedAt + duration) return;
+        }
+        previous = now;
+        frame = requestAnimationFrame(tick);
+      };
+      let frame = requestAnimationFrame(tick);
       document.addEventListener('click', function onOpen(event) {
         if (!event.target.closest('.now-playing, .player-art')) return;
         state.clicks++;
@@ -410,12 +423,37 @@ def observe_first_open(page: Page) -> None:
         document.removeEventListener('click', onOpen, true);
       }, true);
       window.stopPlaybackObservation = () => {
+        cancelAnimationFrame(frame);
         timing.disconnect();
         mounts.disconnect();
         delete window.stopPlaybackObservation;
         return state;
       };
-    }""", FIRST_OPEN_EVENT_THRESHOLD_MS)
+    }""", {"threshold": FIRST_OPEN_EVENT_THRESHOLD_MS, "duration": PLAYBACK_TRANSITION_MS})
+
+
+def verify_first_open(first_open: dict, frame_ms: float) -> None:
+    require(first_open["clicks"] == 1 and first_open["samples"] == 1,
+            f"Expected one preparation before the first click: {first_open}")
+    # Event Timing can finish before the lyric layer has even been rasterized.
+    if first_open["durationMs"] is not None and CPU_THROTTLE_RATE == 1:
+        require(first_open["durationMs"] <= FIRST_OPEN_BUDGET_MS,
+                f"First playback click stalled: {first_open}")
+    frames = first_open["frames"]
+    require(frames and frames[0]["start"] <= 0
+            and frames[-1]["start"] + frames[-1]["gap"] >= PLAYBACK_TRANSITION_MS,
+            f"Incomplete first-open frame coverage: {frames}")
+    for key, end in (("early", FIRST_OPEN_EARLY_MS), ("full", PLAYBACK_TRANSITION_MS)):
+        gaps = [frame["gap"] for frame in frames if frame["start"] < end]
+        first_open[key] = {
+            "windowMs": end,
+            "count": len(gaps),
+            "max": round(max(gaps), 2),
+            "estimatedMissedFrames": sum(max(0, round(gap / frame_ms) - 1) for gap in gaps),
+        }
+    if CPU_THROTTLE_RATE == 1:
+        require(first_open["full"]["max"] <= max(50, frame_ms * 4),
+                f"First playback animation stalled: {first_open['early']}, {first_open['full']}")
 
 
 def sample_highlight_widths(page: Page, count: int = 8) -> list[float]:
@@ -451,9 +489,9 @@ def sample_highlight_widths(page: Page, count: int = 8) -> list[float]:
 def measure_transitions(page: Page, actions: list[str], frame_ms: float) -> list[dict]:
     """Include the first frame after the click and retain each run so intermittent stalls are visible."""
     return page.evaluate(
-        """async ({actions, frameMs}) => {
+        """async ({actions, frameMs, playbackMs}) => {
           const frame = () => new Promise(requestAnimationFrame);
-          const durations = {open: 400, close: 400, recent: 340, discover: 340};
+          const durations = {open: playbackMs, close: playbackMs, recent: 340, discover: 340};
           const selectors = {
             open: '.player-art', close: '.lyrics-collapse',
             recent: '.sidebar-nav [aria-label="最近播放"]', discover: '.sidebar-nav [aria-label="发现音乐"]',
@@ -499,7 +537,7 @@ def measure_transitions(page: Page, actions: list[str], frame_ms: float) -> list
           }
           return report;
         }""",
-        {"actions": actions, "frameMs": frame_ms},
+        {"actions": actions, "frameMs": frame_ms, "playbackMs": PLAYBACK_TRANSITION_MS},
     )
 
 
@@ -631,6 +669,9 @@ def verify_required_requests(api: LocalApi) -> None:
         api.contract_failures.append(f"History pagination requests were unexpected: {history_queries}")
     if sum(item["path"] == f"/api/v1/tracks/{TRACK_ID}" for item in api.requests) != 1:
         api.contract_failures.append("Reopening the same track fetched lyrics again")
+    artwork = [item["query"] for item in api.requests if item["path"] == COVER_PATH]
+    if {"size": ["128"]} not in artwork or {"size": ["512"]} not in artwork:
+        api.contract_failures.append(f"Missing thumbnail or expanded artwork request: {artwork}")
 
 
 def main() -> None:
@@ -752,12 +793,9 @@ def main() -> None:
             assert_frame_data("lyrics", lyrics_frames)
             first_open = page.evaluate("window.stopPlaybackObservation()")
             report["firstOpen"] = first_open
-            require(first_open["clicks"] == 1 and first_open["samples"] == 1,
-                    f"Expected one preparation before the first click: {first_open}")
-            # Event Timing omits entries below its minimum reporting threshold.
-            if first_open["durationMs"] is not None and CPU_THROTTLE_RATE == 1:
-                require(first_open["durationMs"] <= FIRST_OPEN_BUDGET_MS,
-                        f"First playback click stalled: {first_open}")
+            frame_ms = float(playback_frames["median"])
+            require(frame_ms > 0, "Unable to measure the display cadence")
+            verify_first_open(first_open, frame_ms)
             entrances = page.evaluate("window.lyricEntrances")
             require(entrances == ["lyrics-panel"], f"Unexpected lyric entrances: {entrances}")
             scroll_delta = scroll.evaluate("el => el.scrollTop") - start_scroll
@@ -774,8 +812,6 @@ def main() -> None:
                 "autoFollowScrollDelta": scroll_delta,
             }
 
-            frame_ms = float(playback_frames["median"])
-            require(frame_ms > 0, "Unable to measure the display cadence")
             transitions = measure_transitions(page, ["close"] + ["open", "close"] * REOPEN_COUNT + ["recent"], frame_ms)
             report["transitions"] = transitions
             page.locator('.track-table[aria-rowcount="51"]').wait_for(timeout=10_000)

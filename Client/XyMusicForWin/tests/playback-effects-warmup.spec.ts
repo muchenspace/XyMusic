@@ -6,41 +6,39 @@ import PlaybackEffectsWarmup from "../src/presentation/components/PlaybackEffect
 const fixture = vi.hoisted(() => ({ lyricsOpen: false, currentTrack: { title: "Track", coverUrl: "" } }));
 vi.mock("../src/presentation/stores/playerStore", () => ({ usePlayerStore: () => reactive(fixture) }));
 
-const idle = new Map<number, () => void>();
 const frames = new Map<number, () => void>();
 let nextHandle = 0;
 
-function enqueue(queue: Map<number, () => void>, task: () => void): number {
-  queue.set(++nextHandle, task);
+function enqueueFrame(task: () => void): number {
+  frames.set(++nextHandle, task);
   return nextHandle;
 }
 
-async function advance(queue: Map<number, () => void>): Promise<void> {
-  expect(queue.size).toBe(1);
-  const [handle, task] = [...queue][0]!;
-  queue.delete(handle);
-  task();
-  await nextTick();
+async function advanceFrames(count: number): Promise<void> {
+  for (let i = 0; i < count; i++) {
+    expect(frames.size).toBe(1);
+    const [handle, task] = [...frames][0]!;
+    frames.delete(handle);
+    task();
+    await nextTick();
+  }
 }
 
 beforeEach(() => {
   vi.resetModules();
   fixture.lyricsOpen = false;
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
-  vi.stubGlobal("requestIdleCallback", (task: () => void) => enqueue(idle, task));
-  vi.stubGlobal("cancelIdleCallback", (handle: number) => idle.delete(handle));
-  vi.stubGlobal("requestAnimationFrame", (task: () => void) => enqueue(frames, task));
+  vi.stubGlobal("requestAnimationFrame", enqueueFrame);
   vi.stubGlobal("cancelAnimationFrame", (handle: number) => frames.delete(handle));
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  idle.clear();
   frames.clear();
 });
 
 describe("playback effects warmup", () => {
-  it("waits for the visible document, deduplicates idle work and releases a suspended sample", async () => {
+  it("waits for visibility and the first paint, then releases a suspended sample", async () => {
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const visibility = (value: boolean) => {
       hidden.mockReturnValue(value);
@@ -48,12 +46,16 @@ describe("playback effects warmup", () => {
     };
     const wrapper = mount(PlaybackEffectsWarmup);
     try {
-      expect(idle.size).toBe(0);
+      expect(frames.size).toBe(0);
       visibility(false);
       visibility(false);
-      await advance(idle);
+      await advanceFrames(1);
+      expect(wrapper.find(".playback-effects-warmup").exists()).toBe(false);
+      await advanceFrames(1);
       expect(wrapper.get(".album-backdrop-layer").attributes("aria-hidden")).toBe("true");
-      await advance(frames);
+      expect(wrapper.find(".playback-effects-panel .lyrics-scroll-frame").exists()).toBe(true);
+      expect(wrapper.find(".lyrics-view, .lyrics-scroll, .lyric-line").exists()).toBe(false);
+      await advanceFrames(1);
       expect(wrapper.find(".playback-effects-warmup").exists()).toBe(true);
       visibility(true);
       await nextTick();
@@ -61,22 +63,41 @@ describe("playback effects warmup", () => {
       expect(wrapper.find(".playback-effects-warmup").exists()).toBe(false);
       expect(wrapper.emitted("prepared")).toBeUndefined();
       visibility(false);
-      expect(idle.size).toBe(1);
+      expect(frames.size).toBe(1);
     } finally {
       wrapper.unmount();
+      visibility(false);
+      hidden.mockRestore();
     }
-    visibility(false);
-    hidden.mockRestore();
-    expect(idle.size).toBe(0);
+    expect(frames.size).toBe(0);
   });
 
-  it("cancels a paint in progress when unmounted", async () => {
+  it.each([0, 1, 2, 3])("cancels preparation on unmount after %i frames", async (elapsed) => {
     const wrapper = mount(PlaybackEffectsWarmup);
-    await advance(idle);
+    await advanceFrames(elapsed);
     expect(frames.size).toBe(1);
     wrapper.unmount();
     expect(frames.size).toBe(0);
     expect(wrapper.emitted("prepared")).toBeUndefined();
+  });
+
+  it("leaves handoff frames alone and resumes once a cancelled handoff returns to the dock", async () => {
+    const { default: PlaybackLayer } = await import("../src/presentation/components/PlaybackLayer.vue");
+    const wrapper = mount(PlaybackLayer, {
+      props: { theme: "dark", fullscreen: false, handoffOpening: true, colors: null },
+      global: { stubs: { PlayerBar: true, LyricsView: true } },
+    });
+    try {
+      expect(frames.size).toBe(0);
+      await wrapper.setProps({ handoffOpening: false });
+      await advanceFrames(2);
+      expect(wrapper.find(".playback-effects-warmup").exists()).toBe(true);
+      await wrapper.setProps({ handoffOpening: true });
+      expect(wrapper.find(".playback-effects-warmup").exists()).toBe(false);
+      expect(frames.size).toBe(0);
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("does not schedule another paint after an early open already displayed the album backdrop", async () => {
@@ -90,20 +111,22 @@ describe("playback effects warmup", () => {
       global: { stubs: { PlayerBar: true, LyricsView: true } },
     });
     try {
+      await advanceFrames(2);
       player.lyricsOpen = true;
-      await wrapper.get(".player-dock").trigger("animationend");
-      expect(idle.size).toBe(0);
+      await nextTick();
+      expect(frames.size).toBe(0);
+      expect(wrapper.find(".playback-effects-warmup").exists()).toBe(false);
       wrapper.getComponent({ name: "LyricsView" }).vm.$emit("update:opaque", true);
       player.lyricsOpen = false;
       await nextTick();
       expect(wrapper.emitted("update:opaque")).toEqual([[true]]);
-      expect(idle.size).toBe(0);
+      expect(frames.size).toBe(0);
     } finally {
       wrapper.unmount();
     }
   });
 
-  it("waits for the dock, yields to early opens and warms only once across remounts", async () => {
+  it("starts before the dock entrance ends, yields to early opens and warms only once across remounts", async () => {
     const { default: PlaybackLayer } = await import("../src/presentation/components/PlaybackLayer.vue");
     const player = reactive(fixture);
     const mountLayer = () => mount(PlaybackLayer, {
@@ -112,19 +135,17 @@ describe("playback effects warmup", () => {
     });
     const wrapper = mountLayer();
     try {
-      expect(idle.size).toBe(0);
-      await wrapper.get(".player-dock").trigger("animationend");
-      expect(idle.size).toBe(1);
+      expect(frames.size).toBe(1);
       player.lyricsOpen = true;
       await nextTick();
-      expect(idle.size).toBe(0);
+      expect(frames.size).toBe(0);
       expect(wrapper.get(".playback-layer").classes()).toContain("expanded");
       player.lyricsOpen = false;
       await nextTick();
-      await advance(idle);
-      await advance(frames);
+      await advanceFrames(3);
       expect(wrapper.find(".playback-effects-warmup").exists()).toBe(true);
-      await advance(frames);
+      await advanceFrames(1);
+      await wrapper.get(".player-dock").trigger("animationend");
       expect(wrapper.findComponent({ name: "PlaybackEffectsWarmup" }).exists()).toBe(false);
       expect(frames.size).toBe(0);
     } finally {
@@ -133,7 +154,7 @@ describe("playback effects warmup", () => {
     const restored = mountLayer();
     try {
       await restored.get(".player-dock").trigger("animationend");
-      expect(idle.size).toBe(0);
+      expect(frames.size).toBe(0);
     } finally {
       restored.unmount();
     }

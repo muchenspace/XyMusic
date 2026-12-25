@@ -120,6 +120,17 @@ describe("rendering style guards", () => {
     expect(declarationsFor(glassStyles, ".glass-surface")).toContain("var(--glass-fill, var(--glass-panel))");
   });
 
+  it("stretches the precomputed lyric fades over the viewport without rasterizing gradient masks", () => {
+    const viewport = declarationsFor(overlayStyles, ".lyrics-scroll-frame");
+    const plain = declarationsFor(overlayStyles, ".lyrics-scroll-frame.plain");
+    expect(viewport).toContain('mask-image: url("../assets/lyrics-fade-synced.png")');
+    expect(plain).toContain('mask-image: url("../assets/lyrics-fade-plain.png")');
+    expect(viewport).toContain("mask-size: 100% 100.2%");
+    expect(viewport).toContain("mask-position: center");
+    expect(viewport).toContain("mask-repeat: no-repeat");
+    expect(`${viewport}${plain}`).not.toContain("gradient(");
+  });
+
   it("reveals the optional playback gradient through static crossfade layers while keeping the player translucent", () => {
     expect(declarationsFor(overlayStyles, ".lyrics-view")).toContain("padding-bottom: var(--bar-clearance)");
     expect(backdropStyles).not.toContain("--lyrics-backdrop-controls");

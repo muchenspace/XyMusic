@@ -27,8 +27,6 @@ const LINE_TIMESTAMP = /\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g;
 const CONTRACT_LINE_TIMESTAMP_PREFIX = /^[\t\v\f\r ]*(?:\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\][\t\v\f\r ]*)+/;
 const DISPLAY_LINE_TIMESTAMP_PREFIX = /^[\s\u0085\uFEFF]*(?:\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\][\s\u0085\uFEFF]*)+/;
 const WORD_TIMESTAMP = /<(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?>/g;
-const RESIDUAL_WORD_MARKER = /<[^>]*(?:>|$)/;
-const WORD_TIMESTAMP_START = /^[\t\v\f\r ]*<\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?>/;
 const METADATA_ONLY_LINE = /^[\t\v\f\r ]*(?:\[[A-Za-z][A-Za-z0-9_-]*:[^\[\]\r\n]*\][\t\v\f\r ]*)+$/;
 const LRC_LINE_TAG = /\[[^\]\r\n]*\]/g;
 const GO_TRIM_SPACE_START = /^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/;
@@ -78,48 +76,16 @@ function parseResource(resource: LyricResource, content: string): ParsedResource
     };
   }
 
-  validateLrcAgainstDeclaredTiming(content, declaredTiming);
   const baseLines = parseTimedLrc(content, declaredTiming);
   const withTranslation = attachTimedSecondaryTrack(baseLines, resource.translation, "translation");
   const aligned = attachTimedSecondaryTrack(withTranslation, resource.romanization, "romanization");
-  const lines = inferFinalWordEnds(shiftLyrics(aligned, resource.offsetTenths));
+  finalizeTimeline(aligned, resource.offsetTenths);
   return {
     language: resource.language,
     synchronized: true,
     timing: declaredTiming,
-    lines,
+    lines: aligned,
   };
-}
-
-function validateLrcAgainstDeclaredTiming(
-  content: string,
-  declaredTiming: LyricTiming,
-): void {
-  const contentTiming: LyricTiming = isCompleteWordTimedLrc(content) ? "WORD" : "LINE";
-  if (declaredTiming !== contentTiming) throw new Error("Lyrics timing does not match lyrics content");
-}
-
-function isCompleteWordTimedLrc(content: string): boolean {
-  let hasTimedLyricLine = false;
-  for (const rawLine of content.split("\n")) {
-    if (!goTrimSpace(rawLine)) continue;
-    const prefix = rawLine.match(CONTRACT_LINE_TIMESTAMP_PREFIX)?.[0];
-    if (prefix === undefined) {
-      if (METADATA_ONLY_LINE.test(rawLine)) continue;
-      return false;
-    }
-    const rawBody = goTrimSpace(rawLine.slice(prefix.length));
-    if (!rawBody) continue;
-    hasTimedLyricLine = true;
-    const remaining = rawBody.replace(WORD_TIMESTAMP, "");
-    if (!WORD_TIMESTAMP_START.test(rawBody)
-        || RESIDUAL_WORD_MARKER.test(remaining)
-        || !goTrimSpace(remaining)
-        || !wordTimestampsAreNondecreasing(rawBody)) {
-      return false;
-    }
-  }
-  return hasTimedLyricLine;
 }
 
 function parseTiming(value: unknown): LyricTiming {
@@ -128,93 +94,95 @@ function parseTiming(value: unknown): LyricTiming {
 }
 
 function parseTimedLrc(content: string, timing: LyricTiming): LyricLine[] {
+  const rows = content.split("\n");
   const lines: LyricLine[] = [];
-  for (const rawLine of content.split("\n")) {
-    const prefix = rawLine.match(DISPLAY_LINE_TIMESTAMP_PREFIX)?.[0];
-    if (prefix === undefined) continue;
-    const timestamps = [...prefix.matchAll(LINE_TIMESTAMP)];
-    if (!timestamps.length) continue;
-    const lineContent = rawLine.slice(prefix.length).replace(LRC_LINE_TAG, "");
-    const parsedBody: { text: string; words?: LyricWord[] } = timing === "WORD"
-      ? parseWordBody(lineContent)
-      : { text: stripEnhancedTimestamps(lineContent) };
-    if (!goTrimSpace(parsedBody.text)) continue;
-    const baseLineTime = secondsOf(timestamps[0]!);
-    for (const timestamp of timestamps) {
-      const lineTime = secondsOf(timestamp);
-      const lineShift = lineTime - baseLineTime;
-      const words = parsedBody.words?.map((word) => ({
-        ...word,
-        time: Math.max(0, word.time + lineShift),
-        ...(word.endTime === undefined
-          ? {}
-          : { endTime: Math.max(0, word.endTime + lineShift) }),
-      }));
-      lines.push({
-        time: lineTime,
-        text: parsedBody.text,
-        ...(words?.length ? { words } : {}),
-      });
+  const wordTimed = scanWordTiming(rows, timing === "WORD" ? lines : undefined);
+  if (wordTimed !== (timing === "WORD")) throw new Error("Lyrics timing does not match lyrics content");
+  if (timing === "LINE") {
+    for (const row of rows) {
+      const prefix = row.match(DISPLAY_LINE_TIMESTAMP_PREFIX)?.[0];
+      if (!prefix) continue;
+      const text = stripEnhancedTimestamps(row.slice(prefix.length).replace(LRC_LINE_TAG, ""));
+      if (goTrimSpace(text)) appendTimedLine(lines, prefix, text);
     }
-  }
-  lines.sort((left, right) => (left.time ?? 0) - (right.time ?? 0));
-  if (timing === "WORD" && (!lines.length || lines.some((line) => !line.words?.length))) {
+  } else if (!lines.length) {
     throw new Error("Word-timed lyrics must contain word timestamps for every line");
   }
+  lines.sort((left, right) => (left.time ?? 0) - (right.time ?? 0));
   return lines;
 }
 
-function parseWordBody(body: string): { text: string; words?: LyricWord[] } {
-  const markers = [...body.matchAll(WORD_TIMESTAMP)];
-  if (!markers.length) return { text: stripEnhancedTimestamps(body) };
-  if (goTrimSpace(body.slice(0, markers[0]!.index ?? 0))) {
-    return { text: stripEnhancedTimestamps(body) };
+// The server classifies the raw document. Only a declared WORD resource needs
+// the parsed intervals. LINE classification stops at the first ordinary line.
+function scanWordTiming(rows: readonly string[], output?: LyricLine[]): boolean {
+  let hasWords = false;
+  for (const row of rows) {
+    const prefix = row.match(CONTRACT_LINE_TIMESTAMP_PREFIX)?.[0];
+    if (!prefix) {
+      if (!goTrimSpace(row) || METADATA_ONLY_LINE.test(row)) continue;
+      return false;
+    }
+    const body = row.slice(prefix.length).replace(GO_TRIM_SPACE_START, "");
+    if (!body) continue;
+    const parsed = parseWordBody(body);
+    if (!parsed) return false;
+    hasWords = true;
+    if (!output) continue;
+    // Inline tags participate in contract validation but not in display text.
+    const visible = body.includes("[") ? parseWordBody(body.replace(LRC_LINE_TAG, "")) : parsed;
+    if (visible) appendTimedLine(output, prefix, visible.text, visible.words);
   }
+  return hasWords;
+}
 
+function parseWordBody(body: string): { text: string; words: LyricWord[] } | null {
+  if (!body.startsWith("<")) return null;
+  WORD_TIMESTAMP.lastIndex = 0;
+  const first = WORD_TIMESTAMP.exec(body);
+  if (!first || first.index !== 0) return null;
+  let time = secondsOf(first);
+  let start = WORD_TIMESTAMP.lastIndex;
+  let text = "";
   const words: LyricWord[] = [];
-  for (let index = 0; index < markers.length; index += 1) {
-    const marker = markers[index]!;
-    const start = (marker.index ?? 0) + marker[0].length;
-    const end = markers[index + 1]?.index ?? body.length;
-    const text = body.slice(start, end);
-    if (!text) continue;
-    const endMarker = markers[index + 1];
-    const endTime = endMarker
-      ? secondsOf(endMarker)
-      : undefined;
-    words.push({
-      time: secondsOf(marker),
-      ...(endTime === undefined ? {} : { endTime }),
-      text,
-    });
+  for (let next = WORD_TIMESTAMP.exec(body); next; next = WORD_TIMESTAMP.exec(body)) {
+    const endTime = secondsOf(next);
+    if (endTime < time) return null;
+    if (next.index > start) {
+      const part = body.slice(start, next.index);
+      text += part;
+      words.push({ time, endTime, text: part });
+    }
+    time = endTime;
+    start = WORD_TIMESTAMP.lastIndex;
   }
-  const text = words.map((word) => word.text).join("");
-  return words.length && goTrimSpace(text)
-    ? { text, words }
-    : { text: stripEnhancedTimestamps(body) };
+  if (start < body.length) {
+    const part = body.slice(start);
+    text += part;
+    words.push({ time, text: part });
+  }
+  return text.includes("<") || !goTrimSpace(text) ? null : { text, words };
 }
 
-function inferFinalWordEnds(lines: LyricLine[]): LyricLine[] {
-  return lines.map((line, index) => {
-    const words = line.words;
-    const lastWord = words?.[words.length - 1];
-    if (!words?.length || !lastWord || lastWord.endTime !== undefined) return line;
-    const endTime = resolveLyricWordEnd(lastWord, undefined, lines[index + 1]?.time);
-    return {
-      ...line,
-      words: [...words.slice(0, -1), { ...lastWord, endTime }],
-    };
-  });
-}
-
-function wordTimestampsAreNondecreasing(body: string): boolean {
-  let previous = -1;
-  for (const marker of body.matchAll(WORD_TIMESTAMP)) {
-    const current = millisecondsOf(marker);
-    if (current < previous) return false;
-    previous = current;
+function appendTimedLine(lines: LyricLine[], prefix: string, text: string, words?: LyricWord[]): void {
+  LINE_TIMESTAMP.lastIndex = 0;
+  const first = LINE_TIMESTAMP.exec(prefix);
+  if (!first) throw new Error("Missing lyric timestamp");
+  const base = secondsOf(first);
+  lines.push(words ? { time: base, text, words } : { time: base, text });
+  // Only repeated timestamps need another independently shifted word list.
+  for (let next = LINE_TIMESTAMP.exec(prefix); next; next = LINE_TIMESTAMP.exec(prefix)) {
+    const time = secondsOf(next);
+    const line: LyricLine = { time, text };
+    if (words) {
+      const delta = time - base;
+      line.words = words.map(word => {
+        const copy: LyricWord = { time: Math.max(0, word.time + delta), text: word.text };
+        if (word.endTime !== undefined) copy.endTime = Math.max(0, word.endTime + delta);
+        return copy;
+      });
+    }
+    lines.push(line);
   }
-  return true;
 }
 
 type SecondaryTrackField = "translation" | "romanization";
@@ -325,19 +293,23 @@ function parseTimedTranslationEntries(content: string): TimedTranslationEntry[] 
   return entries;
 }
 
-// Match the secondary tracks first. Both playback surfaces consume this same timeline.
-function shiftLyrics(lines: LyricLine[], offsetTenths: number): LyricLine[] {
-  if (offsetTenths === 0) return lines;
-  const shift = (seconds: number) => Math.max(0, seconds + offsetTenths / 10);
-  return lines.map((line) => ({
-    ...line,
-    time: line.time === null ? null : shift(line.time),
-    ...(line.words ? { words: line.words.map((word) => ({
-      ...word,
-      time: shift(word.time),
-      ...(word.endTime === undefined ? {} : { endTime: shift(word.endTime) }),
-    })) } : {}),
-  }));
+// This timeline is still private to the parser. Work backwards so every inferred
+// word end is bounded by the already shifted start of the following line.
+function finalizeTimeline(lines: LyricLine[], offsetTenths: number): void {
+  const offset = offsetTenths / 10;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!;
+    if (offset && line.time !== null) line.time = Math.max(0, line.time + offset);
+    if (!line.words?.length) continue;
+    if (offset) {
+      for (const word of line.words) {
+        word.time = Math.max(0, word.time + offset);
+        if (word.endTime !== undefined) word.endTime = Math.max(0, word.endTime + offset);
+      }
+    }
+    const last = line.words[line.words.length - 1]!;
+    last.endTime ??= resolveLyricWordEnd(last, undefined, lines[i + 1]?.time);
+  }
 }
 
 function stripEnhancedTimestamps(content: string): string {
@@ -345,13 +317,9 @@ function stripEnhancedTimestamps(content: string): string {
 }
 
 function secondsOf(match: RegExpMatchArray): number {
-  const fraction = match[3] ? Number(`0.${match[3].padEnd(3, "0").slice(0, 3)}`) : 0;
-  return Number(match[1]) * 60 + Number(match[2]) + fraction;
-}
-
-function millisecondsOf(match: RegExpMatchArray): number {
-  const fraction = match[3] ? Number(match[3].padEnd(3, "0")) : 0;
-  return Number(match[1]) * 60_000 + Number(match[2]) * 1_000 + fraction;
+  const fraction = match[3];
+  const milliseconds = fraction ? Number(fraction.padEnd(3, "0")) : 0;
+  return Number(match[1]) * 60 + Number(match[2]) + milliseconds / 1000;
 }
 
 function goTrimSpace(value: string): string {

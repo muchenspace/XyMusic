@@ -52,19 +52,23 @@
   transform: translateZ(0);
 }
 
-.journal-dialog .album-backdrop-layer,
-.playback-effects-warmup.album-backdrop-layer {
+.journal-dialog .album-backdrop-layer {
   background-size: 100% 100%;
 }
 
-/* Distinct stops exercise the same gradients even before a palette arrives. */
-.playback-effects-warmup {
+/* Use thumbnail coordinates independent of any window palette or orb positions. */
+.playback-effects-warmup.album-backdrop-layer {
+  background-size: 100% 100%;
   --lyrics-backdrop-base: var(--bg);
   --lyrics-backdrop-start: var(--bg);
   --lyrics-backdrop-center: var(--text);
   --lyrics-backdrop-end: var(--surface-solid);
   --lyrics-backdrop-highlight: var(--text);
   --lyrics-backdrop-glow: var(--text-muted);
+  --lyrics-orb-1-x: 25%;
+  --lyrics-orb-1-y: 25%;
+  --lyrics-orb-2-x: 75%;
+  --lyrics-orb-2-y: 75%;
 }
 
 .album-backdrop-layer.is-entering {

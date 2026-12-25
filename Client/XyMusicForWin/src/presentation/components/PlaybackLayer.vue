@@ -31,14 +31,13 @@ const origin = ref<HTMLElement | null>(null);
 const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
 const glassDeferred = ref(false);
-const dockRevealed = ref(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 let handoffCover: DOMRectReadOnly | undefined;
 let returnFocus: HTMLElement | null = null;
 let glassDeferFrameA: number | null = null;
 let glassDeferFrameB: number | null = null;
 
 function updateOpaque(opaque: boolean): void {
-  // Opening before the idle callback already paints the real effects.
+  // An early reveal with a palette has already painted the real effects.
   if (opaque && props.colors) effectsPrepared.value = true;
   emit("update:opaque", opaque);
 }
@@ -154,14 +153,10 @@ function trapFocus(event: KeyboardEvent) {
       <div ref="destination" class="lyrics-cover-space" aria-hidden="true"></div>
     </LyricsView>
     <PlaybackEffectsWarmup
-      v-if="!effectsPrepared && dockRevealed && !player.lyricsOpen && !handoffOpening"
+      v-if="!effectsPrepared && !player.lyricsOpen && !handoffOpening"
       @prepared="effectsPrepared = true"
     />
-    <div
-      class="player-dock"
-      @animationend.self="dockRevealed = true"
-      @animationcancel.self="dockRevealed = true"
-    >
+    <div class="player-dock">
       <PlayerBar :colors="colors" @favorite="$emit('favorite', $event)">
         <template #artwork>
           <div ref="origin" class="player-art-origin">

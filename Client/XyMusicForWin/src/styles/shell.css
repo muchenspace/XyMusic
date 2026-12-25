@@ -310,6 +310,31 @@
   will-change: transform, opacity;
   opacity: 0.5;
 }
+/* Include the lower shadow edge, where the expanded cover's blur extends
+   beyond the artwork, without allocating a cover-sized sample. */
+.playback-effects-warmup::after {
+  --corner: calc(50% - var(--expanded-cover-max));
+  inset: var(--corner) auto auto var(--corner);
+}
+
+/* A moving, translucent panel with masked content exercises the same nested
+   compositor pass as the lyric entrance. Only a single rounded tile is drawn. */
+.playback-effects-panel,
+.playback-effects-panel .lyrics-scroll-frame,
+.playback-effects-panel .lyrics-scroll-frame::before {
+  position: absolute;
+  inset: 0;
+}
+.playback-effects-panel {
+  opacity: 0.5;
+  transform: translateY(2px);
+  will-change: transform, opacity;
+}
+.playback-effects-panel .lyrics-scroll-frame::before {
+  content: "";
+  border-radius: var(--radius-sm);
+  background: var(--text);
+}
 
 .player-bar {
   --button-size: 38px;

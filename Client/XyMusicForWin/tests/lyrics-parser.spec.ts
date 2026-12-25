@@ -133,6 +133,41 @@ describe("lyrics parser", () => {
 		expect(result?.lines[0]?.words).toEqual([{ time: 1, endTime: 2, text: "First" }]);
 	});
 
+	it("validates empty intervals, strips inline tags and preserves timed whitespace", () => {
+		const resource = {
+			language: "zh", format: "LRC", timing: "WORD",
+			content: "[00:01]\u0085<00:01.1><00:01.12>A[tag]<00:01.123> B <00:02>",
+		} satisfies TestResource;
+		expect(buildLyrics("track-1", resource)?.lines).toEqual([{
+			time: 1, text: "A B ",
+			words: [
+				{ time: 1.12, endTime: 1.123, text: "A" },
+				{ time: 1.123, endTime: 2, text: " B " },
+			],
+		}]);
+		expect(() => buildLyrics("track-1", {
+			...resource, content: "[00:01]<00:01.12><00:01.1>A",
+		})).toThrow("Lyrics timing does not match lyrics content");
+	});
+
+	it("finalizes repeated lines independently after sorting and offsetting the next boundary", () => {
+		const result = buildLyrics("track-1", {
+			language: "en", format: "LRC", timing: "WORD", offsetTenths: 5,
+			content: "[00:04][00:01]<00:04>repeat\n[00:01.1]<00:01.1>next",
+			translation: "[00:01]first\n[00:04]second",
+		});
+		const lines = result?.lines;
+		expect(lines?.[0]?.words).not.toBe(lines?.[2]?.words);
+		expect(lines?.[0]).toEqual({
+			time: 1.5, text: "repeat", translation: "first",
+			words: [{ time: 1.5, endTime: 1.6, text: "repeat" }],
+		});
+		expect(lines?.[2]).toEqual({
+			time: 4.5, text: "repeat", translation: "second",
+			words: [{ time: 4.5, endTime: 5.04, text: "repeat" }],
+		});
+	});
+
 	it("rejects multiple resources instead of selecting a primary lyric", () => {
 		expect(() => buildLyrics("track-1", [
 			{
