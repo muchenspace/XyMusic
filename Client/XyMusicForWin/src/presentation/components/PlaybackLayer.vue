@@ -1,10 +1,18 @@
+<script lang="ts">
+import { ref } from "vue";
+
+// The rendering context outlives the player when entering and leaving mini mode.
+const effectsPrepared = ref(false);
+</script>
+
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, watch } from "vue";
 import type { PlaybackBackdropColors, PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
 import type { HandoffTarget } from "../composables/useHandoffTransition";
 import { usePlayerStore } from "../stores/playerStore";
 import LyricsView from "./LyricsView.vue";
+import PlaybackEffectsWarmup from "./PlaybackEffectsWarmup.vue";
 import PlayerBar from "./PlayerBar.vue";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 
@@ -23,10 +31,17 @@ const origin = ref<HTMLElement | null>(null);
 const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
 const glassDeferred = ref(false);
+const dockRevealed = ref(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 let handoffCover: DOMRectReadOnly | undefined;
 let returnFocus: HTMLElement | null = null;
 let glassDeferFrameA: number | null = null;
 let glassDeferFrameB: number | null = null;
+
+function updateOpaque(opaque: boolean): void {
+  // Opening before the idle callback already paints the real effects.
+  if (opaque && props.colors) effectsPrepared.value = true;
+  emit("update:opaque", opaque);
+}
 
 function cancelGlassDefer(): void {
   if (glassDeferFrameA !== null) window.cancelAnimationFrame(glassDeferFrameA);
@@ -62,32 +77,32 @@ onBeforeUnmount(() => {
 });
 
 function handoffTarget(): HandoffTarget | undefined {
-  if (!backdrop.value) return undefined;
-  const cover = handoffCover ?? destination.value?.getBoundingClientRect();
-  return cover ? { backdrop: backdrop.value, cover } : undefined;
+  if (backdrop.value && handoffCover) return { backdrop: backdrop.value, cover: handoffCover };
 }
 defineExpose({ handoffTarget });
 
 // Measure the two layout boxes, never the moving image. Reversing mid-flight
 // lets the compositor continue from the currently displayed transform.
-watch([layer, origin, destination, () => player.lyricsOpen, () => props.handoffOpening], ([container, from, to, open, opening], [, , , , wasOpening], cleanup) => {
+watch([layer, origin, destination, () => player.lyricsOpen, () => props.handoffOpening], ([container, from, to, open, opening], _, cleanup) => {
+  handoffCover = undefined;
   if (!open || !container || !from || !to) {
-    handoffCover = undefined;
     coverTransform.value = "";
     return;
   }
   const placeCover = () => {
     const start = from.getBoundingClientRect();
-    const end = opening && handoffCover ? handoffCover : to.getBoundingClientRect();
+    const end = to.getBoundingClientRect();
     if (opening) handoffCover = end;
     coverTransform.value = start.width && end.width
       ? `translate(${end.left - start.left}px, ${end.top - start.top}px) scale(${end.width / start.width})`
       : "";
   };
-  if (!(wasOpening && !opening && coverTransform.value)) placeCover();
-  // Both covers use the same measurement until the handoff ends or the window resizes.
-  if (opening) return;
-  handoffCover = undefined;
+  // The capsule needs its target by nextTick. Normal opens use the observer's
+  // initial delivery after layout, avoiding a separate synchronous layout read.
+  if (opening) {
+    placeCover();
+    return;
+  }
   const observer = new ResizeObserver(placeCover);
   observer.observe(container);
   observer.observe(from);
@@ -135,10 +150,18 @@ function trapFocus(event: KeyboardEvent) {
     @keydown.tab="trapFocus"
   >
     <span v-if="handoffOpening" ref="backdrop" class="handoff-backdrop" aria-hidden="true"></span>
-    <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening" @update:opaque="emit('update:opaque', $event)">
+    <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening" @update:opaque="updateOpaque">
       <div ref="destination" class="lyrics-cover-space" aria-hidden="true"></div>
     </LyricsView>
-    <div class="player-dock">
+    <PlaybackEffectsWarmup
+      v-if="!effectsPrepared && dockRevealed && !player.lyricsOpen && !handoffOpening"
+      @prepared="effectsPrepared = true"
+    />
+    <div
+      class="player-dock"
+      @animationend.self="dockRevealed = true"
+      @animationcancel.self="dockRevealed = true"
+    >
       <PlayerBar :colors="colors" @favorite="$emit('favorite', $event)">
         <template #artwork>
           <div ref="origin" class="player-art-origin">

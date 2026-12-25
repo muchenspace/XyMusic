@@ -33,6 +33,8 @@ ALBUM_ID = "album-1"
 HISTORY_CURSOR = "history-page-2"
 REOPEN_COUNT = 4
 PAGE_SWITCH_COUNT = 3
+FIRST_OPEN_EVENT_THRESHOLD_MS = 16
+FIRST_OPEN_BUDGET_MS = 100
 
 
 def make_track(index: int) -> dict[str, object]:
@@ -382,6 +384,40 @@ def stop_frame_sampler(page: Page, name: str) -> dict[str, float | int]:
     )
 
 
+def observe_first_open(page: Page) -> None:
+    """Track the actual click through presentation, including work after the JS handler."""
+    page.evaluate("""threshold => {
+      const state = window.firstPlaybackOpen = { samples: 0, clicks: 0, durationMs: null };
+      const mounts = new MutationObserver(records => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node instanceof Element && node.matches('.playback-effects-warmup')) state.samples++;
+          }
+        }
+      });
+      mounts.observe(document.querySelector('.app-shell'), { childList: true, subtree: true });
+      const timing = new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) {
+          if (entry.name === 'click' && entry.startTime >= state.startedAt)
+            state.durationMs = entry.duration;
+        }
+      });
+      timing.observe({type: 'event', durationThreshold: threshold});
+      document.addEventListener('click', function onOpen(event) {
+        if (!event.target.closest('.now-playing, .player-art')) return;
+        state.clicks++;
+        state.startedAt = event.timeStamp;
+        document.removeEventListener('click', onOpen, true);
+      }, true);
+      window.stopPlaybackObservation = () => {
+        timing.disconnect();
+        mounts.disconnect();
+        delete window.stopPlaybackObservation;
+        return state;
+      };
+    }""", FIRST_OPEN_EVENT_THRESHOLD_MS)
+
+
 def sample_highlight_widths(page: Page, count: int = 8) -> list[float]:
     return page.evaluate(
         r"""async sampleCount => {
@@ -504,26 +540,28 @@ def verify_lyric_window(page: Page) -> dict[str, int]:
     rows = scroll.locator(".lyric-line")
     logical = int(scroll.get_attribute("data-line-count") or "0")
     require(logical == LYRIC_LINE_COUNT, f"Unexpected lyric count: {logical}")
+    # A viewport of 50px minimum-height lines, with 16 buffered on each side.
+    capacity = math.ceil(page.locator(".lyrics-panel").evaluate("panel => panel.clientHeight") / 50) + 32
     rendered = rows.count()
     require(0 < rendered <= min(80, logical), f"Unbounded lyric DOM: {rendered} of {logical}")
-    if logical <= 80:
-        require(rendered == logical, f"Missing lyric rows: {rendered} of {logical}")
-    else:
+    require(rendered == min(capacity, logical), f"Wrong lyric window: {rendered} of {logical}, expected capacity {capacity}")
+    if logical > capacity:
         scroll.focus()
         page.keyboard.press("End")
         last = scroll.locator(f'[data-line-index="{logical - 1}"]')
         page.wait_for_function("() => { const el = document.querySelector('.lyrics-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 1; }", timeout=2_000)
         last.wait_for(state="attached", timeout=2_000)
         require(last.inner_text().strip() == "Frame stable while playing", "Last line text changed")
-        require(rows.count() <= 80, "Rendered the entire timeline at the last line")
+        require(rows.count() == capacity, "Unexpected lyric window at the last line")
         page.keyboard.press("Home")
         page.wait_for_function("() => document.querySelector('.lyrics-scroll').scrollTop === 0", timeout=2_000)
         scroll.locator('[data-line-index="0"]').wait_for(state="attached", timeout=2_000)
         scroll.locator('[data-line-index="32"]').focus()
-        for _ in range(20):
+        target = min(52, logical - 1)
+        for _ in range(32, target):
             page.keyboard.press("Tab")
         focused = page.evaluate("document.activeElement?.dataset.lineIndex")
-        require(focused == "52", f"Tab lost the lyric position at {focused}")
+        require(focused == str(target), f"Tab lost the lyric position at {focused}")
         scroll.evaluate("el => { el.scrollTop = 0; }")
         scroll.locator('[data-line-index="0"]').wait_for(state="attached", timeout=2_000)
     return {"logicalLines": logical, "renderedLines": rendered}
@@ -660,6 +698,7 @@ def main() -> None:
                 "Authenticated desktop view has horizontal overflow",
             )
 
+            observe_first_open(page)
             page.locator(".random-track-card .random-track-main").first.click()
             page.locator(".player-bar").wait_for(timeout=10_000)
             progress_input = page.locator(".player-bar .progress-row input")
@@ -682,6 +721,18 @@ def main() -> None:
             report["metrics"] = {"playbackFrames": playback_frames}
 
             report["beforeLyrics"] = sample_resources()
+            require(page.locator(".playback-effects-warmup, .lyrics-view").count() == 0,
+                    "Preparation must release its sample and leave the playback page unmounted")
+            page.evaluate("""() => {
+              window.lyricEntrances = [];
+              document.addEventListener('transitionrun', function track(event) {
+                if (event.propertyName === 'transform' && event.target.matches(
+                  '.lyrics-panel, .lyrics-loading, .lyrics-scroll-frame, .lyrics-empty'
+                )) window.lyricEntrances.push(event.target.className);
+                if (event.target.matches('.lyrics-surface') && !event.target.matches('.visible'))
+                  document.removeEventListener('transitionrun', track);
+              });
+            }""")
             page.locator(".now-playing").click()
             page.locator(".lyrics-view").wait_for(timeout=10_000)
             page.locator(".lyrics-view .lyric-word").first.wait_for(timeout=10_000)
@@ -699,6 +750,16 @@ def main() -> None:
             page.wait_for_timeout(2_000)
             lyrics_frames = stop_frame_sampler(page, "lyrics")
             assert_frame_data("lyrics", lyrics_frames)
+            first_open = page.evaluate("window.stopPlaybackObservation()")
+            report["firstOpen"] = first_open
+            require(first_open["clicks"] == 1 and first_open["samples"] == 1,
+                    f"Expected one preparation before the first click: {first_open}")
+            # Event Timing omits entries below its minimum reporting threshold.
+            if first_open["durationMs"] is not None and CPU_THROTTLE_RATE == 1:
+                require(first_open["durationMs"] <= FIRST_OPEN_BUDGET_MS,
+                        f"First playback click stalled: {first_open}")
+            entrances = page.evaluate("window.lyricEntrances")
+            require(entrances == ["lyrics-panel"], f"Unexpected lyric entrances: {entrances}")
             scroll_delta = scroll.evaluate("el => el.scrollTop") - start_scroll
             if LYRIC_LINE_SPACING_SECONDS < RAPID_LYRIC_LINE_INTERVAL_SECONDS and LYRIC_LINE_COUNT * LYRIC_LINE_SPACING_SECONDS >= 6:
                 require(scroll_delta > 0, "Dense lyrics did not advance the scroll position")
@@ -707,6 +768,7 @@ def main() -> None:
             report["lyrics"] = {
                 "configuredLines": LYRIC_LINE_COUNT,
                 "renderedLines": rendered_lyric_lines,
+                "entrances": entrances,
                 "lineSpacingSeconds": LYRIC_LINE_SPACING_SECONDS,
                 "highlightWidths": widths,
                 "autoFollowScrollDelta": scroll_delta,

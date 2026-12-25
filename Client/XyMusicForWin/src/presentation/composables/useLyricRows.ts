@@ -8,17 +8,23 @@ const MIN_HEIGHT = 50;
 const BUFFER = 16;
 const STEP = 10;
 
+function rowCapacity(height: number): number {
+  return Math.ceil(height / MIN_HEIGHT) + 2 * BUFFER;
+}
+
 export function useLyricRows(
   lines: () => readonly LyricLine[] | undefined,
+  panel: Ref<HTMLElement | null>,
   scroll: Ref<HTMLElement | null>,
   elementAt: (index: number) => HTMLElement | undefined,
   shiftCoordinates: (delta: number) => void,
 ) {
   const start = ref(0);
-  const capacity = ref(windowCapacity());
+  // The panel is laid out before an uncached response, and survives content changes.
+  const capacity = ref(rowCapacity(window.innerHeight));
   const count = computed(() => lines()?.length ?? 0);
-  const virtual = computed(() => count.value > Math.max(80, capacity.value));
-  const end = computed(() => virtual.value ? Math.min(count.value, start.value + capacity.value) : count.value);
+  const virtual = computed(() => count.value > capacity.value);
+  const end = computed(() => Math.min(count.value, start.value + capacity.value));
   const rows = computed(() => {
     const all = lines() ?? [];
     const first = start.value;
@@ -30,18 +36,15 @@ export function useLyricRows(
   let paddingTop = 0;
   let paddingBottom = 0;
 
-  function windowCapacity(): number {
-    return Math.ceil(window.innerHeight / MIN_HEIGHT) + 2 * BUFFER;
-  }
-
   function move(requested: number, size = capacity.value, edge?: "start" | "end"): void {
-    const next = count.value > Math.max(80, size)
-      ? Math.max(0, Math.min(requested, count.value - size))
-      : 0;
-    if (next === start.value && size === capacity.value) return;
+    const next = Math.max(0, Math.min(requested, count.value - size));
+    if (next === start.value) {
+      capacity.value = size;
+      return;
+    }
     const viewport = scroll.value;
     const sharedIndex = Math.max(next, start.value);
-    const anchor = sharedIndex < Math.min(end.value, next + size) ? elementAt(sharedIndex) : undefined;
+    const anchor = !edge && sharedIndex < Math.min(end.value, next + size) ? elementAt(sharedIndex) : undefined;
     const previousTop = anchor?.getBoundingClientRect().top;
     const previousScroll = viewport?.scrollTop ?? 0;
     const generation = ++revision;
@@ -67,7 +70,7 @@ export function useLyricRows(
 
   function reveal(index: number): void {
     if (!virtual.value || index < 0 || index >= count.value) return;
-    if (index < start.value || index >= end.value) move(index - Math.floor(capacity.value / 2));
+    if (!scroll.value || index < start.value || index >= end.value) move(index - Math.floor(capacity.value / 2));
   }
 
   function onFocus(index: number): void {
@@ -94,14 +97,45 @@ export function useLyricRows(
     }
   }
 
-  function resize(): void {
-    if (scroll.value && virtual.value) {
-      const style = getComputedStyle(scroll.value);
-      paddingTop = parseFloat(style.paddingTop) || 0;
-      paddingBottom = parseFloat(style.paddingBottom) || 0;
+  function resizedStart(viewport: HTMLElement, size: number): number {
+    if (size >= end.value - start.value) return start.value;
+    const height = viewport.clientHeight;
+    if (viewport.scrollHeight - height - viewport.scrollTop <= 1) return count.value - size;
+    if (viewport.scrollTop <= 0) return 0;
+
+    // Resizing changes wrapping and padding. Keep the visible line in the new
+    // range before replacing any of the old rows with estimated spacers.
+    const center = viewport.getBoundingClientRect().top + height / 2;
+    let low = start.value;
+    let high = end.value - 1;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const line = elementAt(mid);
+      if (!line) return start.value;
+      if (line.getBoundingClientRect().bottom < center) low = mid + 1;
+      else high = mid;
     }
-    move(start.value, windowCapacity());
+    return low - Math.floor(size / 2);
   }
+
+  function readPadding(viewport: HTMLElement): void {
+    const style = getComputedStyle(viewport);
+    paddingTop = parseFloat(style.paddingTop);
+    paddingBottom = parseFloat(style.paddingBottom);
+  }
+
+  watch(panel, (element, _, cleanup) => {
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (element !== panel.value || !entry.contentRect.height) return;
+      const size = rowCapacity(entry.contentRect.height);
+      const viewport = scroll.value;
+      if (viewport && virtual.value && count.value > size) readPadding(viewport);
+      move(viewport ? resizedStart(viewport, size) : start.value, size);
+    });
+    observer.observe(element);
+    cleanup(() => observer.disconnect());
+  }, { flush: "post" });
 
   watch(lines, (next, previous) => {
     revision++;
@@ -109,13 +143,9 @@ export function useLyricRows(
   }, { flush: "sync" });
   watch([scroll, virtual], ([viewport, enabled], _, cleanup) => {
     if (!viewport || !enabled) return;
-    resize();
+    readPadding(viewport);
     viewport.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", resize);
-    cleanup(() => {
-      viewport.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", resize);
-    });
+    cleanup(() => viewport.removeEventListener("scroll", onScroll));
   }, { flush: "post" });
   onBeforeUnmount(() => { revision++; });
 

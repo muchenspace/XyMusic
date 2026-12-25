@@ -52,8 +52,19 @@
   transform: translateZ(0);
 }
 
-.journal-dialog .album-backdrop-layer {
+.journal-dialog .album-backdrop-layer,
+.playback-effects-warmup.album-backdrop-layer {
   background-size: 100% 100%;
+}
+
+/* Distinct stops exercise the same gradients even before a palette arrives. */
+.playback-effects-warmup {
+  --lyrics-backdrop-base: var(--bg);
+  --lyrics-backdrop-start: var(--bg);
+  --lyrics-backdrop-center: var(--text);
+  --lyrics-backdrop-end: var(--surface-solid);
+  --lyrics-backdrop-highlight: var(--text);
+  --lyrics-backdrop-glow: var(--text-muted);
 }
 
 .album-backdrop-layer.is-entering {

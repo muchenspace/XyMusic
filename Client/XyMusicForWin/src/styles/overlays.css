@@ -119,7 +119,14 @@
 .lyrics-cover-space { width: 100%; aspect-ratio: 1; flex: none; }
 .lyrics-album h2 { max-width: 100%; overflow: hidden; margin: 20px 0 0; color: var(--text); font-size: 24px; line-height: 30px; letter-spacing: -.25px; text-overflow: ellipsis; white-space: nowrap; }
 .lyrics-album > span { max-width: 100%; overflow: hidden; margin-top: 4px; color: var(--text-muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-:is(.lyrics-scroll-frame, .lyrics-loading, .lyrics-empty) { width: 100%; max-width: var(--lyrics-copy-max); justify-self: center; }
+.lyrics-panel {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%;
+  max-width: var(--lyrics-copy-max);
+  min-height: 0;
+  justify-self: center;
+}
 .lyrics-scroll-frame {
   min-height: 0;
   overflow: hidden;
@@ -276,15 +283,17 @@
 .lyrics-menu-action { display: grid; min-height: 38px; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); background: transparent; cursor: pointer; text-align: left; font-size: 14px; }
 .lyrics-menu-action:hover { color: var(--text); background: var(--surface-hover); }
 .lyrics-menu-action strong { color: var(--text); font-size: 13px; }
-.lyrics-surface :is(.lyrics-scroll-frame, .lyrics-loading, .lyrics-empty, .lyrics-album > :not(.lyrics-cover-space)) {
+/* Swapping loading, lyrics and empty states must not restart the entrance. */
+.lyrics-surface :is(.lyrics-panel, .lyrics-album > :not(.lyrics-cover-space)) {
   transition: opacity var(--playback-duration) var(--playback-ease), transform var(--playback-duration) var(--playback-ease);
 }
-.lyrics-surface:not(.visible) :is(.lyrics-scroll-frame, .lyrics-loading, .lyrics-empty, .lyrics-album > :not(.lyrics-cover-space)) {
+.lyrics-surface:not(.visible) :is(.lyrics-panel, .lyrics-album > :not(.lyrics-cover-space)),
+.lyrics-surface.from-capsule .lyrics-panel {
   opacity: 0;
   transform: translateY(18px);
 }
 @starting-style {
-  .lyrics-surface.visible :is(.lyrics-scroll-frame, .lyrics-loading, .lyrics-empty, .lyrics-album > :not(.lyrics-cover-space)) {
+  .lyrics-surface.visible :is(.lyrics-panel, .lyrics-album > :not(.lyrics-cover-space)) {
     opacity: 0;
     transform: translateY(18px);
   }

@@ -36,6 +36,119 @@ describe("playback lyrics wheel controls", () => {
     else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
 
+  it("keeps the same entrance through loading, lyrics and empty states", async () => {
+    const frames = captureRevealFrames();
+    const { wrapper, lyrics, player } = await mountLyricsView({ timing: "LINE", loading: true });
+    try {
+      const panel = wrapper.get(".lyrics-panel").element;
+      expect(wrapper.find(".lyric-line").exists()).toBe(false);
+      await frames.advance();
+      await frames.advance();
+      expect(wrapper.get(".lyrics-loading").element.parentElement).toBe(panel);
+      lyrics.loading = false;
+      await nextTick();
+      expect(wrapper.get(".lyrics-scroll-frame").element.parentElement).toBe(panel);
+      lyrics.lyrics = null;
+      await nextTick();
+      expect(wrapper.get(".lyrics-empty").element.parentElement).toBe(panel);
+      await wrapper.get(".lyrics-surface").trigger("transitionend");
+      player.lyricsOpen = false;
+      await wrapper.get(".lyrics-surface").trigger("transitionend");
+      expect(wrapper.find(".lyrics-panel").exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("leaves the first paint for the cover even on a fast response and uses the latest position", async () => {
+    const frames = captureRevealFrames();
+    const { wrapper, lyrics, playbackSession, player } = await mountLyricsView({ timing: "LINE", loading: true });
+    try {
+      lyrics.loading = false;
+      await frames.advance();
+      expect(wrapper.find(".lyric-line").exists()).toBe(false);
+      playbackSession.update({ currentTime: 1.2 });
+      await frames.advance();
+      expect(wrapper.get(".lyric-line.active").text()).toBe("second line");
+      expect(frames.pending.size).toBe(0);
+      player.lyricsOpen = false;
+      await nextTick();
+      player.lyricsOpen = true;
+      await nextTick();
+      expect(wrapper.get(".lyric-line.active").text()).toBe("second line");
+      expect(frames.pending.size).toBe(0);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("cancels pending reveals on close and unmount and lets handoff own its opening frames", async () => {
+    const frames = captureRevealFrames();
+    const { wrapper, lyrics, player } = await mountLyricsView({ timing: "LINE", loading: true });
+    try {
+      await frames.advance();
+      expect(frames.pending.size).toBe(1);
+      player.lyricsOpen = false;
+      await nextTick();
+      expect(frames.pending.size).toBe(0);
+      lyrics.loading = false;
+      player.lyricsOpen = true;
+      await wrapper.setProps({ handoffOpening: true });
+      expect(wrapper.find(".lyric-line").exists()).toBe(false);
+      expect(frames.pending.size).toBe(0);
+      await wrapper.setProps({ handoffOpening: false });
+      expect(wrapper.find(".lyric-line").exists()).toBe(false);
+      await frames.advance();
+      expect(wrapper.get(".lyric-line.active").text()).toBe("first line");
+      await wrapper.setProps({ handoffOpening: true });
+      await wrapper.setProps({ handoffOpening: false });
+      expect(frames.pending.size).toBe(1);
+    } finally {
+      wrapper.unmount();
+    }
+    expect(frames.pending.size).toBe(0);
+  });
+
+  it("sizes a medium timeline to the live panel even after it previously fit in full", async () => {
+    let resize!: (height: number) => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = height => callback([{ contentRect: { height } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect = disconnect;
+    });
+    const lines = Array.from({ length: 60 }, (_, index) => ({ time: index, text: `line ${index}` }));
+    const { wrapper, playbackSession } = await mountLyricsView({ timing: "LINE", lines, currentTime: 55 });
+    try {
+      const rows = () => wrapper.findAll(".lyric-line");
+      const active = () => wrapper.get(".lyric-line.active").text();
+      resize(720);
+      await nextTick();
+      expect(rows()).toHaveLength(47);
+      expect(active()).toBe("line 55");
+      resize(1_500);
+      await nextTick();
+      expect(rows()).toHaveLength(60);
+      const scroll = installScrollMetrics(wrapper);
+      Object.defineProperty(scroll, "scrollHeight", { value: 60 * 80 });
+      scroll.scrollTop = 55 * 80;
+      resize(500);
+      await nextTick();
+      expect(rows()).toHaveLength(42);
+      expect(active()).toBe("line 55");
+      playbackSession.seekTo(0);
+      await nextTick();
+      await nextTick();
+      expect(active()).toBe("line 0");
+      expect(rows()).toHaveLength(42);
+    } finally {
+      wrapper.unmount();
+    }
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
   it("bounds long timelines and targets the original line across seeks, reopening and timeline replacement", async () => {
     const lines = Array.from({ length: 2_000 }, (_, index) => ({
       time: index / 16, text: `line ${index}`, translation: index % 2 ? "副歌词" : undefined,
@@ -1065,10 +1178,31 @@ describe("playback lyrics wheel controls", () => {
 
 });
 
+function captureRevealFrames() {
+  const pending = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    pending.set(++id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (handle: number) => pending.delete(handle));
+  return {
+    pending,
+    async advance() {
+      expect(pending.size).toBe(1);
+      const [handle, callback] = [...pending][0]!;
+      pending.delete(handle);
+      callback(performance.now());
+      await nextTick();
+    },
+  };
+}
+
 async function mountLyricsView(options: {
   timing: Lyrics["timing"];
   lines?: Lyrics["lines"];
   currentTime?: number;
+  loading?: boolean;
 }): Promise<{
   wrapper: VueWrapper;
   player: ReturnType<typeof usePlayerStore>;
@@ -1095,6 +1229,7 @@ async function mountLyricsView(options: {
   });
   const player = usePlayerStore(pinia);
   const lyrics = useLyricsStore(pinia);
+  lyrics.loading = Boolean(options.loading);
   player.lyricsOpen = true;
   lyrics.lyrics = {
     trackId: "track-1",

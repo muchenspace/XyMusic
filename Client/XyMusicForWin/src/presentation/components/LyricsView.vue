@@ -55,13 +55,7 @@ const surfacePhase = ref<"closed" | "fading" | "open">("closed");
 const surfaceOpaque = computed(() => Boolean(player.currentTrack) && player.lyricsOpen && surfacePhase.value === "open");
 watch(surfaceOpaque, (opaque) => emit("update:opaque", opaque), { immediate: true });
 const lyricsDeferred = ref(false);
-let lyricsDeferFrame: number | null = null;
 let closeFallbackTimer = 0;
-
-function cancelLyricsDeferFrame(): void {
-  if (lyricsDeferFrame !== null) window.cancelAnimationFrame(lyricsDeferFrame);
-  lyricsDeferFrame = null;
-}
 
 function clearCloseFallbackTimer(): void {
   if (closeFallbackTimer !== 0) window.clearTimeout(closeFallbackTimer);
@@ -74,44 +68,32 @@ function settleSurfacePhase(event?: TransitionEvent): void {
   surfacePhase.value = player.lyricsOpen ? "open" : "closed";
 }
 
-// The session can fetch lyrics while the sheet expands. Mount and position
-// the rows on the frame after the reveal completes so teardown and layout don't collide.
-const followLyrics = computed(() => player.lyricsOpen && !props.handoffOpening && !lyricsDeferred.value);
-watch(() => props.handoffOpening, (opening, wasOpening) => {
-  cancelLyricsDeferFrame();
-  if (opening) {
-    clearCloseFallbackTimer();
-    lyricsDeferred.value = true;
+const showContent = computed(() => player.lyricsOpen && !props.handoffOpening && !lyricsDeferred.value);
+const followLyrics = computed(() => showContent.value && !lyricsStore.loading);
+watch([() => player.lyricsOpen, () => props.handoffOpening], ([open, handoff], [wasOpen, wasHandoff], cleanup) => {
+  clearCloseFallbackTimer();
+  lyricsDeferred.value = false;
+  if (handoff) {
     surfacePhase.value = "fading";
     return;
   }
-  if (player.lyricsOpen) {
-    clearCloseFallbackTimer();
-    surfacePhase.value = "open";
-    if (wasOpening && typeof window.requestAnimationFrame === "function") {
-      lyricsDeferFrame = window.requestAnimationFrame(() => {
-        lyricsDeferFrame = null;
-        lyricsDeferred.value = false;
-      });
-    } else {
-      lyricsDeferred.value = false;
-    }
-    return;
-  }
-  lyricsDeferred.value = false;
-  if (wasOpening) surfacePhase.value = "closed";
-}, { immediate: true });
-
-watch(() => player.lyricsOpen, (open) => {
-  clearCloseFallbackTimer();
+  const instant = document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (open) {
-    if (!props.handoffOpening && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      surfacePhase.value = "open";
+    if (instant || wasHandoff || wasOpen === undefined) surfacePhase.value = "open";
+    // A cold response can land before the first paint. Give the cover that paint,
+    // then mount the latest result. A handoff has already painted its reveal.
+    if (!instant && (wasHandoff || lyricsStore.loading)) {
+      lyricsDeferred.value = true;
+      const reveal = () => { lyricsDeferred.value = false; };
+      let frame = window.requestAnimationFrame(wasHandoff ? reveal : () => {
+        frame = window.requestAnimationFrame(reveal);
+      });
+      cleanup(() => window.cancelAnimationFrame(frame));
     }
     return;
   }
   if (surfacePhase.value === "closed") return;
-  if (document.hidden || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+  if (instant || wasHandoff) {
     surfacePhase.value = "closed";
     return;
   }
@@ -120,7 +102,7 @@ watch(() => player.lyricsOpen, (open) => {
     closeFallbackTimer = 0;
     if (!player.lyricsOpen) surfacePhase.value = "closed";
   }, SURFACE_CLOSE_FALLBACK_MS);
-});
+}, { immediate: true });
 
 // Keep the last painted lyrics through the exit fade. A late response still
 // populates the store for the next open or the independent desktop window.
@@ -133,7 +115,7 @@ function readSurfaceContent() {
   };
 }
 const surfaceContent = computed<ReturnType<typeof readSurfaceContent> | null>((previous) => {
-  if (player.lyricsOpen) return followLyrics.value ? readSurfaceContent() : null;
+  if (player.lyricsOpen) return showContent.value ? readSurfaceContent() : null;
   return surfacePhase.value !== "closed" ? previous ?? null : null;
 });
 const surfaceMounted = computed(() => Boolean(player.currentTrack) && (player.lyricsOpen || surfacePhase.value !== "closed"));
@@ -185,10 +167,12 @@ const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
 });
 provide(lyricsPlaybackPositionKey, displayedPlaybackTime);
 const windowControls = useDesktopWindowStore();
+const lyricsPanel = ref<HTMLElement | null>(null);
 const lyricsScrollElement = ref<HTMLElement | null>(null);
 const lineElements: Array<HTMLElement | undefined> = [];
 const lyricRows = useLyricRows(
   () => surfaceContent.value?.lyrics?.lines,
+  lyricsPanel,
   lyricsScrollElement,
   index => lineElements[index],
   shiftLyricCoordinates,
@@ -459,10 +443,10 @@ watch(
 );
 
 async function scrollToActiveLine(index = activeIndex.value, forceAnimation = false): Promise<void> {
-  if (!player.lyricsOpen || index < 0) return;
+  if (!followLyrics.value || index < 0) return;
   if (!autoFollowPaused) lyricRows.reveal(index);
   await nextTick();
-  if (!player.lyricsOpen || index !== activeIndex.value) return;
+  if (!followLyrics.value || index !== activeIndex.value) return;
   if (explicitLyricSeek || lyricLayoutStabilization) return;
   const scroll = lyricsScrollElement.value;
   const lineElement = lineElements[index];
@@ -491,10 +475,11 @@ async function scrollToActiveLine(index = activeIndex.value, forceAnimation = fa
 function centeredLyricScrollTop(scroll: HTMLElement, lineElement: HTMLElement): number {
   const scrollRect = scroll.getBoundingClientRect();
   const lineRect = lineElement.getBoundingClientRect();
+  const height = scroll.clientHeight;
   const target = scroll.scrollTop
     + (lineRect.top - scrollRect.top)
-    - (scroll.clientHeight - lineRect.height) / 2;
-  const maximum = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+    - (height - lineRect.height) / 2;
+  const maximum = Math.max(0, scroll.scrollHeight - height);
   return Math.max(0, Math.min(maximum, target));
 }
 
@@ -1155,7 +1140,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   emit("update:opaque", false);
-  cancelLyricsDeferFrame();
   clearCloseFallbackTimer();
   lyricsStore.flushPreferences();
   window.removeEventListener("keydown", closeOnEscape);
@@ -1209,64 +1193,65 @@ function monotonicNow(): number {
             <span>{{ trackSubtitle(player.currentTrack!, true) }}</span>
           </div>
 
-          <div v-if="!surfaceContent" aria-hidden="true"></div>
-          <div v-else-if="surfaceContent.loading" class="lyrics-loading" role="status" aria-label="正在加载歌词"><span></span><span></span><span></span><span></span></div>
-          <div
-            v-else-if="surfaceContent.lyrics?.lines.length"
-            class="lyrics-scroll-frame"
-            :class="{ plain: !surfaceContent.lyrics.synchronized }"
-          >
+          <div ref="lyricsPanel" class="lyrics-panel">
+            <div v-if="surfaceContent?.loading" class="lyrics-loading" role="status" aria-label="正在加载歌词"><span></span><span></span><span></span><span></span></div>
             <div
-              ref="lyricsScrollElement"
-              class="lyrics-scroll"
-              :class="{
-                plain: !surfaceContent.lyrics.synchronized,
-                dragging: draggingLyrics,
-                'uses-default-dark-text': usesDefaultDarkLyricText,
-                'uses-default-dark-highlight': usesDefaultDarkLyricHighlight,
-                'uses-default-light-text': usesDefaultLightLyricText,
-                'uses-default-light-highlight': usesDefaultLightLyricHighlight,
-              }"
-              :style="{
-                '--lyric-scale': lyricsStore.fontScale,
-                '--playback-lyric-text-dark': lyricsStore.colors.dark.textColor,
-                '--playback-lyric-highlight-dark': lyricsStore.colors.dark.highlightColor,
-                '--playback-lyric-text-light': lyricsStore.colors.light.textColor,
-                '--playback-lyric-highlight-light': lyricsStore.colors.light.highlightColor,
-              }"
-              tabindex="0"
-              aria-label="歌词，右键可调整显示设置"
-              :data-line-count="surfaceContent.lyrics.lines.length"
-              @wheel="handleLyricsWheel"
-              @keydown="handleLyricNavigation"
-              @pointerdown="beginManualScroll"
-              @contextmenu.capture.prevent="openLyricsMenu"
+              v-else-if="surfaceContent?.lyrics?.lines.length"
+              class="lyrics-scroll-frame"
+              :class="{ plain: !surfaceContent.lyrics.synchronized }"
             >
-              <div v-if="lyricRows.before.value" aria-hidden="true" :style="{ height: `${lyricRows.before.value}px` }"></div>
-              <button
-                v-for="{ line, index } in lyricRows.rows.value"
-                :key="`${surfaceContent.lyrics.trackId}-${line.time ?? 'plain'}-${index}`"
-                :ref="(element) => setLineElement(index, element)"
-                type="button"
-                class="lyric-line"
-                :data-line-index="index"
-                :disabled="line.time === null"
-                :aria-label="line.time === null ? line.text : `${line.text}，跳转到${formatTime(line.time)}`"
-                @focus="lyricRows.onFocus(index)"
-                @click="seek(line, index, $event)"
+              <div
+                ref="lyricsScrollElement"
+                class="lyrics-scroll"
+                :class="{
+                  plain: !surfaceContent.lyrics.synchronized,
+                  dragging: draggingLyrics,
+                  'uses-default-dark-text': usesDefaultDarkLyricText,
+                  'uses-default-dark-highlight': usesDefaultDarkLyricHighlight,
+                  'uses-default-light-text': usesDefaultLightLyricText,
+                  'uses-default-light-highlight': usesDefaultLightLyricHighlight,
+                }"
+                :style="{
+                  '--lyric-scale': lyricsStore.fontScale,
+                  '--playback-lyric-text-dark': lyricsStore.colors.dark.textColor,
+                  '--playback-lyric-highlight-dark': lyricsStore.colors.dark.highlightColor,
+                  '--playback-lyric-text-light': lyricsStore.colors.light.textColor,
+                  '--playback-lyric-highlight-light': lyricsStore.colors.light.highlightColor,
+                }"
+                tabindex="0"
+                aria-label="歌词，右键可调整显示设置"
+                :data-line-count="surfaceContent.lyrics.lines.length"
+                @wheel="handleLyricsWheel"
+                @keydown="handleLyricNavigation"
+                @pointerdown="beginManualScroll"
+                @contextmenu.capture.prevent="openLyricsMenu"
               >
-                <LyricsLineContent
-                  :line-emphasis-state="emphasisStateForLine(index)"
-                  :line="line"
-                  :next-line-time="surfaceContent.lyrics.lines[index + 1]?.time"
-                  :active-secondary-track="surfaceContent.secondary"
-                  :timing="surfaceContent.lyrics.timing"
-                />
-              </button>
-              <div v-if="lyricRows.after.value" aria-hidden="true" :style="{ height: `${lyricRows.after.value}px` }"></div>
+                <div v-if="lyricRows.before.value" aria-hidden="true" :style="{ height: `${lyricRows.before.value}px` }"></div>
+                <button
+                  v-for="{ line, index } in lyricRows.rows.value"
+                  :key="`${surfaceContent.lyrics.trackId}-${line.time ?? 'plain'}-${index}`"
+                  :ref="(element) => setLineElement(index, element)"
+                  type="button"
+                  class="lyric-line"
+                  :data-line-index="index"
+                  :disabled="line.time === null"
+                  :aria-label="line.time === null ? line.text : `${line.text}，跳转到${formatTime(line.time)}`"
+                  @focus="lyricRows.onFocus(index)"
+                  @click="seek(line, index, $event)"
+                >
+                  <LyricsLineContent
+                    :line-emphasis-state="emphasisStateForLine(index)"
+                    :line="line"
+                    :next-line-time="surfaceContent.lyrics.lines[index + 1]?.time"
+                    :active-secondary-track="surfaceContent.secondary"
+                    :timing="surfaceContent.lyrics.timing"
+                  />
+                </button>
+                <div v-if="lyricRows.after.value" aria-hidden="true" :style="{ height: `${lyricRows.after.value}px` }"></div>
+              </div>
             </div>
+            <div v-else-if="surfaceContent" class="lyrics-empty" role="status"><Languages :size="30" /><p>{{ surfaceContent.error || "这首歌曲暂无歌词" }}</p></div>
           </div>
-          <div v-else class="lyrics-empty" role="status"><Languages :size="30" /><p>{{ surfaceContent.error || "这首歌曲暂无歌词" }}</p></div>
         </div>
       </div>
 
