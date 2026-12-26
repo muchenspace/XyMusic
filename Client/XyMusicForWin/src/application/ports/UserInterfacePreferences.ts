@@ -1,6 +1,8 @@
 import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 
 export type ThemePreference = "dark" | "light" | "system";
+export type PlayerBackdropMode = "theme" | "static" | "dynamic";
+export const DEFAULT_PLAYER_BACKDROP_MODE: PlayerBackdropMode = "dynamic";
 export type DesktopLyricsFullscreenBehavior = "show" | "hide";
 export type LyricsColorScheme = "dark" | "light";
 
@@ -36,6 +38,8 @@ export interface UserInterfacePreferences {
   writeTheme(value: ThemePreference): void;
   readWindowBackdropEnabled(): boolean;
   writeWindowBackdropEnabled(enabled: boolean): void;
+  readPlayerBackdropMode(): PlayerBackdropMode;
+  writePlayerBackdropMode(mode: PlayerBackdropMode): void;
   readLyrics(): LyricsPreferencesSnapshot;
   writeLyricsFontScale(value: number): void;
   writeLyricsSecondaryMode(mode: SecondaryLyricsMode): void;

@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
@@ -41,7 +42,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
@@ -71,7 +71,7 @@ private val PRIMARY_DESTINATIONS =
 @Composable
 internal fun PlayerMiniBarRoute(
     uiState: PlayerUiState,
-    ambientPalette: ArtworkAmbientPalette?,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     playbackPosition: State<Float>,
     onOpenPlayer: () -> Unit,
     onTogglePlayback: () -> Unit,
@@ -82,7 +82,7 @@ internal fun PlayerMiniBarRoute(
     if (uiState.player.currentItem == null) return
     PlayerMiniBar(
         uiState = uiState,
-        ambientPalette = ambientPalette,
+        drawBackdrop = drawBackdrop,
         playbackPosition = playbackPosition,
         onOpenPlayer = onOpenPlayer,
         onTogglePlayback = onTogglePlayback,

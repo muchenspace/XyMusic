@@ -39,6 +39,7 @@ import com.xymusic.app.core.ui.component.pressScale
 @Composable
 internal fun PlayerAlertDialog(
     onDismissRequest: () -> Unit,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     title: String,
     message: String,
     confirmLabel: String,
@@ -46,6 +47,7 @@ internal fun PlayerAlertDialog(
 ) {
     GlassDialog(
         onDismissRequest = onDismissRequest,
+        drawBackdrop = drawBackdrop,
         title = title,
         actions = {
             TextButton(onClick = onDismissRequest) {
@@ -61,7 +63,7 @@ internal fun PlayerAlertDialog(
 @Composable
 internal fun <T : Any> PlayerChoiceDialog(
     title: String,
-    drawBackdrop: DrawScope.() -> Unit,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     options: List<T>,
     label: @Composable (T) -> String,
     onSelect: (T) -> Unit,

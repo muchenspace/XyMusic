@@ -4,6 +4,7 @@ package com.xymusic.app.feature.player.presentation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -58,7 +59,7 @@ internal fun PlayerScreen(
     dismissGestureModifier: Modifier = Modifier,
     onToggleLyricsTranslation: () -> Unit = {},
     onWriteNote: (() -> Unit)? = null,
-    noteEditor: @Composable (DrawScope.() -> Unit) -> Unit = {},
+    noteEditor: @Composable ((DrawScope.() -> Unit)?) -> Unit = {},
 ) {
     val portraitPagerState =
         rememberPagerState(
@@ -77,9 +78,11 @@ internal fun PlayerScreen(
     val displayedPlaybackPosition =
         playbackPosition ?: rememberPlaybackPositionSnapshotState(uiState.player)
     val queueUiState = remember(uiState.player.queue) { PlayerQueueUiState(uiState.player.queue) }
+    val drawBackdrop = artwork.playerBackdrop
 
     if (confirmClearQueue) {
         PlayerAlertDialog(
+            drawBackdrop = drawBackdrop,
             onDismissRequest = { confirmClearQueue = false },
             title = stringResource(R.string.player_clear_queue_title),
             message = stringResource(R.string.player_clear_queue_message),
@@ -103,12 +106,6 @@ internal fun PlayerScreen(
         // fight the root effect on dispose (it re-shows the bar while the root
         // hides it again), so the player relies on the app-wide behavior.
         LandscapeKeepScreenOnEffect(enabled = isLandscape)
-        val drawBackdrop =
-            artwork.mainBackdrop ?: rememberPlayerBackdrop(
-                ambientPalette = artwork.palette ?: PlayerFallbackAmbientPalette,
-                backdropPath = uiState.backdropPath,
-                isPlaying = uiState.player.shouldPauseOnToggle,
-            )
         noteEditor(drawBackdrop)
         if (!isLandscape && showSpeedDialog) {
             PlayerChoiceDialog(
@@ -139,8 +136,9 @@ internal fun PlayerScreen(
                 },
             )
         }
+        val shadowPalette = artwork.palette.takeIf { drawBackdrop != null }
         val artworkShadowTint = animateColorAsState(
-            targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, artwork.palette),
+            targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, shadowPalette),
             animationSpec = PlayerAmbientColorAnimationSpec,
             label = "playerArtworkShadowTint",
         )
@@ -158,7 +156,12 @@ internal fun PlayerScreen(
                     },
                 ),
         ) {
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer().drawBehind(drawBackdrop))
+            val background = if (drawBackdrop == null) {
+                Modifier.background(MaterialTheme.colorScheme.background)
+            } else {
+                Modifier.graphicsLayer().drawBehind(drawBackdrop)
+            }
+            Box(modifier = Modifier.fillMaxSize().then(background))
             if (isLandscape) {
                 if (current == null) {
                     EmptyPlayer(
@@ -196,6 +199,7 @@ internal fun PlayerScreen(
                             LandscapePlayerPage.Queue ->
                                 QueueContent(
                                     queue = queueUiState,
+                                    drawBackdrop = drawBackdrop,
                                     currentQueueItemId = uiState.player.currentQueueItemId,
                                     isPlaying = uiState.player.isPlaying,
                                     shuffleEnabled = uiState.player.shuffleEnabled,
@@ -291,6 +295,7 @@ internal fun PlayerScreen(
                                         PlayerContentTab.Queue ->
                                             QueueContent(
                                                 queue = queueUiState,
+                                                drawBackdrop = drawBackdrop,
                                                 currentQueueItemId = uiState.player.currentQueueItemId,
                                                 isPlaying = uiState.player.isPlaying,
                                                 shuffleEnabled = uiState.player.shuffleEnabled,

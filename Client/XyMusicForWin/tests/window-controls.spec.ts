@@ -26,7 +26,10 @@ describe("window controls", () => {
               toggleMaximize: vi.fn(async () => undefined),
               close: vi.fn(async () => undefined),
             },
-            uiPreferences: { readTheme: () => "dark", readWindowBackdropEnabled: () => false, writeTheme: vi.fn() },
+            uiPreferences: {
+              readTheme: () => "dark", readWindowBackdropEnabled: () => false,
+              readPlayerBackdropMode: () => "dynamic", writeTheme: vi.fn(),
+            },
           } as unknown as ApplicationServices,
         },
       },
@@ -63,6 +66,7 @@ describe("window controls", () => {
             uiPreferences: {
               readTheme: () => "dark",
               readWindowBackdropEnabled: () => false,
+              readPlayerBackdropMode: () => "dynamic",
               writeTheme: vi.fn(),
             },
           } as unknown as ApplicationServices,

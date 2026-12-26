@@ -14,7 +14,15 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 @Immutable
-data class AmbientBackdropStops(val start: Color, val center: Color, val highlight: Color, val end: Color)
+data class AmbientBackdropStops(
+    val start: Color,
+    val center: Color,
+    val highlight: Color,
+    val end: Color,
+    val movingPrimary: Color,
+    val movingAccent: Color,
+    val movingHighlight: Color,
+)
 
 @Immutable
 data class AmbientBackdropPath(
@@ -95,21 +103,47 @@ fun resolveAmbientBackdropStops(
     val rawHighlight = highlight.toOklch()
     val secondaryOklch = harmonizeAnalogousHue(anchor, rawSecondary, ANALOGOUS_SECONDARY_SHIFT_RAD)
     val highlightOklch = harmonizeAnalogousHue(anchor, rawHighlight, ANALOGOUS_HIGHLIGHT_SHIFT_RAD)
+    val accent = resolveDistinctFlowTone(anchor, rawSecondary, -FLOW_ACCENT_FALLBACK_SHIFT_RAD)
+    val shine = resolveDistinctFlowTone(anchor, rawHighlight, FLOW_HIGHLIGHT_FALLBACK_SHIFT_RAD, avoid = accent)
+    val isDark = !themeColors.isLight
     return if (themeColors.isLight) {
         AmbientBackdropStops(
-            start = mapOklchStop(anchor, LIGHT_BACKDROP_START),
-            center = mapOklchStop(secondaryOklch, LIGHT_BACKDROP_CENTER),
-            highlight = mapOklchStop(highlightOklch, LIGHT_BACKDROP_HIGHLIGHT),
-            end = mapOklchStop(secondaryOklch, LIGHT_BACKDROP_END),
+            start = mapOklchStop(anchor, LIGHT_BACKDROP_START, isDark),
+            center = mapOklchStop(secondaryOklch, LIGHT_BACKDROP_CENTER, isDark),
+            highlight = mapOklchStop(highlightOklch, LIGHT_BACKDROP_HIGHLIGHT, isDark),
+            end = mapOklchStop(secondaryOklch, LIGHT_BACKDROP_END, isDark),
+            movingPrimary = mapOklchStop(anchor, LIGHT_FLOW_PRIMARY, isDark),
+            movingAccent = mapOklchStop(accent, LIGHT_FLOW_ACCENT, isDark),
+            movingHighlight = mapOklchStop(shine, LIGHT_FLOW_HIGHLIGHT, isDark),
         )
     } else {
         AmbientBackdropStops(
-            start = mapOklchStop(anchor, DARK_BACKDROP_START),
-            center = mapOklchStop(secondaryOklch, DARK_BACKDROP_CENTER),
-            highlight = mapOklchStop(highlightOklch, DARK_BACKDROP_HIGHLIGHT),
-            end = mapOklchStop(anchor, DARK_BACKDROP_END),
+            start = mapOklchStop(anchor, DARK_BACKDROP_START, isDark),
+            center = mapOklchStop(secondaryOklch, DARK_BACKDROP_CENTER, isDark),
+            highlight = mapOklchStop(highlightOklch, DARK_BACKDROP_HIGHLIGHT, isDark),
+            end = mapOklchStop(anchor, DARK_BACKDROP_END, isDark),
+            movingPrimary = mapOklchStop(anchor, DARK_FLOW_PRIMARY, isDark),
+            movingAccent = mapOklchStop(accent, DARK_FLOW_ACCENT, isDark),
+            movingHighlight = mapOklchStop(shine, DARK_FLOW_HIGHLIGHT, isDark),
         )
     }
+}
+
+private fun resolveDistinctFlowTone(
+    anchor: OklchColor,
+    sample: OklchColor,
+    fallbackShiftRad: Float,
+    avoid: OklchColor? = null,
+): OklchColor {
+    if (anchor.chroma < ACHROMATIC_CHROMA_THRESHOLD) {
+        return OklchColor(lightness = anchor.lightness, chroma = 0f, hue = anchor.hue)
+    }
+    val farFromAnchor = abs(shortestHueDeltaRad(anchor.hue, sample.hue)) >= MIN_HUE_SEPARATION_RAD
+    val farFromAvoid = avoid == null ||
+        avoid.chroma < ACHROMATIC_CHROMA_THRESHOLD ||
+        abs(shortestHueDeltaRad(avoid.hue, sample.hue)) >= MIN_HUE_SEPARATION_RAD
+    if (sample.chroma >= MIN_CHROMATIC_SWATCH_CHROMA && farFromAnchor && farFromAvoid) return sample
+    return harmonizeAnalogousHue(anchor, sample, fallbackShiftRad)
 }
 
 /**
@@ -419,18 +453,26 @@ private fun shortestHueDeltaRad(from: Float, to: Float): Float {
 private fun mostChromaticOklch(first: Color?, second: Color?, third: Color? = null): OklchColor? =
     listOfNotNull(first, second, third).map { it.toOklch() }.maxByOrNull(OklchColor::chroma)
 
-private fun mapOklchStop(oklch: OklchColor, stop: OklchToneStop): Color {
-    val chroma =
-        if (oklch.chroma < ACHROMATIC_CHROMA_THRESHOLD) {
-            0f
-        } else {
-            minOf(effectiveChroma(oklch) * stop.chromaScale, stop.maxChroma)
-        }
+private fun mapOklchStop(oklch: OklchColor, stop: OklchToneStop, warmShiftYellow: Boolean = false): Color {
+    val isAchromatic = oklch.chroma < ACHROMATIC_CHROMA_THRESHOLD
+    val hue = if (warmShiftYellow && !isAchromatic) warmShiftDarkYellowHue(oklch.hue) else oklch.hue
+    val chroma = if (isAchromatic) 0f else minOf(effectiveChroma(oklch) * stop.chromaScale, stop.maxChroma)
     return oklchToColor(
         lightness = stop.lightness,
         chroma = chroma,
-        hue = oklch.hue,
+        hue = hue,
     )
+}
+
+/** Matches Windows palette calibration: shift dark-mode yellow/olive hues toward warm bronze-amber. */
+private fun warmShiftDarkYellowHue(hueRad: Float): Float {
+    val normalized = ((hueRad % TWO_PI) + TWO_PI) % TWO_PI
+    if (normalized < DARK_YELLOW_MIN_RAD || normalized > DARK_YELLOW_MAX_RAD) return normalized
+    val center = DARK_YELLOW_CENTER_RAD
+    val halfWidth = if (normalized <= center) center - DARK_YELLOW_MIN_RAD else DARK_YELLOW_MAX_RAD - center
+    val weight = (1f - abs(normalized - center) / halfWidth).coerceAtLeast(0f)
+    val smooth = weight * weight * (3f - 2f * weight)
+    return (normalized - DARK_YELLOW_SHIFT_RAD * smooth + TWO_PI) % TWO_PI
 }
 
 private data class SwatchSampleOklch(val color: Color, val oklch: OklchColor, val proportion: Float)
@@ -465,18 +507,52 @@ private fun Color.toOklch(): OklchColor {
 }
 
 private fun oklchToColor(lightness: Float, chroma: Float, hue: Float): Color {
-    val a = chroma * cos(hue)
-    val b = chroma * sin(hue)
-    val lCube = (lightness + 0.3963377774f * a + 0.2158037573f * b).let { it * it * it }
-    val mCube = (lightness - 0.1055613458f * a - 0.0638541728f * b).let { it * it * it }
-    val sCube = (lightness - 0.0894841775f * a - 1.2914855480f * b).let { it * it * it }
-    val linearR = (+4.0767416621f * lCube - 3.3077115913f * mCube + 0.2309699292f * sCube).coerceIn(0f, 1f)
-    val linearG = (-1.2684380046f * lCube + 2.6097574011f * mCube - 0.3413193965f * sCube).coerceIn(0f, 1f)
-    val linearB = (-0.0041960863f * lCube - 0.7034186147f * mCube + 1.7076147010f * sCube).coerceIn(0f, 1f)
+    val targetL = lightness.coerceIn(0f, 1f)
+    val targetC = chroma.coerceAtLeast(0f)
+    val cosH = cos(hue)
+    val sinH = sin(hue)
+    fun toLinear(c: Float): Triple<Float, Float, Float> {
+        val a = c * cosH
+        val b = c * sinH
+        val lCube = (targetL + 0.3963377774f * a + 0.2158037573f * b).let { it * it * it }
+        val mCube = (targetL - 0.1055613458f * a - 0.0638541728f * b).let { it * it * it }
+        val sCube = (targetL - 0.0894841775f * a - 1.2914855480f * b).let { it * it * it }
+        return Triple(
+            +4.0767416621f * lCube - 3.3077115913f * mCube + 0.2309699292f * sCube,
+            -1.2684380046f * lCube + 2.6097574011f * mCube - 0.3413193965f * sCube,
+            -0.0041960863f * lCube - 0.7034186147f * mCube + 1.7076147010f * sCube,
+        )
+    }
+    fun inGamut(rgb: Triple<Float, Float, Float>): Boolean {
+        val eps = 1e-4f
+        return rgb.first in -eps..(1f + eps) &&
+            rgb.second in -eps..(1f + eps) &&
+            rgb.third in -eps..(1f + eps)
+    }
+    val direct = toLinear(targetC)
+    val mapped = if (inGamut(direct)) {
+        direct
+    } else {
+        // Reduce chroma only so perceptual lightness and hue match Windows exactly.
+        var low = 0f
+        var high = targetC
+        var best = toLinear(0f)
+        repeat(16) {
+            val mid = (low + high) * 0.5f
+            val candidate = toLinear(mid)
+            if (inGamut(candidate)) {
+                best = candidate
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        best
+    }
     return Color(
-        red = linearToSrgb(linearR),
-        green = linearToSrgb(linearG),
-        blue = linearToSrgb(linearB),
+        red = linearToSrgb(mapped.first.coerceIn(0f, 1f)),
+        green = linearToSrgb(mapped.second.coerceIn(0f, 1f)),
+        blue = linearToSrgb(mapped.third.coerceIn(0f, 1f)),
         alpha = 1f,
     )
 }
@@ -521,9 +597,15 @@ private const val OVERLAY_CHROMATIC_THRESHOLD = 0.018f
 private const val MIN_HUE_SEPARATION_RAD = 0.42f
 private const val ANALOGOUS_SECONDARY_SHIFT_RAD = 0.42f
 private const val ANALOGOUS_HIGHLIGHT_SHIFT_RAD = 0.66f
+private const val FLOW_ACCENT_FALLBACK_SHIFT_RAD = 0.488692f
+private const val FLOW_HIGHLIGHT_FALLBACK_SHIFT_RAD = 0.733038f
 private const val TWO_PI = (2.0 * PI).toFloat()
 private const val YELLOW_ZONE_MIN_RAD = 1.15f
 private const val YELLOW_ZONE_MAX_RAD = 2.25f
+private const val DARK_YELLOW_MIN_RAD = 1.256637f
+private const val DARK_YELLOW_CENTER_RAD = 1.710423f
+private const val DARK_YELLOW_MAX_RAD = 2.129302f
+private const val DARK_YELLOW_SHIFT_RAD = 0.558505f
 
 private const val CAPSULE_LIGHT_LIGHTNESS = 0.942f
 private const val CAPSULE_LIGHT_CHROMA_SCALE = 0.28f
@@ -552,12 +634,20 @@ private val NEUTRAL_EDITORIAL_OVERLAY =
         scrimBottom = Color(0xFF0E1015),
     )
 
-private val LIGHT_BACKDROP_START = OklchToneStop(lightness = 0.870f, chromaScale = 0.74f, maxChroma = 0.105f)
-private val LIGHT_BACKDROP_CENTER = OklchToneStop(lightness = 0.928f, chromaScale = 0.46f, maxChroma = 0.054f)
-private val LIGHT_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.892f, chromaScale = 0.64f, maxChroma = 0.088f)
-private val LIGHT_BACKDROP_END = OklchToneStop(lightness = 0.985f, chromaScale = 0.14f, maxChroma = 0.012f)
+private val LIGHT_BACKDROP_START = OklchToneStop(lightness = 0.865f, chromaScale = 0.80f, maxChroma = 0.110f)
+private val LIGHT_BACKDROP_CENTER = OklchToneStop(lightness = 0.915f, chromaScale = 0.46f, maxChroma = 0.056f)
+private val LIGHT_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.875f, chromaScale = 0.72f, maxChroma = 0.095f)
+private val LIGHT_BACKDROP_END = OklchToneStop(lightness = 0.965f, chromaScale = 0.22f, maxChroma = 0.022f)
 
-private val DARK_BACKDROP_START = OklchToneStop(lightness = 0.42f, chromaScale = 0.84f, maxChroma = 0.125f)
-private val DARK_BACKDROP_CENTER = OklchToneStop(lightness = 0.255f, chromaScale = 0.62f, maxChroma = 0.085f)
-private val DARK_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.355f, chromaScale = 0.76f, maxChroma = 0.112f)
-private val DARK_BACKDROP_END = OklchToneStop(lightness = 0.125f, chromaScale = 0.30f, maxChroma = 0.032f)
+private val DARK_BACKDROP_START = OklchToneStop(lightness = 0.420f, chromaScale = 0.86f, maxChroma = 0.125f)
+private val DARK_BACKDROP_CENTER = OklchToneStop(lightness = 0.245f, chromaScale = 0.58f, maxChroma = 0.080f)
+private val DARK_BACKDROP_HIGHLIGHT = OklchToneStop(lightness = 0.355f, chromaScale = 0.78f, maxChroma = 0.112f)
+private val DARK_BACKDROP_END = OklchToneStop(lightness = 0.115f, chromaScale = 0.26f, maxChroma = 0.028f)
+
+// Exact parity with Windows vivid luminous orb stops.
+private val LIGHT_FLOW_PRIMARY = OklchToneStop(lightness = 0.710f, chromaScale = 1.65f, maxChroma = 0.220f)
+private val LIGHT_FLOW_ACCENT = OklchToneStop(lightness = 0.760f, chromaScale = 1.55f, maxChroma = 0.210f)
+private val LIGHT_FLOW_HIGHLIGHT = OklchToneStop(lightness = 0.860f, chromaScale = 1.25f, maxChroma = 0.160f)
+private val DARK_FLOW_PRIMARY = OklchToneStop(lightness = 0.490f, chromaScale = 1.70f, maxChroma = 0.230f)
+private val DARK_FLOW_ACCENT = OklchToneStop(lightness = 0.410f, chromaScale = 1.60f, maxChroma = 0.220f)
+private val DARK_FLOW_HIGHLIGHT = OklchToneStop(lightness = 0.510f, chromaScale = 1.40f, maxChroma = 0.190f)

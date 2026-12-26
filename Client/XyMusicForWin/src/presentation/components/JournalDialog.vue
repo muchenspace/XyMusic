@@ -1,25 +1,26 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
+import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import { useJournalStore } from "../stores/journalStore";
 import { timestamp } from "../utils/memories";
 import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 import AppDialog from "./ui/AppDialog.vue";
 
-const props = defineProps<{ backdropStyle?: Record<string, string> }>();
+const props = defineProps<{ backdrop?: PlayerBackdrop }>();
 const journal = useJournalStore();
 const { draft } = storeToRefs(journal);
-const backdrop = computed(() => draft.value?.source === "player" ? props.backdropStyle : undefined);
+const editorBackdrop = computed(() => draft.value?.source === "player" ? props.backdrop : undefined);
 </script>
 
 <template>
   <AppDialog v-if="draft" :key="draft.note.id" open class="journal-dialog"
     :title="draft.note.version ? '编辑手账' : '写音乐手账'"
     :description="draft.note.track?.title ?? draft.note.trackTitle"
-    :class="{ 'has-album-backdrop': backdrop }" :dismissible="!draft.busy"
+    :class="{ 'has-album-backdrop': editorBackdrop }" :dismissible="!draft.busy"
     @keydown.esc.stop @close="journal.draft = null">
     <template #background>
-      <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop" />
+      <AlbumBackdropLayers v-if="editorBackdrop" :backdrop-style="editorBackdrop.style" :drift="editorBackdrop.drift" />
       <span v-else class="journal-surface" aria-hidden="true"></span>
     </template>
     <form class="dialog-form" id="journal-form" @submit.prevent="journal.save">

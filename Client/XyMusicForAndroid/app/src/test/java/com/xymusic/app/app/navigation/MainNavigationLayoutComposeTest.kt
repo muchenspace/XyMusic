@@ -24,10 +24,13 @@ import androidx.compose.ui.test.performTouchInput
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.DarkColors
+import com.xymusic.app.ui.theme.DarkXyColors
 import com.xymusic.app.ui.theme.LightColors
+import com.xymusic.app.ui.theme.LightXyColors
 import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import com.xymusic.app.ui.theme.screenContainerColor
+import com.xymusic.app.ui.theme.xyColors
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +53,7 @@ class MainNavigationLayoutComposeTest {
         var container = Color.Unspecified
         var bar = Color.Unspecified
         var navigationAccent = Color.Unspecified
+        var playerSurface = Color.Unspecified
         lateinit var colors: ColorScheme
         lateinit var routeState: Any
         composeRule.setContent {
@@ -63,7 +67,7 @@ class MainNavigationLayoutComposeTest {
                         bar = screenContainerColor(MaterialTheme.colorScheme.surface)
                         navigationAccent = MaterialTheme.colorScheme.primary
                     },
-                    miniPlayer = {},
+                    miniPlayer = { playerSurface = MaterialTheme.xyColors.floatingSurface },
                     backdrop = backdrop,
                 ) {
                     routeState = remember { Any() }
@@ -87,6 +91,7 @@ class MainNavigationLayoutComposeTest {
         assertThat(colors.surfaceContainerLow.blue).isGreaterThan(colors.surfaceContainerLow.red)
         assertThat(navigationAccent).isEqualTo(colors.primary)
         assertThat(colors.surfaceContainerLow).isNotEqualTo(LightColors.surfaceContainerLow)
+        assertThat(playerSurface).isEqualTo(LightXyColors.floatingSurface)
         assertReadableTones(colors)
 
         val lightBlue = colors
@@ -107,6 +112,7 @@ class MainNavigationLayoutComposeTest {
         assertThat(colors.surfaceContainerLow).isNotEqualTo(darkBlue.surfaceContainerLow)
         assertThat(colors.surfaceContainerHighest).isNotEqualTo(darkBlue.surfaceContainerHighest)
         assertThat(colors.outlineVariant).isNotEqualTo(darkBlue.outlineVariant)
+        assertThat(playerSurface).isEqualTo(DarkXyColors.floatingSurface)
         assertReadableTones(colors)
 
         composeRule.runOnIdle { backdrop = null }

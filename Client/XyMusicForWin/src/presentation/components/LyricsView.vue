@@ -2,13 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, type Ref, watch } from "vue";
 import { ChevronDown, Languages, Minus, Plus } from "@lucide/vue";
 import { DEFAULT_PLAYBACK_LYRICS_COLORS } from "../../application/ports/UserInterfacePreferences";
-import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { LyricLine, Lyrics } from "../../domain/music";
 import {
   resolveLyricLineIndex,
   resolveLyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
-import { usePlaybackBackdrop } from "../composables/usePlaybackBackdrop";
+import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import { useLyricRows } from "../composables/useLyricRows";
 import { useSmoothLyricsPlaybackPosition } from "../composables/useSmoothLyricsPlaybackPosition";
 import { useLyricsStore } from "../stores/lyricsStore";
@@ -17,7 +16,6 @@ import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import { trackSubtitle } from "../utils/trackSubtitle";
 import LyricsLineContent from "./LyricsLineContent.vue";
 import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
-import GlassSurface from "./ui/GlassSurface.vue";
 import { lyricsPlaybackPositionKey } from "./lyricsPlaybackPosition";
 import {
   LYRIC_BASELINE_MAX_FRAME_COUNT,
@@ -43,11 +41,10 @@ import {
 const player = usePlayerStore();
 const props = withDefaults(defineProps<{
   fullscreen?: boolean;
-  theme?: PlaybackThemeScheme;
+  backdrop?: PlayerBackdrop;
   handoffOpening?: boolean;
 }>(), {
   fullscreen: false,
-  theme: "dark",
 });
 const emit = defineEmits<{ "update:opaque": [opaque: boolean] }>();
 const lyricsStore = useLyricsStore();
@@ -119,9 +116,6 @@ const surfaceContent = computed<ReturnType<typeof readSurfaceContent> | null>((p
   return surfacePhase.value !== "closed" ? previous ?? null : null;
 });
 const surfaceMounted = computed(() => Boolean(player.currentTrack) && (player.lyricsOpen || surfacePhase.value !== "closed"));
-const playbackBackdrop = usePlaybackBackdrop({
-  theme: () => props.theme,
-});
 const usesDefaultDarkLyricText = computed(
   () => lyricsStore.colors.dark.textColor.toLowerCase() === DEFAULT_PLAYBACK_LYRICS_COLORS.dark.textColor,
 );
@@ -1173,11 +1167,12 @@ function monotonicNow(): number {
     <section
       v-if="surfaceMounted"
       class="lyrics-view"
-      :style="playbackBackdrop.style.value"
-      :class="{ 'has-album-backdrop': playbackBackdrop.hasAlbumBackdrop.value }"
+      :style="backdrop?.style"
+      :class="{ 'has-album-backdrop': backdrop }"
     >
       <AlbumBackdropLayers
-        :backdrop-style="playbackBackdrop.hasAlbumBackdrop.value ? playbackBackdrop.style.value : undefined"
+        :backdrop-style="backdrop?.style"
+        :drift="backdrop?.drift"
         :instant="handoffOpening"
       />
       <div v-if="props.fullscreen" class="lyrics-titlebar-drag-region" aria-hidden="true"></div>
@@ -1265,7 +1260,7 @@ function monotonicNow(): number {
         @contextmenu.prevent
         @keydown.esc.stop.prevent="closeLyricsMenu()"
       >
-        <GlassSurface :radius="13" />
+        <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
         <span>歌词显示</span>
         <div class="lyrics-menu-row">
           <span>字号</span>

@@ -25,6 +25,7 @@ describe("theme store", () => {
     vi.spyOn(window, "matchMedia").mockReturnValue(mediaQuery);
     const setTheme = vi.fn(async () => undefined);
     const writeWindowBackdropEnabled = vi.fn();
+    const writePlayerBackdropMode = vi.fn();
     const pinia = createPinia();
     const app = createApp(defineComponent({
       setup() {
@@ -40,6 +41,8 @@ describe("theme store", () => {
         writeTheme: vi.fn(),
         readWindowBackdropEnabled: () => true,
         writeWindowBackdropEnabled,
+        readPlayerBackdropMode: () => "static",
+        writePlayerBackdropMode,
       },
     } as unknown as ApplicationServices);
     const element = document.createElement("div");
@@ -49,6 +52,10 @@ describe("theme store", () => {
 
     expect(document.documentElement.dataset.theme).toBe("light");
     const theme = useThemeStore(pinia);
+    expect(theme.playerBackdropMode).toBe("static");
+    theme.setPlayerBackdropMode("theme");
+    theme.setPlayerBackdropMode("theme");
+    expect(writePlayerBackdropMode).toHaveBeenCalledExactlyOnceWith("theme");
     expect(theme.windowBackdropEnabled).toBe(true);
     expect(writeWindowBackdropEnabled).not.toHaveBeenCalled();
     theme.setWindowBackdropEnabled(false);

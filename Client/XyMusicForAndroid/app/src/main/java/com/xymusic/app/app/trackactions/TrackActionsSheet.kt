@@ -47,11 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.panelBackdrop
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.media.PlaylistEditorDialog
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
@@ -62,6 +64,7 @@ import com.xymusic.app.ui.theme.xyColors
 @Composable
 fun TrackActionsSheet(
     uiState: TrackActionsUiState,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: (PlaylistSummary) -> Unit,
@@ -85,11 +88,13 @@ fun TrackActionsSheet(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = compactLandscape)
         val compactContentMaxHeight =
             (maxHeight - TrackActionsSheetVerticalChrome).coerceAtLeast(TrackActionsMinimumContentHeight)
+        val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            containerColor = MaterialTheme.xyColors.glass.panel,
+            modifier = Modifier.panelBackdrop(shape, drawBackdrop),
+            shape = shape,
+            containerColor = if (drawBackdrop == null) MaterialTheme.xyColors.glass.panel else Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
         ) {
@@ -123,6 +128,7 @@ fun TrackActionsSheet(
 
     if (showCreateDialog) {
         PlaylistEditorDialog(
+            drawBackdrop = drawBackdrop,
             title = stringResource(R.string.playlist_create_and_add),
             submitLabel = stringResource(R.string.playlist_create_and_add),
             onDismiss = { showCreateDialog = false },

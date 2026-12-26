@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref, useId } from "vue";
-import GlassSurface from "./ui/GlassSurface.vue";
+import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
+import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 
-defineProps<{ label: string; active?: boolean }>();
+defineProps<{ label: string; active?: boolean; backdrop?: PlayerBackdrop }>();
 const menuId = useId();
 const open = ref(false);
 const trigger = ref<HTMLButtonElement>();
@@ -65,7 +66,7 @@ function moveFocus(event: KeyboardEvent) {
         @keydown.esc.stop.prevent="close"
         @click="close"
       >
-        <GlassSurface :radius="13" />
+        <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
         <slot />
       </div>
     </Transition>

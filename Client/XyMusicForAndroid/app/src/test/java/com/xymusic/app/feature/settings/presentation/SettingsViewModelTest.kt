@@ -8,6 +8,7 @@ import com.xymusic.app.domain.error.DomainError
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthRepository
 import com.xymusic.app.feature.auth.domain.AuthResult
@@ -29,6 +30,7 @@ import com.xymusic.app.feature.settings.domain.model.UserRole
 import com.xymusic.app.feature.settings.domain.model.UserStatus
 import com.xymusic.app.support.MainDispatcherRule
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -182,6 +184,63 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun backdropPickerWaitsForTheSettingsFlowAndIgnoresRepeatedTaps() = runTest {
+        val initial = AppSettings(mainBackdropEnabled = true, lyricsFontScalePercent = 115)
+        val settings = FakeAppSettingsRepository(initial)
+        val viewModel = viewModel(FakeProfileRepository(), normalizer(), appSettingsRepository = settings)
+        viewModel.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            viewModel.openBackdropPicker()
+            viewModel.setPlayerBackdropMode(initial.playerBackdropMode)
+            advanceUntilIdle()
+            assertThat(settings.mutations).isEqualTo(0)
+            assertThat(viewModel.uiState.value.backdropPicker).isEqualTo(BackdropPicker.Closed)
+
+            settings.deferPublication = true
+            viewModel.openBackdropPicker()
+            viewModel.setPlayerBackdropMode(PlayerBackdropMode.STATIC)
+            viewModel.setPlayerBackdropMode(PlayerBackdropMode.STATIC)
+            advanceUntilIdle()
+            viewModel.dismissBackdropPicker()
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.backdropPicker)
+                .isEqualTo(BackdropPicker.Saving(PlayerBackdropMode.STATIC))
+            assertThat(viewModel.uiState.value.settings).isEqualTo(initial)
+            assertThat(settings.mutations).isEqualTo(1)
+
+            settings.publish()
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.backdropPicker).isEqualTo(BackdropPicker.Closed)
+            assertThat(viewModel.uiState.value.settings)
+                .isEqualTo(initial.copy(playerBackdropMode = PlayerBackdropMode.STATIC))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun failedBackdropWriteRetainsTheLastSelectionAndAllowsRetry() = runTest {
+        val settings = FakeAppSettingsRepository().apply { failWrites = true }
+        val viewModel = viewModel(FakeProfileRepository(), normalizer(), appSettingsRepository = settings)
+        viewModel.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            viewModel.openBackdropPicker()
+            viewModel.setPlayerBackdropMode(PlayerBackdropMode.THEME)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.backdropPicker).isEqualTo(BackdropPicker.Failed)
+            assertThat(viewModel.uiState.value.settings).isEqualTo(AppSettings())
+            settings.failWrites = false
+            viewModel.setPlayerBackdropMode(PlayerBackdropMode.THEME)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.backdropPicker).isEqualTo(BackdropPicker.Closed)
+            assertThat(viewModel.uiState.value.settings.playerBackdropMode).isEqualTo(PlayerBackdropMode.THEME)
+            assertThat(settings.mutations).isEqualTo(2)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun secondaryLyricsModeAndShortcutButtonUpdateAppSettingsIndependently() = runTest {
         val appSettingsRepository = FakeAppSettingsRepository()
         val viewModel =
@@ -270,17 +329,29 @@ class SettingsViewModelTest {
         AppSettingsRepository {
         private val state = MutableStateFlow(initialSettings)
         override val settings: Flow<AppSettings> = state
+        private var stored = initialSettings
+        var mutations = 0
+            private set
+        var deferPublication = false
+        var failWrites = false
+
+        fun publish() {
+            state.value = stored
+        }
 
         override suspend fun update(settings: AppSettings) {
-            state.value = settings
+            stored = settings
+            if (!deferPublication) publish()
         }
 
         override suspend fun mutate(transform: (AppSettings) -> AppSettings) {
-            state.value = transform(state.value)
+            mutations++
+            if (failWrites) throw IOException()
+            update(transform(stored))
         }
 
         override suspend fun reset() {
-            state.value = AppSettings()
+            update(AppSettings())
         }
     }
 

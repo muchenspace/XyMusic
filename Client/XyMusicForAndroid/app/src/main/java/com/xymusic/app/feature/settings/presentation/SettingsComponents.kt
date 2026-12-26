@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -149,8 +150,12 @@ internal fun SettingsToggleItem(
         summary = summary,
         showDivider = showDivider,
         enabled = enabled,
-        role = Role.Switch,
-        onClick = { onCheckedChange(!checked) },
+        modifier = Modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            onValueChange = onCheckedChange,
+        ),
         trailing = {
             Switch(
                 checked = checked,
@@ -182,8 +187,7 @@ internal fun SettingsActionItem(
         titleColor = titleColor,
         iconTint = iconTint,
         showDivider = showDivider,
-        onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.clickable(role = Role.Button, onClick = onClick),
         trailing =
         if (showChevron) {
             {
@@ -317,13 +321,11 @@ private fun SettingsRow(
     icon: ImageVector,
     title: String,
     showDivider: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
     summary: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
-    role: Role = Role.Button,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     SettingsRowContainer(showDivider = showDivider) {
@@ -332,7 +334,6 @@ private fun SettingsRow(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = if (summary == null) 52.dp else 64.dp)
-                .clickable(enabled = enabled, role = role, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

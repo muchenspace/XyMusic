@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Gradient
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Translate
@@ -34,6 +35,7 @@ internal data class SettingsActions(
     val onEditServer: () -> Unit,
     val onEditDns: () -> Unit = {},
     val onEditSecondaryLyricsMode: () -> Unit = {},
+    val onEditPlayerBackdrop: () -> Unit,
     val onReset: () -> Unit,
     val onLogoutAll: () -> Unit,
     val onLogout: () -> Unit,
@@ -162,6 +164,14 @@ private fun PlaybackSettingsPage(
                 summary = stringResource(R.string.settings_main_backdrop_summary),
                 checked = uiState.settings.mainBackdropEnabled,
                 onCheckedChange = viewModel::setMainBackdropEnabled,
+            )
+        }
+        item(key = "player-backdrop") {
+            SettingsActionItem(
+                icon = Icons.Outlined.Gradient,
+                title = stringResource(R.string.settings_player_backdrop),
+                summary = stringResource(uiState.settings.playerBackdropMode.labelRes()),
+                onClick = actions.onEditPlayerBackdrop,
             )
         }
         item(key = "lyrics-font-size") {

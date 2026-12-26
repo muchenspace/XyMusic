@@ -33,8 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,16 +43,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
-import com.xymusic.app.core.ui.component.glassSurface
+import com.xymusic.app.core.ui.component.panelBackdrop
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.ui.theme.xyColors
 
 @Composable
 internal fun PlayerTopBar(
     item: PlayerQueueItem?,
-    drawBackdrop: DrawScope.() -> Unit,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     showTrackInfo: Boolean = true,
     isFavorite: Boolean,
     onDismiss: () -> Unit,
@@ -152,7 +149,7 @@ private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: Boolean, artw
 private fun PlayerTopBarActions(
     onWriteNote: (() -> Unit)?,
     isFavorite: Boolean,
-    drawBackdrop: DrawScope.() -> Unit,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     playbackSpeed: Float,
@@ -216,7 +213,7 @@ private fun PlayerTopBarActions(
 private fun PlayerOptionsMenu(
     onWriteNote: (() -> Unit)?,
     expanded: Boolean,
-    drawBackdrop: DrawScope.() -> Unit,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     isFavorite: Boolean,
     playbackSpeed: Float,
     sleepTimerRemainingMs: Long?,
@@ -240,13 +237,9 @@ private fun PlayerOptionsMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        modifier =
-        Modifier
-            .clip(MaterialTheme.shapes.medium)
-            .drawBehind(drawBackdrop)
-            .glassSurface(GlassKind.Group, MaterialTheme.shapes.medium),
+        modifier = Modifier.panelBackdrop(MaterialTheme.shapes.medium, drawBackdrop),
         shape = MaterialTheme.shapes.medium,
-        containerColor = Color.Transparent,
+        containerColor = if (drawBackdrop == null) MaterialTheme.colorScheme.surface else Color.Transparent,
         tonalElevation = 0.dp,
         shadowElevation = 4.dp,
     ) {

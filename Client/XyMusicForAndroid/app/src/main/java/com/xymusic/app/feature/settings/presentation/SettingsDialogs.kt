@@ -1,6 +1,7 @@
 package com.xymusic.app.feature.settings.presentation
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Gradient
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.SubtitlesOff
 import androidx.compose.material.icons.outlined.Sync
@@ -35,6 +39,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
@@ -44,6 +50,7 @@ import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.domain.settings.PlaybackHandoffMode
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.ui.theme.spacing
@@ -128,6 +135,60 @@ internal fun ConfirmationDialog(
     }
 }
 
+internal fun PlayerBackdropMode.labelRes(): Int = when (this) {
+    PlayerBackdropMode.THEME -> R.string.settings_player_backdrop_theme
+    PlayerBackdropMode.STATIC -> R.string.settings_player_backdrop_static
+    PlayerBackdropMode.DYNAMIC -> R.string.settings_player_backdrop_dynamic
+}
+
+@Composable
+internal fun PlayerBackdropDialog(
+    selected: PlayerBackdropMode,
+    picker: BackdropPicker,
+    onDismiss: () -> Unit,
+    onSelect: (PlayerBackdropMode) -> Unit,
+) {
+    val saving = picker as? BackdropPicker.Saving
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.settings_player_backdrop),
+        fillWindow = true,
+    ) {
+        Column(
+            modifier = Modifier.selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+        ) {
+            PlayerBackdropMode.entries.forEach { mode ->
+                val (icon, summary) = when (mode) {
+                    PlayerBackdropMode.THEME ->
+                        Icons.Outlined.Palette to R.string.settings_player_backdrop_theme_summary
+                    PlayerBackdropMode.STATIC ->
+                        Icons.Outlined.Gradient to R.string.settings_player_backdrop_static_summary
+                    PlayerBackdropMode.DYNAMIC ->
+                        Icons.Outlined.AutoAwesome to R.string.settings_player_backdrop_dynamic_summary
+                }
+                SettingsChoice(
+                    title = stringResource(mode.labelRes()),
+                    summary = stringResource(summary),
+                    icon = icon,
+                    selected = (saving?.mode ?: selected) == mode,
+                    enabled = saving == null,
+                    onClick = { onSelect(mode) },
+                )
+            }
+            if (picker == BackdropPicker.Failed) {
+                val message = stringResource(R.string.settings_save_failed)
+                Text(
+                    message,
+                    modifier = Modifier.semantics { error(message) },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
 internal fun PlaybackHandoffMode.labelRes(): Int = when (this) {
     PlaybackHandoffMode.CAPSULE -> R.string.settings_handoff_capsule
     PlaybackHandoffMode.SILENT -> R.string.settings_handoff_silent
@@ -200,14 +261,21 @@ internal fun SecondaryLyricsModeDialog(
 }
 
 @Composable
-private fun SettingsChoice(title: String, summary: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun SettingsChoice(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val accent = if (selected) colors.onSurface else colors.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.compact),
         verticalAlignment = Alignment.CenterVertically,
@@ -227,13 +295,15 @@ private fun SettingsChoice(title: String, summary: String, icon: ImageVector, se
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = colors.onSurface,
                 )
-                if (selected) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = colors.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Box(Modifier.size(20.dp)) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = colors.onSurface,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             Text(

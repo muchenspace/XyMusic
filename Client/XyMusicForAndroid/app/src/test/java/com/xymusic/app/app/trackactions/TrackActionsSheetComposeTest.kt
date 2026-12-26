@@ -100,6 +100,7 @@ class TrackActionsSheetComposeTest {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 TrackActionsSheet(
+                    drawBackdrop = null,
                     uiState = uiState,
                     onDismiss = {},
                     onToggleFavorite = onToggleFavorite,

@@ -84,7 +84,7 @@ describe("playback effects warmup", () => {
   it("leaves handoff frames alone and resumes once a cancelled handoff returns to the dock", async () => {
     const { default: PlaybackLayer } = await import("../src/presentation/components/PlaybackLayer.vue");
     const wrapper = mount(PlaybackLayer, {
-      props: { theme: "dark", fullscreen: false, handoffOpening: true, colors: null },
+      props: { fullscreen: false, handoffOpening: true },
       global: { stubs: { PlayerBar: true, LyricsView: true } },
     });
     try {
@@ -105,8 +105,8 @@ describe("playback effects warmup", () => {
     const player = reactive(fixture);
     const wrapper = mount(PlaybackLayer, {
       props: {
-        theme: "dark", fullscreen: false, handoffOpening: false,
-        colors: { base: "#123", start: "#456", center: "#234", end: "#345", highlight: "#567", glow: "#abc" },
+        fullscreen: false, handoffOpening: false,
+        backdrop: { style: { "--lyrics-backdrop-base": "#123" }, drift: "running" },
       },
       global: { stubs: { PlayerBar: true, LyricsView: true } },
     });
@@ -130,7 +130,7 @@ describe("playback effects warmup", () => {
     const { default: PlaybackLayer } = await import("../src/presentation/components/PlaybackLayer.vue");
     const player = reactive(fixture);
     const mountLayer = () => mount(PlaybackLayer, {
-      props: { theme: "light", colors: null, fullscreen: false, handoffOpening: false },
+      props: { fullscreen: false, handoffOpening: false },
       global: { stubs: { PlayerBar: true, LyricsView: true } },
     });
     const wrapper = mountLayer();

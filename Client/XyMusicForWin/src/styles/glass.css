@@ -31,8 +31,7 @@
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .window-shell, .mini-player { --glass-group: var(--surface-solid); --glass-pane: var(--surface-solid); }
-  .glass-surface, .glass-surface.player-glass { backdrop-filter: none; background: var(--surface-solid); }
-  .player-glass::before { display: none; }
+  .glass-surface { backdrop-filter: none; background: var(--surface-solid); }
 }
 @media (forced-colors: active) {
   .selection-glass { background: Highlight; forced-color-adjust: none; }

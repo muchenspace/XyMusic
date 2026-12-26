@@ -211,8 +211,15 @@
     <string name="handoff_from_android">手机端 · %1$s</string>
     <string name="handoff_from_other">其他设备 · %1$s</string>
     <string name="handoff_continue">继续播放</string>
-    <string name="settings_main_backdrop">主题跟随封面取色</string>
-    <string name="settings_main_backdrop_summary">背景和控件跟随封面变色</string>
+    <string name="settings_main_backdrop">主界面跟随封面取色</string>
+    <string name="settings_main_backdrop_summary">只影响主界面背景和控件</string>
+    <string name="settings_player_backdrop">播放页背景</string>
+    <string name="settings_player_backdrop_theme">不渐变</string>
+    <string name="settings_player_backdrop_static">静态渐变</string>
+    <string name="settings_player_backdrop_dynamic">动态渐变</string>
+    <string name="settings_player_backdrop_theme_summary">播放栏、播放页和弹窗沿用主题色</string>
+    <string name="settings_player_backdrop_static_summary">从封面取色，切歌时随机变换渐变方向</string>
+    <string name="settings_player_backdrop_dynamic_summary">封面色彩流动交融，暂停时也会流动</string>
     <string name="settings_wifi_only">仅通过 Wi-Fi 播放</string>
     <string name="settings_wifi_only_summary">移动网络下不启动在线播放</string>
     <string name="settings_lyrics_font_size">歌词字体大小</string>

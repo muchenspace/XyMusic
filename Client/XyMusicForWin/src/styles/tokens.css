@@ -10,18 +10,6 @@
   initial-value: transparent;
 }
 
-@property --glass-start {
-  syntax: "<color>";
-  inherits: false;
-  initial-value: transparent;
-}
-
-@property --glass-end {
-  syntax: "<color>";
-  inherits: false;
-  initial-value: transparent;
-}
-
 :root {
   color-scheme: dark;
   font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
@@ -35,7 +23,7 @@
   --content-gutter: clamp(24px, 2.7vw, 48px);
   --card-gap: clamp(16px, 1.4vw, 24px);
   --artwork-list: 44px;
-  --player-glass: #202023db;
+  --player-glass: #202023;
   --player-border: #ffffff1c;
   --floating-shadow: 0 0 0 1px var(--player-border), 0 4px 14px var(--glass-shade);
 
@@ -119,7 +107,7 @@
   --glass-field: #10131b0f;
   --artwork-edge: #0000000d;
   --bg-elevated: #fff;
-  --player-glass: #fafafce6;
+  --player-glass: #fafafc;
   --player-border: #1d1d1f12;
   --surface: #fff;
   --surface-solid: #fff;

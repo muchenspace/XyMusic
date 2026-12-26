@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { Volume1, Volume2, VolumeX } from "@lucide/vue";
+import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import { usePlayerStore } from "../stores/playerStore";
-import GlassSurface from "./ui/GlassSurface.vue";
+import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 
+defineProps<{ backdrop?: PlayerBackdrop }>();
 const player = usePlayerStore();
 const open = ref(false);
 const button = ref<HTMLButtonElement>();
@@ -58,7 +60,7 @@ function onEscape(event: KeyboardEvent) {
     </button>
     <Transition name="popup">
       <div v-if="open" class="player-popup volume-popup">
-        <GlassSurface :radius="13" />
+        <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
         <input
           :value="player.volume"
           class="volume-slider"

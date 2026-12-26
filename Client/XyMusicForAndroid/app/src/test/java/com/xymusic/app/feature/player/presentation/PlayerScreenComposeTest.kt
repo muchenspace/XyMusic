@@ -1,5 +1,7 @@
 package com.xymusic.app.feature.player.presentation
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -8,8 +10,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -44,6 +48,8 @@ import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.testing.ComposeTestApplication
+import com.xymusic.app.ui.theme.DarkXyColors
+import com.xymusic.app.ui.theme.LightXyColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import kotlin.math.abs
 import org.junit.Rule
@@ -52,6 +58,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = ComposeTestApplication::class)
@@ -76,7 +84,7 @@ class PlayerScreenComposeTest {
         try {
             composeRule.setContent {
                 XyMusicTheme {
-                    artwork = rememberPlaybackArtwork(PlayerUiState(player = player.value), enabled.value)
+                    artwork = rememberPlaybackArtwork(PlayerUiState(player = player.value), enabled.value, false)
                 }
             }
             composeRule.waitForIdle()
@@ -104,6 +112,59 @@ class PlayerScreenComposeTest {
             assertThat(artwork.mainBackdrop).isNull()
         } finally {
             clearArtworkAmbientPaletteCacheForTest()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun miniBarUsesAnOpaqueThemeOrASofterCopyOfThePlayerGradient() {
+        val dark = mutableStateOf(false)
+        val showGradient = mutableStateOf(false)
+        val gradient = Brush.horizontalGradient(listOf(Color.Red, Color.Blue))
+        val draw: DrawScope.() -> Unit = { drawRect(gradient) }
+        lateinit var view: View
+        composeRule.setContent {
+            XyMusicTheme(darkTheme = dark.value) {
+                view = LocalView.current
+                PlayerMiniBar(
+                    uiState = PlayerUiState(player = playerState()),
+                    drawBackdrop = draw.takeIf { showGradient.value },
+                    onOpenPlayer = {},
+                    onTogglePlayback = {},
+                    onNext = {},
+                )
+            }
+        }
+
+        fun sample(): Pair<Color, Color> {
+            val bounds = composeRule.onNodeWithTag(PlayerTestTags.MiniBar).fetchSemanticsNode().boundsInRoot
+            return composeRule.runOnIdle {
+                val pixels = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                try {
+                    view.draw(Canvas(pixels))
+                    // Sample the clear strip between the top border and the artwork.
+                    val y = (bounds.top + bounds.height * 0.14f).toInt()
+                    val left = Color(pixels.getPixel((bounds.left + bounds.width * 0.25f).toInt(), y))
+                    val right = Color(pixels.getPixel((bounds.left + bounds.width * 0.75f).toInt(), y))
+                    left to right
+                } finally {
+                    pixels.recycle()
+                }
+            }
+        }
+
+        for (theme in listOf(LightXyColors, DarkXyColors)) {
+            composeRule.runOnIdle {
+                dark.value = !theme.isLight
+                showGradient.value = false
+            }
+            val (solidLeft, solidRight) = sample()
+            assertThat(solidLeft.toArgb()).isEqualTo(theme.floatingSurface.copy(alpha = 1f).toArgb())
+            assertThat(solidRight).isEqualTo(solidLeft)
+            composeRule.runOnIdle { showGradient.value = true }
+            val (left, right) = sample()
+            assertThat(left.red - right.red).isWithin(0.04f).of(0.42f)
+            assertThat(right.blue - left.blue).isWithin(0.04f).of(0.42f)
         }
     }
 
@@ -178,7 +239,7 @@ class PlayerScreenComposeTest {
         composeRule.setContent {
             XyMusicTheme(darkTheme = false) {
                 PlayerMiniBar(
-                    ambientPalette = null,
+                    drawBackdrop = null,
                     uiState = PlayerUiState(player = player.value),
                     onOpenPlayer = {},
                     onTogglePlayback = {
@@ -356,13 +417,43 @@ class PlayerScreenComposeTest {
         var editorBackdrop: (DrawScope.() -> Unit)? = null
         composeRule.setPlayerScreen(
             uiState = PlayerUiState(player = playerState()),
-            artwork = PlaybackArtwork(null, playerBackdrop),
+            artwork = PlaybackArtwork(null, null, playerBackdrop),
             onWriteNote = { writing.value = true },
             noteEditor = { if (writing.value) editorBackdrop = it },
         )
 
         composeRule.openPlayerOption(resourceString(R.string.journal_write))
         composeRule.runOnIdle { assertThat(editorBackdrop).isSameInstanceAs(playerBackdrop) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun speedAndTimerDrawThePlayerGradientAcrossTheirOwnWidths() {
+        val gradient = Brush.horizontalGradient(listOf(Color.Red, Color.Blue))
+        val draw: DrawScope.() -> Unit = { drawRect(gradient) }
+        composeRule.setPlayerScreen(
+            uiState = PlayerUiState(player = playerState()),
+            artwork = PlaybackArtwork(null, null, draw),
+        )
+        val speed = resourceString(R.string.player_playback_speed)
+        val timer = resourceString(R.string.player_sleep_timer)
+        for (label in listOf("$speed - 1.0x", timer)) {
+            composeRule.openPlayerOption(label)
+            composeRule.runOnIdle {
+                val view = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+                val pixels = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                try {
+                    view.draw(Canvas(pixels))
+                    val left = Color(pixels.getPixel(view.width / 10, view.height / 2))
+                    val right = Color(pixels.getPixel(view.width * 9 / 10, view.height / 2))
+                    assertThat(left.red - right.red).isGreaterThan(0.45f)
+                    assertThat(right.blue - left.blue).isGreaterThan(0.45f)
+                } finally {
+                    pixels.recycle()
+                }
+            }
+            composeRule.onNodeWithContentDescription(resourceString(R.string.common_close)).performClick()
+        }
     }
 
     @Test
@@ -638,7 +729,7 @@ class PlayerScreenComposeTest {
             XyMusicTheme(darkTheme = false) {
                 if (showPlayer.value) {
                     PlayerScreen(
-                        artwork = PlaybackArtwork(palette = null, mainBackdrop = null),
+                        artwork = PlaybackArtwork(palette = null, mainBackdrop = null, playerBackdrop = null),
                         uiState = PlayerUiState(player = playerState()),
                         onBack = {},
                         onTogglePlayback = {},
@@ -809,7 +900,7 @@ class PlayerScreenComposeTest {
             XyMusicTheme(darkTheme = false) {
                 Box(modifier = Modifier.width(320.dp)) {
                     PlayerMiniBar(
-                        ambientPalette = null,
+                        drawBackdrop = null,
                         uiState =
                         PlayerUiState(
                             player =
@@ -869,12 +960,12 @@ class PlayerScreenComposeTest {
         onToggleFavorite: () -> Unit = {},
         onAddToPlaylist: () -> Unit = {},
         onWriteNote: (() -> Unit)? = null,
-        noteEditor: @Composable (DrawScope.() -> Unit) -> Unit = {},
+        noteEditor: @Composable ((DrawScope.() -> Unit)?) -> Unit = {},
     ) {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 PlayerScreen(
-                    artwork = artwork ?: rememberPlaybackArtwork(uiState, mainBackdropEnabled = false),
+                    artwork = artwork ?: rememberPlaybackArtwork(uiState, false, playerVisible = true),
                     uiState = uiState,
                     onWriteNote = onWriteNote,
                     noteEditor = noteEditor,

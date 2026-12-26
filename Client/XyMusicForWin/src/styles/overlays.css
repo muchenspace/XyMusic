@@ -1,4 +1,7 @@
+.queue-backdrop { display: contents; }
+.queue-colors,
 .queue-panel {
+  --glass-fill: var(--surface-solid);
   position: fixed;
   z-index: 220;
   top: calc(var(--titlebar-height) + 5px);
@@ -8,8 +11,11 @@
   overflow: hidden;
   border-radius: var(--radius-lg);
   outline: 0;
-  box-shadow: var(--floating-shadow);
 }
+.queue-colors { pointer-events: none; }
+.queue-panel { box-shadow: var(--floating-shadow); }
+.queue-backdrop.has-album-backdrop .queue-panel > .glass-surface { display: none; }
+.queue-panel > .glass-surface { backdrop-filter: none; }
 .queue-panel > header { display: flex; height: 68px; align-items: center; justify-content: space-between; gap: 14px; padding: 0 14px 0 20px; border-bottom: 1px solid var(--line); }
 .queue-panel > header p { margin: 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 25px; }
 .queue-panel > header span { display: block; margin-top: 2px; color: var(--text-muted); font-size: 13px; }
@@ -156,9 +162,9 @@
   user-select: none;
 }
 [data-theme="light"] .lyrics-scroll { --playback-lyric-text: var(--playback-lyric-text-light, var(--text-muted)); --playback-lyric-highlight: var(--playback-lyric-highlight-light, var(--text)); }
-:root:not([data-theme="light"]) .lyrics-view.has-album-backdrop .lyrics-scroll.uses-default-dark-text { --playback-lyric-text: rgba(255, 255, 255, 0.44); }
+:root:not([data-theme="light"]) .lyrics-view.has-album-backdrop .lyrics-scroll.uses-default-dark-text { --playback-lyric-text: rgba(255, 255, 255, 0.50); }
 :root:not([data-theme="light"]) .lyrics-view.has-album-backdrop .lyrics-scroll.uses-default-dark-highlight { --playback-lyric-highlight: rgba(255, 255, 255, 0.96); }
-[data-theme="light"] .lyrics-view.has-album-backdrop .lyrics-scroll.uses-default-light-text { --playback-lyric-text: rgba(15, 23, 42, 0.44); }
+[data-theme="light"] .lyrics-view.has-album-backdrop .lyrics-scroll.uses-default-light-text { --playback-lyric-text: rgba(15, 23, 42, 0.50); }
 [data-theme="light"] .lyrics-view.has-album-backdrop .lyrics-scroll.uses-default-light-highlight { --playback-lyric-highlight: rgba(15, 23, 42, 0.94); }
 .lyrics-scroll.dragging, .lyrics-scroll.dragging .lyric-line { cursor: grabbing; }
 .lyrics-scroll::-webkit-scrollbar { display: none; }
@@ -253,31 +259,19 @@
 .lyrics-empty { display: grid; place-content: center; justify-items: start; gap: 12px; color: var(--text-muted); text-align: left; }
 .lyrics-empty p { margin: 0; color: var(--text-secondary); font-size: 14px; }
 .lyrics-context-menu {
-  /* Reuse the playback page's inherited backdrop variables at menu scale. */
-  --glass-fill: transparent;
-  background-color: var(--lyrics-backdrop-base);
-  background-image:
-    radial-gradient(54% 64% at var(--lyrics-orb-1-x) var(--lyrics-orb-1-y), var(--lyrics-backdrop-glow) 0%, transparent 72%),
-    radial-gradient(50% 60% at var(--lyrics-orb-2-x) var(--lyrics-orb-2-y), color-mix(in srgb, var(--lyrics-backdrop-highlight) 78%, transparent) 0%, transparent 70%),
-    linear-gradient(
-      var(--lyrics-backdrop-angle),
-      var(--lyrics-backdrop-start) 0%,
-      var(--lyrics-backdrop-center) 46%,
-      var(--lyrics-backdrop-end) 100%
-    );
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
   position: fixed;
   z-index: 230;
   display: grid;
   width: 260px;
   gap: 8px;
   padding: 12px;
+  overflow: hidden;
+  background: var(--surface-solid);
   border-radius: var(--radius-md);
   outline: 0;
   box-shadow: var(--floating-shadow);
 }
-.lyrics-context-menu > span:not(.glass-surface) { padding: 1px 3px 4px; color: var(--text-muted); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.lyrics-context-menu > span { padding: 1px 3px 4px; color: var(--text-muted); font-size: 12px; font-weight: 600; letter-spacing: 0; }
 .lyrics-menu-row { display: flex; min-height: 38px; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 3px; }
 .lyrics-menu-row > span { color: var(--text-secondary); font-size: 14px; }
 .lyrics-size-control { display: flex; align-items: center; gap: 7px; }

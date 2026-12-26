@@ -10,6 +10,7 @@ import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.player.domain.LyricsSource
 import com.xymusic.app.feature.player.domain.PlaybackQueueUseCases
@@ -130,10 +131,11 @@ constructor(
                 previous.isStructurallyEqualTo(current)
             }.map(PlayerState::withoutPlaybackPosition)
 
-    private val lyricsDisplaySettings =
+    private val playerDisplaySettings =
         appSettingsUseCases.settings
             .map { settings ->
-                LyricsDisplaySettings(
+                PlayerDisplaySettings(
+                    backdropMode = settings.playerBackdropMode,
                     secondaryLyricsMode = settings.secondaryLyricsMode,
                     showPlayerLyricsTranslationButton = settings.showPlayerLyricsTranslationButton,
                     lyricsFontScalePercent = settings.lyricsFontScalePercent,
@@ -149,7 +151,7 @@ constructor(
         combine(
             structuralPlayerState,
             parsedLyrics,
-            lyricsDisplaySettings,
+            playerDisplaySettings,
         ) { player, lyrics, displaySettings ->
             buildPlayerUiState(player, lyrics, displaySettings, backdropPathTracker)
         }
@@ -159,7 +161,7 @@ constructor(
                 initialValue = buildPlayerUiState(
                     playerUseCases.state.value.withoutPlaybackPosition(),
                     parsedLyrics.value,
-                    LyricsDisplaySettings(),
+                    PlayerDisplaySettings(),
                     backdropPathTracker,
                 ),
             )
@@ -317,7 +319,7 @@ constructor(
 private fun buildPlayerUiState(
     player: PlayerState,
     parsedLyrics: ParsedLyricsForTrack,
-    displaySettings: LyricsDisplaySettings,
+    displaySettings: PlayerDisplaySettings,
     backdropPathTracker: PlayerBackdropPathTracker,
 ): PlayerUiState {
     val lyrics =
@@ -344,6 +346,7 @@ private fun buildPlayerUiState(
         showLyricsTranslationButton = displaySettings.showPlayerLyricsTranslationButton,
         lyricsFontScalePercent = displaySettings.lyricsFontScalePercent,
         sleepTimerRemainingMs = player.sleepTimerRemainingMs,
+        backdropMode = displaySettings.backdropMode,
         backdropPath = backdropPathTracker.resolveForTrack(trackKey),
     )
 }
@@ -368,7 +371,8 @@ private data class SelectedLyricsContent(
     val romanization: String? = null,
 )
 
-private data class LyricsDisplaySettings(
+private data class PlayerDisplaySettings(
+    val backdropMode: PlayerBackdropMode = AppSettings.DEFAULT_PLAYER_BACKDROP_MODE,
     val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
     val showPlayerLyricsTranslationButton: Boolean = true,
     val lyricsFontScalePercent: Int = AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT,

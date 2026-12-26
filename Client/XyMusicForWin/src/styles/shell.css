@@ -358,19 +358,21 @@
 .expanded .player-bar { transform: translateX(var(--bar-shift)); }
 .expanded .now-playing { transform: translateX(calc(-1 * (var(--art-size) + var(--art-gap)))); }
 
-.player-glass { background: var(--player-glass); }
-/* The tint can change without changing the SVG refraction layer. */
-.player-glass::before {
-  content: "";
+/* An opaque base keeps the page behind the dock out of its palette. */
+.player-glass {
   position: absolute;
   inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
   border-radius: inherit;
-  --glass-start: inherit;
-  --glass-end: inherit;
-  background:
-    linear-gradient(115deg, color-mix(in srgb, var(--glass-start) 24%, transparent), color-mix(in srgb, var(--glass-end) 18%, transparent));
-  transition: --glass-start 420ms var(--ease-standard), --glass-end 420ms var(--ease-standard);
+  background: var(--player-glass);
 }
+.player-glass .album-backdrop-layers {
+  opacity: 0.5;
+  transition: opacity var(--playback-duration) var(--playback-ease);
+}
+.expanded .player-glass .album-backdrop-layers { opacity: 0.8; }
 
 .transport-buttons, .player-extras { display: flex; align-items: center; gap: var(--transport-gap); }
 .player-bar button {
@@ -439,6 +441,7 @@
 
 .player-menu, .player-volume { position: relative; }
 .player-popup {
+  background: var(--surface-solid);
   position: absolute;
   bottom: calc(50% + var(--bar-height) / 2 + 12px);
   right: -14px;
@@ -495,6 +498,8 @@
 .mini-window-controls button:hover { color: var(--text); background: var(--surface-hover); }
 .mini-window-controls button.close:hover { color: var(--media-text); background: var(--window-close-hover); }
 .mini-player-content {
+  position: relative;
+  isolation: isolate;
   display: grid;
   min-width: 0;
   grid-template-columns: 76px minmax(0, 1fr) 138px;
@@ -503,7 +508,6 @@
   margin: 2px 10px 10px;
   padding: 10px;
   border-radius: var(--radius-lg);
-  background: var(--player-glass);
   box-shadow: var(--floating-shadow);
 }
 .mini-player-content > .artwork-image { width: 76px; height: 76px; border-radius: var(--radius-sm); }

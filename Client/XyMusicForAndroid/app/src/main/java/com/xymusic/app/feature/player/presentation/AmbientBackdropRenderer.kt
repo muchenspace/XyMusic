@@ -8,6 +8,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 
 internal class AmbientBackdropDrawState {
@@ -28,18 +30,35 @@ internal class AmbientBackdropDrawState {
     var endY: Float = 0f
     var orb1X: Float = 0f
     var orb1Y: Float = 0f
-    var orb1Radius: Float = 1f
+    var orb1Radius: Size = Size(1f, 1f)
     var orb2X: Float = 0f
     var orb2Y: Float = 0f
-    var orb2Radius: Float = 1f
+    var orb2Radius: Size = Size(1f, 1f)
     var orbAlpha: Float = 0.84f
+    var flowEnabled: Boolean = false
+    var timeSeconds: Float = 0f
+    var baseStartColor: Color = Color.Black
+    var baseEndColor: Color = Color.Black
+    var primaryColor: Color = Color.Black
+    var accentColor: Color = Color.Black
     var startColor: Color = Color.Black
     var centerColor: Color = Color.Black
     var endColor: Color = Color.Black
     var highlightColor: Color = Color.Black
 
+    private var endpointsValid: Boolean = false
+
+    fun updateFlowDimensions(width: Float, height: Float, angleDeg: Float) {
+        if (this.width != width || this.height != height || this.angleDeg != angleDeg) {
+            this.width = width
+            this.height = height
+            this.angleDeg = angleDeg
+            endpointsValid = false
+        }
+    }
+
     fun updateLinearEndpoints(width: Float, height: Float, angleDeg: Float) {
-        if (this.width == width && this.height == height && this.angleDeg == angleDeg) return
+        if (endpointsValid && this.width == width && this.height == height && this.angleDeg == angleDeg) return
         this.width = width
         this.height = height
         this.angleDeg = angleDeg
@@ -53,6 +72,7 @@ internal class AmbientBackdropDrawState {
         startY = centerY - dirY * halfSpan
         endX = centerX + dirX * halfSpan
         endY = centerY + dirY * halfSpan
+        endpointsValid = true
     }
 }
 
@@ -69,17 +89,30 @@ internal fun createAmbientBackdropRenderer(): AmbientBackdropRenderer =
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class AgslAmbientBackdropRenderer : AmbientBackdropRenderer {
-    private val shader = RuntimeShader(AMBIENT_BACKDROP_AGSL)
+    private val staticShader = RuntimeShader(AMBIENT_BACKDROP_AGSL)
+    private val flowShader = RuntimeShader(AMBIENT_FLOW_AGSL)
     private val paint = Paint(Paint.DITHER_FLAG)
     private val softwareRenderer by lazy(LazyThreadSafetyMode.NONE) { ShaderMatrixAmbientBackdropRenderer() }
-    private val bound = AmbientBackdropDrawState().apply {
+
+    private val boundStatic = AmbientBackdropDrawState().apply {
         width = Float.NaN
-        orb1Radius = Float.NaN
-        orb2Radius = Float.NaN
+        orb1Radius = Size.Unspecified
+        orb2Radius = Size.Unspecified
         orbAlpha = Float.NaN
         startColor = Color.Unspecified
         centerColor = Color.Unspecified
         endColor = Color.Unspecified
+        primaryColor = Color.Unspecified
+        highlightColor = Color.Unspecified
+    }
+    private val boundFlow = AmbientBackdropDrawState().apply {
+        width = Float.NaN
+        height = Float.NaN
+        angleDeg = Float.NaN
+        baseStartColor = Color.Unspecified
+        baseEndColor = Color.Unspecified
+        primaryColor = Color.Unspecified
+        accentColor = Color.Unspecified
         highlightColor = Color.Unspecified
     }
 
@@ -91,81 +124,148 @@ internal class AgslAmbientBackdropRenderer : AmbientBackdropRenderer {
                 softwareRenderer.draw(drawScope, state)
                 return@drawIntoCanvas
             }
-            bindUniforms(state)
-            // Re-binding the shader snapshots the updated uniforms onto the recording canvas.
-            paint.shader = shader
+            if (state.flowEnabled) {
+                bindFlowUniforms(state)
+                // Re-binding snapshots the current uniforms onto HWUI's recording canvas.
+                paint.shader = flowShader
+            } else {
+                bindStaticUniforms(state)
+                paint.shader = staticShader
+            }
             nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
         }
     }
 
-    private fun bindUniforms(state: AmbientBackdropDrawState) {
-        // During steady playback only the two centers move. Avoid re-uploading the
-        // gradient, colors and radii on each draw, including on high refresh panels.
-        if (bound.width != state.width || bound.height != state.height || bound.angleDeg != state.angleDeg) {
-            shader.setFloatUniform("uStartPt", state.startX, state.startY)
-            shader.setFloatUniform("uEndPt", state.endX, state.endY)
-            bound.width = state.width
-            bound.height = state.height
-            bound.angleDeg = state.angleDeg
+    private fun bindFlowUniforms(state: AmbientBackdropDrawState) {
+        if (boundFlow.width != state.width || boundFlow.height != state.height) {
+            flowShader.setFloatUniform("uResolution", state.width, state.height)
+            boundFlow.width = state.width
+            boundFlow.height = state.height
         }
-        if (bound.startColor != state.startColor) {
-            setColor("uStartColor", state.startColor)
-            bound.startColor = state.startColor
+        if (boundFlow.angleDeg != state.angleDeg) {
+            flowShader.setFloatUniform("uAngle", (state.angleDeg * (PI / 180.0)).toFloat())
+            boundFlow.angleDeg = state.angleDeg
         }
-        if (bound.centerColor != state.centerColor) {
-            setColor("uCenterColor", state.centerColor)
-            bound.centerColor = state.centerColor
+        if (boundFlow.baseStartColor != state.baseStartColor) {
+            setLinearColor(flowShader, "uBaseStart", state.baseStartColor)
+            boundFlow.baseStartColor = state.baseStartColor
         }
-        if (bound.endColor != state.endColor) {
-            setColor("uEndColor", state.endColor)
-            bound.endColor = state.endColor
+        if (boundFlow.baseEndColor != state.baseEndColor) {
+            setLinearColor(flowShader, "uBaseEnd", state.baseEndColor)
+            boundFlow.baseEndColor = state.baseEndColor
         }
-        if (bound.highlightColor != state.highlightColor) {
-            setColor("uHighlightColor", state.highlightColor)
-            bound.highlightColor = state.highlightColor
+        if (boundFlow.primaryColor != state.primaryColor) {
+            setLinearColor(flowShader, "uPrimary", state.primaryColor)
+            boundFlow.primaryColor = state.primaryColor
         }
-        if (bound.orb1Radius != state.orb1Radius || bound.orb2Radius != state.orb2Radius) {
-            shader.setFloatUniform("uOrb1Radius", state.orb1Radius.coerceAtLeast(1f))
-            shader.setFloatUniform("uOrb2Radius", state.orb2Radius.coerceAtLeast(1f))
-            bound.orb1Radius = state.orb1Radius
-            bound.orb2Radius = state.orb2Radius
+        if (boundFlow.accentColor != state.accentColor) {
+            setLinearColor(flowShader, "uAccent", state.accentColor)
+            boundFlow.accentColor = state.accentColor
         }
-        if (bound.orbAlpha != state.orbAlpha) {
-            shader.setFloatUniform("uOrbAlpha", state.orbAlpha)
-            bound.orbAlpha = state.orbAlpha
+        if (boundFlow.highlightColor != state.highlightColor) {
+            setLinearColor(flowShader, "uHighlight", state.highlightColor)
+            boundFlow.highlightColor = state.highlightColor
         }
-        shader.setFloatUniform("uOrb1Center", state.orb1X, state.orb1Y)
-        shader.setFloatUniform("uOrb2Center", state.orb2X, state.orb2Y)
+        val motion = computeAmbientFlowMotion(state.timeSeconds)
+        flowShader.setFloatUniform("uPhases", motion.p1, motion.p2, motion.p3, motion.p4)
     }
 
-    private fun setColor(name: String, color: Color) {
+    private fun bindStaticUniforms(state: AmbientBackdropDrawState) {
+        if (boundStatic.width != state.width ||
+            boundStatic.height != state.height ||
+            boundStatic.angleDeg != state.angleDeg
+        ) {
+            staticShader.setFloatUniform("uStartPt", state.startX, state.startY)
+            staticShader.setFloatUniform("uEndPt", state.endX, state.endY)
+            boundStatic.width = state.width
+            boundStatic.height = state.height
+            boundStatic.angleDeg = state.angleDeg
+        }
+        if (boundStatic.startColor != state.startColor) {
+            setColor(staticShader, "uStartColor", state.startColor)
+            boundStatic.startColor = state.startColor
+        }
+        if (boundStatic.centerColor != state.centerColor) {
+            setColor(staticShader, "uCenterColor", state.centerColor)
+            boundStatic.centerColor = state.centerColor
+        }
+        if (boundStatic.endColor != state.endColor) {
+            setColor(staticShader, "uEndColor", state.endColor)
+            boundStatic.endColor = state.endColor
+        }
+        if (boundStatic.primaryColor != state.primaryColor) {
+            setColor(staticShader, "uPrimaryColor", state.primaryColor)
+            boundStatic.primaryColor = state.primaryColor
+        }
+        if (boundStatic.highlightColor != state.highlightColor) {
+            setColor(staticShader, "uHighlightColor", state.highlightColor)
+            boundStatic.highlightColor = state.highlightColor
+        }
+        if (boundStatic.orb1Radius != state.orb1Radius || boundStatic.orb2Radius != state.orb2Radius) {
+            staticShader.setFloatUniform("uOrb1Radius", state.orb1Radius.width, state.orb1Radius.height)
+            staticShader.setFloatUniform("uOrb2Radius", state.orb2Radius.width, state.orb2Radius.height)
+            boundStatic.orb1Radius = state.orb1Radius
+            boundStatic.orb2Radius = state.orb2Radius
+        }
+        if (boundStatic.orbAlpha != state.orbAlpha) {
+            staticShader.setFloatUniform("uOrbAlpha", state.orbAlpha)
+            boundStatic.orbAlpha = state.orbAlpha
+        }
+        staticShader.setFloatUniform("uOrb1Center", state.orb1X, state.orb1Y)
+        staticShader.setFloatUniform("uOrb2Center", state.orb2X, state.orb2Y)
+    }
+
+    private fun setColor(shader: RuntimeShader, name: String, color: Color) {
         shader.setFloatUniform(name, color.red, color.green, color.blue, color.alpha)
+    }
+
+    private fun setLinearColor(shader: RuntimeShader, name: String, color: Color) {
+        shader.setFloatUniform(name, srgbToLinearFast(color.red), srgbToLinearFast(color.green), srgbToLinearFast(color.blue))
+    }
+
+    private fun srgbToLinearFast(value: Float): Float {
+        val c = value.coerceIn(0f, 1f)
+        return c * (c * (c * 0.30530601f + 0.68217111f) + 0.01252288f)
     }
 }
 
+/**
+ * Pure GPU vector shader renderer for API 26-32 and software canvases: directional base gradient
+ * plus 4 layered isotropic moving orbs with zero Bitmaps, zero setPixels, and zero per-frame allocations.
+ */
 internal class ShaderMatrixAmbientBackdropRenderer : AmbientBackdropRenderer {
     private val paint = Paint(Paint.DITHER_FLAG)
     private val linearStops = floatArrayOf(0f, 0.46f, 1f)
-    private val orbStops = floatArrayOf(0f, 0.48f, 1f)
+    private val ambientStops = floatArrayOf(0f, 0.48f, 1f)
+    private val flowOrbStops = floatArrayOf(0f, 0.35f, 0.7f, 1f)
     private val linearColors = IntArray(3)
-    private val orb1Colors = IntArray(3)
-    private val orb2Colors = IntArray(3)
+    private val flowBaseColors = IntArray(2)
+    private val ambientColors = IntArray(ambientStops.size)
+    private val flowColors = IntArray(flowOrbStops.size)
+    private val linearMatrix = Matrix()
+    private val basis = FloatArray(9).apply { this[Matrix.MPERSP_2] = 1f }
     private val orb1Matrix = Matrix()
     private val orb2Matrix = Matrix()
+    private val flowMatrix = Matrix()
 
     private var cachedLinear: LinearGradient? = null
     private var cachedOrb1: RadialGradient? = null
     private var cachedOrb2: RadialGradient? = null
+    private var cachedFlowBase: LinearGradient? = null
+    private var cachedFlowPrimary: RadialGradient? = null
+    private var cachedFlowAccent: RadialGradient? = null
+    private var cachedFlowHighlight: RadialGradient? = null
 
-    private var lastWidth = Float.NaN
-    private var lastHeight = Float.NaN
-    private var lastAngleDeg = Float.NaN
     private var lastStartArgb = 0
     private var lastCenterArgb = 0
     private var lastEndArgb = 0
+    private var lastPrimaryArgb = 0
     private var lastHighlightArgb = 0
-    private var lastOrb1Radius = Float.NaN
-    private var lastOrb2Radius = Float.NaN
+    private var lastFlowBaseStartArgb = 0
+    private var lastFlowBaseEndArgb = 0
+    private var lastFlowPrimaryArgb = 0
+    private var lastFlowAccentArgb = 0
+    private var lastFlowHighlightArgb = 0
     private var lastOrbAlpha = Float.NaN
 
     internal var shaderBuildCount = 0
@@ -173,21 +273,135 @@ internal class ShaderMatrixAmbientBackdropRenderer : AmbientBackdropRenderer {
 
     override fun draw(drawScope: DrawScope, state: AmbientBackdropDrawState) {
         if (state.width <= 0f || state.height <= 0f) return
+        if (state.flowEnabled) {
+            drawFlow(drawScope, state)
+        } else {
+            drawStatic(drawScope, state)
+        }
+    }
+
+    private fun drawFlow(drawScope: DrawScope, state: AmbientBackdropDrawState) {
+        val baseStartArgb = state.baseStartColor.toArgb()
+        val baseEndArgb = state.baseEndColor.toArgb()
+        val primaryArgb = state.primaryColor.toArgb()
+        val accentArgb = state.accentColor.toArgb()
+        val highlightArgb = state.highlightColor.toArgb()
+
+        val baseShader = cachedFlowBase?.takeIf {
+            lastFlowBaseStartArgb == baseStartArgb && lastFlowBaseEndArgb == baseEndArgb
+        } ?: buildFlowBaseShader(baseStartArgb, baseEndArgb).also {
+            cachedFlowBase = it
+            lastFlowBaseStartArgb = baseStartArgb
+            lastFlowBaseEndArgb = baseEndArgb
+        }
+        val primaryShader = cachedFlowPrimary?.takeIf { lastFlowPrimaryArgb == primaryArgb }
+            ?: buildFlowOrbShader(state.primaryColor, 0.96f, 0.66f, 0.22f).also {
+                cachedFlowPrimary = it
+                lastFlowPrimaryArgb = primaryArgb
+            }
+        val accentShader = cachedFlowAccent?.takeIf { lastFlowAccentArgb == accentArgb }
+            ?: buildFlowOrbShader(state.accentColor, 0.94f, 0.62f, 0.20f).also {
+                cachedFlowAccent = it
+                lastFlowAccentArgb = accentArgb
+            }
+        val highlightShader = cachedFlowHighlight?.takeIf { lastFlowHighlightArgb == highlightArgb }
+            ?: buildFlowOrbShader(state.highlightColor, 0.86f, 0.56f, 0.16f).also {
+                cachedFlowHighlight = it
+                lastFlowHighlightArgb = highlightArgb
+            }
+
+        val scale = max(state.width, state.height)
+        val centerX = state.width * 0.5f
+        val centerY = state.height * 0.5f
+        val angleRad = (state.angleDeg * (PI / 180.0)).toFloat()
+        val ca = cos(angleRad)
+        val sa = sin(angleRad)
+        val motion = computeAmbientFlowMotion(state.timeSeconds)
+
+        basis[Matrix.MSCALE_X] = state.width * ca
+        basis[Matrix.MSKEW_X] = -state.height * sa
+        basis[Matrix.MTRANS_X] = centerX - 0.5f * (state.width * ca - state.height * sa)
+        basis[Matrix.MSKEW_Y] = state.width * sa
+        basis[Matrix.MSCALE_Y] = state.height * ca
+        basis[Matrix.MTRANS_Y] = centerY - 0.5f * (state.width * sa + state.height * ca)
+        linearMatrix.setValues(basis)
+        baseShader.setLocalMatrix(linearMatrix)
+
+        drawScope.drawIntoCanvas { canvas ->
+            val nativeCanvas = canvas.nativeCanvas
+            paint.shader = baseShader
+            nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
+
+            placeFlowOrb(highlightShader, centerX, centerY, scale, ca, sa, motion.orb3X, motion.orb3Y, motion.orb3Radius)
+            paint.shader = highlightShader
+            nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
+
+            placeFlowOrb(primaryShader, centerX, centerY, scale, ca, sa, motion.orb0X, motion.orb0Y, motion.orb0Radius)
+            paint.shader = primaryShader
+            nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
+
+            placeFlowOrb(accentShader, centerX, centerY, scale, ca, sa, motion.orb1X, motion.orb1Y, motion.orb1Radius)
+            paint.shader = accentShader
+            nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
+
+            placeFlowOrb(highlightShader, centerX, centerY, scale, ca, sa, motion.orb2X, motion.orb2Y, motion.orb2Radius)
+            paint.shader = highlightShader
+            nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
+        }
+    }
+
+    private fun placeFlowOrb(
+        shader: RadialGradient,
+        centerX: Float,
+        centerY: Float,
+        scale: Float,
+        ca: Float,
+        sa: Float,
+        orbX: Float,
+        orbY: Float,
+        radiusFraction: Float,
+    ) {
+        val worldX = ca * orbX + sa * orbY
+        val worldY = -sa * orbX + ca * orbY
+        val radius = scale * radiusFraction
+        flowMatrix.setScale(radius, radius)
+        flowMatrix.postTranslate(centerX + worldX * scale, centerY + worldY * scale)
+        shader.setLocalMatrix(flowMatrix)
+    }
+
+    private fun drawStatic(drawScope: DrawScope, state: AmbientBackdropDrawState) {
         val startArgb = state.startColor.toArgb()
         val centerArgb = state.centerColor.toArgb()
         val endArgb = state.endColor.toArgb()
+        val linear = resolveLinearShader(startArgb, centerArgb, endArgb)
+        val styleChanged = lastOrbAlpha != state.orbAlpha
+        val primaryArgb = state.primaryColor.toArgb()
         val highlightArgb = state.highlightColor.toArgb()
-        val orb1Radius = state.orb1Radius.coerceAtLeast(1f)
-        val orb2Radius = state.orb2Radius.coerceAtLeast(1f)
+        val orb1 = cachedOrb1?.takeUnless { styleChanged || lastPrimaryArgb != primaryArgb }
+            ?: buildOrbShader(state, state.primaryColor, accent = false).also {
+                cachedOrb1 = it
+                lastPrimaryArgb = primaryArgb
+            }
+        val orb2 = cachedOrb2?.takeUnless { styleChanged || lastHighlightArgb != highlightArgb }
+            ?: buildOrbShader(state, state.highlightColor, accent = true).also {
+                cachedOrb2 = it
+                lastHighlightArgb = highlightArgb
+            }
+        lastOrbAlpha = state.orbAlpha
 
-        val linear = resolveLinearShader(state, startArgb, centerArgb, endArgb)
-        val orb1 = resolveOrb1Shader(state.startColor, startArgb, orb1Radius, state.orbAlpha)
-        val orb2 = resolveOrb2Shader(state.highlightColor, highlightArgb, orb2Radius, state.orbAlpha)
-
-        orb1Matrix.setTranslate(state.orb1X, state.orb1Y)
-        orb1.setLocalMatrix(orb1Matrix)
-        orb2Matrix.setTranslate(state.orb2X, state.orb2Y)
-        orb2.setLocalMatrix(orb2Matrix)
+        // The page and panels alternate sizes. Map unit gradients into each draw's coordinates.
+        val dx = state.endX - state.startX
+        val dy = state.endY - state.startY
+        basis[Matrix.MSCALE_X] = dx
+        basis[Matrix.MSKEW_X] = -dy
+        basis[Matrix.MTRANS_X] = state.startX
+        basis[Matrix.MSKEW_Y] = dy
+        basis[Matrix.MSCALE_Y] = dx
+        basis[Matrix.MTRANS_Y] = state.startY
+        linearMatrix.setValues(basis)
+        linear.setLocalMatrix(linearMatrix)
+        orb1.place(orb1Matrix, state.orb1X, state.orb1Y, state.orb1Radius)
+        orb2.place(orb2Matrix, state.orb2X, state.orb2Y, state.orb2Radius)
 
         drawScope.drawIntoCanvas { canvas ->
             val nativeCanvas = canvas.nativeCanvas
@@ -200,18 +414,16 @@ internal class ShaderMatrixAmbientBackdropRenderer : AmbientBackdropRenderer {
         }
     }
 
-    private fun resolveLinearShader(
-        state: AmbientBackdropDrawState,
-        startArgb: Int,
-        centerArgb: Int,
-        endArgb: Int,
-    ): LinearGradient {
+    private fun RadialGradient.place(matrix: Matrix, x: Float, y: Float, radius: Size) {
+        matrix.setScale(radius.width, radius.height)
+        matrix.postTranslate(x, y)
+        setLocalMatrix(matrix)
+    }
+
+    private fun resolveLinearShader(startArgb: Int, centerArgb: Int, endArgb: Int): LinearGradient {
         val current = cachedLinear
         val unchanged =
             current != null &&
-                lastWidth == state.width &&
-                lastHeight == state.height &&
-                lastAngleDeg == state.angleDeg &&
                 lastStartArgb == startArgb &&
                 lastCenterArgb == centerArgb &&
                 lastEndArgb == endArgb
@@ -219,67 +431,103 @@ internal class ShaderMatrixAmbientBackdropRenderer : AmbientBackdropRenderer {
         linearColors[0] = startArgb
         linearColors[1] = centerArgb
         linearColors[2] = endArgb
-        val rebuilt =
-            LinearGradient(
-                state.startX,
-                state.startY,
-                state.endX,
-                state.endY,
-                linearColors,
-                linearStops,
-                Shader.TileMode.CLAMP,
-            )
+        val rebuilt = LinearGradient(0f, 0f, 1f, 0f, linearColors, linearStops, Shader.TileMode.CLAMP)
         cachedLinear = rebuilt
-        lastWidth = state.width
-        lastHeight = state.height
-        lastAngleDeg = state.angleDeg
+        lastStartArgb = startArgb
         lastCenterArgb = centerArgb
         lastEndArgb = endArgb
         shaderBuildCount += 1
         return rebuilt
     }
 
-    private fun resolveOrb1Shader(startColor: Color, startArgb: Int, radius: Float, orbAlpha: Float): RadialGradient {
-        val current = cachedOrb1
-        if (current != null && lastStartArgb == startArgb && lastOrb1Radius == radius && lastOrbAlpha == orbAlpha) {
-            return current
-        }
-        orb1Colors[0] = startColor.copy(alpha = orbAlpha).toArgb()
-        orb1Colors[1] = startColor.copy(alpha = orbAlpha * 0.36f).toArgb()
-        orb1Colors[2] = startColor.copy(alpha = 0f).toArgb()
-        val rebuilt = RadialGradient(0f, 0f, radius, orb1Colors, orbStops, Shader.TileMode.CLAMP)
-        cachedOrb1 = rebuilt
-        lastStartArgb = startArgb
-        lastOrb1Radius = radius
+    private fun buildFlowBaseShader(startArgb: Int, endArgb: Int): LinearGradient {
+        flowBaseColors[0] = startArgb
+        flowBaseColors[1] = endArgb
         shaderBuildCount += 1
-        return rebuilt
+        return LinearGradient(0f, 0f, 1f, 0.4f, flowBaseColors, null, Shader.TileMode.CLAMP)
     }
 
-    private fun resolveOrb2Shader(
-        highlightColor: Color,
-        highlightArgb: Int,
-        radius: Float,
-        orbAlpha: Float,
-    ): RadialGradient {
-        val current = cachedOrb2
-        val unchanged =
-            current != null &&
-                lastHighlightArgb == highlightArgb &&
-                lastOrb2Radius == radius &&
-                lastOrbAlpha == orbAlpha
-        if (unchanged) return current
-        orb2Colors[0] = highlightColor.copy(alpha = orbAlpha * 0.90f).toArgb()
-        orb2Colors[1] = highlightColor.copy(alpha = orbAlpha * 0.32f).toArgb()
-        orb2Colors[2] = highlightColor.copy(alpha = 0f).toArgb()
-        val rebuilt = RadialGradient(0f, 0f, radius, orb2Colors, orbStops, Shader.TileMode.CLAMP)
-        cachedOrb2 = rebuilt
-        lastHighlightArgb = highlightArgb
-        lastOrb2Radius = radius
-        lastOrbAlpha = orbAlpha
+    private fun buildOrbShader(state: AmbientBackdropDrawState, color: Color, accent: Boolean): RadialGradient {
+        val alpha = if (accent) state.orbAlpha * 0.90f else state.orbAlpha
+        ambientColors[0] = color.copy(alpha = alpha).toArgb()
+        ambientColors[1] = color.copy(alpha = state.orbAlpha * if (accent) 0.32f else 0.36f).toArgb()
+        ambientColors[2] = color.copy(alpha = 0f).toArgb()
         shaderBuildCount += 1
-        return rebuilt
+        return RadialGradient(0f, 0f, 1f, ambientColors, ambientStops, Shader.TileMode.CLAMP)
+    }
+
+    private fun buildFlowOrbShader(color: Color, coreAlpha: Float, midAlpha: Float, tailAlpha: Float): RadialGradient {
+        flowColors[0] = color.copy(alpha = coreAlpha).toArgb()
+        flowColors[1] = color.copy(alpha = midAlpha).toArgb()
+        flowColors[2] = color.copy(alpha = tailAlpha).toArgb()
+        flowColors[3] = color.copy(alpha = 0f).toArgb()
+        shaderBuildCount += 1
+        return RadialGradient(0f, 0f, 1f, flowColors, flowOrbStops, Shader.TileMode.CLAMP)
     }
 }
+
+private const val AMBIENT_FLOW_AGSL = """
+uniform float2 uResolution;
+uniform float4 uPhases;
+uniform float uAngle;
+uniform float3 uBaseStart;
+uniform float3 uBaseEnd;
+uniform float3 uPrimary;
+uniform float3 uAccent;
+uniform float3 uHighlight;
+
+float3 linearToSrgb(float3 c) {
+    float3 clamped = clamp(c, 0.0, 1.0);
+    float3 low = clamped * 12.92;
+    float3 high = 1.055 * pow(max(clamped, float3(0.0001)), float3(1.0 / 2.4)) - 0.055;
+    return mix(low, high, step(float3(0.0031308), clamped));
+}
+
+float hashDither(float2 coord) {
+    return fract(sin(dot(coord, float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+}
+
+half4 main(float2 fragCoord) {
+    float scale = max(max(uResolution.x, uResolution.y), 1.0);
+    float2 p = (fragCoord - 0.5 * uResolution) / scale;
+    float ca = cos(uAngle);
+    float sa = sin(uAngle);
+    float2 q = float2(ca * p.x - sa * p.y, sa * p.x + ca * p.y);
+
+    // Full-bleed 3-stage curl-warp aurora silk matching Windows WebGL shader.
+    float2 u = q * 1.7;
+    float2 v = float2(
+        u.x + 0.42 * sin(2.1 * u.y + uPhases.x) + 0.24 * cos(1.7 * u.x - uPhases.y),
+        u.y + 0.42 * cos(1.9 * u.x - uPhases.z) + 0.24 * sin(2.2 * u.y + uPhases.w)
+    );
+    float2 w = float2(
+        v.x + 0.28 * sin(2.8 * v.y - uPhases.y + 0.6) + 0.14 * cos(3.4 * v.x + uPhases.z),
+        v.y + 0.28 * cos(2.6 * v.x + uPhases.w - 0.5) + 0.14 * sin(3.2 * v.y - uPhases.x)
+    );
+
+    float flowA = 0.5 + 0.5 * sin(1.85 * w.x + 1.25 * w.y + uPhases.z);
+    float flowB = 0.5 + 0.5 * cos(1.55 * w.y - 1.75 * w.x - uPhases.y);
+    float flowC = 0.5 + 0.5 * sin(2.35 * w.x - 2.05 * w.y + uPhases.x + 1.2);
+    float baseMix = 0.5 + 0.5 * sin(1.3 * q.x + 1.1 * q.y + uPhases.w);
+
+    float3 lin = mix(uBaseStart, uBaseEnd, baseMix);
+    lin = mix(lin, uPrimary, smoothstep(0.08, 0.92, flowA));
+    lin = mix(lin, uAccent, smoothstep(0.18, 0.88, flowB) * 0.92);
+
+    float ribbon = 0.5 + 0.5 * sin(2.1 * w.y + 1.4 * w.x - uPhases.w + 0.8 * sin(2.6 * v.x + uPhases.y));
+    float sheen = (ribbon * ribbon) * (0.6 + 0.4 * flowC);
+    lin = mix(lin, uHighlight, sheen * 0.88);
+
+    float baseLum = dot(uBaseStart, float3(0.2126, 0.7152, 0.0722));
+    float isLight = step(0.35, baseLum);
+    float3 crestColor = mix(min(uHighlight * 1.12, float3(1.0)), mix(uHighlight, float3(1.0), 0.34), isLight);
+    float crest = pow(max(0.5 + 0.5 * cos(2.6 * w.x - 1.9 * w.y + uPhases.x - 0.7), 0.0001), 2.6);
+    lin = mix(lin, crestColor, crest * 0.46);
+
+    float3 srgb = linearToSrgb(lin) + hashDither(fragCoord) / 255.0;
+    return half4(half3(clamp(srgb, 0.0, 1.0)), 1.0);
+}
+"""
 
 private const val AMBIENT_BACKDROP_AGSL = """
 uniform float2 uStartPt;
@@ -287,11 +535,12 @@ uniform float2 uEndPt;
 uniform float4 uStartColor;
 uniform float4 uCenterColor;
 uniform float4 uEndColor;
+uniform float4 uPrimaryColor;
 uniform float4 uHighlightColor;
 uniform float2 uOrb1Center;
-uniform float uOrb1Radius;
+uniform float2 uOrb1Radius;
 uniform float2 uOrb2Center;
-uniform float uOrb2Radius;
+uniform float2 uOrb2Radius;
 uniform float uOrbAlpha;
 
 half4 blendOver(half4 dst, half3 srcRgb, half srcAlpha) {
@@ -299,8 +548,8 @@ half4 blendOver(half4 dst, half3 srcRgb, half srcAlpha) {
     return half4(outRgb, 1.0);
 }
 
-half radialStop(float dist, float radius, float midAlpha) {
-    float t = clamp(dist / max(radius, 0.001), 0.0, 1.0);
+half radialStop(float2 delta, float2 radius, float midAlpha) {
+    float t = min(length(delta / radius), 1.0);
     if (t < 0.48) {
         return half(mix(1.0, midAlpha, t / 0.48));
     }
@@ -318,9 +567,9 @@ half4 main(float2 fragCoord) {
         baseRgb = mix(half3(uCenterColor.rgb), half3(uEndColor.rgb), half((t - 0.46) / 0.54));
     }
     half4 color = half4(baseRgb, 1.0);
-    half orb1Alpha = half(uOrbAlpha) * radialStop(distance(fragCoord, uOrb1Center), uOrb1Radius, 0.36);
-    color = blendOver(color, half3(uStartColor.rgb), orb1Alpha);
-    half orb2Alpha = half(uOrbAlpha * 0.90) * radialStop(distance(fragCoord, uOrb2Center), uOrb2Radius, 0.32);
+    half orb1Alpha = half(uOrbAlpha) * radialStop(fragCoord - uOrb1Center, uOrb1Radius, 0.36);
+    color = blendOver(color, half3(uPrimaryColor.rgb), orb1Alpha);
+    half orb2Alpha = half(uOrbAlpha * 0.90) * radialStop(fragCoord - uOrb2Center, uOrb2Radius, 0.32);
     color = blendOver(color, half3(uHighlightColor.rgb), orb2Alpha);
     return color;
 }

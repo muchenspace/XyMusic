@@ -18,6 +18,7 @@ const props = {
   theme: "dark" as const,
   themePreference: "system" as const,
   windowBackdropEnabled: false,
+  playerBackdropMode: "dynamic" as const,
   lyricsFontScale: 1,
   lyricsTextColor: "#8e98a3",
   lyricsHighlightColor: "#d7e6f3",
@@ -35,6 +36,27 @@ const props = {
 };
 
 describe("settings view", () => {
+  it("chooses all player backgrounds without changing the main window switch", async () => {
+    const wrapper = mount(SettingsView, { props, global: { stubs: { teleport: true } } });
+    await wrapper.get("#settings-category-system").trigger("click");
+    const row = wrapper.findAll(".field-group").find(field => field.text().includes("播放页背景"))!;
+    const select = row.get('[role="combobox"]');
+    for (const [index, mode] of (["theme", "static", "dynamic"] as const).entries()) {
+      await select.trigger("click");
+      const choices = row.findAll('[role="option"]');
+      expect(choices.map(choice => choice.text())).toEqual([
+        expect.stringContaining("不渐变"), expect.stringContaining("静态渐变"), expect.stringContaining("动态渐变"),
+      ]);
+      expect(choices[0]!.text()).toContain("播放栏");
+      expect(choices[2]!.text()).toContain("暂停时也会流动");
+      await choices[index]!.trigger("click");
+      await wrapper.setProps({ playerBackdropMode: mode });
+    }
+    expect(wrapper.emitted("update:playerBackdropMode")).toEqual([["theme"], ["static"], ["dynamic"]]);
+    expect(wrapper.emitted("update:windowBackdropEnabled")).toBeUndefined();
+    wrapper.unmount();
+  });
+
   it("switches between manual and silent cross-device playback", async () => {
     const wrapper = mount(SettingsView, { props });
     await wrapper.get("#settings-category-playback").trigger("click");

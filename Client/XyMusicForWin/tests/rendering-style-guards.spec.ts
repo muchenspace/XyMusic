@@ -110,14 +110,42 @@ describe("rendering style guards", () => {
   });
 
   it("fits the playback gradient to the lyrics menu without a neutral glass fill covering it", () => {
-    const menu = declarationsFor(overlayStyles, ".lyrics-context-menu");
+    const lyricsView = readFileSync(path.resolve(import.meta.dirname, "../src/presentation/components/LyricsView.vue"), "utf8");
+    expect(lyricsView).toMatch(/class="lyrics-context-menu"[\s\S]+?<AlbumBackdropLayers v-if="backdrop"/u);
+    const menu = declarationsFor(overlayStyles, ".lyrics-context-menu")
+      + declarationsFor(backdropStyles, ".album-backdrop-layer")
+      + declarationsFor(backdropStyles, ".lyrics-context-menu .album-backdrop-layer");
     expect(menu).toContain("background-color: var(--lyrics-backdrop-base)");
     expect(menu).toContain("linear-gradient(");
     expect(menu.match(/radial-gradient\(/gu)).toHaveLength(2);
     expect(menu).toContain("background-size: 100% 100%");
     expect(menu).toContain("background-repeat: no-repeat");
-    expect(menu).toContain("--glass-fill: transparent");
+    expect(menu).not.toContain("--glass-fill:");
+    expect(lyricsView).not.toContain("<GlassSurface");
     expect(declarationsFor(glassStyles, ".glass-surface")).toContain("var(--glass-fill, var(--glass-panel))");
+  });
+
+  it("drives dynamic flow through a single GPU WebGL renderer with isotropic cover blits and no CPU pixel loops", () => {
+    for (const panel of [".journal-dialog", ".player-popup", ".player-glass", ".queue-colors", ".lyrics-context-menu"]) {
+      expect(declarationsFor(backdropStyles, `${panel} .album-backdrop-layer`)).toContain("background-size: 100% 100%");
+    }
+    const motion = readFileSync(path.resolve(import.meta.dirname, "../src/presentation/composables/usePlaybackBackdrop.ts"), "utf8");
+    const renderer = readFileSync(path.resolve(import.meta.dirname, "../src/presentation/components/ui/ambientFlowRenderer.ts"), "utf8");
+    expect(motion).toContain("prefers-reduced-motion: reduce");
+    expect(motion).toContain('player.value?.drift !== "running"');
+    expect(motion).toContain("cancelAnimationFrame");
+    expect(motion).toContain("AmbientFlowRenderer");
+    expect(motion).not.toContain("putImageData");
+    expect(motion).not.toMatch(/(?:\.style\.|getBoundingClientRect|toDataURL|setInterval)/u);
+    expect(renderer).toContain('getContext("webgl"');
+    expect(renderer).toContain("computeFlowCoverCrop");
+    expect(renderer).toContain("webglcontextlost");
+    expect(renderer).not.toContain("putImageData");
+    expect(renderer).not.toContain("setInterval");
+    expect(backdropStyles).not.toMatch(/@keyframes|animation:/u);
+    expect(declarationsFor(backdropStyles, ".album-backdrop-layer[data-drift]")).toContain("background-image: none");
+    expect(declarationsFor(backdropStyles, ".album-flow")).toContain("transform: translateZ(0)");
+    expect(declarationsFor(backdropStyles, ".album-flow")).not.toMatch(/background|filter|opacity/u);
   });
 
   it("stretches the precomputed lyric fades over the viewport without rasterizing gradient masks", () => {
@@ -131,7 +159,20 @@ describe("rendering style guards", () => {
     expect(`${viewport}${plain}`).not.toContain("gradient(");
   });
 
-  it("reveals the optional playback gradient through static crossfade layers while keeping the player translucent", () => {
+  it("keeps the dock on an opaque theme base and strengthens its shared gradient on expansion", () => {
+    expect(tokenStyles.match(/--player-glass:\s*#[0-9a-f]{6};/gu)).toHaveLength(2);
+    expect(tokenStyles).not.toMatch(/--glass-(start|end)/u);
+    expect(declarationsFor(shellStyles, ".player-glass")).not.toContain("backdrop-filter");
+    expect(declarationsFor(shellStyles, ".player-popup")).toContain("background: var(--surface-solid)");
+    const strength = (selector: string) => Number(/opacity: ([.\d]+)/u.exec(declarationsFor(shellStyles, selector))?.[1]);
+    const home = strength(".player-glass .album-backdrop-layers");
+    const expanded = strength(".expanded .player-glass .album-backdrop-layers");
+    expect(home).toBeGreaterThan(0);
+    expect(expanded).toBeGreaterThan(home);
+    expect(expanded).toBeLessThanOrEqual(1);
+  });
+
+  it("reveals the optional playback gradient through crossfade layers", () => {
     expect(declarationsFor(overlayStyles, ".lyrics-view")).toContain("padding-bottom: var(--bar-clearance)");
     expect(backdropStyles).not.toContain("--lyrics-backdrop-controls");
     expect(backdropStyles).not.toContain(":has(");

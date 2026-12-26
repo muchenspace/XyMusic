@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
+import com.xymusic.app.core.ui.component.panelBackdrop
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.TrackPlayback
@@ -65,6 +68,7 @@ import kotlin.math.abs
 @Composable
 internal fun QueueContent(
     queue: PlayerQueueUiState,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     currentQueueItemId: String?,
     isPlaying: Boolean,
     shuffleEnabled: Boolean,
@@ -143,6 +147,7 @@ internal fun QueueContent(
                     ) { index, item ->
                         QueueItem(
                             item = item,
+                            drawBackdrop = drawBackdrop,
                             index = index,
                             lastIndex = queueItems.lastIndex,
                             playback = when {
@@ -256,6 +261,7 @@ private fun QueueModeControls(shuffleEnabled: Boolean, repeatMode: RepeatMode, o
 @Composable
 private fun QueueItem(
     item: PlayerQueueItem,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     index: Int,
     lastIndex: Int,
     playback: TrackPlayback,
@@ -357,8 +363,9 @@ private fun QueueItem(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
+                modifier = Modifier.panelBackdrop(MaterialTheme.shapes.medium, drawBackdrop),
                 shape = MaterialTheme.shapes.medium,
-                containerColor = MaterialTheme.xyColors.glass.panel,
+                containerColor = if (drawBackdrop == null) MaterialTheme.colorScheme.surface else Color.Transparent,
                 tonalElevation = 0.dp,
                 shadowElevation = 4.dp,
                 border = BorderStroke(0.5.dp, MaterialTheme.xyColors.glass.edge),

@@ -1,6 +1,6 @@
 import { nextTick, onScopeDispose, ref, watch } from "vue";
 import { defineStore } from "pinia";
-import type { ThemePreference } from "../../application/ports/UserInterfacePreferences";
+import type { PlayerBackdropMode, ThemePreference } from "../../application/ports/UserInterfacePreferences";
 import { useApplicationServices } from "../services";
 
 export type Theme = "dark" | "light";
@@ -13,6 +13,7 @@ export const useThemeStore = defineStore("theme", () => {
   const theme = ref<Theme>("dark");
   const preference = ref<ThemePreference>(uiPreferences.readTheme());
   const windowBackdropEnabled = ref(uiPreferences.readWindowBackdropEnabled());
+  const playerBackdropMode = ref(uiPreferences.readPlayerBackdropMode());
   let initialized = false;
   let mediaQuery: MediaQueryList | null = null;
 
@@ -55,6 +56,12 @@ export const useThemeStore = defineStore("theme", () => {
     uiPreferences.writeWindowBackdropEnabled(enabled);
   }
 
+  function setPlayerBackdropMode(mode: PlayerBackdropMode): void {
+    if (playerBackdropMode.value === mode) return;
+    playerBackdropMode.value = mode;
+    uiPreferences.writePlayerBackdropMode(mode);
+  }
+
   function syncSystemTheme(event: MediaQueryListEvent): void {
     if (preference.value === "system") theme.value = event.matches ? "light" : "dark";
   }
@@ -68,7 +75,10 @@ export const useThemeStore = defineStore("theme", () => {
 
   onScopeDispose(() => mediaQuery?.removeEventListener("change", syncSystemTheme));
 
-  return { theme, preference, windowBackdropEnabled, initialize, toggle, setPreference, setWindowBackdropEnabled };
+  return {
+    theme, preference, windowBackdropEnabled, playerBackdropMode,
+    initialize, toggle, setPreference, setWindowBackdropEnabled, setPlayerBackdropMode,
+  };
 });
 
 function resolveTheme(preference: ThemePreference, systemLight: boolean): Theme {

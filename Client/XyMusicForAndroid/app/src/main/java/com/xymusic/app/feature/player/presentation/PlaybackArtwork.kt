@@ -3,6 +3,7 @@ package com.xymusic.app.feature.player.presentation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,44 +15,66 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.ui.theme.AmbientBackdropPath
+import com.xymusic.app.ui.theme.AmbientBackdropStops
 import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
-import kotlinx.coroutines.flow.collectLatest
 
 /** One artwork request per current cover, shared by the mini bar, navigation and expanded player. */
-internal class PlaybackArtwork(val palette: ArtworkAmbientPalette?, val mainBackdrop: (DrawScope.() -> Unit)?)
+internal class PlaybackArtwork(
+    val palette: ArtworkAmbientPalette?,
+    val mainBackdrop: (DrawScope.() -> Unit)?,
+    val playerBackdrop: (DrawScope.() -> Unit)?,
+)
 
 @Composable
-internal fun rememberPlaybackArtwork(uiState: PlayerUiState, mainBackdropEnabled: Boolean): PlaybackArtwork {
+internal fun rememberPlaybackArtwork(
+    uiState: PlayerUiState,
+    mainBackdropEnabled: Boolean,
+    playerVisible: Boolean,
+): PlaybackArtwork {
     val current = uiState.player.currentItem
     val palette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
         .takeUnless { current?.artworkUrl.isNullOrBlank() }
-    val mainBackdrop =
-        if (mainBackdropEnabled && palette != null) {
-            rememberPlayerBackdrop(palette, uiState.backdropPath, uiState.player.shouldPauseOnToggle)
-        } else {
-            null
-        }
-    return remember(palette, mainBackdrop) { PlaybackArtwork(palette, mainBackdrop) }
+    val showMain = mainBackdropEnabled && palette != null
+    val showPlayer = current != null && uiState.backdropMode != PlayerBackdropMode.THEME
+    if (!showMain && !showPlayer) return remember(palette) { PlaybackArtwork(palette, null, null) }
+
+    val movingHome = showMain && !playerVisible && uiState.player.shouldPauseOnToggle
+    val dynamic = showPlayer && uiState.backdropMode == PlayerBackdropMode.DYNAMIC
+    val scene = rememberBackdropScene(
+        ambientPalette = palette ?: PlayerFallbackAmbientPalette,
+        backdropPath = uiState.backdropPath,
+        active = movingHome || dynamic,
+    )
+    val main = if (showMain) {
+        scene.rememberDraw(if (movingHome) BackdropMotion.Home else BackdropMotion.Static)
+    } else {
+        null
+    }
+    val player = if (showPlayer) {
+        scene.rememberDraw(if (dynamic) BackdropMotion.Dynamic else BackdropMotion.Static)
+    } else {
+        null
+    }
+    return remember(palette, main, player) { PlaybackArtwork(palette, main, player) }
 }
 
 @Composable
-private fun rememberBackdropColors(ambientPalette: ArtworkAmbientPalette): State<PlayerBackdropColors> {
+private fun rememberBackdropColors(ambientPalette: ArtworkAmbientPalette): State<AmbientBackdropStops> {
     val themeColors = MaterialTheme.xyColors
     val animatedPrimary = animateColorAsState(
         targetValue = ambientPalette.primary,
@@ -101,7 +124,9 @@ private fun rememberBackdropAngle(angleDeg: Float): State<Float> {
 
 // A 0.85 speed ratio is exactly 17 turns of the second glow for 20 of the first.
 // Wrapping both phases at that common period keeps positions and velocities continuous.
-internal class AmbientDriftClock {
+internal class AmbientDriftClock(
+    private val frameIntervalNanos: Long = AMBIENT_DRIFT_FRAME_INTERVAL_NANOS,
+) {
     var elapsedNanos = 0L
         private set
 
@@ -112,8 +137,8 @@ internal class AmbientDriftClock {
         if (deltaNanos <= 0L) return false
         elapsedNanos = (elapsedNanos + deltaNanos % AMBIENT_REPEAT_NANOS) % AMBIENT_REPEAT_NANOS
         pendingNanos += deltaNanos
-        if (pendingNanos < AMBIENT_DRIFT_FRAME_INTERVAL_NANOS) return false
-        pendingNanos %= AMBIENT_DRIFT_FRAME_INTERVAL_NANOS
+        if (pendingNanos < frameIntervalNanos) return false
+        pendingNanos %= frameIntervalNanos
         return true
     }
 }
@@ -125,36 +150,31 @@ internal fun secondaryDriftAngle(elapsedNanos: Long): Float =
     ((elapsedNanos * 17L % AMBIENT_REPEAT_NANOS) * (2.0 * PI / AMBIENT_REPEAT_NANOS)).toFloat()
 
 @Composable
-private fun rememberAmbientDriftTime(active: Boolean): LongState {
+private fun rememberAmbientDriftTime(active: Boolean, frameIntervalNanos: Long): LongState {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val window = LocalWindowInfo.current
-    val clock = remember { AmbientDriftClock() }
+    val clock = remember(frameIntervalNanos) { AmbientDriftClock(frameIntervalNanos) }
     val elapsed = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(active, lifecycle, window) {
+    LaunchedEffect(active, lifecycle, clock) {
         if (!active) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // The editor shares this draw function. Keep the gradient and its phase while it has focus.
-            snapshotFlow { window.isWindowFocused }.collectLatest { focused ->
-                if (!focused) return@collectLatest
-                var lastFrame = withFrameNanos { it }
-                val advance: (Long) -> Unit = { frame ->
-                    if (clock.advanceBy(frame - lastFrame)) elapsed.longValue = clock.elapsedNanos
-                    lastFrame = frame
-                }
-                while (true) withFrameNanos(advance)
+        // A dialog takes window focus while its host activity remains resumed.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastFrame = withInfiniteAnimationFrameNanos { it }
+            val advance: (Long) -> Unit = { frame ->
+                if (clock.advanceBy(frame - lastFrame)) elapsed.longValue = clock.elapsedNanos
+                lastFrame = frame
             }
+            while (true) withInfiniteAnimationFrameNanos(advance)
         }
     }
     return elapsed
 }
 
 @Composable
-internal fun rememberPlayerBackdrop(
+internal fun rememberBackdropScene(
     ambientPalette: ArtworkAmbientPalette,
     backdropPath: AmbientBackdropPath,
-    isPlaying: Boolean,
-): DrawScope.() -> Unit {
-    val themeColors = MaterialTheme.xyColors
+    active: Boolean,
+): BackdropScene {
     val colors = rememberBackdropColors(ambientPalette)
     val animatedAngleDeg = rememberBackdropAngle(backdropPath.angleDeg)
     val animatedOrb1X =
@@ -181,64 +201,95 @@ internal fun rememberPlayerBackdrop(
             animationSpec = PlayerAmbientPathAnimationSpec,
             label = "playerAmbientOrb2Y",
         )
-    val driftAmplitude =
-        animateFloatAsState(
-            targetValue = if (isPlaying) 1f else 0f,
-            animationSpec = tween(durationMillis = XyMotion.Slow, easing = XyMotion.EaseOutQuart),
-            label = "playerAmbientDriftAmplitude",
-        )
-    // Stop the throttled drift coroutine once the pause decay settles to zero.
-    val drifting by remember { derivedStateOf { driftAmplitude.value > 0f } }
-    val driftTime = rememberAmbientDriftTime(active = isPlaying || drifting)
-    val renderer = remember { createAmbientBackdropRenderer() }
-    val drawState = remember { AmbientBackdropDrawState() }
-    val orbAlpha = if (themeColors.isLight) 0.86f else 0.84f
-
-    // Each surface draws the same animation at its own size without per-frame Brush allocations.
-    return remember(
-        colors,
-        animatedAngleDeg,
-        animatedOrb1X,
-        animatedOrb1Y,
-        animatedOrb2X,
-        animatedOrb2Y,
-        driftAmplitude,
-        driftTime,
-        renderer,
-        drawState,
-        orbAlpha,
-    ) {
-        {
-            val backdropColors = colors.value
-            val elapsedNanos = driftTime.longValue
-            val angle = primaryDriftAngle(elapsedNanos)
-            val secondAngle = secondaryDriftAngle(elapsedNanos)
-            val amplitude = driftAmplitude.value
-            val orbBaseRadius = min(size.width, size.height) * 1.02f
-            drawState.updateLinearEndpoints(
-                width = size.width,
-                height = size.height,
-                angleDeg = animatedAngleDeg.value,
+    val path = remember(animatedAngleDeg, animatedOrb1X, animatedOrb1Y, animatedOrb2X, animatedOrb2Y) {
+        derivedStateOf {
+            AmbientBackdropPath(
+                animatedAngleDeg.value,
+                animatedOrb1X.value,
+                animatedOrb1Y.value,
+                animatedOrb2X.value,
+                animatedOrb2Y.value,
             )
-            drawState.startColor = backdropColors.start
-            drawState.centerColor = backdropColors.center
-            drawState.endColor = backdropColors.end
-            drawState.highlightColor = backdropColors.highlight
-            drawState.orb1X = size.width * (animatedOrb1X.value + 0.06f * amplitude * cos(angle))
-            drawState.orb1Y = size.height * (animatedOrb1Y.value + 0.05f * amplitude * sin(angle))
-            drawState.orb1Radius = orbBaseRadius
-            drawState.orb2X = size.width * (animatedOrb2X.value + 0.06f * amplitude * sin(secondAngle))
-            drawState.orb2Y = size.height * (animatedOrb2Y.value + 0.05f * amplitude * cos(secondAngle))
-            drawState.orb2Radius = orbBaseRadius * 0.94f
-            drawState.orbAlpha = orbAlpha
-            renderer.draw(this, drawState)
         }
+    }
+    val elapsed = rememberAmbientDriftTime(
+        active = active,
+        frameIntervalNanos = if (active) AMBIENT_FLOW_FRAME_INTERVAL_NANOS else AMBIENT_DRIFT_FRAME_INTERVAL_NANOS,
+    )
+    val orbAlpha = if (MaterialTheme.xyColors.isLight) 0.86f else 0.84f
+    val renderer = remember { createAmbientBackdropRenderer() }
+    return remember(colors, path, elapsed, orbAlpha, renderer) {
+        BackdropScene(colors, path, elapsed, orbAlpha, renderer)
     }
 }
 
+internal enum class BackdropMotion { Static, Home, Dynamic }
+
+/** A single clock, GPU renderer, and animated palette drive the page, dialogs, and mini bar. */
+internal class BackdropScene(
+    private val colors: State<AmbientBackdropStops>,
+    private val path: State<AmbientBackdropPath>,
+    private val elapsed: LongState,
+    private val orbAlpha: Float,
+    private val renderer: AmbientBackdropRenderer,
+) {
+    @Composable
+    fun rememberDraw(motion: BackdropMotion): DrawScope.() -> Unit {
+        val state = remember { AmbientBackdropDrawState() }
+        return remember(this, motion, state) {
+            {
+                val stops = colors.value
+                val layout = path.value
+                if (motion == BackdropMotion.Dynamic) {
+                    state.updateFlowDimensions(size.width, size.height, layout.angleDeg)
+                    state.flowEnabled = true
+                    state.timeSeconds = elapsed.longValue / 1_000_000_000f
+                    state.baseStartColor = stops.start
+                    state.baseEndColor = stops.center
+                    state.primaryColor = stops.movingPrimary
+                    state.accentColor = stops.movingAccent
+                    state.highlightColor = stops.movingHighlight
+                } else {
+                    state.flowEnabled = false
+                    state.updateLinearEndpoints(size.width, size.height, layout.angleDeg)
+                    state.startColor = stops.start
+                    state.centerColor = stops.center
+                    state.endColor = stops.end
+                    val time = if (motion == BackdropMotion.Home) elapsed.longValue else 0L
+                    state.placeAmbientLights(layout, stops, time)
+                }
+                renderer.draw(this, state)
+            }
+        }
+    }
+
+    private fun AmbientBackdropDrawState.placeAmbientLights(
+        layout: AmbientBackdropPath,
+        stops: AmbientBackdropStops,
+        time: Long,
+    ) {
+        val amplitude = if (time == 0L) 0f else MAIN_DRIFT_RADIUS
+        val primary = primaryDriftAngle(time)
+        val accent = secondaryDriftAngle(time)
+        val radius = min(width, height) * 1.02f
+        orb1X = width * (layout.orb1XFraction + amplitude * cos(primary))
+        orb1Y = height * (layout.orb1YFraction + amplitude * VERTICAL_DRIFT_RATIO * sin(primary))
+        orb2X = width * (layout.orb2XFraction + amplitude * sin(accent))
+        orb2Y = height * (layout.orb2YFraction + amplitude * VERTICAL_DRIFT_RATIO * cos(accent))
+        orb1Radius = Size(radius, radius)
+        orb2Radius = orb1Radius * 0.94f
+        primaryColor = stops.start
+        highlightColor = stops.highlight
+        orbAlpha = this@BackdropScene.orbAlpha
+    }
+}
+
+private const val MAIN_DRIFT_RADIUS = 0.06f
+private const val VERTICAL_DRIFT_RATIO = 5f / 6f
 private const val AMBIENT_DRIFT_CYCLE_NANOS = 22_000_000_000L
 private const val AMBIENT_REPEAT_NANOS = 20L * AMBIENT_DRIFT_CYCLE_NANOS
 private const val AMBIENT_DRIFT_FRAME_INTERVAL_NANOS = 33_333_333L
+private const val AMBIENT_FLOW_FRAME_INTERVAL_NANOS = 16_666_667L
 private const val AMBIENT_PATH_TRANSITION_MS = 680
 
 internal val PlayerAmbientColorAnimationSpec = tween<Color>(

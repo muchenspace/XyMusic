@@ -9,7 +9,6 @@ import {
   type PlaybackBackdropLayout,
   type PlaybackThemeScheme,
 } from "../../domain/artworkPalette";
-import type { Track } from "../../domain/music";
 import { useApplicationServices } from "../services";
 import { usePlayerStore } from "./playerStore";
 
@@ -26,29 +25,21 @@ export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
   const layout = ref<PlaybackBackdropLayout>(createPlaybackBackdropLayout());
   let generation = 0;
   let hasInflightLoad = false;
-  let lastTrackRef: Track | undefined;
-  let lastAssignedAngleDeg: number | null = null;
+  let selectedLayout = layout.value;
 
   watch(
-    () => player.currentTrack,
-    (track) => {
-      if (!track) {
+    [() => player.currentTrack?.id, () => player.currentTrack?.coverUrl?.trim(), () => player.currentTrack?.coverCacheKey],
+    ([trackId, normalizedUrl, coverCacheKey], [previousId]) => {
+      if (trackId === undefined) {
         generation += 1;
         if (hasInflightLoad) artworkPalette?.cancel();
         hasInflightLoad = false;
-        lastTrackRef = undefined;
         palette.value = null;
         return;
       }
 
-      if (track === lastTrackRef) return;
-      lastTrackRef = track;
-
-      const nextLayout = createPlaybackBackdropLayout(lastAssignedAngleDeg);
-      lastAssignedAngleDeg = nextLayout.angleDeg;
-
-      const normalizedUrl = typeof track.coverUrl === "string" ? track.coverUrl.trim() : "";
-      const coverCacheKey = track.coverCacheKey ?? null;
+      if (trackId !== previousId) selectedLayout = createPlaybackBackdropLayout(selectedLayout.angleDeg);
+      const nextLayout = selectedLayout;
 
       if (!normalizedUrl || !artworkPalette) {
         generation += 1;
@@ -91,8 +82,7 @@ export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
     return palette.value ? resolvePlaybackBackdropTheme(palette.value, scheme) : null;
   }
 
-  function resolveStyle(scheme: PlaybackThemeScheme): Record<string, string> {
-    const resolved = resolveColors(scheme);
+  function resolveStyle(resolved: PlaybackBackdropColors | null): Record<string, string> {
     if (!resolved) return {};
     const path = layout.value;
     return {
@@ -114,17 +104,11 @@ export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
     return resolvePlaybackSurfaceTint(palette.value, scheme);
   }
 
-  function resolveSurfaceTintStyle(scheme: PlaybackThemeScheme): Record<string, string> {
-    const tint = resolveSurfaceTint(scheme);
-    return tint ? { "--player-surface-tint": tint } : {};
-  }
-
   return {
     palette: computed(() => palette.value),
     layout: computed(() => layout.value),
     resolveColors,
     resolveStyle,
     resolveSurfaceTint,
-    resolveSurfaceTintStyle,
   };
 });

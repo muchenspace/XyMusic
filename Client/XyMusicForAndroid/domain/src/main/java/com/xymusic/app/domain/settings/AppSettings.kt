@@ -3,6 +3,7 @@ package com.xymusic.app.domain.settings
 data class AppSettings(
     val theme: ThemePreference = ThemePreference.LIGHT,
     val mainBackdropEnabled: Boolean = false,
+    val playerBackdropMode: PlayerBackdropMode = DEFAULT_PLAYER_BACKDROP_MODE,
     val mobileDataPolicy: MobileDataPolicy = MobileDataPolicy.ALLOW_STREAMING,
     val cacheLimitMiB: Int = 512,
     val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
@@ -19,6 +20,7 @@ data class AppSettings(
     }
 
     companion object {
+        val DEFAULT_PLAYER_BACKDROP_MODE = PlayerBackdropMode.DYNAMIC
         const val DEFAULT_LYRICS_FONT_SCALE_PERCENT = 110
         const val MIN_LYRICS_FONT_SCALE_PERCENT = 80
         const val MAX_LYRICS_FONT_SCALE_PERCENT = 140
@@ -34,6 +36,8 @@ data class AppSettings(
 }
 
 enum class PlaybackHandoffMode { CAPSULE, SILENT }
+
+enum class PlayerBackdropMode { THEME, STATIC, DYNAMIC }
 
 enum class SecondaryLyricsMode {
     TRANSLATION,

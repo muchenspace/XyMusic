@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { inject, onBeforeUnmount, ref, watch } from "vue";
+import { playbackFlowKey } from "../../composables/usePlaybackBackdrop";
 
 interface BackdropLayer {
   readonly id: number;
@@ -8,6 +9,7 @@ interface BackdropLayer {
 
 const props = withDefaults(defineProps<{
   backdropStyle?: Record<string, string>;
+  drift?: "running" | "paused";
   instant?: boolean;
 }>(), {
   instant: false,
@@ -16,13 +18,18 @@ const props = withDefaults(defineProps<{
 const ENTER_FALLBACK_MS = 560;
 const EXIT_FALLBACK_MS = 440;
 
+const attachFlow = inject(playbackFlowKey, null);
+const flowCanvas = ref<HTMLCanvasElement | null>(null);
+watch(flowCanvas, (canvas, _, cleanup) => {
+  if (canvas && attachFlow) cleanup(attachFlow(canvas));
+}, { flush: "post" });
+
 let nextLayerId = 0;
 let settleTimer = 0;
 
 function normalizeStyle(style: Record<string, string> | undefined): Record<string, string> | null {
   if (!style) return null;
-  const entries = Object.entries(style);
-  return entries.length > 0 ? { ...style } : null;
+  return Object.keys(style).length > 0 ? { ...style } : null;
 }
 
 function styleSignature(style: Record<string, string> | null): string {
@@ -79,6 +86,15 @@ watch(() => props.backdropStyle, (style) => {
   currentSignature = nextSignature;
   clearSettleTimer();
 
+  // Dynamic GPU mode crossfades colors directly inside the shared shader on one persistent canvas.
+  if (props.drift && nextStyle && current.value) {
+    outgoing.value = null;
+    entering.value = false;
+    exiting.value = false;
+    current.value = { id: current.value.id, style: nextStyle };
+    return;
+  }
+
   if (prefersInstantTransition()) {
     outgoing.value = null;
     current.value = nextStyle ? { id: ++nextLayerId, style: nextStyle } : null;
@@ -132,10 +148,13 @@ onBeforeUnmount(clearSettleTimer);
       v-if="current"
       :key="current.id"
       class="album-backdrop-layer"
+      :data-drift="drift"
       :class="{ 'is-entering': entering }"
       :style="current.style"
       @transitionend.self="entering && settleTransition($event)"
       @transitioncancel.self="entering && settleTransition($event)"
-    ></span>
+    >
+      <canvas v-if="drift" ref="flowCanvas" class="album-flow"></canvas>
+    </span>
   </div>
 </template>

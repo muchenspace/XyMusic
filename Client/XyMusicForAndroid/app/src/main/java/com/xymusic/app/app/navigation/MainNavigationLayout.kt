@@ -96,9 +96,10 @@ internal fun MainNavigationLayout(
                 motion = chromeMotion,
                 navigationRail = navigationRail,
                 bottomNavigation = bottomNavigation,
-                miniPlayer = miniPlayer,
             )
         }
+        // The bar belongs to the player and must not inherit the library's optional cover tint.
+        MainMiniPlayer(chromeMotion, miniPlayer)
         MainNavigationSnackbar(
             snackbarHostState = snackbarHostState,
             insets = chromeMotion.insets,
@@ -183,7 +184,6 @@ private fun BoxScope.MainNavigationChrome(
     motion: MainNavigationChromeMotion,
     navigationRail: @Composable () -> Unit,
     bottomNavigation: @Composable () -> Unit,
-    miniPlayer: @Composable (Modifier) -> Unit,
 ) {
     if (motion.showNavigationRail) {
         Box(
@@ -206,19 +206,22 @@ private fun BoxScope.MainNavigationChrome(
             bottomNavigation()
         }
     }
-    if (motion.showMiniPlayer) {
-        Box(
-            modifier =
-            Modifier
-                .align(Alignment.BottomCenter)
-                .zIndex(MINI_PLAYER_Z_INDEX)
-                .graphicsLayer {
-                    alpha = motion.miniPlayerAlpha.value
-                    translationY = -motion.miniPlayerBottomOffset.value.toPx()
-                },
-        ) {
-            miniPlayer(Modifier.mainNavigationMiniPlayerModifier(motion.miniPlayerStartPadding))
-        }
+}
+
+@Composable
+private fun BoxScope.MainMiniPlayer(motion: MainNavigationChromeMotion, miniPlayer: @Composable (Modifier) -> Unit) {
+    if (!motion.showMiniPlayer) return
+    Box(
+        modifier =
+        Modifier
+            .align(Alignment.BottomCenter)
+            .zIndex(MINI_PLAYER_Z_INDEX)
+            .graphicsLayer {
+                alpha = motion.miniPlayerAlpha.value
+                translationY = -motion.miniPlayerBottomOffset.value.toPx()
+            },
+    ) {
+        miniPlayer(Modifier.mainNavigationMiniPlayerModifier(motion.miniPlayerStartPadding))
     }
 }
 

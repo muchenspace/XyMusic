@@ -46,7 +46,8 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     const pureMonoPalette = extractArtworkPaletteFromPixels(pureMonoPixels, 16, 16)!;
     for (const scheme of ["dark", "light"] as const) {
       const backdrop = resolvePlaybackBackdropTheme(pureMonoPalette, scheme);
-      for (const stopHex of [backdrop.base, backdrop.start, backdrop.center, backdrop.highlight, backdrop.end]) {
+      for (const stopHex of [backdrop.base, backdrop.start, backdrop.center, backdrop.highlight, backdrop.end,
+        backdrop.flowPrimary, backdrop.flowAccent, backdrop.flowHighlight]) {
         expect(rgbToOklch(hexToRgb(stopHex)!).c).toBeLessThan(0.01);
       }
     }
@@ -100,6 +101,26 @@ describe("domain artwork palette extraction and OKLCH theme calibration", () => 
     const greenStart = hexToRgb(greenDark.start)!;
     expect(greenStart.g).toBeGreaterThan(greenStart.r);
     expect(greenStart.g).toBeGreaterThan(greenStart.b);
+  });
+
+  it("separates vivid moving orbs across light and dark themes while keeping lyrics legible, even for muted artwork", () => {
+    const muted = { r: 64, g: 84, b: 92 };
+    const covers = [...extremeSamplePalettes().map(sample => sample.palette), {
+      primary: muted, secondary: muted, highlight: muted,
+    }];
+    for (const palette of covers) {
+      for (const scheme of ["light", "dark"] as const) {
+        const colors = resolvePlaybackBackdropTheme(palette, scheme);
+        const text = hexToRgb(scheme === "light" ? "#0f172a" : "#f3f3f1")!;
+        const flowLobes = [colors.end, colors.flowPrimary, colors.flowAccent, colors.flowHighlight];
+        const lightnessValues = flowLobes.map((hex) => rgbToOklch(hexToRgb(hex)!).l);
+        for (const hex of flowLobes) {
+          expect(contrastRatio(hexToRgb(hex)!, text)).toBeGreaterThanOrEqual(4.5);
+        }
+        // Strong lightness span guarantees visibly distinct moving orbs instead of a flat wash.
+        expect(Math.max(...lightnessValues) - Math.min(...lightnessValues)).toBeGreaterThan(0.24);
+      }
+    }
   });
 
   it("keeps dark-theme backdrops deep, harmonious, seamless, and high-contrast across all hues", () => {

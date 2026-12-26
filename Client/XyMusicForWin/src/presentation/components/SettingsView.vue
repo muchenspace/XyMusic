@@ -4,6 +4,7 @@ import { Camera, Headphones, Languages, LogOut, MonitorCog, Palette, Save, Serve
 import type { ServerConfig, ServerProtocol, UserProfile } from "../../application/ports/SessionRepository";
 import type { DesktopLyricsFullscreenBehavior } from "../../application/ports/UserInterfacePreferences";
 import type { PlaybackHandoffMode } from "../../application/ports/PlaybackSnapshotRepository";
+import type { PlayerBackdropMode } from "../../application/ports/UserInterfacePreferences";
 import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import type { ThemePreference } from "../stores/themeStore";
 import PageHeader from "./ui/PageHeader.vue";
@@ -19,6 +20,7 @@ const props = defineProps<{
   theme: "dark" | "light";
   themePreference: ThemePreference;
   windowBackdropEnabled: boolean;
+  playerBackdropMode: PlayerBackdropMode;
   lyricsFontScale: number;
   lyricsTextColor: string;
   lyricsHighlightColor: string;
@@ -40,6 +42,7 @@ const emit = defineEmits<{
   "update:handoffMode": [value: PlaybackHandoffMode];
   "update:themePreference": [value: ThemePreference];
   "update:windowBackdropEnabled": [value: boolean];
+  "update:playerBackdropMode": [value: PlayerBackdropMode];
   "update:lyricsFontScale": [value: number];
   "update:lyricsTextColor": [value: string];
   "update:lyricsHighlightColor": [value: string];
@@ -90,6 +93,11 @@ const desktopLockOptions = [
 const fullscreenOptions = [
   { value: "show", label: "继续显示" },
   { value: "hide", label: "自动隐藏", hint: "退出全屏后恢复" },
+] as const;
+const playerBackdropOptions = [
+  { value: "theme", label: "不渐变", hint: "播放栏、播放页和弹窗都用主题色" },
+  { value: "static", label: "静态渐变", hint: "封面取色，切歌时随机变换方向" },
+  { value: "dynamic", label: "动态渐变", hint: "封面色彩交融，暂停时也会流动" },
 ] as const;
 const themeOptions = computed(() => [
   { value: "system", label: "跟随系统", hint: props.theme === "dark" ? "当前深色" : "当前浅色" },
@@ -387,12 +395,18 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 
           <template v-else>
             <section class="settings-card">
-              <div class="settings-card-heading"><span class="settings-icon"><Palette :size="19" /></span><div><h3>界面外观</h3><p>设置明暗主题和主窗口背景</p></div></div>
+              <div class="settings-card-heading"><span class="settings-icon"><Palette :size="19" /></span><div><h3>界面外观</h3><p>设置明暗主题、播放页和主窗口背景</p></div></div>
               <GlassSelect
                 label="界面主题"
                 :model-value="themePreference"
                 :options="themeOptions"
                 @update:model-value="emit('update:themePreference', $event)"
+              />
+              <GlassSelect
+                label="播放页背景"
+                :model-value="playerBackdropMode"
+                :options="playerBackdropOptions"
+                @update:model-value="emit('update:playerBackdropMode', $event)"
               />
               <label class="field-group settings-switch">
                 <span>主窗口背景跟随专辑封面</span>

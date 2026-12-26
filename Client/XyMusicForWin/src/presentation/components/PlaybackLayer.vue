@@ -7,9 +7,9 @@ const effectsPrepared = ref(false);
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, watch } from "vue";
-import type { PlaybackBackdropColors, PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
 import type { HandoffTarget } from "../composables/useHandoffTransition";
+import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import { usePlayerStore } from "../stores/playerStore";
 import LyricsView from "./LyricsView.vue";
 import PlaybackEffectsWarmup from "./PlaybackEffectsWarmup.vue";
@@ -18,65 +18,30 @@ import ArtworkImage from "./ui/ArtworkImage.vue";
 
 const props = defineProps<{
   fullscreen: boolean;
-  theme: PlaybackThemeScheme;
-  colors: PlaybackBackdropColors | null;
+  backdrop?: PlayerBackdrop;
   handoffOpening: boolean;
 }>();
 const emit = defineEmits<{ favorite: [track: Track]; "update:opaque": [opaque: boolean] }>();
 
 const player = usePlayerStore();
 const layer = ref<HTMLElement | null>(null);
-const backdrop = ref<HTMLElement | null>(null);
+const handoffBackdrop = ref<HTMLElement | null>(null);
 const origin = ref<HTMLElement | null>(null);
 const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
-const glassDeferred = ref(false);
 let handoffCover: DOMRectReadOnly | undefined;
 let returnFocus: HTMLElement | null = null;
-let glassDeferFrameA: number | null = null;
-let glassDeferFrameB: number | null = null;
 
 function updateOpaque(opaque: boolean): void {
   // An early reveal with a palette has already painted the real effects.
-  if (opaque && props.colors) effectsPrepared.value = true;
+  if (opaque && props.backdrop) effectsPrepared.value = true;
   emit("update:opaque", opaque);
 }
 
-function cancelGlassDefer(): void {
-  if (glassDeferFrameA !== null) window.cancelAnimationFrame(glassDeferFrameA);
-  if (glassDeferFrameB !== null) window.cancelAnimationFrame(glassDeferFrameB);
-  glassDeferFrameA = null;
-  glassDeferFrameB = null;
-}
-
-// Stagger player-bar SVG lens activation past the handoff completion and lyric
-// mounting frames so first-time displacement map generation never collides with them.
-watch(() => props.handoffOpening, (opening, wasOpening) => {
-  cancelGlassDefer();
-  if (opening) {
-    glassDeferred.value = true;
-    return;
-  }
-  if (wasOpening && player.lyricsOpen && typeof window.requestAnimationFrame === "function") {
-    glassDeferFrameA = window.requestAnimationFrame(() => {
-      glassDeferFrameA = null;
-      glassDeferFrameB = window.requestAnimationFrame(() => {
-        glassDeferFrameB = null;
-        glassDeferred.value = false;
-      });
-    });
-    return;
-  }
-  glassDeferred.value = false;
-}, { immediate: true });
-
-onBeforeUnmount(() => {
-  cancelGlassDefer();
-  emit("update:opaque", false);
-});
+onBeforeUnmount(() => emit("update:opaque", false));
 
 function handoffTarget(): HandoffTarget | undefined {
-  if (backdrop.value && handoffCover) return { backdrop: backdrop.value, cover: handoffCover };
+  if (handoffBackdrop.value && handoffCover) return { backdrop: handoffBackdrop.value, cover: handoffCover };
 }
 defineExpose({ handoffTarget });
 
@@ -141,15 +106,15 @@ function trapFocus(event: KeyboardEvent) {
     v-if="player.currentTrack"
     ref="layer"
     class="playback-layer"
-    :class="{ expanded: player.lyricsOpen, 'handoff-opening': handoffOpening, 'handoff-glass-deferred': glassDeferred }"
+    :class="{ expanded: player.lyricsOpen, 'handoff-opening': handoffOpening }"
     :role="player.lyricsOpen ? 'dialog' : undefined"
     :aria-modal="player.lyricsOpen || undefined"
     :aria-label="player.lyricsOpen ? '歌词全屏视图' : undefined"
     :tabindex="player.lyricsOpen ? -1 : undefined"
     @keydown.tab="trapFocus"
   >
-    <span v-if="handoffOpening" ref="backdrop" class="handoff-backdrop" aria-hidden="true"></span>
-    <LyricsView :fullscreen="fullscreen" :theme="theme" :handoff-opening="handoffOpening" @update:opaque="updateOpaque">
+    <span v-if="handoffOpening" ref="handoffBackdrop" class="handoff-backdrop" aria-hidden="true"></span>
+    <LyricsView :fullscreen="fullscreen" :backdrop="backdrop" :handoff-opening="handoffOpening" @update:opaque="updateOpaque">
       <div ref="destination" class="lyrics-cover-space" aria-hidden="true"></div>
     </LyricsView>
     <PlaybackEffectsWarmup
@@ -157,7 +122,7 @@ function trapFocus(event: KeyboardEvent) {
       @prepared="effectsPrepared = true"
     />
     <div class="player-dock">
-      <PlayerBar :colors="colors" @favorite="$emit('favorite', $event)">
+      <PlayerBar :backdrop="backdrop" @favorite="$emit('favorite', $event)">
         <template #artwork>
           <div ref="origin" class="player-art-origin">
             <button
@@ -205,11 +170,6 @@ function trapFocus(event: KeyboardEvent) {
 .handoff-opening :deep(.player-bar) {
   animation: handoff-fade 160ms var(--ease-glide) 270ms backwards;
 }
-.handoff-glass-deferred :deep(.player-bar) {
-  background: var(--player-glass);
-}
-/* Keep the lens out of layout until after both the expansion and lyric mount frames finish. */
-.handoff-glass-deferred :deep(.player-glass) { display: none; }
 .handoff-opening .player-art { animation: handoff-fade 65ms linear 335ms backwards; }
 @keyframes handoff-fade {
   from { opacity: 0; }

@@ -1,23 +1,25 @@
 <script setup lang="ts">
 import { ChevronDown, Heart, LoaderCircle, Minus, Pause, Play, SkipBack, SkipForward, X } from "@lucide/vue";
+import { computed } from "vue";
 import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
 import type { Track } from "../../domain/music";
-import { usePlaybackSurfaceTint } from "../composables/usePlaybackBackdrop";
+import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
+import { usePlaybackBackdropStore } from "../stores/playbackBackdropStore";
+import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import PlaybackProgress from "./PlaybackProgress.vue";
 
 const player = usePlayerStore();
-const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme }>(), {
+const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme; backdrop?: PlayerBackdrop }>(), {
   fullscreen: false,
   theme: "dark",
 });
 defineEmits<{ favorite: [track: Track] }>();
 const windowControls = useDesktopWindowStore();
-const surfaceTint = usePlaybackSurfaceTint({
-  theme: () => props.theme,
-});
+const background = usePlaybackBackdropStore();
+const tint = computed(() => props.backdrop ? background.resolveSurfaceTint(props.theme) : null);
 
 function minimize(): void { void windowControls.minimize().catch(() => undefined); }
 function close(): void { void windowControls.close().catch(() => undefined); }
@@ -27,8 +29,8 @@ function close(): void { void windowControls.close().catch(() => undefined); }
   <section
     v-if="player.currentTrack"
     class="mini-player"
-    :class="{ 'has-album-tint': surfaceTint.hasTint.value }"
-    :style="surfaceTint.style.value"
+    :class="{ 'has-album-tint': tint }"
+    :style="tint ? { '--player-surface-tint': tint } : undefined"
     aria-label="迷你播放器"
   >
     <header class="mini-titlebar">
@@ -41,6 +43,9 @@ function close(): void { void windowControls.close().catch(() => undefined); }
       </div>
     </header>
     <div class="mini-player-content">
+      <div class="player-glass" aria-hidden="true">
+        <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
+      </div>
       <ArtworkImage :src="player.currentTrack.coverUrl" :alt="`${player.currentTrack.title}封面`" kind="track" loading="eager" />
       <div class="mini-track-copy">
         <strong>{{ player.currentTrack.title }}</strong>

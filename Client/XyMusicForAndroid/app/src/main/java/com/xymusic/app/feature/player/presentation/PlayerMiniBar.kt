@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
@@ -57,7 +58,7 @@ internal val CompactPlayerMiniBarHeight = 52.dp
 @Composable
 fun PlayerMiniBar(
     uiState: PlayerUiState,
-    ambientPalette: ArtworkAmbientPalette?,
+    drawBackdrop: (DrawScope.() -> Unit)?,
     onOpenPlayer: () -> Unit,
     onTogglePlayback: () -> Unit,
     onNext: () -> Unit,
@@ -104,21 +105,34 @@ fun PlayerMiniBar(
             Modifier
                 .fillMaxSize()
                 .pressScale(capsuleInteraction, pressedScale = 0.985f)
-                .playbackCapsuleGlass(ambientPalette, compact),
+                .miniBarSurface(drawBackdrop, compact),
         )
     }
 }
 
 @Composable
-internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?, compact: Boolean = false): Modifier {
-    val theme = MaterialTheme.xyColors
+private fun Modifier.miniBarSurface(drawBackdrop: (DrawScope.() -> Unit)?, compact: Boolean): Modifier {
     val shape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
+    val base = MaterialTheme.xyColors.floatingSurface
+    if (drawBackdrop == null) return glassSurface(GlassKind.Floating, shape, base.copy(alpha = 1f))
+    val veil = base.copy(alpha = MINI_BAR_VEIL_ALPHA)
+    return glassSurface(GlassKind.Floating, shape, Color.Transparent)
+        .drawBehind {
+            drawBackdrop()
+            drawRect(veil)
+        }
+        .graphicsLayer()
+}
+
+@Composable
+internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Modifier {
+    val theme = MaterialTheme.xyColors
     val surface = animateColorAsState(
         targetValue = lerp(theme.floatingSurface, resolveMiniBarCapsuleSurface(theme, palette), 0.2f),
         animationSpec = MiniBarColorAnimationSpec,
         label = "capsuleSurface",
     )
-    return glassSurface(GlassKind.Floating, shape, tint = Color.Transparent)
+    return glassSurface(GlassKind.Floating, tint = Color.Transparent)
         .drawBehind { drawRect(surface.value) }
 }
 
@@ -307,6 +321,8 @@ private fun playerMiniBarMetrics(compact: Boolean): PlayerMiniBarMetrics = if (c
         nextIconSize = 24.dp,
     )
 }
+
+private const val MINI_BAR_VEIL_ALPHA = 0.24f
 
 private val MiniBarColorAnimationSpec =
     tween<Color>(

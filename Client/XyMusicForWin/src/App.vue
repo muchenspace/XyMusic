@@ -57,7 +57,10 @@ const journal = useJournalStore();
 const journalOwner = computed(() => JSON.stringify([session.serverConfig, session.session?.user.id]));
 watch(journalOwner, () => { journal.draft = null; });
 const theme = useThemeStore();
-const playbackBackdrop = usePlaybackBackdrop({ theme: () => theme.theme });
+const playbackBackdrop = usePlaybackBackdrop({
+  theme: () => theme.theme,
+  mode: () => theme.playerBackdropMode,
+});
 const windowBackdropStyle = computed(() =>
   theme.windowBackdropEnabled && session.session && !session.restoring && playbackBackdrop.hasAlbumBackdrop.value
     ? playbackBackdrop.style.value
@@ -250,7 +253,8 @@ function playCurrentCollectionTrack(index: number): void {
 </script>
 
 <template>
-  <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme" @favorite="toggleFavorite" />
+  <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme"
+    :backdrop="playbackBackdrop.player.value" @favorite="toggleFavorite" />
   <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdropStyle, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="windowBackdropStyle">
     <AlbumBackdropLayers :backdrop-style="windowBackdropStyle" :instant="handoffOpening || lyricsSurfaceOpaque" />
     <TopBar
@@ -388,6 +392,7 @@ function playCurrentCollectionTrack(index: number): void {
             :theme="theme.theme"
             :theme-preference="theme.preference"
             :window-backdrop-enabled="theme.windowBackdropEnabled"
+            :player-backdrop-mode="theme.playerBackdropMode"
             :lyrics-font-scale="lyrics.fontScale"
             :lyrics-text-color="lyricsTextColor"
             :lyrics-highlight-color="lyricsHighlightColor"
@@ -407,6 +412,7 @@ function playCurrentCollectionTrack(index: number): void {
             @update:handoff-mode="setHandoffMode"
             @update:theme-preference="theme.setPreference"
             @update:window-backdrop-enabled="theme.setWindowBackdropEnabled"
+            @update:player-backdrop-mode="theme.setPlayerBackdropMode"
             @update:lyrics-font-scale="lyrics.setFontScale"
             @update:lyrics-text-color="lyrics.setTextColor(theme.theme, $event)"
             @update:lyrics-highlight-color="lyrics.setHighlightColor(theme.theme, $event)"
@@ -470,15 +476,21 @@ function playCurrentCollectionTrack(index: number): void {
             ref="playbackLayer"
             :handoff-opening="handoffOpening"
             :fullscreen="windowFullscreen"
-            :theme="theme.theme"
-            :colors="playbackBackdrop.colors.value"
+            :backdrop="playbackBackdrop.player.value"
             @favorite="toggleFavorite"
             @update:opaque="lyricsSurfaceOpaque = $event"
           />
         </template>
         <template #overlays>
-          <JournalDialog :backdrop-style="playbackBackdrop.hasAlbumBackdrop.value ? playbackBackdrop.style.value : undefined" />
-          <QueuePanel v-if="queueMounted" />
+          <JournalDialog :backdrop="playbackBackdrop.player.value" />
+          <div v-if="queueMounted" class="queue-backdrop" :class="{ 'has-album-backdrop': playbackBackdrop.player.value }">
+            <Transition name="queue" appear>
+              <div v-if="player.queueOpen && playbackBackdrop.player.value" class="queue-colors" aria-hidden="true">
+                <AlbumBackdropLayers :backdrop-style="playbackBackdrop.player.value.style" :drift="playbackBackdrop.player.value.drift" />
+              </div>
+            </Transition>
+            <QueuePanel />
+          </div>
           <PlaylistDialog v-if="editorMounted" :open="playlistDialogOpen" :playlist="editingPlaylist" :busy="dialogBusy" :error="dialogError" @close="playlistDialogOpen = false" @save="savePlaylist" />
           <AddToPlaylistDialog v-if="pickerMounted" :track="addTrack" :playlists="addPlaylists" :busy="dialogBusy" :loading="addPlaylistsLoading" :retry-available="addPlaylistsRetryAvailable" :has-more="addPlaylistsHasMore" :error="addDialogError" @close="closeAddToPlaylist" @load-more="loadMoreAddPlaylists" @retry="retryAddPlaylists" @select="addToPlaylist" />
           <ToastHost :toasts="toast.messages" @dismiss="id => toast.dismiss(String(id))" />

@@ -27,6 +27,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -104,7 +105,8 @@ fun MainNavigation(
     // clears the offer, so retain the very same instance through the reveal.
     val prepared = remember(offer) { offer?.let(::PlaybackHandoffTransition) }
     val capsule = handoffEntry?.motion ?: prepared
-    val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled)
+    val playerVisible = playerPresented || playerMotion.shouldCompose
+    val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled, playerVisible)
     val backdrop = remember(artwork) {
         val palette = artwork.palette
         val draw = artwork.mainBackdrop
@@ -121,13 +123,20 @@ fun MainNavigation(
     val playbackPosition =
         rememberPlaybackPositionState(
             playerViewModel.playbackState,
-            highFrequency = (playerPresented || playerMotion.shouldCompose) && handoffEntry == null,
+            highFrequency = playerVisible && handoffEntry == null,
         )
     // Keep the mini bar laid out for a drag back to the library. Once fully covered,
     // it must stop observing the expanded player's frame-rate progress.
     val miniBarPosition = remember(playerMotion, playbackPosition) {
         derivedStateOf {
             if (handoffEntry == null && playerMotion.coversContent) 0f else playbackPosition.value
+        }
+    }
+    val miniBarBackdrop: (DrawScope.() -> Unit)? = remember(artwork.playerBackdrop, playerMotion) {
+        artwork.playerBackdrop?.let { draw ->
+            {
+                if (handoffEntry != null || !playerMotion.coversContent) draw()
+            }
         }
     }
     val trackActionsUiState by trackActionsViewModel.uiState.collectAsStateWithLifecycle()
@@ -269,7 +278,7 @@ fun MainNavigation(
                 if (!imeVisible) {
                     PlayerMiniBarRoute(
                         uiState = playerUiState,
-                        ambientPalette = artwork.palette,
+                        drawBackdrop = miniBarBackdrop,
                         playbackPosition = miniBarPosition,
                         onOpenPlayer = {
                             handoffEntry = null
@@ -350,6 +359,7 @@ fun MainNavigation(
     TrackActionsSheetHost(
         uiState = trackActionsUiState,
         viewModel = trackActionsViewModel,
+        drawBackdrop = artwork.playerBackdrop.takeIf { playerVisible },
     )
 }
 
@@ -426,9 +436,14 @@ private fun PlayerOverlayContent(
 }
 
 @Composable
-private fun TrackActionsSheetHost(uiState: TrackActionsUiState, viewModel: TrackActionsViewModel) {
+private fun TrackActionsSheetHost(
+    uiState: TrackActionsUiState,
+    viewModel: TrackActionsViewModel,
+    drawBackdrop: (DrawScope.() -> Unit)?,
+) {
     TrackActionsSheet(
         uiState = uiState,
+        drawBackdrop = drawBackdrop,
         onDismiss = viewModel::dismiss,
         onToggleFavorite = viewModel::toggleSelectedFavorite,
         onAddToPlaylist = viewModel::addToPlaylist,

@@ -17,8 +17,7 @@
   background-color: var(--bg);
 }
 
-/* Crossfade two static gradient layers on the compositor instead of re-rasterizing
-   11 full-window custom properties every frame during track or theme changes. */
+/* Crossfade complete palettes while the contents of the panel stay in place. */
 .album-backdrop-layers {
   position: absolute;
   inset: 0;
@@ -27,33 +26,66 @@
   pointer-events: none;
   contain: strict;
 }
+.window-shell > .album-backdrop-layers { opacity: 0.72; }
 
 .album-backdrop-layer {
   position: absolute;
   inset: 0;
+  background-size: 100vw 100vh;
+}
+
+.album-backdrop-layer {
+  --album-wash: linear-gradient(
+    var(--lyrics-backdrop-angle),
+    var(--lyrics-backdrop-start) var(--album-start-at, 0%),
+    var(--lyrics-backdrop-center) 46%,
+    var(--lyrics-backdrop-end) var(--album-end-at, 100%)
+  );
   background-color: var(--lyrics-backdrop-base);
   background-image:
     radial-gradient(54% 64% at var(--lyrics-orb-1-x) var(--lyrics-orb-1-y), var(--lyrics-backdrop-glow) 0%, transparent 72%),
     radial-gradient(50% 60% at var(--lyrics-orb-2-x) var(--lyrics-orb-2-y), color-mix(in srgb, var(--lyrics-backdrop-highlight) 78%, transparent) 0%, transparent 70%),
-    linear-gradient(
-      var(--lyrics-backdrop-angle),
-      var(--lyrics-backdrop-start) 0%,
-      var(--lyrics-backdrop-center) 46%,
-      var(--lyrics-backdrop-end) 100%
-    );
-  background-size: 100vw 100vh;
+    var(--album-wash);
   background-position: 0 0;
   background-repeat: no-repeat;
 }
 
 /* Composite the gradient separately from the rounded panel and its text. */
 .journal-dialog .album-backdrop-layers {
+  background-color: var(--surface-solid);
   isolation: isolate;
   transform: translateZ(0);
 }
+.journal-dialog .album-backdrop-layer { opacity: 0.78; }
+.queue-colors .album-backdrop-layers { background-color: var(--surface-solid); }
+.queue-colors .album-backdrop-layer { opacity: 0.72; }
+.player-popup .album-backdrop-layer,
+.lyrics-context-menu .album-backdrop-layer { opacity: 0.68; }
 
-.journal-dialog .album-backdrop-layer {
+/* Bring both color stops inside a small panel, including the corners hidden by its radius. */
+.journal-dialog .album-backdrop-layer,
+.player-glass .album-backdrop-layer,
+.player-popup .album-backdrop-layer,
+.queue-colors .album-backdrop-layer,
+.lyrics-context-menu .album-backdrop-layer {
+  --album-start-at: 12%;
+  --album-end-at: 88%;
   background-size: 100% 100%;
+}
+
+.player-popup .album-backdrop-layers {
+  border-radius: inherit;
+}
+
+.album-backdrop-layer[data-drift] {
+  background-image: none;
+}
+
+.album-flow {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: translateZ(0);
 }
 
 /* Use thumbnail coordinates independent of any window palette or orb positions. */

@@ -1,5 +1,6 @@
 package com.xymusic.app.core.ui.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -88,19 +92,34 @@ internal fun GlassDialog(
 @Composable
 private fun Modifier.glassDialogFrame(drawBackdrop: (DrawScope.() -> Unit)?, fillWindow: Boolean): Modifier {
     val shape = MaterialTheme.shapes.large
-    val tint = MaterialTheme.xyColors.glass.panel.copy(alpha = if (drawBackdrop == null) 1f else 0.78f)
-    if (fillWindow) {
-        // One rounded clip for both the backdrop and the controls, with no extra shadow layer.
-        return clip(shape)
-            .drawBehind {
-                drawBackdrop?.invoke(this)
-                drawRect(tint)
-            }
-            .border(0.5.dp, MaterialTheme.xyColors.floatingBorder, shape)
+    val xy = MaterialTheme.xyColors
+    val surface = if (drawBackdrop == null) xy.glass.panel.copy(alpha = 1f) else Color.Transparent
+    val frame = if (fillWindow) {
+        clip(shape)
+            .background(surface)
+            .border(0.5.dp, xy.floatingBorder, shape)
             .pointerInput(Unit) {} // Taps on empty panel areas must not reach the dismissal layer.
+    } else {
+        glassSurface(GlassKind.Panel, shape, surface)
     }
-    val backdrop = if (drawBackdrop != null) Modifier.clip(shape).drawBehind(drawBackdrop) else Modifier
-    return then(backdrop).glassSurface(GlassKind.Panel, shape, tint)
+    if (drawBackdrop == null) return frame
+    val veil = xy.glass.panel.copy(alpha = if (xy.isLight) 0.26f else 0.24f)
+    return frame.drawBehind {
+        drawBackdrop()
+        drawRect(veil)
+    }.graphicsLayer()
+}
+
+/** Keep the controls in their own layer while the clipped background and soft veil render behind them. */
+@Composable
+internal fun Modifier.panelBackdrop(shape: Shape, drawBackdrop: (DrawScope.() -> Unit)?): Modifier {
+    if (drawBackdrop == null) return this
+    val xy = MaterialTheme.xyColors
+    val veil = xy.glass.panel.copy(alpha = if (xy.isLight) 0.26f else 0.24f)
+    return clip(shape).drawBehind {
+        drawBackdrop()
+        drawRect(veil)
+    }.graphicsLayer()
 }
 
 @Composable

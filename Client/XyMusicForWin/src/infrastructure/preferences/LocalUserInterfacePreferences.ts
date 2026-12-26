@@ -3,6 +3,7 @@ import type {
   DesktopLyricsPreferencesSnapshot,
   LyricsColorScheme,
   LyricsPreferencesSnapshot,
+  PlayerBackdropMode,
   ThemePreference,
   UserInterfacePreferences,
 } from "../../application/ports/UserInterfacePreferences";
@@ -10,6 +11,7 @@ import {
   DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR,
   DEFAULT_DESKTOP_LYRICS_TEXT_COLOR,
   DEFAULT_PLAYBACK_LYRICS_COLORS,
+  DEFAULT_PLAYER_BACKDROP_MODE,
 } from "../../application/ports/UserInterfacePreferences";
 import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import { isSecondaryLyricsMode } from "../../domain/secondaryLyrics";
@@ -35,6 +37,15 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
 
   writeWindowBackdropEnabled(enabled: boolean): void {
     this.set(WINDOW_BACKDROP_KEY, String(enabled));
+  }
+
+  readPlayerBackdropMode(): PlayerBackdropMode {
+    const mode = this.get(PLAYER_BACKDROP_KEY);
+    return mode === "theme" || mode === "static" || mode === "dynamic" ? mode : DEFAULT_PLAYER_BACKDROP_MODE;
+  }
+
+  writePlayerBackdropMode(mode: PlayerBackdropMode): void {
+    this.set(PLAYER_BACKDROP_KEY, mode);
   }
 
   readLyrics(): LyricsPreferencesSnapshot {
@@ -167,6 +178,7 @@ function normalizeFontScale(value: number): number {
 
 const THEME_KEY = "xy-music-theme";
 const WINDOW_BACKDROP_KEY = "xymusic.appearance.window-backdrop";
+const PLAYER_BACKDROP_KEY = "xymusic.appearance.player-backdrop";
 const FONT_SCALE_KEY = "xymusic.desktop.lyrics.font-scale";
 const SECONDARY_MODE_KEY = "xymusic.desktop.lyrics.secondary-mode";
 const LYRICS_DARK_TEXT_COLOR_KEY = "xymusic.playback-lyrics.dark.text-color";

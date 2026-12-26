@@ -17,6 +17,26 @@ import org.junit.Test
 
 class PlayerBackdropTest {
     @Test
+    fun dynamicLightsKeepTextReadableAndGrayscaleCoversNeutral() {
+        val samples = listOf(Color.Gray, Color.Red, Color.Green, Color.Blue, Color.Yellow, Color.Magenta, Color.Cyan)
+        for (sample in samples) {
+            val palette = ArtworkAmbientPalette(sample, sample, sample)
+            for (theme in listOf(LightXyColors, DarkXyColors)) {
+                val backdrop = resolvePlayerBackdropColors(theme, palette)
+                val foreground = if (theme.isLight) LightColors.onBackground else DarkColors.onBackground
+                for (light in listOf(backdrop.movingPrimary, backdrop.movingAccent, backdrop.movingHighlight)) {
+                    assertThat(contrastRatio(foreground, light)).isAtLeast(4.5f)
+                    assertThat(light).isNotEqualTo(backdrop.start)
+                    if (sample == Color.Gray) {
+                        assertThat(light.red).isWithin(0.005f).of(light.green)
+                        assertThat(light.blue).isWithin(0.005f).of(light.green)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun lightBackdropStaysLuminousAndHighContrastEvenForDarkArtwork() {
         val darkArtwork =
             ArtworkAmbientPalette(

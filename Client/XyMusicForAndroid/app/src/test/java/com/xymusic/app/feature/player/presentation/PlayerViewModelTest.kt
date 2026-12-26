@@ -15,6 +15,7 @@ import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import com.xymusic.app.feature.catalog.domain.CatalogRepository
@@ -408,11 +409,18 @@ class PlayerViewModelTest {
                     playWhenReady = true,
                 ),
             )
-        val viewModel = createPlayerViewModel(player = player)
+        val settings = FakeAppSettingsRepository()
+        val viewModel = createPlayerViewModel(player = player, settingsRepository = settings)
 
         val firstSubscription = backgroundScope.launch { viewModel.structuralUiState.collect() }
         advanceUntilIdle()
         val firstPath = viewModel.structuralUiState.value.backdropPath
+        PlayerBackdropMode.entries.forEach { mode ->
+            settings.mutate { it.copy(playerBackdropMode = mode) }
+            advanceUntilIdle()
+            assertThat(viewModel.structuralUiState.value.backdropMode).isEqualTo(mode)
+            assertThat(viewModel.structuralUiState.value.backdropPath).isEqualTo(firstPath)
+        }
 
         // Playback mode and position changes on the same track must not re-randomize the backdrop path.
         viewModel.cyclePlaybackMode()

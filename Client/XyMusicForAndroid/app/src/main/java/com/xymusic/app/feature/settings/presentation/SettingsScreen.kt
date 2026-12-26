@@ -129,6 +129,14 @@ fun SettingsScreen(
         }
     }
 
+    if (uiState.backdropPicker != BackdropPicker.Closed) {
+        PlayerBackdropDialog(
+            selected = uiState.settings.playerBackdropMode,
+            picker = uiState.backdropPicker,
+            onDismiss = viewModel::dismissBackdropPicker,
+            onSelect = viewModel::setPlayerBackdropMode,
+        )
+    }
     SettingsDialogs(
         state =
         SettingsDialogState(
@@ -207,6 +215,7 @@ fun SettingsScreen(
                 onEditServer = { editServer = true },
                 onEditDns = { editDns = true },
                 onEditSecondaryLyricsMode = { editSecondaryLyricsMode = true },
+                onEditPlayerBackdrop = viewModel::openBackdropPicker,
                 onReset = { confirmReset = true },
                 onLogoutAll = { confirmLogoutAll = true },
                 onLogout = { confirmLogout = true },

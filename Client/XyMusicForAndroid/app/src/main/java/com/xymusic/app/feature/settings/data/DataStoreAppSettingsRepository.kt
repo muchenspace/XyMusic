@@ -54,6 +54,7 @@ constructor(@ApplicationContext context: Context) :
             val settings = transform(toSettings(values))
             values[Keys.THEME] = settings.theme.name
             values[Keys.MAIN_BACKDROP_ENABLED] = settings.mainBackdropEnabled
+            values[Keys.PLAYER_BACKDROP_MODE] = settings.playerBackdropMode.name
             values[Keys.MOBILE_DATA_POLICY] = settings.mobileDataPolicy.name
             values[Keys.PLAYBACK_HANDOFF_MODE] = settings.playbackHandoffMode.name
             values[Keys.CACHE_LIMIT_MIB] = settings.cacheLimitMiB
@@ -75,6 +76,7 @@ constructor(@ApplicationContext context: Context) :
     private fun toSettings(values: Preferences): AppSettings = AppSettings(
         theme = values[Keys.THEME].enumOrDefault(ThemePreference.LIGHT),
         mainBackdropEnabled = values[Keys.MAIN_BACKDROP_ENABLED] ?: false,
+        playerBackdropMode = values[Keys.PLAYER_BACKDROP_MODE].enumOrDefault(AppSettings.DEFAULT_PLAYER_BACKDROP_MODE),
         playbackHandoffMode = values[Keys.PLAYBACK_HANDOFF_MODE].enumOrDefault(PlaybackHandoffMode.CAPSULE),
         mobileDataPolicy =
         values[Keys.MOBILE_DATA_POLICY].enumOrDefault(
@@ -106,6 +108,7 @@ constructor(@ApplicationContext context: Context) :
     private object Keys {
         val THEME = stringPreferencesKey("theme")
         val MAIN_BACKDROP_ENABLED = booleanPreferencesKey("main_backdrop_enabled")
+        val PLAYER_BACKDROP_MODE = stringPreferencesKey("player_backdrop_mode")
         val MOBILE_DATA_POLICY = stringPreferencesKey("mobile_data_policy")
         val PLAYBACK_HANDOFF_MODE = stringPreferencesKey("playback_handoff_mode")
         val CACHE_LIMIT_MIB = intPreferencesKey("cache_limit_mib")

@@ -11,6 +11,7 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.MobileDataPolicy
 import com.xymusic.app.domain.settings.PlaybackHandoffMode
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.domain.settings.ThemePreference
 import kotlinx.coroutines.async
@@ -39,7 +40,25 @@ class DataStoreAppSettingsRepositoryTest {
 
         assertThat(settings.theme).isEqualTo(ThemePreference.LIGHT)
         assertThat(settings.mainBackdropEnabled).isFalse()
+        assertThat(settings.playerBackdropMode).isEqualTo(PlayerBackdropMode.DYNAMIC)
         assertThat(settings.lyricsFontScalePercent).isEqualTo(110)
+    }
+
+    @Test
+    fun playerModesPersistIndependentlyOfTheHomeBackdropAndResetToDynamic() = runTest {
+        val store = repository().also { it.reset() }
+        store.mutate { it.copy(mainBackdropEnabled = true) }
+        PlayerBackdropMode.entries.forEach { mode ->
+            store.mutate { it.copy(playerBackdropMode = mode) }
+            val restored = repository().settings.first()
+            assertThat(restored.playerBackdropMode).isEqualTo(mode)
+            assertThat(restored.mainBackdropEnabled).isTrue()
+        }
+        store.rawDataStore().edit { it[stringPreferencesKey("player_backdrop_mode")] = "unknown" }
+        assertThat(store.settings.first().playerBackdropMode).isEqualTo(PlayerBackdropMode.DYNAMIC)
+        store.mutate { it.copy(playerBackdropMode = PlayerBackdropMode.THEME) }
+        store.reset()
+        assertThat(store.settings.first()).isEqualTo(AppSettings())
     }
 
     @Test

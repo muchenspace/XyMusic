@@ -1,14 +1,21 @@
 package com.xymusic.app.feature.settings.presentation
 
 import android.content.Context
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -19,6 +26,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
@@ -28,6 +36,7 @@ import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
 import com.xymusic.app.domain.settings.PlaybackHandoffMode
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthRepository
 import com.xymusic.app.feature.auth.domain.AuthResult
@@ -46,6 +55,8 @@ import com.xymusic.app.feature.settings.domain.model.UserRole
 import com.xymusic.app.feature.settings.domain.model.UserStatus
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,14 +162,98 @@ class SettingsScreenComposeTest {
         composeRule.setSettingsContent(settingsRepository = repository)
         composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
         val toggle = composeRule.onNodeWithText(context.getString(R.string.settings_main_backdrop))
-        toggle.assertIsDisplayed()
+        toggle.assertIsDisplayed().assertIsOff()
         assertThat(repository.current.mainBackdropEnabled).isFalse()
-        toggle.performClick()
-        composeRule.waitForIdle()
+        toggle.performTouchInput { click(Offset(width * 0.9f, center.y)) }
+        toggle.assertIsOn()
+        assertThat(repository.mutations).isEqualTo(1)
         assertThat(repository.current).isEqualTo(AppSettings(mainBackdropEnabled = true))
-        toggle.performClick()
-        composeRule.waitForIdle()
+        toggle.performTouchInput { click(Offset(width * 0.2f, center.y)) }
+        toggle.assertIsOff()
+        assertThat(repository.mutations).isEqualTo(2)
         assertThat(repository.current).isEqualTo(AppSettings())
+    }
+
+    @Test
+    fun playerBackdropChoosesAllModesWithoutChangingTheMainSwitch() {
+        val repository = InMemoryAppSettingsRepository()
+        composeRule.setSettingsContent(settingsRepository = repository)
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
+        val title = context.getString(R.string.settings_player_backdrop)
+        val options = listOf(
+            PlayerBackdropMode.THEME to R.string.settings_player_backdrop_theme_summary,
+            PlayerBackdropMode.STATIC to R.string.settings_player_backdrop_static_summary,
+            PlayerBackdropMode.DYNAMIC to R.string.settings_player_backdrop_dynamic_summary,
+        )
+        for ((index, option) in options.withIndex()) {
+            val (mode, summary) = option
+            composeRule.onNodeWithText(title).performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            composeRule.onNode(isDialog()).assertIsDisplayed()
+            val current = options.single { it.first == repository.current.playerBackdropMode }
+            composeRule.onNodeWithText(context.getString(current.second)).assertIsSelected()
+            composeRule.onNodeWithText(context.getString(summary))
+                .performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            composeRule.onNode(isDialog()).assertDoesNotExist()
+            composeRule.onNodeWithText(context.getString(mode.labelRes())).assertIsDisplayed()
+            assertThat(repository.mutations).isEqualTo(index + 1)
+            assertThat(repository.current).isEqualTo(AppSettings(playerBackdropMode = mode))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h580dp-port")
+    fun firstTapMarksTheSelectionAndKeepsThePanelStableUntilTheWriteCompletes() {
+        val write = CompletableDeferred<Unit>()
+        val repository = InMemoryAppSettingsRepository().apply { beforeWrite = { write.await() } }
+        composeRule.setSettingsContent(settingsRepository = repository)
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.settings_player_backdrop))
+            .performScrollTo().performTouchInput { click() }
+        val target = composeRule.onNodeWithText(context.getString(R.string.settings_player_backdrop_static_summary))
+        val initialBounds = target.performScrollTo().assertIsNotSelected().fetchSemanticsNode().boundsInRoot
+        target.performTouchInput { click() }
+        target.assertIsSelected().assertIsNotEnabled()
+        assertThat(target.fetchSemanticsNode().boundsInRoot).isEqualTo(initialBounds)
+        assertThat(repository.mutations).isEqualTo(1)
+        target.performTouchInput { click() }
+        assertThat(repository.mutations).isEqualTo(1)
+        write.complete(Unit)
+        composeRule.waitForIdle()
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.settings_player_backdrop_static)).assertIsDisplayed()
+        assertThat(repository.current.playerBackdropMode).isEqualTo(PlayerBackdropMode.STATIC)
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h320dp-land")
+    fun failedBackdropChoiceStaysOpenForRetryAndCanBeDismissedInLandscape() {
+        val repository = InMemoryAppSettingsRepository().apply { beforeWrite = { throw IOException() } }
+        composeRule.setSettingsContent(settingsRepository = repository)
+        composeRule.onNodeWithTag(SettingsTestTags.page(SettingsPage.Playback)).performClick()
+        val title = context.getString(R.string.settings_player_backdrop)
+        composeRule.onNodeWithTag(SettingsTestTags.LandscapeRight).performScrollToNode(hasText(title))
+        val entry = composeRule.onNodeWithText(title)
+        val target = composeRule.onNodeWithText(context.getString(R.string.settings_player_backdrop_static_summary))
+        val selected = composeRule.onNodeWithText(context.getString(R.string.settings_player_backdrop_dynamic_summary))
+        val failure = composeRule.onNodeWithText(context.getString(R.string.settings_save_failed))
+        entry.performScrollTo().performTouchInput { click() }
+        target.performScrollTo().performTouchInput { click() }
+        failure.performScrollTo().assertIsDisplayed()
+        selected.assertIsSelected()
+        target.assertIsEnabled().assertIsNotSelected()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.common_close))
+            .performScrollTo().performTouchInput { click() }
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        assertThat(repository.current.playerBackdropMode).isEqualTo(PlayerBackdropMode.DYNAMIC)
+        entry.performTouchInput { click() }
+        failure.assertDoesNotExist()
+        target.performScrollTo().performTouchInput { click() }
+        failure.performScrollTo().assertIsDisplayed()
+        repository.beforeWrite = {}
+        target.performScrollTo().performTouchInput { click() }
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        assertThat(repository.current.playerBackdropMode).isEqualTo(PlayerBackdropMode.STATIC)
+        assertThat(repository.mutations).isEqualTo(3)
     }
 
     @Test
@@ -191,8 +286,10 @@ class SettingsScreenComposeTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
+        val lyricsTitle = context.getString(R.string.settings_lyrics_translation)
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(lyricsTitle))
         composeRule
-            .onNodeWithText(context.getString(R.string.settings_lyrics_translation))
+            .onNodeWithText(lyricsTitle)
             .assertIsDisplayed()
             .performClick()
         val translation = context.getString(R.string.settings_lyrics_secondary_mode_translation_summary)
@@ -364,6 +461,9 @@ private class FakeProfileRepository(initialProfile: UserProfile) : ProfileReposi
 private class InMemoryAppSettingsRepository(initialSettings: AppSettings = AppSettings()) : AppSettingsRepository {
     private val settingsFlow = MutableStateFlow(initialSettings)
     override val settings: Flow<AppSettings> = settingsFlow
+    var beforeWrite: suspend () -> Unit = {}
+    var mutations = 0
+        private set
     val current: AppSettings
         get() = settingsFlow.value
 
@@ -372,6 +472,8 @@ private class InMemoryAppSettingsRepository(initialSettings: AppSettings = AppSe
     }
 
     override suspend fun mutate(transform: (AppSettings) -> AppSettings) {
+        mutations++
+        beforeWrite()
         settingsFlow.value = transform(settingsFlow.value)
     }
 

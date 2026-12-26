@@ -2,6 +2,19 @@ import { describe, expect, it } from "vitest";
 import { LocalUserInterfacePreferences } from "../src/infrastructure/preferences/LocalUserInterfacePreferences";
 
 describe("local user interface preferences", () => {
+  it("persists each player mode separately from the window background", () => {
+    const storage = new MemoryStorage();
+    const preferences = new LocalUserInterfacePreferences(storage);
+    expect(preferences.readPlayerBackdropMode()).toBe("dynamic");
+    preferences.writeWindowBackdropEnabled(true);
+    for (const mode of ["theme", "static", "dynamic"] as const) {
+      preferences.writePlayerBackdropMode(mode);
+      const restored = new LocalUserInterfacePreferences(storage);
+      expect(restored.readPlayerBackdropMode()).toBe(mode);
+      expect(restored.readWindowBackdropEnabled()).toBe(true);
+    }
+  });
+
   it("enables the window backdrop only after an explicit opt-in and remembers both choices", () => {
     const storage = new MemoryStorage();
     const preferences = new LocalUserInterfacePreferences(storage);
@@ -16,6 +29,7 @@ describe("local user interface preferences", () => {
     const storage = new MemoryStorage({
       "xy-music-theme": "sepia",
       "xymusic.appearance.window-backdrop": "sometimes",
+      "xymusic.appearance.player-backdrop": "unknown",
       "xymusic.desktop.lyrics.font-scale": "8",
       "xymusic.desktop.lyrics.secondary-mode": "sometimes",
       "xymusic.playback-lyrics.dark.text-color": "white",
@@ -32,6 +46,7 @@ describe("local user interface preferences", () => {
     const preferences = new LocalUserInterfacePreferences(storage);
 
     expect(preferences.readTheme()).toBe("system");
+    expect(preferences.readPlayerBackdropMode()).toBe("dynamic");
     expect(preferences.readWindowBackdropEnabled()).toBe(false);
     expect(preferences.readLyrics()).toEqual({
       fontScale: 1,

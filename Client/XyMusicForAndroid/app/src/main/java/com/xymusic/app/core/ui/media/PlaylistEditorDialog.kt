@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
@@ -30,11 +31,13 @@ internal fun PlaylistEditorDialog(
     submitLabel: String = stringResource(R.string.playlist_create),
     initialName: String = "",
     initialDescription: String = "",
+    drawBackdrop: (DrawScope.() -> Unit)? = null,
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var description by remember(initialDescription) { mutableStateOf(initialDescription) }
     GlassDialog(
         onDismissRequest = onDismiss,
+        drawBackdrop = drawBackdrop,
         title = title,
         maxWidth = 560.dp,
         actions = {

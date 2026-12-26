@@ -10,6 +10,7 @@ import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.MobileDataPolicy
 import com.xymusic.app.domain.settings.PlaybackHandoffMode
+import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,7 +42,16 @@ data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val isRefreshingProfile: Boolean = false,
     val isSaving: Boolean = false,
+    val backdropPicker: BackdropPicker = BackdropPicker.Closed,
 )
+
+@Immutable
+sealed interface BackdropPicker {
+    data object Closed : BackdropPicker
+    data object Choosing : BackdropPicker
+    data class Saving(val mode: PlayerBackdropMode) : BackdropPicker
+    data object Failed : BackdropPicker
+}
 
 sealed interface SettingsUiEffect {
     data class ShowMessage(val messageRes: Int) : SettingsUiEffect
@@ -58,6 +69,7 @@ constructor(
 ) : ViewModel() {
     private val isRefreshingProfile = MutableStateFlow(false)
     private val isSaving = MutableStateFlow(false)
+    private val backdropPicker = MutableStateFlow<BackdropPicker>(BackdropPicker.Closed)
     private val mutableEffects = MutableSharedFlow<SettingsUiEffect>(extraBufferCapacity = 1)
     val effects = mutableEffects.asSharedFlow()
 
@@ -67,8 +79,9 @@ constructor(
             appSettingsUseCases.settings,
             isRefreshingProfile,
             isSaving,
-        ) { profile, settings, refreshing, saving ->
-            SettingsUiState(profile, settings, refreshing, saving)
+            backdropPicker,
+        ) { profile, settings, refreshing, saving, picker ->
+            SettingsUiState(profile, settings, refreshing, saving, picker)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -160,6 +173,35 @@ constructor(
 
     fun setMainBackdropEnabled(enabled: Boolean) = updateSettings {
         copy(mainBackdropEnabled = enabled)
+    }
+
+    fun openBackdropPicker() {
+        backdropPicker.compareAndSet(BackdropPicker.Closed, BackdropPicker.Choosing)
+    }
+
+    fun dismissBackdropPicker() {
+        if (backdropPicker.value !is BackdropPicker.Saving) backdropPicker.value = BackdropPicker.Closed
+    }
+
+    fun setPlayerBackdropMode(mode: PlayerBackdropMode) {
+        val current = backdropPicker.value
+        if (current != BackdropPicker.Choosing && current != BackdropPicker.Failed) return
+        if (mode == uiState.value.settings.playerBackdropMode) {
+            dismissBackdropPicker()
+            return
+        }
+        backdropPicker.value = BackdropPicker.Saving(mode)
+        viewModelScope.launch {
+            runCatchingPreservingCancellation {
+                appSettingsUseCases.mutate { it.copy(playerBackdropMode = mode) }
+                // Keep the checkmark visible until the settings row has the committed value.
+                uiState.first { it.settings.playerBackdropMode == mode }
+            }.onSuccess {
+                backdropPicker.value = BackdropPicker.Closed
+            }.onFailure {
+                backdropPicker.value = BackdropPicker.Failed
+            }
+        }
     }
 
     fun setPlaybackHandoffMode(mode: PlaybackHandoffMode) = updateSettings {

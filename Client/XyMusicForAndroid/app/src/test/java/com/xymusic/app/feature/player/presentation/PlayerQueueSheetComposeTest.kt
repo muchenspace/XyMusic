@@ -84,6 +84,7 @@ class PlayerQueueSheetComposeTest {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 QueueContent(
+                    drawBackdrop = null,
                     queue =
                     PlayerQueueUiState(
                         listOf(queueItem("queue-1", "First Track"), queueItem("queue-2", "Second Track")),

@@ -1,7 +1,7 @@
 import { createCancellation } from "../src/infrastructure/scheduling/BrowserCancellation";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, disposePinia } from "pinia";
-import { nextTick } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import App from "../src/App.vue";
 import {
@@ -12,6 +12,13 @@ import type { ApplicationServices } from "../src/application/services";
 import { ArtworkPaletteService } from "../src/application/services/ArtworkPaletteService";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
 import {
+  AMBIENT_FLOW_CYCLE_SECONDS,
+  computeFlowCoverCrop,
+  resolveAmbientFlowPaletteLinear,
+  sampleAmbientFlowRgb,
+} from "../src/domain/ambientFlow";
+import {
+  contrastRatio,
   hexToRgb,
   relativeLuminance,
   resolvePlaybackBackdropTheme,
@@ -21,10 +28,12 @@ import {
 import type { Track } from "../src/domain/music";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
 import MiniPlayer from "../src/presentation/components/MiniPlayer.vue";
+import { usePlaybackBackdrop } from "../src/presentation/composables/usePlaybackBackdrop";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
 import { useNavigationStore } from "../src/presentation/stores/navigationStore";
 import { usePlayerStore } from "../src/presentation/stores/playerStore";
+import { useThemeStore } from "../src/presentation/stores/themeStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferencePersistence";
 
@@ -41,6 +50,72 @@ const CRIMSON_PALETTE: ArtworkPalette = {
 };
 
 describe("album backdrop integration", () => {
+  it.each(["light", "dark"] as const)("moves vivid %s light orbs visibly every second, keeps strong color span, and loops seamlessly", (scheme) => {
+    const cover: ArtworkPalette = {
+      primary: { r: 26, g: 60, b: 196 },
+      secondary: { r: 255, g: 102, b: 178 },
+      highlight: { r: 108, g: 224, b: 140 },
+    };
+    const linear = resolveAmbientFlowPaletteLinear(resolvePlaybackBackdropTheme(cover, scheme));
+    const ink = hexToRgb(scheme === "light" ? "#0f172a" : "#f3f3f1")!;
+    const grid = 18;
+    const render = (seconds: number) => {
+      const pixels = new Uint8Array(grid * grid * 3);
+      let idx = 0;
+      for (let row = 0; row < grid; row++) {
+        for (let col = 0; col < grid; col++) {
+          const rgb = sampleAmbientFlowRgb(linear, (col + 0.5) / grid, (row + 0.5) / grid, 1280, 800, 1.13, seconds);
+          expect(contrastRatio(rgb, ink)).toBeGreaterThanOrEqual(4.5);
+          pixels[idx++] = rgb.r;
+          pixels[idx++] = rgb.g;
+          pixels[idx++] = rgb.b;
+        }
+      }
+      return pixels;
+    };
+
+    const initial = render(0);
+    let maxSpan = 0;
+    for (let ch = 0; ch < 3; ch++) {
+      let min = 255;
+      let max = 0;
+      for (let i = ch; i < initial.length; i += 3) {
+        if (initial[i]! < min) min = initial[i]!;
+        if (initial[i]! > max) max = initial[i]!;
+      }
+      maxSpan = Math.max(maxSpan, max - min);
+    }
+    expect(maxSpan).toBeGreaterThan(80);
+
+    let previous = initial;
+    for (let sec = 1; sec <= 10; sec++) {
+      const next = render(sec);
+      let totalDelta = 0;
+      for (let i = 0; i < grid * grid; i++) {
+        const o = i * 3;
+        totalDelta += Math.max(
+          Math.abs(previous[o]! - next[o]!),
+          Math.abs(previous[o + 1]! - next[o + 1]!),
+          Math.abs(previous[o + 2]! - next[o + 2]!),
+        );
+      }
+      expect(totalDelta / (grid * grid)).toBeGreaterThan(18);
+      previous = next;
+    }
+
+    const looped = render(AMBIENT_FLOW_CYCLE_SECONDS);
+    expect(looped.every((channel, i) => Math.abs(channel - initial[i]!) <= 1)).toBe(true);
+  });
+
+  it("crops wide, portrait, and capsule panels isotropically from the square GPU flow texture", () => {
+    const wide = computeFlowCoverCrop(320, 1280, 800);
+    expect(wide.sw / wide.sh).toBeCloseTo(1280 / 800, 3);
+    const portrait = computeFlowCoverCrop(320, 372, 700);
+    expect(portrait.sw / portrait.sh).toBeCloseTo(372 / 700, 3);
+    const capsule = computeFlowCoverCrop(320, 864, 76);
+    expect(capsule.sw).toBe(320);
+    expect(capsule.sw / capsule.sh).toBeCloseTo(864 / 76, 2);
+  });
 
   it("computes backdrop once on track selection, adapts themes without re-extracting, and holds previous gradient during decode", async () => {
     let resolveSecond!: (palette: ArtworkPalette | null) => void;
@@ -85,8 +160,13 @@ describe("album backdrop integration", () => {
       },
     } as unknown as ApplicationServices;
 
-    const wrapper = mount(LyricsView, {
-      props: { theme: "light" },
+    const theme = ref<"light" | "dark">("light");
+    const wrapper = mount(defineComponent({
+      setup() {
+        const backdrop = usePlaybackBackdrop({ theme: () => theme.value, mode: () => "static" });
+        return () => h(LyricsView, { backdrop: backdrop.player.value });
+      },
+    }), {
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services },
@@ -125,7 +205,7 @@ describe("album backdrop integration", () => {
       expect(lightStyle).not.toContain("--lyrics-backdrop-controls");
       expect(relativeLuminance(hexToRgb(expectedLight.start)!)).toBeGreaterThan(0.54);
 
-      await wrapper.setProps({ theme: "dark" });
+      theme.value = "dark";
       await nextTick();
 
       expect(extract).toHaveBeenCalledTimes(1);
@@ -271,6 +351,23 @@ describe("album backdrop integration", () => {
 
     const initialTheme = document.documentElement.dataset.theme;
     const initialColorScheme = document.documentElement.style.colorScheme;
+    const originalAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "animate");
+    Object.defineProperty(HTMLElement.prototype, "animate", {
+      configurable: true,
+      value: () => ({ currentTime: 0, cancel: vi.fn() }),
+    });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const drawImage = vi.fn();
+    const webgl = createFakeWebGlContext();
+    let webglContexts = 0;
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockImplementation((kind: string) => {
+        if (kind === "webgl") {
+          webglContexts += 1;
+          return webgl as unknown as WebGLRenderingContext;
+        }
+        return Object.assign(Object.create(null), { drawImage }) as unknown as CanvasRenderingContext2D;
+      });
     const app = mount(App, {
       global: {
         plugins: [pinia],
@@ -278,14 +375,18 @@ describe("album backdrop integration", () => {
         stubs: {
           ArtworkImage: true,
           DiscoverView: true,
-          QueuePanel: true,
           PlaylistDialog: true,
           AddToPlaylistDialog: true,
         },
       },
     });
-    const miniWrapper = mount(MiniPlayer, {
-      props: { theme: "light" },
+    const miniWrapper = mount(defineComponent({
+      setup() {
+        const settings = useThemeStore();
+        const background = usePlaybackBackdrop({ theme: () => "light", mode: () => settings.playerBackdropMode });
+        return () => h(MiniPlayer, { theme: "light", backdrop: background.player.value });
+      },
+    }), {
       global: {
         plugins: [pinia],
         provide: { [applicationServicesKey as symbol]: services },
@@ -305,9 +406,17 @@ describe("album backdrop integration", () => {
       };
       expectPlainWindow();
       expect(app.get(".player-bar").attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
-      expect(app.get(".player-glass").attributes("style")).toContain(
-        `--glass-start: ${resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start}`,
+      const theme = useThemeStore(pinia);
+      const barLayer = () => app.get(".player-glass .album-backdrop-layer:last-child");
+      expect(barLayer().attributes("style")).toContain(
+        `--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start}`,
       );
+      expect(barLayer().attributes("data-drift")).toBe("running");
+      expect(barLayer().get("canvas.album-flow").exists()).toBe(true);
+      // One shared WebGL host for App and one for the separate MiniPlayer test mount.
+      expect(webglContexts).toBe(2);
+      expect(drawImage).toHaveBeenCalled();
+      expect(app.find(".player-glass .glass-surface").exists()).toBe(false);
       expect(app.find(".lyrics-view").exists()).toBe(false);
       expect(miniWrapper.get(".mini-player").classes()).toContain("has-album-tint");
       expect(miniWrapper.get(".mini-player").attributes("style")).toContain(
@@ -325,6 +434,33 @@ describe("album backdrop integration", () => {
       expect(shell.attributes("style")).toContain(resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start);
       expect(extract).toHaveBeenCalledTimes(1);
 
+      // The independent window palette must not tint any collapsed player surface in theme mode.
+      await app.get(".mode-menu > button").trigger("click");
+      expect(app.get(".mode-menu .album-backdrop-layer").attributes("style")).toBe(barLayer().attributes("style"));
+      theme.setPlayerBackdropMode("theme");
+      await nextTick();
+      expect(shell.classes()).toContain("has-album-backdrop");
+      expect(app.find(".player-bar .album-backdrop-layer").exists()).toBe(false);
+      expect(miniWrapper.find(".album-backdrop-layer").exists()).toBe(false);
+      expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
+      await app.get(".mode-menu > button").trigger("click");
+      await app.get('button[aria-label="播放队列"]').trigger("click");
+      await vi.dynamicImportSettled();
+      expect(app.get(".queue-backdrop").classes()).not.toContain("has-album-backdrop");
+      expect(app.get(".queue-backdrop .queue-panel .glass-surface").exists()).toBe(true);
+      theme.setPlayerBackdropMode("static");
+      await nextTick();
+      expect(app.get(".queue-colors .album-backdrop-layer").attributes("style")).toBe(barLayer().attributes("style"));
+      expect(barLayer().attributes("data-drift")).toBeUndefined();
+      theme.setPlayerBackdropMode("dynamic");
+      await nextTick();
+      expect(app.get(".queue-colors .album-backdrop-layer").attributes("data-drift")).toBe("running");
+      expect(app.find(".queue-colors canvas.album-flow").exists()).toBe(true);
+      await app.get('button[aria-label="关闭队列"]').trigger("click");
+      await app.get(".player-volume").trigger("pointerenter");
+      expect(app.get(".volume-popup .album-backdrop-layer").attributes("style")).toBe(barLayer().attributes("style"));
+      await app.get(".player-volume").trigger("pointerleave");
+
       playbackSession.update({ currentIndex: 1 });
       await flushPromises();
       await nextTick();
@@ -336,6 +472,7 @@ describe("album backdrop integration", () => {
       await toggle.setValue(false);
       expectPlainWindow();
       const bar = app.get(".player-bar").element;
+      const collapsedLayer = barLayer().element;
       const cover = app.get<HTMLButtonElement>(".player-bar .player-track .player-art").element;
       expect(app.findAll(".player-art")).toHaveLength(1);
       expect(app.get(".player-art-origin").element.nextElementSibling).toBe(app.get(".now-playing").element);
@@ -358,6 +495,52 @@ describe("album backdrop integration", () => {
       expect(pageStyle).toContain(`--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(tealPalette, "light").start}`);
       expect(pageStyle).toContain("--lyrics-orb-1-x:");
       expect(pageStyle).toContain("--lyrics-orb-2-x:");
+
+      const currentLayer = () => page.get(".album-backdrop-layer:last-child");
+      expect(barLayer().element).toBe(collapsedLayer);
+      expect(barLayer().attributes("style")).toBe(pageStyle);
+      expect(currentLayer().attributes("data-drift")).toBe("running");
+      playbackSession.update({ isPlaying: true });
+      await nextTick();
+      expect(currentLayer().attributes("data-drift")).toBe("running");
+      await app.get(".extras-menu > button").trigger("click");
+      const popup = app.get(".extras-menu .album-backdrop-layer");
+      expect(popup.attributes("style")).toBe(pageStyle);
+      expect(popup.attributes("data-drift")).toBe("running");
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await nextTick();
+      expect(currentLayer().attributes("data-drift")).toBe("paused");
+      expect(popup.attributes("data-drift")).toBe("paused");
+      expect(barLayer().attributes("data-drift")).toBe("paused");
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await nextTick();
+      expect(popup.attributes("data-drift")).toBe("running");
+      theme.setPlayerBackdropMode("static");
+      await nextTick();
+      expect(page.attributes("style")).toBe(pageStyle);
+      expect(currentLayer().attributes("data-drift")).toBeUndefined();
+      expect(popup.attributes("data-drift")).toBeUndefined();
+      expect(barLayer().attributes("data-drift")).toBeUndefined();
+      expect(app.find("canvas.album-flow").exists()).toBe(false);
+      theme.setPlayerBackdropMode("theme");
+      await nextTick();
+      expect(page.classes()).not.toContain("has-album-backdrop");
+      expect(page.attributes("style") ?? "").not.toContain("--lyrics-backdrop");
+      expect(app.find(".extras-menu .album-backdrop-layer").exists()).toBe(false);
+      expect(app.find(".player-glass .album-backdrop-layer").exists()).toBe(false);
+      await app.get(".extras-menu > button").trigger("click");
+      await currentLayer().trigger("transitionend");
+      expect(page.find(".album-backdrop-layer").exists()).toBe(false);
+      theme.setPlayerBackdropMode("dynamic");
+      playbackSession.update({ isPlaying: false });
+      await nextTick();
+      expect(page.attributes("style")).toBe(pageStyle);
+      expect(currentLayer().attributes("data-drift")).toBe("running");
+      expect(barLayer().attributes("data-drift")).toBe("running");
+      expect(extract).toHaveBeenCalledTimes(2);
+      expectPlainWindow();
 
       const surface = app.get(".lyrics-surface");
       await surface.trigger("transitionstart");
@@ -388,6 +571,10 @@ describe("album backdrop integration", () => {
       await flushPromises();
       expect(app.get(".lyrics-view").attributes("style")).toBe(pageStyle);
 
+      playbackSession.update({ queue: playbackSession.state().queue.map(track => ({ ...track, liked: !track.liked })) });
+      await nextTick();
+      expect(app.get(".lyrics-view").attributes("style")).toBe(pageStyle);
+
       // Another track on the same album reuses its palette but gets a new gradient direction.
       playbackSession.update({ currentIndex: 2 });
       await flushPromises();
@@ -415,10 +602,16 @@ describe("album backdrop integration", () => {
       expectPlainWindow();
       expect(app.get(".lyrics-view").classes()).not.toContain("has-album-backdrop");
       expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
+      expect(app.find(".player-glass .album-backdrop-layer").exists()).toBe(false);
     } finally {
       app.unmount();
       miniWrapper.unmount();
       disposePinia(pinia);
+      hidden.mockRestore();
+      context.mockRestore();
+      vi.unstubAllGlobals();
+      if (originalAnimate) Object.defineProperty(HTMLElement.prototype, "animate", originalAnimate);
+      else Reflect.deleteProperty(HTMLElement.prototype, "animate");
       if (initialTheme === undefined) delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = initialTheme;
       document.documentElement.style.colorScheme = initialColorScheme;
@@ -428,6 +621,44 @@ describe("album backdrop integration", () => {
 
 function extractAngle(style: string): string | undefined {
   return /--lyrics-backdrop-angle:\s*(\d+)deg/u.exec(style)?.[1];
+}
+
+function createFakeWebGlContext() {
+  const noop = () => undefined;
+  return {
+    VERTEX_SHADER: 0x8b31,
+    FRAGMENT_SHADER: 0x8b30,
+    COMPILE_STATUS: 0x8b81,
+    LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892,
+    STATIC_DRAW: 0x88e4,
+    FLOAT: 0x1406,
+    TRIANGLE_STRIP: 0x0005,
+    createShader: () => ({}),
+    shaderSource: noop,
+    compileShader: noop,
+    getShaderParameter: () => true,
+    deleteShader: noop,
+    createProgram: () => ({}),
+    attachShader: noop,
+    linkProgram: noop,
+    getProgramParameter: () => true,
+    deleteProgram: noop,
+    createBuffer: () => ({}),
+    deleteBuffer: noop,
+    bindBuffer: noop,
+    bufferData: noop,
+    getAttribLocation: () => 0,
+    enableVertexAttribArray: noop,
+    vertexAttribPointer: noop,
+    getUniformLocation: () => ({}),
+    useProgram: noop,
+    viewport: noop,
+    uniform1f: noop,
+    uniform3f: noop,
+    uniform4f: noop,
+    drawArrays: noop,
+  };
 }
 
 function createTrack(id: string, coverUrl: string, coverCacheKey?: string): Track {
@@ -451,6 +682,8 @@ function createUiPreferences(): UserInterfacePreferences {
     writeTheme() {},
     readWindowBackdropEnabled: () => false,
     writeWindowBackdropEnabled() {},
+    readPlayerBackdropMode: () => "dynamic",
+    writePlayerBackdropMode() {},
     readLyrics: () => ({
       fontScale: 1,
       secondaryLyricsMode: "translation",

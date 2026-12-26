@@ -76,7 +76,7 @@ describe("private listening memories", () => {
     const pinia = createPinia();
     const editor = mount(JournalDialog, {
       attachTo: document.body,
-      props: { backdropStyle: { "--lyrics-backdrop-start": "#124578" } },
+      props: { backdrop: { style: { "--lyrics-backdrop-start": "#124578" }, drift: "running" } },
       global: { plugins: [pinia], provide: { [applicationServicesKey as symbol]: { memories } } },
     });
     const journal = useJournalStore(pinia);
@@ -88,9 +88,16 @@ describe("private listening memories", () => {
       journal.write(track, 42, "player");
       await nextTick();
       expect(editor.get(".album-backdrop-layer").attributes("style")).toContain("#124578");
+      expect(editor.get(".album-backdrop-layer").attributes("data-drift")).toBe("running");
+      await editor.setProps({ backdrop: { style: { "--lyrics-backdrop-start": "#124578" }, drift: undefined } });
+      expect(editor.get(".album-backdrop-layer").attributes("data-drift")).toBeUndefined();
+      await editor.setProps({ backdrop: undefined });
+      expect(editor.find(".album-backdrop-layer").exists()).toBe(false);
+      expect(editor.get(".journal-surface").exists()).toBe(true);
       expect(editor.find(".glass-surface").exists()).toBe(false);
       await editor.get("textarea").trigger("keydown", { key: "Escape" });
       expect(journal.draft).toBeNull();
+      await editor.setProps({ backdrop: { style: { "--lyrics-backdrop-start": "#124578" }, drift: "running" } });
       journal.write(track, 32);
       await nextTick();
       expect(editor.find(".album-backdrop-layer").exists()).toBe(false);

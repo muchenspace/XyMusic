@@ -19,6 +19,9 @@ export interface PlaybackBackdropColors {
   readonly highlight: string;
   readonly end: string;
   readonly glow: string;
+  readonly flowPrimary: string;
+  readonly flowAccent: string;
+  readonly flowHighlight: string;
 }
 
 export interface PlaybackBackdropLayout {
@@ -100,15 +103,23 @@ const ANALOGOUS_HIGHLIGHT_SHIFT_DEG = 38;
 const YELLOW_ZONE_MIN_DEG = 66;
 const YELLOW_ZONE_MAX_DEG = 128;
 
-const LIGHT_BACKDROP_START: OklchStopConfig = { lightness: 0.835, chromaScale: 0.88, maxChroma: 0.115 };
-const LIGHT_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.925, chromaScale: 0.42, maxChroma: 0.048 };
-const LIGHT_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.875, chromaScale: 0.74, maxChroma: 0.095 };
-const LIGHT_BACKDROP_END: OklchStopConfig = { lightness: 0.99, chromaScale: 0.08, maxChroma: 0.008 };
+const LIGHT_BACKDROP_START: OklchStopConfig = { lightness: 0.865, chromaScale: 0.8, maxChroma: 0.11 };
+const LIGHT_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.915, chromaScale: 0.46, maxChroma: 0.056 };
+const LIGHT_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.875, chromaScale: 0.72, maxChroma: 0.095 };
+const LIGHT_BACKDROP_END: OklchStopConfig = { lightness: 0.965, chromaScale: 0.22, maxChroma: 0.022 };
 
-const DARK_BACKDROP_START: OklchStopConfig = { lightness: 0.425, chromaScale: 0.88, maxChroma: 0.125 };
-const DARK_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.24, chromaScale: 0.56, maxChroma: 0.072 };
-const DARK_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.36, chromaScale: 0.78, maxChroma: 0.11 };
-const DARK_BACKDROP_END: OklchStopConfig = { lightness: 0.11, chromaScale: 0.22, maxChroma: 0.022 };
+const DARK_BACKDROP_START: OklchStopConfig = { lightness: 0.42, chromaScale: 0.86, maxChroma: 0.125 };
+const DARK_BACKDROP_CENTER: OklchStopConfig = { lightness: 0.245, chromaScale: 0.58, maxChroma: 0.08 };
+const DARK_BACKDROP_HIGHLIGHT: OklchStopConfig = { lightness: 0.355, chromaScale: 0.78, maxChroma: 0.112 };
+const DARK_BACKDROP_END: OklchStopConfig = { lightness: 0.115, chromaScale: 0.26, maxChroma: 0.028 };
+
+// Vivid luminous orb stops: distinct glowing pools over the directional base gradient.
+const LIGHT_FLOW_PRIMARY: OklchStopConfig = { lightness: 0.71, chromaScale: 1.65, maxChroma: 0.22 };
+const LIGHT_FLOW_ACCENT: OklchStopConfig = { lightness: 0.76, chromaScale: 1.55, maxChroma: 0.21 };
+const LIGHT_FLOW_HIGHLIGHT: OklchStopConfig = { lightness: 0.86, chromaScale: 1.25, maxChroma: 0.16 };
+const DARK_FLOW_PRIMARY: OklchStopConfig = { lightness: 0.49, chromaScale: 1.7, maxChroma: 0.23 };
+const DARK_FLOW_ACCENT: OklchStopConfig = { lightness: 0.41, chromaScale: 1.6, maxChroma: 0.22 };
+const DARK_FLOW_HIGHLIGHT: OklchStopConfig = { lightness: 0.51, chromaScale: 1.4, maxChroma: 0.19 };
 
 const SURFACE_TINT_DARK_LIGHTNESS = 0.225;
 const SURFACE_TINT_DARK_CHROMA_SCALE = 0.32;
@@ -216,6 +227,8 @@ export function resolvePlaybackBackdropTheme(
   const rawHighlight = rgbToOklch(palette.highlight);
   const secondaryOklch = harmonizeAnalogousHue(anchor, rawSecondary, ANALOGOUS_SECONDARY_SHIFT_DEG);
   const highlightOklch = harmonizeAnalogousHue(anchor, rawHighlight, ANALOGOUS_HIGHLIGHT_SHIFT_DEG);
+  const accent = resolveDistinctFlowTone(anchor, rawSecondary, -28);
+  const shine = resolveDistinctFlowTone(anchor, rawHighlight, 42, accent);
 
   if (scheme === "dark") {
     const start = mapOklchStop(anchor, "dark", DARK_BACKDROP_START);
@@ -230,6 +243,9 @@ export function resolvePlaybackBackdropTheme(
       highlight: rgbToHex(highlight),
       end: rgbToHex(end),
       glow: rgbToRgba(start, 0.56),
+      flowPrimary: rgbToHex(mapOklchStop(anchor, scheme, DARK_FLOW_PRIMARY)),
+      flowAccent: rgbToHex(mapOklchStop(accent, scheme, DARK_FLOW_ACCENT)),
+      flowHighlight: rgbToHex(mapOklchStop(shine, scheme, DARK_FLOW_HIGHLIGHT)),
     };
   }
 
@@ -245,6 +261,9 @@ export function resolvePlaybackBackdropTheme(
     highlight: rgbToHex(highlight),
     end: rgbToHex(end),
     glow: rgbToRgba(start, 0.54),
+    flowPrimary: rgbToHex(mapOklchStop(anchor, scheme, LIGHT_FLOW_PRIMARY)),
+    flowAccent: rgbToHex(mapOklchStop(accent, scheme, LIGHT_FLOW_ACCENT)),
+    flowHighlight: rgbToHex(mapOklchStop(shine, scheme, LIGHT_FLOW_HIGHLIGHT)),
   };
 }
 
@@ -691,6 +710,19 @@ function harmonizeAnalogousHue(
     c: Math.max(candidate.c, anchor.c * 0.9),
     h: (anchor.h + directionAdjustedShift + 360) % 360,
   };
+}
+
+function resolveDistinctFlowTone(
+  anchor: OklchColor,
+  sample: OklchColor,
+  fallbackShiftDeg: number,
+  avoid?: OklchColor,
+): OklchColor {
+  if (anchor.c < ACHROMATIC_CHROMA_THRESHOLD) return { l: anchor.l, c: 0, h: anchor.h };
+  const farFromAnchor = hueDistance(anchor.h, sample.h) >= MIN_HUE_SEPARATION_DEG;
+  const farFromAvoid = !avoid || avoid.c < ACHROMATIC_CHROMA_THRESHOLD || hueDistance(avoid.h, sample.h) >= MIN_HUE_SEPARATION_DEG;
+  if (sample.c >= MIN_CHROMATIC_SWATCH_CHROMA && farFromAnchor && farFromAvoid) return sample;
+  return harmonizeAnalogousHue(anchor, sample, fallbackShiftDeg);
 }
 
 function mapOklchStop(
