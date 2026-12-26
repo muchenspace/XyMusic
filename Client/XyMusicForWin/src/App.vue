@@ -61,9 +61,9 @@ const playbackBackdrop = usePlaybackBackdrop({
   theme: () => theme.theme,
   mode: () => theme.playerBackdropMode,
 });
-const windowBackdropStyle = computed(() =>
-  theme.windowBackdropEnabled && session.session && !session.restoring && playbackBackdrop.hasAlbumBackdrop.value
-    ? playbackBackdrop.style.value
+const windowBackdrop = computed(() =>
+  theme.windowBackdropEnabled && session.session && !session.restoring
+    ? playbackBackdrop.player.value
     : undefined,
 );
 const toast = useToastStore();
@@ -254,9 +254,9 @@ function playCurrentCollectionTrack(index: number): void {
 
 <template>
   <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme"
-    :backdrop="playbackBackdrop.player.value" @favorite="toggleFavorite" />
-  <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdropStyle, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="windowBackdropStyle">
-    <AlbumBackdropLayers :backdrop-style="windowBackdropStyle" :instant="handoffOpening || lyricsSurfaceOpaque" />
+    :backdrop="playbackBackdrop.player.value" :full-backdrop="theme.windowBackdropEnabled" @favorite="toggleFavorite" />
+  <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdrop, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="windowBackdrop?.style">
+    <AlbumBackdropLayers :backdrop-style="windowBackdrop?.style" :drift="windowBackdrop?.drift" :instant="handoffOpening || lyricsSurfaceOpaque" />
     <TopBar
       :inert="player.lyricsOpen || undefined"
       :show-history="Boolean(session.session)"
@@ -477,12 +477,13 @@ function playCurrentCollectionTrack(index: number): void {
             :handoff-opening="handoffOpening"
             :fullscreen="windowFullscreen"
             :backdrop="playbackBackdrop.player.value"
+            :full-backdrop="theme.windowBackdropEnabled"
             @favorite="toggleFavorite"
             @update:opaque="lyricsSurfaceOpaque = $event"
           />
         </template>
         <template #overlays>
-          <JournalDialog :backdrop="playbackBackdrop.player.value" />
+          <JournalDialog :backdrop="playbackBackdrop.player.value" :window-backdrop="windowBackdrop" />
           <div v-if="queueMounted" class="queue-backdrop" :class="{ 'has-album-backdrop': playbackBackdrop.player.value }">
             <Transition name="queue" appear>
               <div v-if="player.queueOpen && playbackBackdrop.player.value" class="queue-colors" aria-hidden="true">

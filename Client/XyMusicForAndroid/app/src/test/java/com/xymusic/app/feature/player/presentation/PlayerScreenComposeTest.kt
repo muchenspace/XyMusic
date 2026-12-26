@@ -117,9 +117,10 @@ class PlayerScreenComposeTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun miniBarUsesAnOpaqueThemeOrASofterCopyOfThePlayerGradient() {
+    fun miniBarUsesOpaqueThemeSubtleGradientOrFullSameSourceGradient() {
         val dark = mutableStateOf(false)
         val showGradient = mutableStateOf(false)
+        val fullBackdrop = mutableStateOf(false)
         val gradient = Brush.horizontalGradient(listOf(Color.Red, Color.Blue))
         val draw: DrawScope.() -> Unit = { drawRect(gradient) }
         lateinit var view: View
@@ -129,6 +130,7 @@ class PlayerScreenComposeTest {
                 PlayerMiniBar(
                     uiState = PlayerUiState(player = playerState()),
                     drawBackdrop = draw.takeIf { showGradient.value },
+                    fullBackdrop = fullBackdrop.value,
                     onOpenPlayer = {},
                     onTogglePlayback = {},
                     onNext = {},
@@ -137,6 +139,7 @@ class PlayerScreenComposeTest {
         }
 
         fun sample(): Pair<Color, Color> {
+            composeRule.waitForIdle()
             val bounds = composeRule.onNodeWithTag(PlayerTestTags.MiniBar).fetchSemanticsNode().boundsInRoot
             return composeRule.runOnIdle {
                 val pixels = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -157,14 +160,23 @@ class PlayerScreenComposeTest {
             composeRule.runOnIdle {
                 dark.value = !theme.isLight
                 showGradient.value = false
+                fullBackdrop.value = false
             }
             val (solidLeft, solidRight) = sample()
             assertThat(solidLeft.toArgb()).isEqualTo(theme.floatingSurface.copy(alpha = 1f).toArgb())
             assertThat(solidRight).isEqualTo(solidLeft)
             composeRule.runOnIdle { showGradient.value = true }
-            val (left, right) = sample()
-            assertThat(left.red - right.red).isWithin(0.04f).of(0.42f)
-            assertThat(right.blue - left.blue).isWithin(0.04f).of(0.42f)
+            val (subtleLeft, subtleRight) = sample()
+            assertThat(subtleLeft.red - subtleRight.red).isWithin(0.04f).of(0.12f)
+            assertThat(subtleRight.blue - subtleLeft.blue).isWithin(0.04f).of(0.12f)
+            composeRule.runOnIdle { fullBackdrop.value = true }
+            val (fullLeft, fullRight) = sample()
+            val fullRedDelta = fullLeft.red - fullRight.red
+            val fullBlueDelta = fullRight.blue - fullLeft.blue
+            assertThat(fullRedDelta).isWithin(0.04f).of(0.56f)
+            assertThat(fullBlueDelta).isWithin(0.04f).of(0.56f)
+            assertThat(subtleLeft.red - subtleRight.red).isWithin(0.03f).of(fullRedDelta * 0.24f)
+            assertThat(subtleRight.blue - subtleLeft.blue).isWithin(0.03f).of(fullBlueDelta * 0.24f)
         }
     }
 

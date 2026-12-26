@@ -1,6 +1,7 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -65,6 +66,7 @@ fun PlayerMiniBar(
     modifier: Modifier = Modifier,
     playbackPosition: State<Float>? = null,
     compact: Boolean = false,
+    fullBackdrop: Boolean = false,
 ) {
     val current = uiState.player.currentItem ?: return
     val displayedPlaybackPosition =
@@ -105,21 +107,30 @@ fun PlayerMiniBar(
             Modifier
                 .fillMaxSize()
                 .pressScale(capsuleInteraction, pressedScale = 0.985f)
-                .miniBarSurface(drawBackdrop, compact),
+                .miniBarSurface(drawBackdrop, compact, fullBackdrop),
         )
     }
 }
 
 @Composable
-private fun Modifier.miniBarSurface(drawBackdrop: (DrawScope.() -> Unit)?, compact: Boolean): Modifier {
+private fun Modifier.miniBarSurface(
+    drawBackdrop: (DrawScope.() -> Unit)?,
+    compact: Boolean,
+    fullBackdrop: Boolean,
+): Modifier {
     val shape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
     val base = MaterialTheme.xyColors.floatingSurface
     if (drawBackdrop == null) return glassSurface(GlassKind.Floating, shape, base.copy(alpha = 1f))
-    val veil = base.copy(alpha = MINI_BAR_VEIL_ALPHA)
+    val veilAlpha = animateFloatAsState(
+        targetValue = if (fullBackdrop) 0f else MINI_BAR_SUBTLE_VEIL_ALPHA,
+        animationSpec = MiniBarBackdropVeilAnimationSpec,
+        label = "miniBarBackdropVeil",
+    )
     return glassSurface(GlassKind.Floating, shape, Color.Transparent)
         .drawBehind {
             drawBackdrop()
-            drawRect(veil)
+            val alpha = veilAlpha.value
+            if (alpha > 0f) drawRect(base.copy(alpha = alpha))
         }
         .graphicsLayer()
 }
@@ -322,7 +333,14 @@ private fun playerMiniBarMetrics(compact: Boolean): PlayerMiniBarMetrics = if (c
     )
 }
 
-private const val MINI_BAR_VEIL_ALPHA = 0.24f
+// Match Windows subtle dock opacity (0.24): 76% theme base with a gentle 24% cover-derived gradient.
+private const val MINI_BAR_SUBTLE_VEIL_ALPHA = 0.76f
+
+private val MiniBarBackdropVeilAnimationSpec =
+    tween<Float>(
+        durationMillis = XyMotion.Emphasized,
+        easing = XyMotion.EaseOutQuart,
+    )
 
 private val MiniBarColorAnimationSpec =
     tween<Color>(

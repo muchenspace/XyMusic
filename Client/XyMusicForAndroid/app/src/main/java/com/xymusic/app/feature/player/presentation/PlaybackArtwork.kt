@@ -28,10 +28,7 @@ import com.xymusic.app.ui.theme.AmbientBackdropPath
 import com.xymusic.app.ui.theme.AmbientBackdropStops
 import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 
 /** One artwork request per current cover, shared by the mini bar, navigation and expanded player. */
 internal class PlaybackArtwork(
@@ -49,27 +46,19 @@ internal fun rememberPlaybackArtwork(
     val current = uiState.player.currentItem
     val palette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
         .takeUnless { current?.artworkUrl.isNullOrBlank() }
-    val showMain = mainBackdropEnabled && palette != null
     val showPlayer = current != null && uiState.backdropMode != PlayerBackdropMode.THEME
+    val showMain = mainBackdropEnabled && palette != null && uiState.backdropMode != PlayerBackdropMode.THEME
     if (!showMain && !showPlayer) return remember(palette) { PlaybackArtwork(palette, null, null) }
 
-    val movingHome = showMain && !playerVisible && uiState.player.shouldPauseOnToggle
-    val dynamic = showPlayer && uiState.backdropMode == PlayerBackdropMode.DYNAMIC
+    val dynamic = uiState.backdropMode == PlayerBackdropMode.DYNAMIC
+    val motion = if (dynamic) BackdropMotion.Dynamic else BackdropMotion.Static
     val scene = rememberBackdropScene(
         ambientPalette = palette ?: PlayerFallbackAmbientPalette,
         backdropPath = uiState.backdropPath,
-        active = movingHome || dynamic,
+        active = dynamic,
     )
-    val main = if (showMain) {
-        scene.rememberDraw(if (movingHome) BackdropMotion.Home else BackdropMotion.Static)
-    } else {
-        null
-    }
-    val player = if (showPlayer) {
-        scene.rememberDraw(if (dynamic) BackdropMotion.Dynamic else BackdropMotion.Static)
-    } else {
-        null
-    }
+    val main = if (showMain) scene.rememberDraw(motion) else null
+    val player = if (showPlayer) scene.rememberDraw(motion) else null
     return remember(palette, main, player) { PlaybackArtwork(palette, main, player) }
 }
 
@@ -122,10 +111,9 @@ private fun rememberBackdropAngle(angleDeg: Float): State<Float> {
     )
 }
 
-// A 0.85 speed ratio is exactly 17 turns of the second glow for 20 of the first.
-// Wrapping both phases at that common period keeps positions and velocities continuous.
+// Wraps on the exact 60s aurora shader cycle while preserving sub-frame remainders across refresh rates.
 internal class AmbientDriftClock(
-    private val frameIntervalNanos: Long = AMBIENT_DRIFT_FRAME_INTERVAL_NANOS,
+    private val frameIntervalNanos: Long = AMBIENT_FLOW_FRAME_INTERVAL_NANOS,
 ) {
     var elapsedNanos = 0L
         private set
@@ -135,7 +123,7 @@ internal class AmbientDriftClock(
 
     fun advanceBy(deltaNanos: Long): Boolean {
         if (deltaNanos <= 0L) return false
-        elapsedNanos = (elapsedNanos + deltaNanos % AMBIENT_REPEAT_NANOS) % AMBIENT_REPEAT_NANOS
+        elapsedNanos = (elapsedNanos + deltaNanos % AMBIENT_FLOW_CYCLE_NANOS) % AMBIENT_FLOW_CYCLE_NANOS
         pendingNanos += deltaNanos
         if (pendingNanos < frameIntervalNanos) return false
         pendingNanos %= frameIntervalNanos
@@ -143,16 +131,10 @@ internal class AmbientDriftClock(
     }
 }
 
-internal fun primaryDriftAngle(elapsedNanos: Long): Float =
-    ((elapsedNanos % AMBIENT_DRIFT_CYCLE_NANOS) * (2.0 * PI / AMBIENT_DRIFT_CYCLE_NANOS)).toFloat()
-
-internal fun secondaryDriftAngle(elapsedNanos: Long): Float =
-    ((elapsedNanos * 17L % AMBIENT_REPEAT_NANOS) * (2.0 * PI / AMBIENT_REPEAT_NANOS)).toFloat()
-
 @Composable
-private fun rememberAmbientDriftTime(active: Boolean, frameIntervalNanos: Long): LongState {
+private fun rememberAmbientDriftTime(active: Boolean): LongState {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val clock = remember(frameIntervalNanos) { AmbientDriftClock(frameIntervalNanos) }
+    val clock = remember { AmbientDriftClock() }
     val elapsed = remember { mutableLongStateOf(0L) }
     LaunchedEffect(active, lifecycle, clock) {
         if (!active) return@LaunchedEffect
@@ -212,10 +194,7 @@ internal fun rememberBackdropScene(
             )
         }
     }
-    val elapsed = rememberAmbientDriftTime(
-        active = active,
-        frameIntervalNanos = if (active) AMBIENT_FLOW_FRAME_INTERVAL_NANOS else AMBIENT_DRIFT_FRAME_INTERVAL_NANOS,
-    )
+    val elapsed = rememberAmbientDriftTime(active = active)
     val orbAlpha = if (MaterialTheme.xyColors.isLight) 0.86f else 0.84f
     val renderer = remember { createAmbientBackdropRenderer() }
     return remember(colors, path, elapsed, orbAlpha, renderer) {
@@ -223,9 +202,9 @@ internal fun rememberBackdropScene(
     }
 }
 
-internal enum class BackdropMotion { Static, Home, Dynamic }
+internal enum class BackdropMotion { Static, Dynamic }
 
-/** A single clock, GPU renderer, and animated palette drive the page, dialogs, and mini bar. */
+/** A single clock, GPU renderer, and animated palette drive the page, main window, dialogs, and mini bar. */
 internal class BackdropScene(
     private val colors: State<AmbientBackdropStops>,
     private val path: State<AmbientBackdropPath>,
@@ -255,27 +234,22 @@ internal class BackdropScene(
                     state.startColor = stops.start
                     state.centerColor = stops.center
                     state.endColor = stops.end
-                    val time = if (motion == BackdropMotion.Home) elapsed.longValue else 0L
-                    state.placeAmbientLights(layout, stops, time)
+                    state.placeStaticLights(layout, stops)
                 }
                 renderer.draw(this, state)
             }
         }
     }
 
-    private fun AmbientBackdropDrawState.placeAmbientLights(
+    private fun AmbientBackdropDrawState.placeStaticLights(
         layout: AmbientBackdropPath,
         stops: AmbientBackdropStops,
-        time: Long,
     ) {
-        val amplitude = if (time == 0L) 0f else MAIN_DRIFT_RADIUS
-        val primary = primaryDriftAngle(time)
-        val accent = secondaryDriftAngle(time)
         val radius = min(width, height) * 1.02f
-        orb1X = width * (layout.orb1XFraction + amplitude * cos(primary))
-        orb1Y = height * (layout.orb1YFraction + amplitude * VERTICAL_DRIFT_RATIO * sin(primary))
-        orb2X = width * (layout.orb2XFraction + amplitude * sin(accent))
-        orb2Y = height * (layout.orb2YFraction + amplitude * VERTICAL_DRIFT_RATIO * cos(accent))
+        orb1X = width * layout.orb1XFraction
+        orb1Y = height * layout.orb1YFraction
+        orb2X = width * layout.orb2XFraction
+        orb2Y = height * layout.orb2YFraction
         orb1Radius = Size(radius, radius)
         orb2Radius = orb1Radius * 0.94f
         primaryColor = stops.start
@@ -284,11 +258,7 @@ internal class BackdropScene(
     }
 }
 
-private const val MAIN_DRIFT_RADIUS = 0.06f
-private const val VERTICAL_DRIFT_RATIO = 5f / 6f
-private const val AMBIENT_DRIFT_CYCLE_NANOS = 22_000_000_000L
-private const val AMBIENT_REPEAT_NANOS = 20L * AMBIENT_DRIFT_CYCLE_NANOS
-private const val AMBIENT_DRIFT_FRAME_INTERVAL_NANOS = 33_333_333L
+private const val AMBIENT_FLOW_CYCLE_NANOS = 60_000_000_000L
 private const val AMBIENT_FLOW_FRAME_INTERVAL_NANOS = 16_666_667L
 private const val AMBIENT_PATH_TRANSITION_MS = 680
 

@@ -16,8 +16,6 @@ export interface PlayerBackdrop {
 }
 
 export interface PlaybackBackdropState {
-  readonly hasAlbumBackdrop: ComputedRef<boolean>;
-  readonly style: ComputedRef<Record<string, string>>;
   readonly player: ComputedRef<PlayerBackdrop | undefined>;
 }
 
@@ -145,7 +143,5 @@ export function usePlaybackBackdrop(options: PlaybackBackdropOptions): PlaybackB
 
   return {
     player,
-    hasAlbumBackdrop: computed(() => store.palette !== null),
-    style,
   };
 }

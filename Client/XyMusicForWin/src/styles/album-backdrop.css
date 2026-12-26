@@ -26,7 +26,6 @@
   pointer-events: none;
   contain: strict;
 }
-.window-shell > .album-backdrop-layers { opacity: 0.72; }
 
 .album-backdrop-layer {
   position: absolute;

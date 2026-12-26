@@ -14,7 +14,9 @@ import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 import PlayerMenu from "./PlayerMenu.vue";
 import PlayerVolume from "./PlayerVolume.vue";
 
-defineProps<{ backdrop?: PlayerBackdrop }>();
+withDefaults(defineProps<{ backdrop?: PlayerBackdrop; fullBackdrop?: boolean }>(), {
+  fullBackdrop: false,
+});
 defineEmits<{ favorite: [track: Track] }>();
 const player = usePlayerStore();
 const journal = useJournalStore();
@@ -34,7 +36,7 @@ async function enterMiniMode(): Promise<void> {
 </script>
 
 <template>
-  <footer v-if="player.currentTrack" class="player-bar" aria-label="音乐播放器">
+  <footer v-if="player.currentTrack" class="player-bar" :class="{ 'is-full-backdrop': fullBackdrop }" aria-label="音乐播放器">
     <div class="player-glass" aria-hidden="true">
       <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
     </div>

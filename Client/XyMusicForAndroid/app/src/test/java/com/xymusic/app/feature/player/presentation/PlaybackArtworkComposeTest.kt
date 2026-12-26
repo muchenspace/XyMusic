@@ -31,8 +31,6 @@ import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.DefaultAmbientBackdropPath
 import com.xymusic.app.ui.theme.XyMusicTheme
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,7 +88,7 @@ class PlaybackArtworkComposeTest {
     }
 
     @Test
-    fun playerModesControlRenderedFramesEvenWithTheMainBackdropEnabled() {
+    fun playerModesControlMainAndPlayerBackdropsOnlyWhenMainBackdropEnabled() {
         val track = PlayerQueueItem(
             queueItemId = "item",
             trackId = "track",
@@ -110,6 +108,7 @@ class PlaybackArtworkComposeTest {
         )
         var state by mutableStateOf(PlayerUiState(player = playing))
         var expanded by mutableStateOf(true)
+        var mainEnabled by mutableStateOf(true)
         lateinit var artwork: PlaybackArtwork
         composeRule.mainClock.autoAdvance = false
         fun select(mode: PlayerBackdropMode) {
@@ -119,20 +118,21 @@ class PlaybackArtworkComposeTest {
             composeRule.waitForIdle()
         }
 
-        fun frame(): IntArray {
+        fun frame(target: () -> (DrawScope.() -> Unit)? = { artwork.playerBackdrop }): IntArray {
             composeRule.mainClock.advanceTimeBy(1_200)
-            return composeRule.runOnIdle { renderPixels(checkNotNull(artwork.playerBackdrop)) }
+            return composeRule.runOnIdle { renderPixels(checkNotNull(target())) }
         }
 
         cacheArtworkAmbientPaletteForTest("cover", ArtworkAmbientPalette(Color.Red, Color.Magenta, Color.Yellow))
         try {
             composeRule.setContent {
                 XyMusicTheme(darkTheme = true) {
-                    artwork = rememberPlaybackArtwork(state, mainBackdropEnabled = true, playerVisible = expanded)
+                    artwork = rememberPlaybackArtwork(state, mainBackdropEnabled = mainEnabled, playerVisible = expanded)
                 }
             }
             val initial = frame()
-            val home = renderPixels(checkNotNull(artwork.mainBackdrop))
+            val homeInitial = renderPixels(checkNotNull(artwork.mainBackdrop))
+            assertThat(initial).isEqualTo(homeInitial)
             assertThat(meanChannelChange(initial, frame())).isGreaterThan(10.0)
             composeRule.runOnIdle {
                 state = state.copy(player = playing.copy(isPlaying = false, playWhenReady = false))
@@ -142,16 +142,32 @@ class PlaybackArtworkComposeTest {
             composeRule.runOnIdle { expanded = false }
             val collapsed = frame()
             assertThat(meanChannelChange(collapsed, frame())).isGreaterThan(10.0)
+            val homeMoving = frame { artwork.mainBackdrop }
+            assertThat(meanChannelChange(collapsed, homeMoving)).isGreaterThan(10.0)
             select(PlayerBackdropMode.STATIC)
             val still = frame()
+            val homeStill = renderPixels(checkNotNull(artwork.mainBackdrop))
+            assertThat(still).isEqualTo(homeStill)
             assertThat(frame().contentEquals(still)).isTrue()
-            assertThat(still).isEqualTo(home)
             select(PlayerBackdropMode.THEME)
             assertThat(artwork.playerBackdrop).isNull()
-            assertThat(renderPixels(checkNotNull(artwork.mainBackdrop))).isEqualTo(home)
+            assertThat(artwork.mainBackdrop).isNull()
             select(PlayerBackdropMode.DYNAMIC)
             val restarted = frame()
+            assertThat(artwork.mainBackdrop).isNotNull()
             assertThat(frame().contentEquals(restarted)).isFalse()
+
+            // Disabling main backdrop leaves the home backdrop null across every mode.
+            composeRule.runOnIdle { mainEnabled = false }
+            for (mode in listOf(PlayerBackdropMode.DYNAMIC, PlayerBackdropMode.STATIC, PlayerBackdropMode.THEME)) {
+                select(mode)
+                assertThat(artwork.mainBackdrop).isNull()
+                if (mode == PlayerBackdropMode.THEME) {
+                    assertThat(artwork.playerBackdrop).isNull()
+                } else {
+                    assertThat(artwork.playerBackdrop).isNotNull()
+                }
+            }
         } finally {
             clearArtworkAmbientPaletteCacheForTest()
         }
@@ -366,18 +382,11 @@ class PlaybackArtworkComposeTest {
 
 class AmbientDriftClockTest {
     @Test
-    fun bothGlowsStayContinuousAtEveryPrimaryLoopBoundary() {
+    fun clockWrapsCleanlyAtTheSixtySecondFlowCycle() {
         val clock = AmbientDriftClock()
-        repeat(20) {
-            clock.advanceBy(21_999_000_000L)
-            val before = clock.elapsedNanos
-            clock.advanceBy(1_000_000L)
-            val after = clock.elapsedNanos
-            for (angle in listOf(::primaryDriftAngle, ::secondaryDriftAngle)) {
-                assertThat(sin(angle(before))).isWithin(0.0004f).of(sin(angle(after)))
-                assertThat(cos(angle(before))).isWithin(0.0004f).of(cos(angle(after)))
-            }
-        }
+        clock.advanceBy(59_999_000_000L)
+        assertThat(clock.elapsedNanos).isEqualTo(59_999_000_000L)
+        clock.advanceBy(1_000_000L)
         assertThat(clock.elapsedNanos).isEqualTo(0L)
     }
 
@@ -392,11 +401,11 @@ class AmbientDriftClockTest {
                 if (clock.advanceBy(elapsed - last)) updates++
                 last = elapsed
             }
-            assertThat(updates).isEqualTo(30)
+            assertThat(updates).isEqualTo(60)
             assertThat(clock.advanceBy(0L)).isFalse()
             assertThat(clock.elapsedNanos).isEqualTo(1_000_000_000L)
-            assertThat(clock.advanceBy(34_000_000L)).isTrue()
-            assertThat(clock.elapsedNanos).isEqualTo(1_034_000_000L)
+            assertThat(clock.advanceBy(17_000_000L)).isTrue()
+            assertThat(clock.elapsedNanos).isEqualTo(1_017_000_000L)
         }
     }
 }

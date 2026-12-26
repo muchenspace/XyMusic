@@ -159,17 +159,17 @@ describe("rendering style guards", () => {
     expect(`${viewport}${plain}`).not.toContain("gradient(");
   });
 
-  it("keeps the dock on an opaque theme base and strengthens its shared gradient on expansion", () => {
+  it("keeps the dock on an opaque theme base, subtle when collapsed alone, and full-strength same-source when expanded or window-matched", () => {
     expect(tokenStyles.match(/--player-glass:\s*#[0-9a-f]{6};/gu)).toHaveLength(2);
     expect(tokenStyles).not.toMatch(/--glass-(start|end)/u);
     expect(declarationsFor(shellStyles, ".player-glass")).not.toContain("backdrop-filter");
     expect(declarationsFor(shellStyles, ".player-popup")).toContain("background: var(--surface-solid)");
     const strength = (selector: string) => Number(/opacity: ([.\d]+)/u.exec(declarationsFor(shellStyles, selector))?.[1]);
     const home = strength(".player-glass .album-backdrop-layers");
-    const expanded = strength(".expanded .player-glass .album-backdrop-layers");
     expect(home).toBeGreaterThan(0);
-    expect(expanded).toBeGreaterThan(home);
-    expect(expanded).toBeLessThanOrEqual(1);
+    expect(home).toBeLessThanOrEqual(0.3);
+    expect(declarationsFor(shellStyles, ".expanded .player-glass .album-backdrop-layers")).toContain("opacity: 1");
+    expect(declarationsFor(shellStyles, ".is-full-backdrop .player-glass .album-backdrop-layers")).toContain("opacity: 1");
   });
 
   it("reveals the optional playback gradient through crossfade layers", () => {
@@ -182,6 +182,7 @@ describe("rendering style guards", () => {
     expect(layerGradient.match(/radial-gradient\(/gu)).toHaveLength(2);
     expect(declarationsFor(backdropStyles, ".window-shell")).not.toContain("gradient(");
     expect(declarationsFor(backdropStyles, ".window-shell.has-album-backdrop")).toBe("");
+    expect(declarationsFor(backdropStyles, ".window-shell > .album-backdrop-layers")).not.toContain("opacity:");
     expect(declarationsFor(backdropStyles, ".window-shell.lyrics-opaque > .album-backdrop-layers")).toContain("display: none");
     expect(declarationsFor(glassStyles, ".window-shell")).toContain("background: var(--bg)");
     expect(declarationsFor(glassStyles, ".window-shell")).not.toContain("radial-gradient(");

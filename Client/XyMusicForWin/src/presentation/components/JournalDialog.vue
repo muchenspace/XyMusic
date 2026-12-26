@@ -7,10 +7,10 @@ import { timestamp } from "../utils/memories";
 import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 import AppDialog from "./ui/AppDialog.vue";
 
-const props = defineProps<{ backdrop?: PlayerBackdrop }>();
+const props = defineProps<{ backdrop?: PlayerBackdrop; windowBackdrop?: PlayerBackdrop }>();
 const journal = useJournalStore();
 const { draft } = storeToRefs(journal);
-const editorBackdrop = computed(() => draft.value?.source === "player" ? props.backdrop : undefined);
+const editorBackdrop = computed(() => draft.value?.source === "player" ? props.backdrop : props.windowBackdrop);
 </script>
 
 <template>

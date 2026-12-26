@@ -384,7 +384,7 @@ describe("album backdrop integration", () => {
       setup() {
         const settings = useThemeStore();
         const background = usePlaybackBackdrop({ theme: () => "light", mode: () => settings.playerBackdropMode });
-        return () => h(MiniPlayer, { theme: "light", backdrop: background.player.value });
+        return () => h(MiniPlayer, { theme: "light", backdrop: background.player.value, fullBackdrop: settings.windowBackdropEnabled });
       },
     }), {
       global: {
@@ -406,13 +406,24 @@ describe("album backdrop integration", () => {
       };
       expectPlainWindow();
       expect(app.get(".player-bar").attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
+      expect(app.get(".player-bar").classes()).not.toContain("is-full-backdrop");
+      expect(miniWrapper.get(".mini-player-content").classes()).not.toContain("is-full-backdrop");
       const theme = useThemeStore(pinia);
       const barLayer = () => app.get(".player-glass .album-backdrop-layer:last-child");
+      const shellLayer = () => app.get(".window-shell > .album-backdrop-layers .album-backdrop-layer:last-child");
       expect(barLayer().attributes("style")).toContain(
         `--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start}`,
       );
       expect(barLayer().attributes("data-drift")).toBe("running");
       expect(barLayer().get("canvas.album-flow").exists()).toBe(true);
+      // While main window backdrop is off, switching modes never activates the window backdrop.
+      theme.setPlayerBackdropMode("static");
+      await nextTick();
+      expectPlainWindow();
+      expect(barLayer().attributes("data-drift")).toBeUndefined();
+      theme.setPlayerBackdropMode("dynamic");
+      await nextTick();
+      expectPlainWindow();
       // One shared WebGL host for App and one for the separate MiniPlayer test mount.
       expect(webglContexts).toBe(2);
       expect(drawImage).toHaveBeenCalled();
@@ -423,7 +434,7 @@ describe("album backdrop integration", () => {
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
       );
 
-      // Enabling the setting applies the selected track immediately, without a second extraction.
+      // Enabling the setting shares the exact same dynamic backdrop and lifts player-bar restraint immediately.
       useNavigationStore(pinia).push({ kind: "library", view: "settings" });
       await nextTick();
       await vi.dynamicImportSettled();
@@ -432,14 +443,18 @@ describe("album backdrop integration", () => {
       await toggle.setValue(true);
       expect(shell.classes()).toContain("has-album-backdrop");
       expect(shell.attributes("style")).toContain(resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start);
+      expect(shellLayer().attributes("data-drift")).toBe("running");
+      expect(shellLayer().get("canvas.album-flow").exists()).toBe(true);
+      expect(app.get(".player-bar").classes()).toContain("is-full-backdrop");
+      expect(miniWrapper.get(".mini-player-content").classes()).toContain("is-full-backdrop");
       expect(extract).toHaveBeenCalledTimes(1);
 
-      // The independent window palette must not tint any collapsed player surface in theme mode.
+      // When main window backdrop is enabled, the mode switch drives the window, bar, dialogs, and queue together.
       await app.get(".mode-menu > button").trigger("click");
       expect(app.get(".mode-menu .album-backdrop-layer").attributes("style")).toBe(barLayer().attributes("style"));
       theme.setPlayerBackdropMode("theme");
       await nextTick();
-      expect(shell.classes()).toContain("has-album-backdrop");
+      expectPlainWindow();
       expect(app.find(".player-bar .album-backdrop-layer").exists()).toBe(false);
       expect(miniWrapper.find(".album-backdrop-layer").exists()).toBe(false);
       expect(miniWrapper.get(".mini-player").classes()).not.toContain("has-album-tint");
@@ -450,10 +465,14 @@ describe("album backdrop integration", () => {
       expect(app.get(".queue-backdrop .queue-panel .glass-surface").exists()).toBe(true);
       theme.setPlayerBackdropMode("static");
       await nextTick();
+      expect(shell.classes()).toContain("has-album-backdrop");
+      expect(shellLayer().attributes("data-drift")).toBeUndefined();
+      expect(shellLayer().attributes("style")).toBe(barLayer().attributes("style"));
       expect(app.get(".queue-colors .album-backdrop-layer").attributes("style")).toBe(barLayer().attributes("style"));
       expect(barLayer().attributes("data-drift")).toBeUndefined();
       theme.setPlayerBackdropMode("dynamic");
       await nextTick();
+      expect(shellLayer().attributes("data-drift")).toBe("running");
       expect(app.get(".queue-colors .album-backdrop-layer").attributes("data-drift")).toBe("running");
       expect(app.find(".queue-colors canvas.album-flow").exists()).toBe(true);
       await app.get('button[aria-label="关闭队列"]').trigger("click");
@@ -471,6 +490,8 @@ describe("album backdrop integration", () => {
       expect(windowStyle).toContain(resolvePlaybackBackdropTheme(tealPalette, "light").start);
       await toggle.setValue(false);
       expectPlainWindow();
+      expect(app.get(".player-bar").classes()).not.toContain("is-full-backdrop");
+      expect(miniWrapper.get(".mini-player-content").classes()).not.toContain("is-full-backdrop");
       const bar = app.get(".player-bar").element;
       const collapsedLayer = barLayer().element;
       const cover = app.get<HTMLButtonElement>(".player-bar .player-track .player-art").element;

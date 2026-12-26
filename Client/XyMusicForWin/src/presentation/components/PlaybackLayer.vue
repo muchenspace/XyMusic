@@ -16,11 +16,14 @@ import PlaybackEffectsWarmup from "./PlaybackEffectsWarmup.vue";
 import PlayerBar from "./PlayerBar.vue";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   fullscreen: boolean;
   backdrop?: PlayerBackdrop;
+  fullBackdrop?: boolean;
   handoffOpening: boolean;
-}>();
+}>(), {
+  fullBackdrop: false,
+});
 const emit = defineEmits<{ favorite: [track: Track]; "update:opaque": [opaque: boolean] }>();
 
 const player = usePlayerStore();
@@ -122,7 +125,7 @@ function trapFocus(event: KeyboardEvent) {
       @prepared="effectsPrepared = true"
     />
     <div class="player-dock">
-      <PlayerBar :backdrop="backdrop" @favorite="$emit('favorite', $event)">
+      <PlayerBar :backdrop="backdrop" :full-backdrop="fullBackdrop" @favorite="$emit('favorite', $event)">
         <template #artwork>
           <div ref="origin" class="player-art-origin">
             <button

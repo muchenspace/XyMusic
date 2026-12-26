@@ -287,6 +287,7 @@ fun MainNavigation(
                         onTogglePlayback = playerViewModel::togglePlayback,
                         onNext = playerViewModel::skipToNext,
                         compact = layoutConfig.compactPlayerBar,
+                        fullBackdrop = mainBackdropEnabled,
                         modifier = miniPlayerModifier,
                     )
                 }
@@ -359,7 +360,7 @@ fun MainNavigation(
     TrackActionsSheetHost(
         uiState = trackActionsUiState,
         viewModel = trackActionsViewModel,
-        drawBackdrop = artwork.playerBackdrop.takeIf { playerVisible },
+        drawBackdrop = artwork.playerBackdrop.takeIf { playerVisible } ?: artwork.mainBackdrop,
     )
 }
 
