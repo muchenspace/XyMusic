@@ -176,7 +176,7 @@ func TestCreateBatchRouteAcceptsLargeBatchesWithoutQuantityLimit(t *testing.T) {
 	}
 }
 
-func TestRouteContractsRejectMalformedBodiesBeforeAuthentication(t *testing.T) {
+func TestRouteContractsRejectMalformedBodiesAfterAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
 	routes, _ := NewRoutes(&scrapingAPIStub{}, &batchAPIStub{}, &artistArtworkBatchAPIStub{}, identityService, &scrapingIdempotencyStub{})
@@ -206,12 +206,12 @@ func TestRouteContractsRejectMalformedBodiesBeforeAuthentication(t *testing.T) {
 			t.Fatalf("%s status=%d body=%s", item.path, response.Code, response.Body.String())
 		}
 	}
-	if identityService.calls != 0 {
-		t.Fatalf("invalid requests authenticated %d times", identityService.calls)
+	if identityService.calls != len(invalid) {
+		t.Fatalf("invalid requests authenticated %d times, want %d", identityService.calls, len(invalid))
 	}
 }
 
-func TestReadOnlyContractProbesReturnLegacyValidationDetailBeforeAuthentication(t *testing.T) {
+func TestReadOnlyContractProbesReturnValidationDetailAfterAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	id := "00000000-0000-4000-8000-000000000001"
 	tests := []struct {
@@ -235,13 +235,14 @@ func TestReadOnlyContractProbesReturnLegacyValidationDetailBeforeAuthentication(
 			engine := gin.New()
 			routes.Register(engine)
 			request := httptest.NewRequest(item.method, item.path, bytes.NewBufferString(item.body))
+			request.Header.Set("Authorization", "Bearer admin")
 			if item.body != "" {
 				request.Header.Set("Content-Type", "application/json")
 			}
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(response, request)
 			assertTagScrapingProblem(t, response, http.StatusBadRequest, string(apperror.CodeValidationError), "请求参数不符合接口要求")
-			if identityService.calls != 0 || len(idempotency.scopes) != 0 {
+			if identityService.calls != 1 || len(idempotency.scopes) != 0 {
 				t.Fatalf("authentication/idempotency calls = %d/%d", identityService.calls, len(idempotency.scopes))
 			}
 			if scraping.searchCalls != 0 || scraping.candidateDetailsCalls != 0 || scraping.artistSearchCalls != 0 || scraping.applyCalls != 0 ||
@@ -278,12 +279,13 @@ func TestTagScrapingJSONContractPreservesSchemaParseAndPayloadErrors(t *testing.
 		t.Run(item.name, func(t *testing.T) {
 			engine, identityService := newEngine(t)
 			request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tag-scraping/search", bytes.NewBufferString(item.body))
+			request.Header.Set("Authorization", "Bearer admin")
 			request.Header.Set("Content-Type", "application/json")
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(response, request)
 			assertTagScrapingProblem(t, response, http.StatusBadRequest, string(apperror.CodeValidationError), item.detail)
-			if identityService.calls != 0 {
-				t.Fatalf("authentication calls = %d", identityService.calls)
+			if identityService.calls != 1 {
+				t.Fatalf("authentication calls = %d, want 1", identityService.calls)
 			}
 		})
 	}
@@ -292,12 +294,13 @@ func TestTagScrapingJSONContractPreservesSchemaParseAndPayloadErrors(t *testing.
 		body := bytes.Repeat([]byte{' '}, int(httpserver.MaxStructuredRequestBodyBytes)+1)
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tag-scraping/search", bytes.NewReader(body))
 		request.ContentLength = -1
+		request.Header.Set("Authorization", "Bearer admin")
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, request)
 		assertTagScrapingProblem(t, response, http.StatusRequestEntityTooLarge, string(apperror.CodePayloadTooLarge), "提交内容超过允许大小，请缩小后重试。")
-		if identityService.calls != 0 {
-			t.Fatalf("authentication calls = %d", identityService.calls)
+		if identityService.calls != 1 {
+			t.Fatalf("authentication calls = %d, want 1", identityService.calls)
 		}
 	})
 }

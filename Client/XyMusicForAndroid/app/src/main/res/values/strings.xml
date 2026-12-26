@@ -361,4 +361,7 @@
     <string name="dns_settings_save_failed">保存 DNS 设置失败</string>
     <string name="dns_settings_error_invalid_dns">请输入有效的 IPv4 或 IPv6 DNS 服务器地址</string>
     <string name="dns_settings_error_invalid_doh">DoH 地址必须是以 https:// 开头的有效网址</string>
+    <string name="dns_settings_summary_doh">DoH (%1$s)</string>
+    <string name="dns_settings_summary_custom">自定义 DNS (%1$s)</string>
+    <string name="dns_settings_summary_system">系统默认</string>
 </resources>

@@ -322,16 +322,15 @@ func adminAuthResponseCookie(response *httptest.ResponseRecorder, name string) *
 	return nil
 }
 
-func TestSessionCookiesSupportSecureCrossSiteRequestsOnly(t *testing.T) {
+func TestSessionCookiesAlwaysUseSameSiteStrict(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	for _, test := range []struct {
-		name     string
-		secure   bool
-		sameSite http.SameSite
+		name   string
+		secure bool
 	}{
-		{name: "HTTPS allows cross-site credentials", secure: true, sameSite: http.SameSiteNoneMode},
-		{name: "HTTP remains strict", secure: false, sameSite: http.SameSiteStrictMode},
+		{name: "HTTPS remains strict", secure: true},
+		{name: "HTTP remains strict", secure: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
@@ -342,8 +341,8 @@ func TestSessionCookiesSupportSecureCrossSiteRequestsOnly(t *testing.T) {
 				t.Fatalf("cookies = %#v", cookies)
 			}
 			cookie := cookies[0]
-			if cookie.Secure != test.secure || cookie.SameSite != test.sameSite {
-				t.Fatalf("cookie = %+v, want secure=%t sameSite=%v", cookie, test.secure, test.sameSite)
+			if cookie.Secure != test.secure || cookie.SameSite != http.SameSiteStrictMode {
+				t.Fatalf("cookie = %+v, want secure=%t sameSite=%v", cookie, test.secure, http.SameSiteStrictMode)
 			}
 		})
 	}

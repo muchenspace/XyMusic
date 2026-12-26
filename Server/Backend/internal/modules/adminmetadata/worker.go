@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"xymusic/server/internal/shared/clock"
@@ -103,17 +104,24 @@ func (worker *WritebackWorker) RunNext(ctx context.Context, workerID string) (bo
 	recovering := NeedsReconciliation(*job)
 	processContext, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	done := make(chan struct{})
+	var background sync.WaitGroup
+	background.Add(2)
 	go func() {
+		defer background.Done()
 		select {
 		case <-ctx.Done():
 			cancel(metatags.NewWritebackError("WORKER_STOPPED", "Metadata writeback worker is stopping"))
 		case <-done:
 		}
 	}()
-	go worker.heartbeat(processContext, cancel, done, job.ID, workerID, attemptID, !recovering)
+	go func() {
+		defer background.Done()
+		worker.heartbeat(processContext, cancel, done, job.ID, workerID, attemptID, !recovering)
+	}()
 	processErr := worker.processor.Process(processContext, job.ID, workerID, attemptID)
 	close(done)
 	cancel(nil)
+	background.Wait()
 	if processErr == nil {
 		worker.logger.Info("metadata.writeback.completed", map[string]any{
 			"jobId": job.ID, "trackId": job.TrackID,

@@ -1,6 +1,7 @@
 import { HttpResponseError } from "@/api/response-errors";
 import { randomUuid } from "@/utils/browser-crypto";
 import {
+  API_BASE,
   apiConnectionError,
   buildApiUrl,
   createTimeoutSignal,
@@ -122,8 +123,6 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
-
 function apiResourceOrigin(): string {
   try {
     return new URL(API_BASE || window.location.origin, window.location.origin).origin;
@@ -145,6 +144,14 @@ function apiResourceOrigin(): string {
 function resolveApiResourceUrls(value: unknown, origin = apiResourceOrigin()): unknown {
   if (typeof value === "string") {
     return value.startsWith("/api/v1/") ? new URL(value, origin).toString() : value;
+  }
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const item = value[index];
+      const resolved = resolveApiResourceUrls(item, origin);
+      if (item !== resolved) value[index] = resolved;
+    }
+    return value;
   }
   if (value && typeof value === "object") {
     // This is the freshly parsed response, so its containers can be reused.

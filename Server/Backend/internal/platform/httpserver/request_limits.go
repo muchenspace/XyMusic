@@ -142,10 +142,22 @@ func RequestSizeLimiter(input RequestLimits) (gin.HandlerFunc, error) {
 // DecodeJSON decodes exactly one JSON document and translates syntax or body
 // limit failures into application errors suitable for WriteError.
 func DecodeJSON(c *gin.Context, destination any) error {
+	return decodeJSONWithOptions(c, destination, false)
+}
+
+// DecodeStrictJSON decodes exactly one JSON document while rejecting unknown fields.
+func DecodeStrictJSON(c *gin.Context, destination any) error {
+	return decodeJSONWithOptions(c, destination, true)
+}
+
+func decodeJSONWithOptions(c *gin.Context, destination any, disallowUnknown bool) error {
 	if c == nil || c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody {
 		return apperror.Validation("请求内容不能为空")
 	}
 	decoder := json.NewDecoder(c.Request.Body)
+	if disallowUnknown {
+		decoder.DisallowUnknownFields()
+	}
 	if err := decoder.Decode(destination); err != nil {
 		return normalizeBodyError(err)
 	}
@@ -223,6 +235,10 @@ func normalizeBodyError(err error) error {
 	var maximumBytesError *http.MaxBytesError
 	if errors.As(err, &maximumBytesError) {
 		return apperror.PayloadTooLarge(bodyLimitDetail(maximumBytesError.Limit))
+	}
+	var unmarshalTypeError *json.UnmarshalTypeError
+	if errors.As(err, &unmarshalTypeError) {
+		return apperror.Validation("请求参数不符合接口要求")
 	}
 	return apperror.Validation("请求内容无法解析")
 }

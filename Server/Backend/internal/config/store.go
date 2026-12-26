@@ -94,6 +94,7 @@ func ToEnvironment(cfg Config) map[string]string {
 		"HTTP_IPV6_HOST":                     cfg.HTTP.IPv6Host,
 		"HTTP_IPV6_PORT":                     strconv.Itoa(cfg.HTTP.IPv6Port),
 		"HTTP_TRUSTED_PROXY_ADDRESSES":       strings.Join(cfg.HTTP.TrustedProxyAddresses, ","),
+		"CORS_ALLOWED_ORIGINS":               strings.Join(cfg.HTTP.CORSAllowedOrigins, ","),
 		"DATABASE_URL":                       cfg.Database.URL,
 		"DATABASE_MAX_CONNECTIONS":           strconv.Itoa(databaseMaxConnections),
 		"ACCESS_TOKEN_SECRET":                cfg.Security.AccessTokenSecret,

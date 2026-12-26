@@ -52,12 +52,12 @@ describe("rendering style guards", () => {
     }
   });
 
-  it("keeps the outgoing desktop lyric from resizing the current grid row", () => {
-    const outgoing = declarationsFor(desktopLyricsStyles, ".desktop-lyric-line-outgoing");
-    expect(outgoing).toMatch(/\bposition\s*:\s*absolute/u);
-    expect(outgoing).toMatch(/\btop\s*:\s*var\(--desktop-lyrics-copy-padding-start\)/u);
-    expect(declarationsFor(desktopLyricsStyles, ".desktop-lyric-line-current"))
-      .toMatch(/\bgrid-area\s*:\s*current/u);
+  it("keeps dual-slot desktop lyrics in explicit grid rows without important overrides", () => {
+    expect(declarationsFor(desktopLyricsStyles, ".desktop-lyric-slot-top"))
+      .toMatch(/\bgrid-row\s*:\s*1\b/u);
+    expect(declarationsFor(desktopLyricsStyles, ".desktop-lyric-slot-bottom"))
+      .toMatch(/\bgrid-row\s*:\s*2\b/u);
+    expect(desktopLyricsStyles).not.toContain("!important");
   });
 
   it("keeps checkbox controls out of text-input sizing rules", () => {
@@ -122,7 +122,7 @@ describe("rendering style guards", () => {
     expect(menu).toContain("background-repeat: no-repeat");
     expect(menu).not.toContain("--glass-fill:");
     expect(lyricsView).not.toContain("<GlassSurface");
-    expect(declarationsFor(glassStyles, ".glass-surface")).toContain("var(--glass-fill, var(--glass-panel))");
+    expect(declarationsFor(glassStyles, ".dialog-surface")).toContain("background: var(--glass-panel)");
   });
 
   it("drives dynamic flow through a single GPU WebGL renderer with isotropic cover blits and no CPU pixel loops", () => {
@@ -187,7 +187,7 @@ describe("rendering style guards", () => {
     expect(declarationsFor(glassStyles, ".window-shell")).toContain("background: var(--bg)");
     expect(declarationsFor(glassStyles, ".window-shell")).not.toContain("radial-gradient(");
     expect(declarationsFor(shellStyles, ".player-glass")).toContain("var(--player-glass)");
-    expect(declarationsFor(glassStyles, ".glass-surface")).toContain("pointer-events: none");
+    expect(declarationsFor(glassStyles, ".dialog-surface")).toContain("pointer-events: none");
     expect(declarationsFor(shellStyles, ".sidebar")).toContain("var(--glass-pane)");
     expect(declarationsFor(shellStyles, ".has-player .main-view")).not.toContain("mask-image");
     expect(declarationsFor(shellStyles, ".player-art .artwork-image")).not.toContain("clip-path");

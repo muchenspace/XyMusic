@@ -55,6 +55,7 @@ type RouteRegistrar func(*gin.Engine)
 // Options configures a standalone Gin engine.
 type Options struct {
 	CORS             CORSConfig
+	AdminCORS        *CORSConfig
 	RequestLimits    RequestLimits
 	AllowedHosts     []string
 	Readiness        ReadinessChecker
@@ -94,10 +95,9 @@ func NewEngine(options Options) (*gin.Engine, error) {
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
 	if options.ForwardedRuntime {
-		// Control plane already established trace IDs, security headers, CORS, host guard, size limits, and recovery.
+		// Control plane already established trace IDs, security headers, gzip, CORS, host guard, size limits, and recovery.
 		engine.Use(
 			RequestMetricsMiddleware(options.Metrics),
-			GzipJSON(),
 			ProblemHandler(),
 		)
 	} else {
@@ -105,7 +105,12 @@ func NewEngine(options Options) (*gin.Engine, error) {
 		if err != nil {
 			return nil, fmt.Errorf("configure request limit middleware: %w", err)
 		}
-		corsMiddleware, err := CORS(options.CORS)
+		var corsMiddleware gin.HandlerFunc
+		if options.AdminCORS != nil {
+			corsMiddleware, err = ScopedCORS(options.CORS, *options.AdminCORS)
+		} else {
+			corsMiddleware, err = CORS(options.CORS)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("configure CORS: %w", err)
 		}

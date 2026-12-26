@@ -40,6 +40,7 @@ func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
 	}
 	if err := adapter.media.UploadDirect(
 		ctx,
+		actorID,
 		upload.ID,
 		bytes.NewReader(artwork.Bytes),
 		int64(len(artwork.Bytes)),

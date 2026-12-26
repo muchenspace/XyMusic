@@ -34,6 +34,10 @@ import com.xymusic.app.feature.search.data.remote.SearchOverviewRemote
 import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
 import com.xymusic.app.feature.settings.data.ProfileMemoryCache
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -128,6 +132,54 @@ class AmbientColorExtractorTest {
             )
 
         assertThat(palette.primary.red - palette.primary.blue).isAtLeast(0.35f)
+    }
+
+    @Test
+    fun concurrentInFlightMissesShareOneImageRequest() = runTest {
+        val cacheKey = "artwork:shared-flight:v1"
+        val requests = AtomicInteger()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val bitmap =
+            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(AndroidColor.rgb(0x44, 0x77, 0xBB))
+            }
+        val execute: suspend (ImageRequest) -> SuccessResult = { request ->
+            requests.incrementAndGet()
+            started.complete(Unit)
+            release.await()
+            SuccessResult(
+                image = bitmap.asImage(),
+                request = request,
+                dataSource = DataSource.NETWORK,
+            )
+        }
+        val first = async {
+            extractArtworkAmbientColor(
+                artworkUrl = "https://media.example.test/shared.jpg",
+                cacheKey = cacheKey,
+                artworkIdentity = cacheKey,
+                context = context,
+                resources = context.resources,
+                executeImageRequest = execute,
+            )
+        }
+        started.await()
+        val second = async {
+            extractArtworkAmbientColor(
+                artworkUrl = "https://media.example.test/shared.jpg",
+                cacheKey = cacheKey,
+                artworkIdentity = cacheKey,
+                context = context,
+                resources = context.resources,
+                executeImageRequest = execute,
+            )
+        }
+        release.complete(Unit)
+        val results = awaitAll(first, second)
+        assertThat(requests.get()).isEqualTo(1)
+        assertThat(results[0]).isNotNull()
+        assertThat(results[1]).isEqualTo(results[0])
     }
 
     @Test

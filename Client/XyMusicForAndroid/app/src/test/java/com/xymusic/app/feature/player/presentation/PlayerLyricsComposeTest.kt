@@ -72,6 +72,8 @@ class PlayerLyricsComposeTest {
                 Box(Modifier.size(width = 354.dp, height = 460.dp).testTag(LYRICS_PANE_TAG)) {
                     LyricsContent(
                         uiState = state.value,
+                        paneWidth = 354.dp,
+                        paneHeight = 460.dp,
                         onSeek = { error("Resizing must not seek") },
                         centerActiveLine = true,
                     )
@@ -136,6 +138,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                         centerActiveLine = true,
                     )
@@ -207,6 +211,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 360.dp,
+                        paneHeight = 600.dp,
                         onSeek = {},
                         centerActiveLine = true,
                     )
@@ -273,6 +279,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState,
+                        paneWidth = 360.dp,
+                        paneHeight = 320.dp,
                         onSeek = {},
                         centerActiveLine = true,
                     )
@@ -324,6 +332,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 360.dp,
+                        paneHeight = 320.dp,
                         onSeek = {},
                         centerActiveLine = true,
                     )
@@ -386,6 +396,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                         centerActiveLine = true,
                         playbackPosition = playbackPosition,
@@ -442,6 +454,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 360.dp,
+                        paneHeight = 320.dp,
                         onSeek = {},
                         centerActiveLine = true,
                     )
@@ -493,6 +507,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                         centerActiveLine = true,
                     )
@@ -553,6 +569,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 500.dp,
                         onSeek = {},
                         playbackPosition = playbackPosition,
                         centerActiveLine = true,
@@ -621,6 +639,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 360.dp,
+                        paneHeight = 300.dp,
                         onSeek = { position ->
                             uiState.value = uiState.value.copy(
                                 player = uiState.value.player.copy(positionMs = position),
@@ -706,6 +726,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = { position -> requestedPositionMs = position },
                         centerActiveLine = true,
                     )
@@ -792,6 +814,8 @@ class PlayerLyricsComposeTest {
                 ) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                         centerActiveLine = true,
                     )
@@ -847,6 +871,8 @@ class PlayerLyricsComposeTest {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = { position ->
                             uiState.value = uiState.value.copy(
                                 player = uiState.value.player.copy(positionMs = position),
@@ -898,6 +924,8 @@ class PlayerLyricsComposeTest {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                     )
                 }
@@ -937,6 +965,8 @@ class PlayerLyricsComposeTest {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                         playbackPosition = playbackPosition,
                     )
@@ -983,6 +1013,8 @@ class PlayerLyricsComposeTest {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                         onToggleLyricsTranslation = {
                             toggleCalls += 1
@@ -1065,6 +1097,8 @@ class PlayerLyricsComposeTest {
                 Box(modifier = Modifier.size(width = 480.dp, height = 300.dp)) {
                     LyricsContent(
                         uiState = uiState.value,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
                         onSeek = {},
                     )
                 }

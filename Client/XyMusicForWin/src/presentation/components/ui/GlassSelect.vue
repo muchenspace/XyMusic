@@ -62,21 +62,25 @@ function onKeydown(event: KeyboardEvent) {
 
 // The menu lives outside the scrolling page and its player-bar mask.
 function placeMenu(button: HTMLElement, menu: HTMLElement) {
-  const rect = button.getBoundingClientRect();
   const margin = 8;
   const gap = 6;
-  const width = Math.min(Math.max(rect.width, 116), window.innerWidth - margin * 2);
-  menu.style.width = `${width}px`;
-  menu.style.left = `${Math.max(margin, Math.min(rect.left, window.innerWidth - margin - width))}px`;
-
+  const rect = button.getBoundingClientRect();
   const page = button.closest("main");
   const clearance = page ? parseFloat(getComputedStyle(page).scrollPaddingBottom) || 0 : 0;
-  const above = rect.top - gap - (page?.getBoundingClientRect().top ?? 0) - margin;
-  const below = window.innerHeight - rect.bottom - gap - margin - clearance;
+  const pageTop = page?.getBoundingClientRect().top ?? 0;
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const width = Math.min(Math.max(rect.width, 116), viewportWidth - margin * 2);
+
+  menu.style.width = `${width}px`;
+  menu.style.left = `${Math.max(margin, Math.min(rect.left, viewportWidth - margin - width))}px`;
+
+  const above = rect.top - gap - pageTop - margin;
+  const below = viewportHeight - rect.bottom - gap - margin - clearance;
   const upwards = menu.offsetHeight > below && above > below;
   menu.classList.toggle("opens-up", upwards);
   menu.style.maxHeight = `${Math.max(0, upwards ? above : below)}px`;
-  if (upwards) menu.style.bottom = `${window.innerHeight - rect.top + gap}px`;
+  if (upwards) menu.style.bottom = `${viewportHeight - rect.top + gap}px`;
   else menu.style.top = `${rect.bottom + gap}px`;
 }
 
@@ -207,7 +211,6 @@ watch(open, (visible, _, onCleanup) => {
   padding: 5px;
   border-radius: var(--radius-md);
   background: var(--glass-panel);
-  backdrop-filter: blur(14px);
   box-shadow: var(--floating-shadow);
   transform-origin: center top;
   --menu-offset: -5px;
@@ -226,7 +229,7 @@ watch(open, (visible, _, onCleanup) => {
 .glass-menu-leave-active { pointer-events: none; transition: opacity 120ms, transform 140ms var(--ease-standard); }
 .glass-menu-enter-from, .glass-menu-leave-to { opacity: 0; transform: translateY(var(--menu-offset)) scale(.985, .96); }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .glass-select-list { backdrop-filter: none; background: var(--surface-solid); }
+  .glass-select-list { background: var(--surface-solid); }
 }
 @media (forced-colors: active) {
   .glass-select-option.active { outline: 2px solid Highlight; outline-offset: -2px; }

@@ -357,14 +357,16 @@ func (repository *Repository) FinalizeAvatarCompletion(
 		return apperror.NotFound("User no longer exists")
 	}
 	if previousAssetID != nil && *previousAssetID != input.AssetID {
-		_, _ = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			update media_assets
 			set status = 'DELETE_PENDING', updated_at = $2
 			where id = $1
 			  and not exists (select 1 from artists where artwork_asset_id = media_assets.id)
 			  and not exists (select 1 from albums where cover_asset_id = media_assets.id)
 			  and not exists (select 1 from user_profiles where avatar_asset_id = media_assets.id)`,
-			*previousAssetID, input.Now)
+			*previousAssetID, input.Now); err != nil {
+			return fmt.Errorf("mark replaced avatar pending delete: %w", err)
+		}
 	}
 	command, err = tx.Exec(ctx, `
 		update media_uploads

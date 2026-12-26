@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { X } from "@lucide/vue";
-import GlassSurface from "./GlassSurface.vue";
 
 let dialogSequence = 0;
 
@@ -108,7 +107,7 @@ onBeforeUnmount(() => {
         tabindex="-1"
         @keydown="onKeydown"
       >
-        <slot name="background"><GlassSurface :diffusion="18" /></slot>
+        <slot name="background"><span class="dialog-surface" aria-hidden="true"></span></slot>
         <header class="app-dialog__header">
           <div>
             <h2 :id="titleId">{{ title }}</h2>

@@ -205,11 +205,15 @@ func appendSessionCookie(c *gin.Context, name, value, path string, maxAge int, h
 	if maxAge == 0 {
 		maxAge = -1
 	}
-	sameSite := http.SameSiteStrictMode
-	if secure {
-		sameSite = http.SameSiteNoneMode
-	}
-	cookie := (&http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: httpOnly, Secure: secure, SameSite: sameSite}).String()
+	cookie := (&http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     path,
+		MaxAge:   maxAge,
+		HttpOnly: httpOnly,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+	}).String()
 	c.Writer.Header().Add("Set-Cookie", cookie)
 }
 

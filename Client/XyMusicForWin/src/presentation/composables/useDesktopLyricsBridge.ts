@@ -50,7 +50,13 @@ export function useDesktopLyricsBridge(): void {
     () => desktopLyrics.textColor,
     () => desktopLyrics.highlightColor,
   ], () => {
-    if (desktopLyrics.actuallyVisible) controller.scheduleSnapshot(createSnapshot);
+    if (desktopLyrics.actuallyVisible) {
+      controller.scheduleStyle(() => ({
+        fontScale: desktopLyrics.fontScale,
+        textColor: desktopLyrics.textColor,
+        highlightColor: desktopLyrics.highlightColor,
+      }));
+    }
   });
 
   watch(

@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"time"
 
@@ -16,8 +15,10 @@ import (
 
 	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/admintagscraping"
+	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/transport/adminauth"
 )
@@ -84,15 +85,15 @@ func (routes *Routes) Register(router gin.IRouter) {
 }
 
 func (routes *Routes) search(c *gin.Context) error {
+	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+		return err
+	}
 	var input admintagscraping.SearchInput
 	shape, err := decodeContractJSON(c, &input, "source")
 	if err != nil {
 		return err
 	}
 	if err := validateSearchInput(input, shape); err != nil {
-		return err
-	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	result, err := routes.scraping.Search(c.Request.Context(), input)
@@ -104,15 +105,15 @@ func (routes *Routes) search(c *gin.Context) error {
 }
 
 func (routes *Routes) candidateDetails(c *gin.Context) error {
+	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+		return err
+	}
 	var input admintagscraping.CandidateDetailsInput
 	shape, err := decodeContractJSON(c, &input, "candidate")
 	if err != nil {
 		return err
 	}
 	if err := validateCandidateDetailsInput(input, shape); err != nil {
-		return err
-	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	result, err := routes.scraping.CandidateDetails(c.Request.Context(), input.Candidate, input.Verbatim)
@@ -124,6 +125,10 @@ func (routes *Routes) candidateDetails(c *gin.Context) error {
 }
 
 func (routes *Routes) apply(c *gin.Context) error {
+	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	if err != nil {
+		return err
+	}
 	trackID, err := contractUUID(c.Param("id"))
 	if err != nil {
 		return err
@@ -136,18 +141,18 @@ func (routes *Routes) apply(c *gin.Context) error {
 	if err := validateApplyInput(input, shape); err != nil {
 		return err
 	}
-	return routes.mutate(c, "admin.tag-scraping.apply:"+trackID, input, http.StatusOK, func(actorID string) (any, error) {
+	return routes.mutateWithActor(c, actor, "admin.tag-scraping.apply:"+trackID, input, http.StatusOK, func(actorID string) (any, error) {
 		return routes.scraping.Apply(c.Request.Context(), actorID, trackID, input)
 	})
 }
 
 func (routes *Routes) artwork(c *gin.Context) error {
+	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+		return err
+	}
 	value, exists := lastQueryValue(c.Request.URL.Query(), "url")
 	if !exists || !contractStringLength(value, 8, 2_000) {
 		return contractError()
-	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
-		return err
 	}
 	artwork, err := routes.scraping.Artwork(c.Request.Context(), value)
 	if err != nil {
@@ -161,6 +166,10 @@ func (routes *Routes) artwork(c *gin.Context) error {
 }
 
 func (routes *Routes) createBatch(c *gin.Context) error {
+	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	if err != nil {
+		return err
+	}
 	var input admintagscraping.CreateBatchInput
 	shape, err := decodeContractJSONWithLimit(c, &input, httpserver.MaxTagScrapingBatchRequestBodyBytes, "items", "options")
 	if err != nil {
@@ -169,12 +178,15 @@ func (routes *Routes) createBatch(c *gin.Context) error {
 	if err := validateBatchInput(input, shape); err != nil {
 		return err
 	}
-	return routes.mutate(c, "admin.tag-scraping.batch.create", input, http.StatusAccepted, func(actorID string) (any, error) {
+	return routes.mutateWithActor(c, actor, "admin.tag-scraping.batch.create", input, http.StatusAccepted, func(actorID string) (any, error) {
 		return routes.batches.Create(c.Request.Context(), actorID, input)
 	})
 }
 
 func (routes *Routes) getBatch(c *gin.Context) error {
+	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+		return err
+	}
 	jobID, err := contractUUID(c.Param("id"))
 	if err != nil {
 		return err
@@ -191,9 +203,6 @@ func (routes *Routes) getBatch(c *gin.Context) error {
 		}
 		parsed = parsed.UTC()
 		updatedAfter = &parsed
-	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
-		return err
 	}
 	job, err := routes.batches.Job(c.Request.Context(), jobID, updatedAfter)
 	if err != nil {
@@ -242,8 +251,19 @@ func (routes *Routes) mutate(
 	if err != nil {
 		return err
 	}
+	return routes.mutateWithActor(c, actor, scope, payload, status, operation)
+}
+
+func (routes *Routes) mutateWithActor(
+	c *gin.Context,
+	actor identity.AuthenticatedActor,
+	scope string,
+	payload any,
+	status int,
+	operation func(string) (any, error),
+) error {
 	key := c.GetHeader("Idempotency-Key")
-	if !idempotencyKeyPattern.MatchString(key) {
+	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
 	result, err := routes.idempotency.Execute(c.Request.Context(), admintagscraping.IdempotencyInput{
@@ -391,7 +411,7 @@ func validateBatchInput(input admintagscraping.CreateBatchInput, shape map[strin
 	}
 	seenTracks := make(map[string]struct{}, len(input.Items))
 	for _, item := range input.Items {
-		if !uuidPattern.MatchString(item.TrackID) || item.ExpectedVersion < 1 {
+		if !identifiers.IsUUID(item.TrackID) || item.ExpectedVersion < 1 {
 			return contractError()
 		}
 		if _, duplicate := seenTracks[item.TrackID]; duplicate {
@@ -491,7 +511,7 @@ func hasExplicitNull(shape map[string]json.RawMessage, fields ...string) bool {
 }
 
 func contractUUID(value string) (string, error) {
-	if !uuidPattern.MatchString(value) {
+	if !identifiers.IsUUID(value) {
 		return "", contractError()
 	}
 	return value, nil
@@ -518,8 +538,3 @@ func contractError() error {
 func contractParseError() error {
 	return apperror.Validation("请求内容无法解析")
 }
-
-var (
-	uuidPattern           = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)
-)

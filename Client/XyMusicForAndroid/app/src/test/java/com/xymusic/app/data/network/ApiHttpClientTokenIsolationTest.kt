@@ -109,21 +109,33 @@ class ApiHttpClientTokenIsolationTest {
         apiServer.start()
         externalServer.start()
         try {
+            val runtime = ServerRuntimeCoordinator()
+            val vault = InMemoryTokenVault(tokens())
+            val serverRepository = InMemoryServerConfigRepository.from(apiServer.url("/"))
+            val identityProvider = SessionIdentityProvider {
+                vault.read()?.let { current ->
+                    ActiveSessionIdentity(current.userId, current.sessionId, runtime.captureGeneration())
+                }
+            }
+            val binder = SessionRequestContextBinder(vault, identityProvider, runtime, serverRepository)
             val client =
                 OkHttpClient
                     .Builder()
                     .addInterceptor(
                         BearerTokenInterceptor(
-                            tokenVault = InMemoryTokenVault(tokens()),
-                            serverConfigRepository = InMemoryServerConfigRepository.from(apiServer.url("/")),
+                            tokenVault = vault,
+                            serverConfigRepository = serverRepository,
+                            serverRuntimeCoordinator = runtime,
+                            sessionIdentityProvider = identityProvider,
                         ),
                     ).build()
+            val callFactory = SessionRequestContextCallFactory(client, binder)
 
-            client
+            callFactory
                 .newCall(Request.Builder().url(apiServer.url("/me")).build())
                 .execute()
                 .close()
-            client
+            callFactory
                 .newCall(
                     Request
                         .Builder()
@@ -158,19 +170,23 @@ class ApiHttpClientTokenIsolationTest {
                 )
             val switchingGeneration = runtime.beginSwitch()
             runtime.finishSwitch(switchingGeneration)
+            val serverRepository = InMemoryServerConfigRepository.from(apiServer.url("/"))
+            val identityProvider = SessionIdentityProvider { oldIdentity }
+            val binder = SessionRequestContextBinder(vault, identityProvider, runtime, serverRepository)
             val client =
                 OkHttpClient
                     .Builder()
                     .addInterceptor(
                         BearerTokenInterceptor(
                             tokenVault = vault,
-                            serverConfigRepository = InMemoryServerConfigRepository.from(apiServer.url("/")),
-                            sessionIdentityProvider = SessionIdentityProvider { oldIdentity },
+                            serverConfigRepository = serverRepository,
+                            sessionIdentityProvider = identityProvider,
                             serverRuntimeCoordinator = runtime,
                         ),
                     ).build()
+            val callFactory = SessionRequestContextCallFactory(client, binder)
 
-            client
+            callFactory
                 .newCall(Request.Builder().url(apiServer.url("/me")).build())
                 .execute()
                 .close()

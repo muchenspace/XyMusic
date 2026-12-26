@@ -36,6 +36,13 @@ export interface DesktopLyricsSnapshotInput {
   highlightColor: string;
 }
 
+/** Presentation-supplied style update without resending the full lyric document. */
+export interface DesktopLyricsStyleInput {
+  fontScale: number;
+  textColor: string;
+  highlightColor: string;
+}
+
 /** Presentation-supplied clock sample without the transport envelope. */
 export interface DesktopLyricsClockInput {
   trackId: string | null;
@@ -65,8 +72,8 @@ export interface DesktopLyricsController {
   subscribePlaybackRequests(listener: (request: DesktopLyricsPlaybackRequest) => void): () => void;
   /** Enqueues a snapshot, coalescing overlapping requests into the latest one. */
   requestSnapshot(create: () => DesktopLyricsSnapshotInput, force?: boolean): void;
-  /** Debounces style-only snapshot updates. */
-  scheduleSnapshot(create: () => DesktopLyricsSnapshotInput): void;
+  /** Debounces style-only updates without re-sending full lyric lines. */
+  scheduleStyle(create: () => DesktopLyricsStyleInput): void;
   /** Applies the periodic clock send policy and then enqueues the clock. */
   offerClock(create: () => DesktopLyricsClockInput | null): void;
   /** Enqueues a clock immediately, coalescing with an in-flight send. */

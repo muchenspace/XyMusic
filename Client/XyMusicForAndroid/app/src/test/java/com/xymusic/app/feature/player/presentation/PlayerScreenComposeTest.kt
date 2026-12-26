@@ -84,7 +84,12 @@ class PlayerScreenComposeTest {
         try {
             composeRule.setContent {
                 XyMusicTheme {
-                    artwork = rememberPlaybackArtwork(PlayerUiState(player = player.value), enabled.value, false)
+                    artwork = rememberPlaybackArtwork(
+                        PlayerUiState(player = player.value),
+                        enabled.value,
+                        playerVisible = false,
+                        hasVisibleDynamicSurface = { true },
+                    )
                 }
             }
             composeRule.waitForIdle()
@@ -977,7 +982,12 @@ class PlayerScreenComposeTest {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 PlayerScreen(
-                    artwork = artwork ?: rememberPlaybackArtwork(uiState, false, playerVisible = true),
+                    artwork = artwork ?: rememberPlaybackArtwork(
+                        uiState,
+                        false,
+                        playerVisible = true,
+                        hasVisibleDynamicSurface = { true },
+                    ),
                     uiState = uiState,
                     onWriteNote = onWriteNote,
                     noteEditor = noteEditor,

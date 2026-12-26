@@ -255,8 +255,8 @@ function playCurrentCollectionTrack(index: number): void {
 <template>
   <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme"
     :backdrop="playbackBackdrop.player.value" :full-backdrop="theme.windowBackdropEnabled" @favorite="toggleFavorite" />
-  <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdrop, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="windowBackdrop?.style">
-    <AlbumBackdropLayers :backdrop-style="windowBackdrop?.style" :drift="windowBackdrop?.drift" :instant="handoffOpening || lyricsSurfaceOpaque" />
+  <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdrop, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="lyricsSurfaceOpaque ? undefined : windowBackdrop?.style">
+    <AlbumBackdropLayers v-if="!lyricsSurfaceOpaque" :backdrop-style="windowBackdrop?.style" :drift="windowBackdrop?.drift" :instant="handoffOpening" />
     <TopBar
       :inert="player.lyricsOpen || undefined"
       :show-history="Boolean(session.session)"

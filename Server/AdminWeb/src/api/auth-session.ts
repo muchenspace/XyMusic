@@ -39,7 +39,7 @@ export function csrfCookieToken(): string | undefined {
   try {
     return decodeURIComponent(value) || undefined;
   } catch {
-    return value || undefined;
+    return undefined;
   }
 }
 
@@ -173,17 +173,8 @@ async function performAdminSessionRefresh(): Promise<boolean> {
         detail: "刷新会话响应不是 JSON",
       });
     }
-    let payload: unknown;
-    try {
-      payload = JSON.parse(body);
-    } catch {
-      throw new HttpResponseError({
-        title: "服务器响应格式无效",
-        status: 502,
-        detail: "刷新会话响应包含无效 JSON",
-      });
-    }
-    if (typeof payload !== "object" || payload === null) {
+    const payload = parseJsonResponse(body);
+    if (!isRecord(payload)) {
       throw new HttpResponseError({
         title: "服务器响应格式无效",
         status: 502,

@@ -49,11 +49,11 @@ function confirmDiscardClose(): void {
     <DialogPortal>
       <DialogOverlay class="ui-dialog-overlay fixed inset-0 z-50 bg-slate-950/55" />
       <DialogContent
-        class="ui-dialog fixed z-50 flex min-w-0 max-h-[calc(100vh-2rem)] flex-col overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-solid)] outline-none"
+        class="ui-dialog fixed z-50 flex min-w-0 max-h-[calc(100dvh-2rem)] flex-col overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-solid)] outline-none"
         :data-side="side"
         :class="[
           side === 'right'
-            ? 'inset-y-2 right-2 h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] rounded-md sm:w-[min(680px,calc(100vw-1rem))]'
+            ? 'inset-y-2 right-2 h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] rounded-md sm:w-[min(680px,calc(100vw-1rem))]'
             : 'w-[calc(100vw-2rem)] rounded-md',
           side === 'center' && width === 'md' && 'max-w-lg',
           side === 'center' && width === 'lg' && 'max-w-2xl',

@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
@@ -79,15 +82,17 @@ internal fun QueueContent(
     onMove: (String, Int) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    paneWidth: Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() },
+    paneHeight: Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() },
 ) {
     val queueItems = queue.items
-    BoxWithConstraints(
+    val wideLandscape = isWideLandscape(paneWidth, paneHeight)
+    val compactLandscape = isCompactLandscape(paneWidth, paneHeight)
+    val shortPortraitPlayer = !wideLandscape && paneHeight < 520.dp
+    Box(
         modifier = modifier.fillMaxSize().testTag(PlayerTestTags.QueueContent),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val wideLandscape = isWideLandscape(maxWidth, maxHeight)
-        val compactLandscape = isCompactLandscape(maxWidth, maxHeight)
-        val shortPortraitPlayer = !wideLandscape && maxHeight < 520.dp
         val pane = if (wideLandscape) {
             Modifier.fillMaxHeight().widthIn(max = QueueLandscapeMaxWidth).fillMaxWidth()
         } else {
@@ -271,6 +276,9 @@ private fun QueueItem(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var dragDistance by remember(item.queueItemId) { mutableFloatStateOf(0f) }
+    val currentIndex by rememberUpdatedState(index)
+    val currentLastIndex by rememberUpdatedState(lastIndex)
+    val currentOnMove by rememberUpdatedState(onMove)
     val moveUpLabel = stringResource(R.string.player_move_up)
     val moveDownLabel = stringResource(R.string.player_move_down)
     val isCurrent = playback != TrackPlayback.Inactive
@@ -334,7 +342,7 @@ private fun QueueItem(
             Modifier
                 .size(48.dp)
                 .semantics { customActions = accessibilityActions }
-                .pointerInput(item.queueItemId, index, lastIndex) {
+                .pointerInput(item.queueItemId) {
                     detectDragGesturesAfterLongPress(
                         onDragEnd = { dragDistance = 0f },
                         onDragCancel = { dragDistance = 0f },
@@ -343,8 +351,10 @@ private fun QueueItem(
                         dragDistance += amount.y
                         if (abs(dragDistance) >= 48.dp.toPx()) {
                             val direction = if (dragDistance > 0) 1 else -1
-                            if ((direction < 0 && index > 0) || (direction > 0 && index < lastIndex)) {
-                                onMove(direction)
+                            val idx = currentIndex
+                            val last = currentLastIndex
+                            if ((direction < 0 && idx > 0) || (direction > 0 && idx < last)) {
+                                currentOnMove(direction)
                             }
                             dragDistance = 0f
                         }

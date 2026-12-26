@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { DesktopIntegration, DesktopMediaAction, DesktopMediaMetadata, DesktopPlaybackState } from "../../application/ports/DesktopIntegration";
 
@@ -6,7 +6,7 @@ interface MediaActionPayload { action?: unknown; position?: unknown }
 
 export class WindowsMediaBridge implements DesktopIntegration {
   async onMediaAction(listener: (action: DesktopMediaAction, position?: number) => void): Promise<() => void> {
-    if (!isTauriRuntime()) return () => undefined;
+    if (!isTauri()) return () => undefined;
     return listen<MediaActionPayload>("desktop://media-action", ({ payload }) => {
       if (!isMediaAction(payload.action)) return;
       if (payload.action === "seek") {
@@ -32,13 +32,9 @@ export class WindowsMediaBridge implements DesktopIntegration {
   }
 
   private async invokeSafely(command: string, args?: Record<string, unknown>): Promise<void> {
-    if (!isTauriRuntime()) return;
+    if (!isTauri()) return;
     await invoke(command, args);
   }
-}
-
-function isTauriRuntime(): boolean {
-  return "__TAURI_INTERNALS__" in window;
 }
 
 function isMediaAction(value: unknown): value is DesktopMediaAction {

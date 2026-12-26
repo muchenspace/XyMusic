@@ -3,7 +3,7 @@ import { useAdminServices } from "@/presentation/admin-services";
 import { AlertTriangle, ChevronRight, Clock3, Folder, FolderOpen, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-vue-next";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { useDocumentVisibility } from "@vueuse/core";
-import { computed, defineComponent, h, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { z } from "zod";
 import { scanCachePort } from "@/app/query-client";
 import { appQueryKeys } from "@/app/query-keys";
@@ -13,6 +13,7 @@ import AppPagination from "@/components/AppPagination.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
+import ToggleRow from "@/components/ToggleRow.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { createScanActivity } from "@/features/sources/presentation/scan-activity";
@@ -85,12 +86,11 @@ const scanActivity = createScanActivity({
   onDisconnected: () => { void scanCachePort.refresh(); },
 });
 const scanSubmission = scanActivity.submission;
-let allowEditorClose = false;
-let allowDeleteClose = false;
 
 const sourcesQuery = useQuery({
   queryKey: computed(() => sourceQueryKeys.list({ page: sourcePage.value, pageSize: sourcePageSize.value, cursor: sourceCursor.value })),
   queryFn: ({ signal, queryKey: [, , , params] }) => sourceAdmin.list({ ...params, cursor: params.cursor || undefined }, signal),
+  placeholderData: keepPreviousData,
   refetchInterval: (query) => query.state.data?.items.some((source) => source.status === "SCANNING") ? 5_000 : 60_000,
 });
 function resetSourcePaging(): void {
@@ -162,7 +162,7 @@ function validate(): boolean {
 }
 async function refresh(): Promise<void> { await scanCachePort.refresh(); }
 async function refreshCatalog(): Promise<void> { await scanCachePort.refreshCatalog(); }
-const saveMutation = useMutation({ mutationFn: () => sourceAdmin.save(form.id || null, input(), form.expectedVersion), onSuccess: async () => { allowEditorClose = true; editorOpen.value = false; ui.notify("success", form.id ? "音源配置已更新" : "音源已添加"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "保存音源失败"; } });
+const saveMutation = useMutation({ mutationFn: () => sourceAdmin.save(form.id || null, input(), form.expectedVersion), onSuccess: async () => { editorOpen.value = false; ui.notify("success", form.id ? "音源配置已更新" : "音源已添加"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "保存音源失败"; } });
 function save(): void { if (validate()) { actionError.value = ""; saveMutation.mutate(); } }
 const browseQuery = useQuery({
   queryKey: computed(() => sourceQueryKeys.browse(browseRequestPath.value, { page: browsePage.value, pageSize: directoryPageSize.value, cursor: browseCursor.value })),
@@ -172,9 +172,7 @@ const browseQuery = useQuery({
 function browse(): void { resetBrowsePaging(); browseRequestPath.value = browsePath.value.trim(); }
 function openDirectory(path: string): void { resetBrowsePaging(); browsePath.value = path; browseRequestPath.value = path; }
 function chooseDirectory(path: string): void { form.path = path; browseOpen.value = false; }
-const deleteMutation = useMutation({ mutationFn: () => sourceAdmin.delete(selected.value!.id, selected.value!.version), onSuccess: async () => { allowDeleteClose = true; deleteOpen.value = false; ui.notify("success", "音源已移除"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "移除音源失败"; } });
-watch(editorOpen, (value) => { if (!value && saveMutation.isPending.value && !allowEditorClose) editorOpen.value = true; allowEditorClose = false; });
-watch(deleteOpen, (value) => { if (!value && deleteMutation.isPending.value && !allowDeleteClose) deleteOpen.value = true; allowDeleteClose = false; });
+const deleteMutation = useMutation({ mutationFn: () => sourceAdmin.delete(selected.value!.id, selected.value!.version), onSuccess: async () => { deleteOpen.value = false; ui.notify("success", "音源已移除"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "移除音源失败"; } });
 watch(() => scansQuery.data.value?.items, (items) => {
   scanActivity.syncScanList(historySourceId.value, items);
 });
@@ -258,8 +256,6 @@ function scanKey(scan: SourceScan): string { return scan.id; }
 function sourceSubmitting(sourceId: string): boolean {
   return scanMutation.isPending.value && scanMutation.variables.value?.source.id === sourceId;
 }
-
-const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue: Boolean, label: { type: String, required: true }, detail: { type: String, required: true } }, emits: ["update:modelValue"], setup: (props, { emit, attrs }) => () => h("label", { ...attrs, class: [attrs.class, "flex items-center justify-between gap-4 rounded-[8px] border border-[var(--border)] p-4"] }, [h("span", [h("span", { class: "block font-semibold" }, props.label), h("span", { class: "mt-1 block text-xs text-[var(--muted)]" }, props.detail)]), h("button", { type: "button", class: "switch", role: "switch", "aria-label": props.label, "aria-checked": String(props.modelValue), onClick: () => emit("update:modelValue", !props.modelValue) })]) });
 </script>
 
 <template>
@@ -320,7 +316,7 @@ const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue:
       </template>
     </section>
 
-    <section class="ui-card overflow-hidden" :class="{ 'data-refreshing': scansQuery.isFetching.value && !scansQuery.isPending.value }" :aria-busy="scansQuery.isFetching.value"><div class="flex flex-col gap-3 border-b border-[var(--border)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 class="font-bold">扫描记录</h2><p class="mt-1 text-xs text-[var(--muted)]">每个音源独立保留扫描历史</p></div><AppButton icon-only :loading="scansQuery.isFetching.value" @click="scansQuery.refetch()"><template #icon><RefreshCw :size="16" /></template>刷新</AppButton></div><StatePanel v-if="!historySourceId" state="empty" compact title="请先添加音源" /><StatePanel v-else-if="scansQuery.isPending.value" state="loading" compact /><StatePanel v-else-if="scansQuery.isError.value" state="error" compact @retry="scansQuery.refetch()" /><StatePanel v-else-if="!scansQuery.data.value?.items.length" state="empty" compact title="尚无扫描记录" /><template v-else><div class="overflow-x-auto"><VirtualTable
+    <section class="ui-card overflow-hidden" :class="{ 'data-refreshing': scansQuery.isFetching.value && !scansQuery.isPending.value }" :aria-busy="scansQuery.isFetching.value"><div class="flex flex-col gap-3 border-b border-[var(--border)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 class="font-bold">扫描记录</h2><p class="mt-1 text-xs text-[var(--muted)]">每个音源独立保留扫描历史</p></div><AppButton icon-only :loading="scansQuery.isFetching.value" @click="scansQuery.refetch()"><template #icon><RefreshCw :size="16" /></template>刷新</AppButton></div><StatePanel v-if="!historySourceId" state="empty" compact title="请先添加音源" /><StatePanel v-else-if="scansQuery.isPending.value" state="loading" compact /><StatePanel v-else-if="scansQuery.isError.value" state="error" compact @retry="scansQuery.refetch()" /><StatePanel v-else-if="!scansQuery.data.value?.items.length" state="empty" compact title="尚无扫描记录" /><template v-else><VirtualTable
             :items="scansQuery.data.value.items"
             :columns="6"
             :row-height="72"
@@ -329,15 +325,14 @@ const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue:
             :row-key="scanKey"
           >
             <template #header>
-<tr><th>状态</th><th>进度</th><th>发现文件</th><th>失败文件</th><th>开始时间</th><th>操作</th></tr>
+<tr><th class="w-44">状态</th><th class="w-48">进度</th><th class="w-28">发现文件</th><th class="w-24">失败文件</th><th class="w-40">开始时间</th><th class="w-24">操作</th></tr>
             </template>
             <template #default="{ item: scan }">
 <tr><td class="max-w-64"><StatusBadge :status="scanHealth(scan).status" :label="scanHealth(scan).label ?? undefined" dot /><p v-if="scanHealth(scan).warning" class="mt-1 text-[10px] leading-4 text-[var(--danger)]">{{ scanHealth(scan).warning }}</p></td><td class="w-56"><div class="flex items-center gap-3"><div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full bg-[var(--primary)]" :style="{ '--progress': (progress(scan)) / 100 }" /></div><span class="text-xs font-semibold">{{ progress(scan) }}%</span></div></td><td>{{ scan.processedFiles }} / {{ scan.discoveredFiles }}</td><td :class="scan.failedFiles > 0 ? 'text-[var(--danger)] font-semibold' : undefined">{{ scan.failedFiles }}</td><td class="text-xs text-[var(--muted)]">{{ formatDate(scan.startedAt ?? scan.createdAt) }}</td><td><button v-if="['PENDING','RUNNING'].includes(scan.status)" class="btn btn-danger" type="button" :disabled="cancelMutation.isPending.value" @click="cancelMutation.mutate(scan)"><Square :size="13" />取消</button><span v-else class="text-xs text-[var(--muted)]">—</span></td></tr>
             </template>
-          </VirtualTable>
-        </div><AppPagination :page="page" :page-size="pageSize" :total="scansQuery.data.value.total" :total-pages="scansQuery.data.value.totalPages" @change="changeScanPage" @page-size-change="changeScanPageSize" /></template></section>
+          </VirtualTable><AppPagination :page="page" :page-size="pageSize" :total="scansQuery.data.value.total" :total-pages="scansQuery.data.value.totalPages" @change="changeScanPage" @page-size-change="changeScanPageSize" /></template></section>
 
-    <BaseDialog v-model="editorOpen" :title="form.id ? '编辑音源' : '添加音乐音源'" description="保存时由服务端验证目录权限与过滤规则。" width="lg"><div class="grid gap-5 sm:grid-cols-2"><div><label class="ui-label">音源名称</label><input v-model="form.name" class="ui-input" /><p v-if="fieldErrors.name" class="ui-error">{{ fieldErrors.name }}</p></div><div><label class="ui-label">访问模式</label><select v-model="form.mode" class="ui-select"><option value="READ_ONLY">只读</option><option value="READ_WRITE">读写（Tag 修改或刮削时可选择写回）</option></select></div><div class="sm:col-span-2"><p class="rounded-[8px] bg-[var(--surface-muted)] p-3 text-xs leading-5 text-[var(--muted)]">只读模式不会修改音源；读写模式允许在 Tag 修改或刮削操作中按次选择写回。</p></div><div class="sm:col-span-2"><label class="ui-label">服务端目录</label><div class="flex gap-2"><input v-model="form.path" class="ui-input font-mono" placeholder="music、D:\Music 或 /srv/music" /><AppButton @click="openBrowser"><template #icon><Folder :size="15" /></template>浏览</AppButton></div><p class="mt-1 text-xs leading-5 text-[var(--muted)]">支持相对或绝对路径；相对路径以服务端二进制文件所在目录为基准。</p><p v-if="fieldErrors.path" class="ui-error">{{ fieldErrors.path }}</p></div><ToggleSource v-model="form.enabled" label="启用音源" detail="停用后不能启动扫描" /><ToggleSource v-model="form.scanOnStartup" label="启动时扫描" detail="服务启动后自动创建扫描任务" /><div><label class="ui-label">定时扫描间隔（分钟）</label><input v-model.number="form.scanIntervalMinutes" class="ui-input" type="number" min="5" max="10080" placeholder="留空则关闭" /><p v-if="fieldErrors.scanIntervalMinutes" class="ui-error">{{ fieldErrors.scanIntervalMinutes }}</p></div><div /><div><label class="ui-label">包含规则</label><textarea v-model="patternText.include" class="ui-textarea font-mono" placeholder="每行一个 Glob；留空包含全部支持格式" /></div><div><label class="ui-label">排除规则</label><textarea v-model="patternText.exclude" class="ui-textarea font-mono" placeholder="例如：**/Temp/**" /></div></div><p v-if="actionError" class="mt-5 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton @click="editorOpen = false">取消</AppButton><AppButton variant="primary" :loading="saveMutation.isPending.value" @click="save">保存音源</AppButton></template></BaseDialog>
+    <BaseDialog v-model="editorOpen" :title="form.id ? '编辑音源' : '添加音乐音源'" description="保存时由服务端验证目录权限与过滤规则。" width="lg" :prevent-close="saveMutation.isPending.value"><div class="grid gap-5 sm:grid-cols-2"><div><label class="ui-label">音源名称</label><input v-model="form.name" class="ui-input" /><p v-if="fieldErrors.name" class="ui-error">{{ fieldErrors.name }}</p></div><div><label class="ui-label">访问模式</label><select v-model="form.mode" class="ui-select"><option value="READ_ONLY">只读</option><option value="READ_WRITE">读写（Tag 修改或刮削时可选择写回）</option></select></div><div class="sm:col-span-2"><p class="rounded-[8px] bg-[var(--surface-muted)] p-3 text-xs leading-5 text-[var(--muted)]">只读模式不会修改音源；读写模式允许在 Tag 修改或刮削操作中按次选择写回。</p></div><div class="sm:col-span-2"><label class="ui-label">服务端目录</label><div class="flex gap-2"><input v-model="form.path" class="ui-input font-mono" placeholder="music、D:\Music 或 /srv/music" /><AppButton @click="openBrowser"><template #icon><Folder :size="15" /></template>浏览</AppButton></div><p class="mt-1 text-xs leading-5 text-[var(--muted)]">支持相对或绝对路径；相对路径以服务端二进制文件所在目录为基准。</p><p v-if="fieldErrors.path" class="ui-error">{{ fieldErrors.path }}</p></div><ToggleRow v-model="form.enabled" label="启用音源" detail="停用后不能启动扫描" /><ToggleRow v-model="form.scanOnStartup" label="启动时扫描" detail="服务启动后自动创建扫描任务" /><div><label class="ui-label">定时扫描间隔（分钟）</label><input v-model.number="form.scanIntervalMinutes" class="ui-input" type="number" min="5" max="10080" placeholder="留空则关闭" /><p v-if="fieldErrors.scanIntervalMinutes" class="ui-error">{{ fieldErrors.scanIntervalMinutes }}</p></div><div /><div><label class="ui-label">包含规则</label><textarea v-model="patternText.include" class="ui-textarea font-mono" placeholder="每行一个 Glob；留空包含全部支持格式" /></div><div><label class="ui-label">排除规则</label><textarea v-model="patternText.exclude" class="ui-textarea font-mono" placeholder="例如：**/Temp/**" /></div></div><p v-if="actionError" class="mt-5 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton :disabled="saveMutation.isPending.value" @click="editorOpen = false">取消</AppButton><AppButton variant="primary" :loading="saveMutation.isPending.value" @click="save">保存音源</AppButton></template></BaseDialog>
 
     <BaseDialog v-model="browseOpen" title="浏览服务器目录" description="目录列表来自 XyMusic 服务端；相对路径以服务端二进制文件所在目录为基准，也支持绝对路径。" width="lg"><div class="flex gap-2"><input v-model="browsePath" class="ui-input font-mono" placeholder="music 或 D:\Music" @keydown.enter="browse" /><AppButton :loading="browseQuery.isFetching.value" @click="browse">打开</AppButton></div><StatePanel v-if="browseQuery.isPending.value" state="loading" compact /><StatePanel v-else-if="browseQuery.isError.value" state="error" compact @retry="browseQuery.refetch()" /><div v-else-if="browseQuery.data.value" class="mt-4"><button class="mb-3 flex w-full items-center justify-between rounded-[8px] bg-[var(--primary-soft)] p-3 text-left font-mono text-xs text-[var(--primary)]" type="button" @click="chooseDirectory(browseQuery.data.value.path)"><span class="truncate">选择 {{ browseQuery.data.value.path }}</span><ChevronRight :size="15" /></button><div class="max-h-80 divide-y divide-[var(--border)] overflow-y-auto rounded-[8px] border border-[var(--border)]"><button v-for="directory in browseQuery.data.value.directories" :key="directory.path" class="flex w-full items-center gap-3 p-3 text-left hover:bg-[var(--surface-muted)]" type="button" @click="openDirectory(directory.path)"><Folder :size="16" class="text-[var(--primary)]" /><span class="truncate">{{ directory.name }}</span></button></div><AppPagination v-if="browseQuery.data.value.total" :page="browsePage" :page-size="directoryPageSize" :total="browseQuery.data.value.total" :total-pages="browseQuery.data.value.totalPages" @change="changeBrowsePage" @page-size-change="changeDirectoryPageSize" /></div></BaseDialog>
 
@@ -350,6 +345,6 @@ const ToggleSource = defineComponent({ inheritAttrs: false, props: { modelValue:
       </template>
     </BaseDialog>
 
-    <BaseDialog v-model="deleteOpen" title="移除音源" description="磁盘上的媒体文件不会被删除。"><div class="rounded-[8px] bg-[var(--surface-muted)] p-4"><p class="font-semibold">{{ selected?.name }}</p><p class="mt-1 break-all font-mono text-xs text-[var(--muted)]">{{ selected?.path }}</p></div><p v-if="actionError" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton @click="deleteOpen = false">取消</AppButton><AppButton variant="danger" :loading="deleteMutation.isPending.value" @click="deleteMutation.mutate()">移除音源</AppButton></template></BaseDialog>
+    <BaseDialog v-model="deleteOpen" title="移除音源" description="磁盘上的媒体文件不会被删除。" :prevent-close="deleteMutation.isPending.value"><div class="rounded-[8px] bg-[var(--surface-muted)] p-4"><p class="font-semibold">{{ selected?.name }}</p><p class="mt-1 break-all font-mono text-xs text-[var(--muted)]">{{ selected?.path }}</p></div><p v-if="actionError" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton :disabled="deleteMutation.isPending.value" @click="deleteOpen = false">取消</AppButton><AppButton variant="danger" :loading="deleteMutation.isPending.value" @click="deleteMutation.mutate()">移除音源</AppButton></template></BaseDialog>
   </div>
 </template>

@@ -34,7 +34,9 @@ import { canAdvanceSetupStep } from "@/features/setup/application/setup-navigati
 import { appQueryKeys } from "@/app/query-keys";
 import AppButton from "@/components/AppButton.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
+import FormField from "@/components/FormField.vue";
 import StatePanel from "@/components/StatePanel.vue";
+import ToggleRow from "@/components/ToggleRow.vue";
 import { invalidateSetupState, SETUP_STATUS_STALE_MS } from "@/app/setup-status";
 import { useUiStore } from "@/stores/ui";
 import xymusicIcon from "@/assets/xymusic.png";
@@ -156,14 +158,6 @@ function focusFailedSetupStage(error: unknown): void {
                 : undefined;
   if (target !== undefined) current.value = target;
 }
-
-const existingItemLabels: Record<string, string> = {
-  administrator: "可登录的管理员账号",
-  librarySource: "音乐音源配置",
-  catalog: "曲目、专辑和艺术家数据",
-  playlists: "用户歌单数据",
-};
-function existingItemLabel(value: string): string { return existingItemLabels[value] ?? value; }
 
 function resetDatabaseDecisionUi(): void {
   databaseDecisionOpen.value = false;
@@ -329,7 +323,7 @@ function complete(): void {
   fieldErrors.value = {};
   const normalized = validateSetupComplete(form);
   if (normalized.success) {
-    completeMutation.mutate(normalized.data as SetupCompleteInput);
+    completeMutation.mutate(normalized.data);
     return;
   }
 
@@ -413,21 +407,11 @@ const StepTitle = defineComponent({
   props: { title: { type: String, required: true }, description: { type: String, required: true } },
   setup: (props) => () => h("div", [h("p", { class: "text-xs font-medium text-[var(--muted)]" }, "基础配置"), h("h2", { class: "mt-1 text-2xl font-bold" }, props.title), h("p", { class: "mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]" }, props.description)]),
 });
-const FieldWrap = defineComponent({
-  inheritAttrs: false,
-  props: { label: { type: String, required: true }, error: String, hint: String },
-  setup: (props, { slots, attrs }) => () => h("div", attrs, [h("label", { class: "ui-label" }, props.label), slots.default?.(), props.error ? h("p", { class: "ui-error" }, props.error) : props.hint ? h("p", { class: "ui-hint" }, props.hint) : null]),
-});
 const PasswordInput = defineComponent({
   inheritAttrs: false,
   props: { modelValue: { type: String, required: true }, reveal: Boolean },
   emits: ["update:modelValue", "update:reveal"],
   setup: (props, { emit, attrs }) => () => h("div", { class: "relative" }, [h("input", { ...attrs, class: "ui-input !pr-11", type: props.reveal ? "text" : "password", value: props.modelValue, onInput: (event: Event) => emit("update:modelValue", (event.target as HTMLInputElement).value) }), h("button", { type: "button", class: "absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded text-[var(--muted)] hover:bg-[var(--surface-muted)]", "aria-label": props.reveal ? "隐藏密码" : "显示密码", onClick: () => emit("update:reveal", !props.reveal) }, [h(props.reveal ? EyeOff : Eye, { size: 17 })])]),
-});
-const ToggleRow = defineComponent({
-  props: { modelValue: Boolean, label: { type: String, required: true }, detail: { type: String, required: true } },
-  emits: ["update:modelValue"],
-  setup: (props, { emit }) => () => h("label", { class: "flex items-center justify-between gap-4 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] p-3" }, [h("span", [h("span", { class: "block font-medium" }, props.label), h("span", { class: "mt-1 block text-xs text-[var(--muted)]" }, props.detail)]), h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(props.modelValue), onClick: () => emit("update:modelValue", !props.modelValue) })]),
 });
 const ReviewRow = defineComponent({
   props: { icon: { type: String, required: true }, label: { type: String, required: true }, value: { type: String, required: true } },
@@ -452,7 +436,7 @@ const ReviewRow = defineComponent({
         </div>
         <ol class="mt-7 flex gap-2 overflow-x-auto pb-1 lg:mt-9 lg:block lg:space-y-1">
           <li v-for="(step, index) in steps" :key="step.key" class="min-w-max">
-            <button type="button" class="flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left transition" :class="index === current ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : index < current ? 'border-transparent text-[var(--text)]' : 'border-transparent text-[var(--muted)]'" :disabled="index > current || validating || completeMutation.isPending.value" @click="index < current && (current = index)">
+            <button type="button" class="flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left transition-colors" :class="index === current ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : index < current ? 'border-transparent text-[var(--text)]' : 'border-transparent text-[var(--muted)]'" :disabled="index > current || validating || completeMutation.isPending.value" @click="index < current && (current = index)">
               <span class="grid h-6 w-6 place-items-center rounded border" :class="index < current ? 'border-emerald-500/30 bg-emerald-500/10 text-[var(--success)]' : index === current ? 'border-[var(--primary)] bg-[var(--primary)] text-white' : 'border-[var(--border)] bg-[var(--surface-solid)]'">
                 <Check v-if="index < current" :size="14" /><component :is="step.icon" v-else :size="14" />
               </span>
@@ -483,14 +467,14 @@ const ReviewRow = defineComponent({
               <template v-if="steps[current]?.key === 'http'">
                 <StepTitle title="配置服务监听" description="IPv4 与 IPv6 分别监听；默认开放全部本机 IP，并共同使用 3000 端口。修改后将在下次重启生效。" />
                 <div class="mt-8 grid gap-5 sm:grid-cols-2">
-                  <FieldWrap label="IPv4 监听 IP" :error="errorFor('ipv4Host')"><input v-model="form.http.ipv4Host" class="ui-input font-mono" placeholder="0.0.0.0" /></FieldWrap>
-                  <FieldWrap label="IPv4 监听端口" :error="errorFor('ipv4Port')"><input v-model.number="form.http.ipv4Port" class="ui-input" type="number" min="1" max="65535" /></FieldWrap>
-                  <FieldWrap label="IPv6 监听 IP" :error="errorFor('ipv6Host')"><input v-model="form.http.ipv6Host" class="ui-input font-mono" placeholder="::" /></FieldWrap>
-                  <FieldWrap label="IPv6 监听端口" :error="errorFor('ipv6Port')"><input v-model.number="form.http.ipv6Port" class="ui-input" type="number" min="1" max="65535" /></FieldWrap>
+                  <FormField label="IPv4 监听 IP" :error="errorFor('ipv4Host')"><input v-model="form.http.ipv4Host" class="ui-input font-mono" placeholder="0.0.0.0" /></FormField>
+                  <FormField label="IPv4 监听端口" :error="errorFor('ipv4Port')"><input v-model.number="form.http.ipv4Port" class="ui-input" type="number" min="1" max="65535" /></FormField>
+                  <FormField label="IPv6 监听 IP" :error="errorFor('ipv6Host')"><input v-model="form.http.ipv6Host" class="ui-input font-mono" placeholder="::" /></FormField>
+                  <FormField label="IPv6 监听端口" :error="errorFor('ipv6Port')"><input v-model.number="form.http.ipv6Port" class="ui-input" type="number" min="1" max="65535" /></FormField>
                   <details class="sm:col-span-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
                     <summary class="cursor-pointer font-semibold">反向代理（可选）</summary>
                     <div class="mt-5 grid gap-5">
-                      <FieldWrap label="反向代理 IP（每行一个）" :error="errorFor('trustedProxyAddresses')" hint="仅用于识别代理传入的真实客户端 IP，不是访问白名单；直接访问服务端时留空。"><textarea v-model="trustedProxiesText" class="ui-input min-h-24 font-mono" placeholder="127.0.0.1" /></FieldWrap>
+                      <FormField label="反向代理 IP（每行一个）" :error="errorFor('trustedProxyAddresses')" hint="仅用于识别代理传入的真实客户端 IP，不是访问白名单；直接访问服务端时留空。"><textarea v-model="trustedProxiesText" class="ui-input min-h-24 font-mono" placeholder="127.0.0.1" /></FormField>
                     </div>
                   </details>
                 </div>
@@ -499,28 +483,28 @@ const ReviewRow = defineComponent({
               <template v-else-if="steps[current]?.key === 'paths'">
                 <StepTitle title="配置运行目录" description="目录可以填写相对路径或绝对路径；相对路径统一以 XyMusic 可执行文件所在目录为基准。" />
                 <div class="mt-8 grid gap-5">
-                  <FieldWrap label="数据库初始化目录" :error="errorFor('migrationsDirectory')" :hint="`默认目录为 migrations，包含 0000_initial.sql 和 meta/_journal.json。${executableRelativePathHint}`">
+                  <FormField label="数据库初始化目录" :error="errorFor('migrationsDirectory')" :hint="`默认目录为 migrations，包含 0000_initial.sql 和 meta/_journal.json。${executableRelativePathHint}`">
                     <input v-model="form.paths.migrationsDirectory" class="ui-input font-mono" placeholder="migrations" />
-                  </FieldWrap>
-                  <FieldWrap label="管理端资源目录" :error="errorFor('adminWebDirectory')" :hint="`默认 admin；目录中必须包含 index.html 和构建后的静态资源。${executableRelativePathHint}`">
+                  </FormField>
+                  <FormField label="管理端资源目录" :error="errorFor('adminWebDirectory')" :hint="`默认 admin；目录中必须包含 index.html 和构建后的静态资源。${executableRelativePathHint}`">
                     <input v-model="form.paths.adminWebDirectory" class="ui-input font-mono" placeholder="admin" />
-                  </FieldWrap>
+                  </FormField>
                 </div>
               </template>
 
               <template v-else-if="steps[current]?.key === 'database'">
                 <StepTitle title="连接 PostgreSQL" description="连接后检查权限和数据库结构。" />
                 <div class="mt-8 grid gap-5 sm:grid-cols-3">
-                  <FieldWrap class="sm:col-span-2" label="数据库 IP" :error="errorFor('host')"><input v-model="form.database.host" class="ui-input" placeholder="127.0.0.1" /></FieldWrap>
-                  <FieldWrap label="端口" :error="errorFor('port')"><input v-model.number="form.database.port" class="ui-input" type="number" min="1" max="65535" /></FieldWrap>
-                  <FieldWrap label="数据库名" :error="errorFor('database')"><input v-model="form.database.database" class="ui-input" /></FieldWrap>
-                  <FieldWrap label="用户名" :error="errorFor('username')"><input v-model="form.database.username" class="ui-input" autocomplete="username" /></FieldWrap>
-                  <FieldWrap label="密码" :error="errorFor('password')"><PasswordInput v-model="form.database.password" v-model:reveal="reveal.database" autocomplete="current-password" /></FieldWrap>
+                  <FormField class="sm:col-span-2" label="数据库 IP" :error="errorFor('host')"><input v-model="form.database.host" class="ui-input" placeholder="127.0.0.1" /></FormField>
+                  <FormField label="端口" :error="errorFor('port')"><input v-model.number="form.database.port" class="ui-input" type="number" min="1" max="65535" /></FormField>
+                  <FormField label="数据库名" :error="errorFor('database')"><input v-model="form.database.database" class="ui-input" /></FormField>
+                  <FormField label="用户名" :error="errorFor('username')"><input v-model="form.database.username" class="ui-input" autocomplete="username" /></FormField>
+                  <FormField label="密码" :error="errorFor('password')"><PasswordInput v-model="form.database.password" v-model:reveal="reveal.database" autocomplete="current-password" /></FormField>
                   <details class="sm:col-span-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
                     <summary class="cursor-pointer font-semibold">高级选项</summary>
                     <div class="mt-5 grid gap-5 sm:grid-cols-2">
-                      <FieldWrap label="SSL 模式" :error="errorFor('sslMode')"><select v-model="form.database.sslMode" class="ui-input"><option value="disable">不使用 SSL</option><option value="prefer">优先 SSL</option><option value="require">必须使用 SSL</option><option value="verify-full">验证证书</option></select></FieldWrap>
-                      <FieldWrap label="最大连接数" :error="errorFor('maxConnections')"><input v-model.number="form.database.maxConnections" class="ui-input" type="number" min="1" max="100" /></FieldWrap>
+                      <FormField label="SSL 模式" :error="errorFor('sslMode')"><select v-model="form.database.sslMode" class="ui-input"><option value="disable">不使用 SSL</option><option value="prefer">优先 SSL</option><option value="require">必须使用 SSL</option><option value="verify-full">验证证书</option></select></FormField>
+                      <FormField label="最大连接数" :error="errorFor('maxConnections')"><input v-model.number="form.database.maxConnections" class="ui-input" type="number" min="1" max="100" /></FormField>
                     </div>
                   </details>
                 </div>
@@ -529,8 +513,8 @@ const ReviewRow = defineComponent({
               <template v-else-if="steps[current]?.key === 'storage'">
                 <StepTitle title="配置本地资产存储" description="指定媒体资产存储路径，音频与封面将直接保存在服务端本地磁盘。" />
                 <div class="mt-8 grid gap-5 sm:grid-cols-2">
-                  <FieldWrap class="sm:col-span-2" label="媒体资产目录" :error="errorFor('assetDirectory')" hint="用于存储上传的音频文件、封面图片及头像"><input v-model="form.storage.assetDirectory" class="ui-input font-mono" placeholder="assets" /></FieldWrap>
-                  <FieldWrap label="单文件最大上传字节数" :error="errorFor('maxUploadBytes')"><input v-model.number="form.storage.maxUploadBytes" class="ui-input" type="number" min="1" /></FieldWrap>
+                  <FormField class="sm:col-span-2" label="媒体资产目录" :error="errorFor('assetDirectory')" hint="用于存储上传的音频文件、封面图片及头像"><input v-model="form.storage.assetDirectory" class="ui-input font-mono" placeholder="assets" /></FormField>
+                  <FormField label="单文件最大上传字节数" :error="errorFor('maxUploadBytes')"><input v-model.number="form.storage.maxUploadBytes" class="ui-input" type="number" min="1" /></FormField>
                 </div>
               </template>
 
@@ -541,10 +525,10 @@ const ReviewRow = defineComponent({
                     <input v-model="autoDetectMedia" class="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]" type="checkbox" />
                     <span class="min-w-0 break-words text-sm font-semibold">自动检测 FFmpeg，仅需输入所在目录即可</span>
                   </label>
-                  <FieldWrap v-if="form.media.mode === 'DIRECTORY'" label="FFmpeg 工具目录" :error="errorFor('directory')" :hint="`填写后从该目录自动查找 ffmpeg 和 ffprobe；留空则从系统 PATH 查找。${executableRelativePathHint}`"><input v-model="form.media.directory" class="ui-input font-mono" placeholder="留空使用 PATH" /></FieldWrap>
+                  <FormField v-if="form.media.mode === 'DIRECTORY'" label="FFmpeg 工具目录" :error="errorFor('directory')" :hint="`填写后从该目录自动查找 ffmpeg 和 ffprobe；留空则从系统 PATH 查找。${executableRelativePathHint}`"><input v-model="form.media.directory" class="ui-input font-mono" placeholder="留空使用 PATH" /></FormField>
                   <div v-else class="grid gap-5 sm:grid-cols-2">
-                    <FieldWrap label="FFmpeg 路径" :error="errorFor('ffmpegPath')" :hint="`留空则从系统 PATH 查找。${executableRelativePathHint}`"><input v-model="form.media.ffmpegPath" class="ui-input font-mono" placeholder="留空使用 PATH" /></FieldWrap>
-                    <FieldWrap label="FFprobe 路径" :error="errorFor('ffprobePath')" :hint="`留空则从系统 PATH 查找。${executableRelativePathHint}`"><input v-model="form.media.ffprobePath" class="ui-input font-mono" placeholder="留空使用 PATH" /></FieldWrap>
+                    <FormField label="FFmpeg 路径" :error="errorFor('ffmpegPath')" :hint="`留空则从系统 PATH 查找。${executableRelativePathHint}`"><input v-model="form.media.ffmpegPath" class="ui-input font-mono" placeholder="留空使用 PATH" /></FormField>
+                    <FormField label="FFprobe 路径" :error="errorFor('ffprobePath')" :hint="`留空则从系统 PATH 查找。${executableRelativePathHint}`"><input v-model="form.media.ffprobePath" class="ui-input font-mono" placeholder="留空使用 PATH" /></FormField>
                   </div>
                 </div>
               </template>
@@ -552,13 +536,13 @@ const ReviewRow = defineComponent({
               <template v-else-if="steps[current]?.key === 'source'">
                 <StepTitle title="添加第一个音乐音源" description="填写 XyMusic 服务进程能够访问的目录。完成配置后可继续添加更多音源。" />
                 <div class="mt-8 grid gap-5 sm:grid-cols-2">
-                  <FieldWrap label="音源名称" :error="errorFor('name')"><input v-model="form.source.name" class="ui-input" /></FieldWrap>
-                  <FieldWrap label="访问模式" :error="errorFor('mode')"><select v-model="form.source.mode" class="ui-input"><option value="READ_ONLY">只读</option><option value="READ_WRITE">读写（Tag 修改或刮削时可选择写回）</option></select></FieldWrap>
-                  <FieldWrap class="sm:col-span-2" label="服务端目录" :error="errorFor('directory')" :hint="`默认 music；${executableRelativePathHint}`"><input v-model="form.source.directory" class="ui-input font-mono" placeholder="music" /></FieldWrap>
-                  <FieldWrap label="定时扫描间隔（分钟，可留空）" :error="errorFor('scanIntervalMinutes')"><input v-model.number="form.source.scanIntervalMinutes" class="ui-input" type="number" min="5" max="10080" /></FieldWrap>
-                  <div class="space-y-3"><ToggleRow v-model="form.source.enabled" label="启用音源" detail="关闭时不会扫描或提供该音源内容" /><ToggleRow v-model="form.source.syncOnStartup" label="启动时同步" detail="服务启动后自动检查新增和变更的文件" /></div>
-                  <FieldWrap label="包含规则（每行一个）" :error="errorFor('includePatterns')"><textarea v-model="includePatternsText" class="ui-input min-h-28 font-mono" placeholder="**/*.flac" /></FieldWrap>
-                  <FieldWrap label="排除规则（每行一个）" :error="errorFor('excludePatterns')"><textarea v-model="excludePatternsText" class="ui-input min-h-28 font-mono" placeholder="**/tmp/**" /></FieldWrap>
+                  <FormField label="音源名称" :error="errorFor('name')"><input v-model="form.source.name" class="ui-input" /></FormField>
+                  <FormField label="访问模式" :error="errorFor('mode')"><select v-model="form.source.mode" class="ui-input"><option value="READ_ONLY">只读</option><option value="READ_WRITE">读写（Tag 修改或刮削时可选择写回）</option></select></FormField>
+                  <FormField class="sm:col-span-2" label="服务端目录" :error="errorFor('directory')" :hint="`默认 music；${executableRelativePathHint}`"><input v-model="form.source.directory" class="ui-input font-mono" placeholder="music" /></FormField>
+                  <FormField label="定时扫描间隔（分钟，可留空）" :error="errorFor('scanIntervalMinutes')"><input v-model.number="form.source.scanIntervalMinutes" class="ui-input" type="number" min="5" max="10080" /></FormField>
+                  <div class="space-y-3"><ToggleRow v-model="form.source.enabled" tone="muted" label="启用音源" detail="关闭时不会扫描或提供该音源内容" /><ToggleRow v-model="form.source.syncOnStartup" tone="muted" label="启动时同步" detail="服务启动后自动检查新增和变更的文件" /></div>
+                  <FormField label="包含规则（每行一个）" :error="errorFor('includePatterns')"><textarea v-model="includePatternsText" class="ui-input min-h-28 font-mono" placeholder="**/*.flac" /></FormField>
+                  <FormField label="排除规则（每行一个）" :error="errorFor('excludePatterns')"><textarea v-model="excludePatternsText" class="ui-input min-h-28 font-mono" placeholder="**/tmp/**" /></FormField>
                 </div>
               </template>
 
@@ -568,10 +552,10 @@ const ReviewRow = defineComponent({
                   description="该账户拥有完整管理权限。你可以选择是否允许其他用户自行注册。"
                 />
                 <div class="mt-8 space-y-5">
-                  <FieldWrap label="管理员用户名" :error="errorFor('username')"><input v-model="form.administrator.username" class="ui-input" autocomplete="username" placeholder="admin" /></FieldWrap>
-                  <FieldWrap label="显示名称" :error="errorFor('displayName')"><input v-model="form.administrator.displayName" class="ui-input" autocomplete="name" /></FieldWrap>
-                  <FieldWrap label="管理员密码" :error="errorFor('password')" hint="6–128 个字符。"><PasswordInput v-model="form.administrator.password" v-model:reveal="reveal.admin" autocomplete="new-password" /></FieldWrap>
-                  <ToggleRow v-model="form.registration.enabled" label="开放用户注册" detail="关闭后仅管理员可创建用户。" />
+                  <FormField label="管理员用户名" :error="errorFor('username')"><input v-model="form.administrator.username" class="ui-input" autocomplete="username" placeholder="admin" /></FormField>
+                  <FormField label="显示名称" :error="errorFor('displayName')"><input v-model="form.administrator.displayName" class="ui-input" autocomplete="name" /></FormField>
+                  <FormField label="管理员密码" :error="errorFor('password')" hint="6–128 个字符。"><PasswordInput v-model="form.administrator.password" v-model:reveal="reveal.admin" autocomplete="new-password" /></FormField>
+                  <ToggleRow v-model="form.registration.enabled" tone="muted" label="开放用户注册" detail="关闭后仅管理员可创建用户。" />
                 </div>
               </template>
 

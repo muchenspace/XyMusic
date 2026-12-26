@@ -30,7 +30,6 @@ Lcom/xymusic/app/app/navigation/MainNavigationLayoutKt;
 Lcom/xymusic/app/app/navigation/PlayerTransitionOverlayKt;
 Lcom/xymusic/app/core/ui/component/AmbientColorExtractorKt;
 Lcom/xymusic/app/core/ui/component/MediaArtworkKt;
-Lcom/xymusic/app/core/ui/component/VinylRecordKt;
 Lcom/xymusic/app/feature/player/presentation/PlayerControlsKt;
 Lcom/xymusic/app/feature/player/presentation/PlayerLyricsKt;
 Lcom/xymusic/app/feature/player/presentation/PlayerMiniBarKt;

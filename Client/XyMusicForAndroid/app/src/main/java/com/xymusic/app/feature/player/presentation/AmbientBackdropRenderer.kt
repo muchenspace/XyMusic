@@ -89,31 +89,14 @@ internal fun createAmbientBackdropRenderer(): AmbientBackdropRenderer =
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class AgslAmbientBackdropRenderer : AmbientBackdropRenderer {
-    private val staticShader = RuntimeShader(AMBIENT_BACKDROP_AGSL)
-    private val flowShader = RuntimeShader(AMBIENT_FLOW_AGSL)
     private val paint = Paint(Paint.DITHER_FLAG)
     private val softwareRenderer by lazy(LazyThreadSafetyMode.NONE) { ShaderMatrixAmbientBackdropRenderer() }
 
-    private val boundStatic = AmbientBackdropDrawState().apply {
-        width = Float.NaN
-        orb1Radius = Size.Unspecified
-        orb2Radius = Size.Unspecified
-        orbAlpha = Float.NaN
-        startColor = Color.Unspecified
-        centerColor = Color.Unspecified
-        endColor = Color.Unspecified
-        primaryColor = Color.Unspecified
-        highlightColor = Color.Unspecified
-    }
-    private val boundFlow = AmbientBackdropDrawState().apply {
-        width = Float.NaN
-        height = Float.NaN
-        angleDeg = Float.NaN
-        baseStartColor = Color.Unspecified
-        baseEndColor = Color.Unspecified
-        primaryColor = Color.Unspecified
-        accentColor = Color.Unspecified
-        highlightColor = Color.Unspecified
+    // Keep one RuntimeShader and bound-uniform cache per distinct surface size (player, main,
+    // mini bar, dialog) so alternating draws never thrash uResolution or color uniforms.
+    private val slots = object : LinkedHashMap<SurfaceKey, ShaderSlot>(MAX_SURFACE_SLOTS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SurfaceKey, ShaderSlot>?): Boolean =
+            size > MAX_SURFACE_SLOTS
     }
 
     override fun draw(drawScope: DrawScope, state: AmbientBackdropDrawState) {
@@ -124,108 +107,147 @@ internal class AgslAmbientBackdropRenderer : AmbientBackdropRenderer {
                 softwareRenderer.draw(drawScope, state)
                 return@drawIntoCanvas
             }
+            val key = SurfaceKey(
+                widthBits = state.width.toRawBits(),
+                heightBits = state.height.toRawBits(),
+                angleBits = state.angleDeg.toRawBits(),
+                flowEnabled = state.flowEnabled,
+            )
+            val slot = slots.getOrPut(key) { ShaderSlot(state.flowEnabled) }
             if (state.flowEnabled) {
-                bindFlowUniforms(state)
-                // Re-binding snapshots the current uniforms onto HWUI's recording canvas.
-                paint.shader = flowShader
+                slot.bindFlowUniforms(state)
             } else {
-                bindStaticUniforms(state)
-                paint.shader = staticShader
+                slot.bindStaticUniforms(state)
             }
+            // Re-binding snapshots the current uniforms onto HWUI's recording canvas.
+            paint.shader = slot.shader
             nativeCanvas.drawRect(0f, 0f, state.width, state.height, paint)
         }
     }
 
-    private fun bindFlowUniforms(state: AmbientBackdropDrawState) {
-        if (boundFlow.width != state.width || boundFlow.height != state.height) {
-            flowShader.setFloatUniform("uResolution", state.width, state.height)
-            boundFlow.width = state.width
-            boundFlow.height = state.height
+    private data class SurfaceKey(
+        val widthBits: Int,
+        val heightBits: Int,
+        val angleBits: Int,
+        val flowEnabled: Boolean,
+    )
+
+    private class ShaderSlot(flowEnabled: Boolean) {
+        val shader = RuntimeShader(if (flowEnabled) AMBIENT_FLOW_AGSL else AMBIENT_BACKDROP_AGSL)
+        private val bound = AmbientBackdropDrawState().apply {
+            width = Float.NaN
+            height = Float.NaN
+            angleDeg = Float.NaN
+            orb1Radius = Size.Unspecified
+            orb2Radius = Size.Unspecified
+            orbAlpha = Float.NaN
+            baseStartColor = Color.Unspecified
+            baseEndColor = Color.Unspecified
+            startColor = Color.Unspecified
+            centerColor = Color.Unspecified
+            endColor = Color.Unspecified
+            primaryColor = Color.Unspecified
+            accentColor = Color.Unspecified
+            highlightColor = Color.Unspecified
         }
-        if (boundFlow.angleDeg != state.angleDeg) {
-            flowShader.setFloatUniform("uAngle", (state.angleDeg * (PI / 180.0)).toFloat())
-            boundFlow.angleDeg = state.angleDeg
+
+        fun bindFlowUniforms(state: AmbientBackdropDrawState) {
+            if (bound.width != state.width || bound.height != state.height) {
+                shader.setFloatUniform("uResolution", state.width, state.height)
+                bound.width = state.width
+                bound.height = state.height
+            }
+            if (bound.angleDeg != state.angleDeg) {
+                shader.setFloatUniform("uAngle", (state.angleDeg * (PI / 180.0)).toFloat())
+                bound.angleDeg = state.angleDeg
+            }
+            if (bound.baseStartColor != state.baseStartColor) {
+                setLinearColor("uBaseStart", state.baseStartColor)
+                bound.baseStartColor = state.baseStartColor
+            }
+            if (bound.baseEndColor != state.baseEndColor) {
+                setLinearColor("uBaseEnd", state.baseEndColor)
+                bound.baseEndColor = state.baseEndColor
+            }
+            if (bound.primaryColor != state.primaryColor) {
+                setLinearColor("uPrimary", state.primaryColor)
+                bound.primaryColor = state.primaryColor
+            }
+            if (bound.accentColor != state.accentColor) {
+                setLinearColor("uAccent", state.accentColor)
+                bound.accentColor = state.accentColor
+            }
+            if (bound.highlightColor != state.highlightColor) {
+                setLinearColor("uHighlight", state.highlightColor)
+                bound.highlightColor = state.highlightColor
+            }
+            val phases = computeAmbientFlowPhases(state.timeSeconds)
+            shader.setFloatUniform("uPhases", phases.p1, phases.p2, phases.p3, phases.p4)
         }
-        if (boundFlow.baseStartColor != state.baseStartColor) {
-            setLinearColor(flowShader, "uBaseStart", state.baseStartColor)
-            boundFlow.baseStartColor = state.baseStartColor
+
+        fun bindStaticUniforms(state: AmbientBackdropDrawState) {
+            if (bound.width != state.width || bound.height != state.height || bound.angleDeg != state.angleDeg) {
+                shader.setFloatUniform("uStartPt", state.startX, state.startY)
+                shader.setFloatUniform("uEndPt", state.endX, state.endY)
+                bound.width = state.width
+                bound.height = state.height
+                bound.angleDeg = state.angleDeg
+            }
+            if (bound.startColor != state.startColor) {
+                setColor("uStartColor", state.startColor)
+                bound.startColor = state.startColor
+            }
+            if (bound.centerColor != state.centerColor) {
+                setColor("uCenterColor", state.centerColor)
+                bound.centerColor = state.centerColor
+            }
+            if (bound.endColor != state.endColor) {
+                setColor("uEndColor", state.endColor)
+                bound.endColor = state.endColor
+            }
+            if (bound.primaryColor != state.primaryColor) {
+                setColor("uPrimaryColor", state.primaryColor)
+                bound.primaryColor = state.primaryColor
+            }
+            if (bound.highlightColor != state.highlightColor) {
+                setColor("uHighlightColor", state.highlightColor)
+                bound.highlightColor = state.highlightColor
+            }
+            if (bound.orb1Radius != state.orb1Radius || bound.orb2Radius != state.orb2Radius) {
+                shader.setFloatUniform("uOrb1Radius", state.orb1Radius.width, state.orb1Radius.height)
+                shader.setFloatUniform("uOrb2Radius", state.orb2Radius.width, state.orb2Radius.height)
+                bound.orb1Radius = state.orb1Radius
+                bound.orb2Radius = state.orb2Radius
+            }
+            if (bound.orbAlpha != state.orbAlpha) {
+                shader.setFloatUniform("uOrbAlpha", state.orbAlpha)
+                bound.orbAlpha = state.orbAlpha
+            }
+            shader.setFloatUniform("uOrb1Center", state.orb1X, state.orb1Y)
+            shader.setFloatUniform("uOrb2Center", state.orb2X, state.orb2Y)
         }
-        if (boundFlow.baseEndColor != state.baseEndColor) {
-            setLinearColor(flowShader, "uBaseEnd", state.baseEndColor)
-            boundFlow.baseEndColor = state.baseEndColor
+
+        private fun setColor(name: String, color: Color) {
+            shader.setFloatUniform(name, color.red, color.green, color.blue, color.alpha)
         }
-        if (boundFlow.primaryColor != state.primaryColor) {
-            setLinearColor(flowShader, "uPrimary", state.primaryColor)
-            boundFlow.primaryColor = state.primaryColor
+
+        private fun setLinearColor(name: String, color: Color) {
+            shader.setFloatUniform(
+                name,
+                srgbToLinearFast(color.red),
+                srgbToLinearFast(color.green),
+                srgbToLinearFast(color.blue),
+            )
         }
-        if (boundFlow.accentColor != state.accentColor) {
-            setLinearColor(flowShader, "uAccent", state.accentColor)
-            boundFlow.accentColor = state.accentColor
+
+        private fun srgbToLinearFast(value: Float): Float {
+            val c = value.coerceIn(0f, 1f)
+            return c * (c * (c * 0.30530601f + 0.68217111f) + 0.01252288f)
         }
-        if (boundFlow.highlightColor != state.highlightColor) {
-            setLinearColor(flowShader, "uHighlight", state.highlightColor)
-            boundFlow.highlightColor = state.highlightColor
-        }
-        val motion = computeAmbientFlowMotion(state.timeSeconds)
-        flowShader.setFloatUniform("uPhases", motion.p1, motion.p2, motion.p3, motion.p4)
     }
 
-    private fun bindStaticUniforms(state: AmbientBackdropDrawState) {
-        if (boundStatic.width != state.width ||
-            boundStatic.height != state.height ||
-            boundStatic.angleDeg != state.angleDeg
-        ) {
-            staticShader.setFloatUniform("uStartPt", state.startX, state.startY)
-            staticShader.setFloatUniform("uEndPt", state.endX, state.endY)
-            boundStatic.width = state.width
-            boundStatic.height = state.height
-            boundStatic.angleDeg = state.angleDeg
-        }
-        if (boundStatic.startColor != state.startColor) {
-            setColor(staticShader, "uStartColor", state.startColor)
-            boundStatic.startColor = state.startColor
-        }
-        if (boundStatic.centerColor != state.centerColor) {
-            setColor(staticShader, "uCenterColor", state.centerColor)
-            boundStatic.centerColor = state.centerColor
-        }
-        if (boundStatic.endColor != state.endColor) {
-            setColor(staticShader, "uEndColor", state.endColor)
-            boundStatic.endColor = state.endColor
-        }
-        if (boundStatic.primaryColor != state.primaryColor) {
-            setColor(staticShader, "uPrimaryColor", state.primaryColor)
-            boundStatic.primaryColor = state.primaryColor
-        }
-        if (boundStatic.highlightColor != state.highlightColor) {
-            setColor(staticShader, "uHighlightColor", state.highlightColor)
-            boundStatic.highlightColor = state.highlightColor
-        }
-        if (boundStatic.orb1Radius != state.orb1Radius || boundStatic.orb2Radius != state.orb2Radius) {
-            staticShader.setFloatUniform("uOrb1Radius", state.orb1Radius.width, state.orb1Radius.height)
-            staticShader.setFloatUniform("uOrb2Radius", state.orb2Radius.width, state.orb2Radius.height)
-            boundStatic.orb1Radius = state.orb1Radius
-            boundStatic.orb2Radius = state.orb2Radius
-        }
-        if (boundStatic.orbAlpha != state.orbAlpha) {
-            staticShader.setFloatUniform("uOrbAlpha", state.orbAlpha)
-            boundStatic.orbAlpha = state.orbAlpha
-        }
-        staticShader.setFloatUniform("uOrb1Center", state.orb1X, state.orb1Y)
-        staticShader.setFloatUniform("uOrb2Center", state.orb2X, state.orb2Y)
-    }
-
-    private fun setColor(shader: RuntimeShader, name: String, color: Color) {
-        shader.setFloatUniform(name, color.red, color.green, color.blue, color.alpha)
-    }
-
-    private fun setLinearColor(shader: RuntimeShader, name: String, color: Color) {
-        shader.setFloatUniform(name, srgbToLinearFast(color.red), srgbToLinearFast(color.green), srgbToLinearFast(color.blue))
-    }
-
-    private fun srgbToLinearFast(value: Float): Float {
-        val c = value.coerceIn(0f, 1f)
-        return c * (c * (c * 0.30530601f + 0.68217111f) + 0.01252288f)
+    private companion object {
+        const val MAX_SURFACE_SLOTS = 4
     }
 }
 
@@ -316,7 +338,7 @@ internal class ShaderMatrixAmbientBackdropRenderer : AmbientBackdropRenderer {
         val angleRad = (state.angleDeg * (PI / 180.0)).toFloat()
         val ca = cos(angleRad)
         val sa = sin(angleRad)
-        val motion = computeAmbientFlowMotion(state.timeSeconds)
+        val motion = computeAmbientFlowOrbs(state.timeSeconds)
 
         basis[Matrix.MSCALE_X] = state.width * ca
         basis[Matrix.MSKEW_X] = -state.height * sa

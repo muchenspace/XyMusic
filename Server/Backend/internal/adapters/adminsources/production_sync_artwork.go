@@ -56,13 +56,15 @@ func attachAlbumArtwork(
 		return false, fmt.Errorf("attach scanned album artwork: %w", err)
 	}
 	if current != nil {
-		_, _ = transaction.Exec(ctx, `
+		if _, err := transaction.Exec(ctx, `
 			UPDATE media_assets asset SET status = 'DELETE_PENDING', updated_at = now()
 			WHERE asset.id = $1
 			  AND NOT EXISTS (SELECT 1 FROM artists WHERE artwork_asset_id = asset.id)
 			  AND NOT EXISTS (SELECT 1 FROM albums WHERE cover_asset_id = asset.id)
 			  AND NOT EXISTS (SELECT 1 FROM playlists WHERE cover_asset_id = asset.id)
-			  AND NOT EXISTS (SELECT 1 FROM user_profiles WHERE avatar_asset_id = asset.id)`, *current)
+			  AND NOT EXISTS (SELECT 1 FROM user_profiles WHERE avatar_asset_id = asset.id)`, *current); err != nil {
+			return false, fmt.Errorf("mark replaced album artwork pending delete: %w", err)
+		}
 	}
 	return true, nil
 }
@@ -319,11 +321,13 @@ func deleteAlbumIfEmpty(
 		batchCache.forgetAlbum(*albumID)
 	}
 	if coverID != nil {
-		_, _ = transaction.Exec(ctx, `UPDATE media_assets asset SET status='DELETE_PENDING',updated_at=now()
+		if _, err := transaction.Exec(ctx, `UPDATE media_assets asset SET status='DELETE_PENDING',updated_at=now()
 			WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM artists WHERE artwork_asset_id=asset.id)
 			AND NOT EXISTS(SELECT 1 FROM albums WHERE cover_asset_id=asset.id)
 			AND NOT EXISTS(SELECT 1 FROM playlists WHERE cover_asset_id=asset.id)
-			AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE avatar_asset_id=asset.id)`, *coverID)
+			AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE avatar_asset_id=asset.id)`, *coverID); err != nil {
+			return fmt.Errorf("mark deleted album cover pending delete: %w", err)
+		}
 	}
 	return nil
 }

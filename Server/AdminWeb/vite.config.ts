@@ -44,5 +44,15 @@ export default defineConfig({
     assetsDir: "assets",
     sourcemap: false,
     manifest: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vue-core": ["vue", "vue-router", "pinia"],
+          "vue-query": ["@tanstack/vue-query"],
+          "ui-vendor": ["reka-ui", "lucide-vue-next", "@vueuse/core"],
+          validation: ["zod", "vee-validate", "@vee-validate/zod"],
+        },
+      },
+    },
   },
 });

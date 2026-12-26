@@ -1,4 +1,5 @@
 import { openEventStream } from "@/api/stream";
+import type { QueryValue } from "@/api/http-core";
 import { apiRequest } from "@/api/transport";
 import type {
   AlbumDetail,
@@ -19,12 +20,10 @@ import type {
   BatchArchiveTracksResult,
   PageResult,
   PermanentDeleteTracksJob,
-  PermanentDeleteTrackResult,
   RuntimeSettings,
   RuntimeSettingsUpdate,
   SettingsValidationResult,
   LibrarySourceInput,
-  SourceProcessingSummary,
   SourceScan,
   SystemInformation,
   TrackDetail,
@@ -45,15 +44,17 @@ import type {
   UpdateTrackMetadataCommand,
 } from "@/features/music/application/music-admin-gateway";
 
-const query = (value: object) => value as unknown as Record<string, string | number | boolean | null | undefined>;
+function toQuery<T extends Record<string, QueryValue>>(value: T): Record<string, QueryValue> {
+  return value;
+}
 
 export const adminApi = {
   dashboard: (signal?: AbortSignal) => apiRequest<DashboardData>("/api/v1/admin/dashboard", { signal }),
 
   users: (params: ListQuery & { status?: string; role?: string }, signal?: AbortSignal) => {
-    return apiRequest<PageResult<UserSummary>>("/api/v1/admin/users", { query: query({ page: params.page, pageSize: params.pageSize, query: params.search, status: params.status, role: params.role, cursor: params.cursor }), signal });
+    return apiRequest<PageResult<UserSummary>>("/api/v1/admin/users", { query: toQuery({ page: params.page, pageSize: params.pageSize, query: params.search, status: params.status, role: params.role, cursor: params.cursor }), signal });
   },
-  user: (id: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<UserDetail>(`/api/v1/admin/users/${id}`, { query: query(params), signal }),
+  user: (id: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<UserDetail>(`/api/v1/admin/users/${id}`, { query: toQuery({ ...params }), signal }),
   createUser: (input: CreateUserInput) => apiRequest<UserDetail>("/api/v1/admin/users", { method: "POST", body: input }),
   updateUser: (id: string, input: UpdateUserInput) => apiRequest<UserDetail>(`/api/v1/admin/users/${id}`, { method: "PATCH", body: input }),
   resetUserPassword: (id: string, expectedVersion: number, password: string, reason = "") => apiRequest<void>(`/api/v1/admin/users/${id}/password`, { method: "POST", body: { expectedVersion, password, reason } }),
@@ -61,54 +62,49 @@ export const adminApi = {
   deleteUser: (id: string, expectedVersion: number, reason = "") => apiRequest<void>(`/api/v1/admin/users/${id}`, { method: "DELETE", body: { expectedVersion, reason } }),
   restoreUser: (id: string, expectedVersion: number, reason = "") => apiRequest<UserDetail>(`/api/v1/admin/users/${id}/restore`, { method: "POST", body: { expectedVersion, reason } }),
 
-  sources: (params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<PageResult<LibrarySource>>("/api/v1/admin/sources", { query: query(params), signal }),
+  sources: (params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<PageResult<LibrarySource>>("/api/v1/admin/sources", { query: toQuery({ ...params }), signal }),
   createSource: (input: LibrarySourceInput) => apiRequest<LibrarySource>("/api/v1/admin/sources", { method: "POST", body: input }),
   updateSource: (id: string, input: Partial<LibrarySourceInput> & { expectedVersion: number }) => apiRequest<LibrarySource>(`/api/v1/admin/sources/${id}`, { method: "PATCH", body: input }),
   deleteSource: (id: string, expectedVersion: number) => apiRequest<void>(`/api/v1/admin/sources/${id}`, { method: "DELETE", body: { expectedVersion } }),
-  browseSourceDirectories: (path: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<DirectoryListing>("/api/v1/admin/sources/browse", { query: query({ path, ...params }), signal }),
+  browseSourceDirectories: (path: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<DirectoryListing>("/api/v1/admin/sources/browse", { query: toQuery({ path, ...params }), signal }),
   scanSource: (id: string, input?: StartSourceScanInput) => apiRequest<SourceScan>(`/api/v1/admin/sources/${id}/scans`, input
     ? { method: "POST", body: input }
     : { method: "POST" }),
-  sourceProcessing: (id: string, signal?: AbortSignal) => apiRequest<SourceProcessingSummary>(`/api/v1/admin/sources/${id}/processing`, { signal }),
-  scans: (sourceId: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<PageResult<SourceScan>>(`/api/v1/admin/sources/${sourceId}/scans`, { query: query(params), signal }),
+  scans: (sourceId: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<PageResult<SourceScan>>(`/api/v1/admin/sources/${sourceId}/scans`, { query: toQuery({ ...params }), signal }),
   cancelScan: (sourceId: string, scanId: string) => apiRequest<void>(`/api/v1/admin/sources/${sourceId}/scans/${scanId}/cancel`, { method: "POST" }),
   scanEvents: (sourceId: string, scanId: string) => openEventStream(`/api/v1/admin/sources/${sourceId}/scans/${scanId}/events`),
 
-  tracks: (params: ListQuery & { status?: string; metadataStatus?: string; sourceId?: string }, signal?: AbortSignal) => apiRequest<PageResult<TrackSummary>>("/api/v1/admin/tracks", { query: query(params), signal }),
-  track: (id: string, paramsOrSignal: { lyricPage?: number; lyricPageSize?: number; lyricCursor?: string } | AbortSignal = {}, signal?: AbortSignal) => {
-    const isSignal = typeof paramsOrSignal === "object" && "aborted" in paramsOrSignal;
-    const params = isSignal ? {} : paramsOrSignal;
-    const requestSignal = isSignal ? paramsOrSignal : signal;
-    const options = Object.keys(params).length > 0 ? { query: query(params), signal: requestSignal } : { signal: requestSignal };
+  tracks: (params: ListQuery & { status?: string; metadataStatus?: string; sourceId?: string }, signal?: AbortSignal) => apiRequest<PageResult<TrackSummary>>("/api/v1/admin/tracks", { query: toQuery({ ...params }), signal }),
+  track: (id: string, params: { lyricPage?: number; lyricPageSize?: number; lyricCursor?: string } = {}, signal?: AbortSignal) => {
+    const options = Object.keys(params).length > 0 ? { query: toQuery({ ...params }), signal } : { signal };
     return apiRequest<TrackDetail>(`/api/v1/admin/tracks/${id}`, options);
   },
   trackMetadata: (id: string, signal?: AbortSignal) => apiRequest<TrackMetadataRecord>(`/api/v1/admin/tracks/${id}/metadata`, { signal }),
   updateTrackMetadata: (id: string, input: UpdateTrackMetadataCommand) => apiRequest<TrackMetadataRecord>(`/api/v1/admin/tracks/${id}/metadata`, { method: "PATCH", body: input }),
-  publishTrack: (id: string, expectedVersion: number) => apiRequest<unknown>(`/api/v1/admin/tracks/${id}/publish`, { method: "POST", body: { expectedVersion } }),
-  archiveTrack: (id: string, expectedVersion: number) => apiRequest<unknown>(`/api/v1/admin/tracks/${id}/archive`, { method: "POST", body: { expectedVersion } }),
-  restoreTrack: (id: string, expectedVersion: number) => apiRequest<unknown>(`/api/v1/admin/tracks/${id}/restore`, { method: "POST", body: { expectedVersion } }),
+  publishTrack: (id: string, expectedVersion: number) => apiRequest<void>(`/api/v1/admin/tracks/${id}/publish`, { method: "POST", body: { expectedVersion } }),
+  archiveTrack: (id: string, expectedVersion: number) => apiRequest<void>(`/api/v1/admin/tracks/${id}/archive`, { method: "POST", body: { expectedVersion } }),
+  restoreTrack: (id: string, expectedVersion: number) => apiRequest<void>(`/api/v1/admin/tracks/${id}/restore`, { method: "POST", body: { expectedVersion } }),
   batchRestoreTracks: (items: TrackMutationTarget[]) => apiRequest<BatchRestoreTracksResult>("/api/v1/admin/tracks/batch/restore", { method: "POST", body: { items } }),
   batchArchiveTracks: (items: TrackMutationTarget[]) => apiRequest<BatchArchiveTracksResult>("/api/v1/admin/tracks/batch/archive", { method: "POST", body: { items } }),
   createPermanentDeleteTracksJob: (items: TrackMutationTarget[]) => apiRequest<PermanentDeleteTracksJob>("/api/v1/admin/tracks/batch/delete-permanently", { method: "POST", body: { items } }),
   permanentDeleteTracksJob: (jobId: string, signal?: AbortSignal) => apiRequest<PermanentDeleteTracksJob>(`/api/v1/admin/tracks/batch/delete-permanently/${jobId}`, { signal }),
-  deleteTrackPermanently: (id: string, expectedVersion: number) => apiRequest<PermanentDeleteTrackResult>(`/api/v1/admin/tracks/${id}`, { method: "DELETE", body: { expectedVersion } }),
   writeTrackMetadata: (id: string, expectedVersion: number, reason = "") => apiRequest<{ id: string; status: string }>(`/api/v1/admin/tracks/${id}/metadata/writeback`, { method: "POST", body: { expectedVersion, reason } }),
   bulkUpdateTracks: (items: TrackMutationTarget[], patch: TrackTagPatch, reason = "") => apiRequest<BatchUpdateTrackMetadataResult>("/api/v1/admin/metadata/batch", { method: "POST", body: { items, patch, reason } }),
 
-  albums: (params: ListQuery, signal?: AbortSignal) => apiRequest<PageResult<AlbumSummary>>("/api/v1/admin/albums", { query: query(params), signal }),
-  albumDuplicates: (params: Pick<ListQuery, "page" | "pageSize" | "cursor"> & { albumId?: string; albumPage?: number; albumPageSize?: number; albumCursor?: string }, signal?: AbortSignal) => apiRequest<AlbumDuplicateSummary>("/api/v1/admin/albums/duplicates", { query: query(params), signal }),
-  album: (id: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<AlbumDetail>(`/api/v1/admin/albums/${id}`, { query: query(params), signal }),
-  updateAlbum: (id: string, input: Partial<UpdateAlbumCommand> & { expectedVersion: number }) => apiRequest<unknown>(`/api/v1/admin/albums/${id}`, { method: "PATCH", body: input }),
+  albums: (params: ListQuery, signal?: AbortSignal) => apiRequest<PageResult<AlbumSummary>>("/api/v1/admin/albums", { query: toQuery({ ...params }), signal }),
+  albumDuplicates: (params: Pick<ListQuery, "page" | "pageSize" | "cursor"> & { albumId?: string; albumPage?: number; albumPageSize?: number; albumCursor?: string }, signal?: AbortSignal) => apiRequest<AlbumDuplicateSummary>("/api/v1/admin/albums/duplicates", { query: toQuery({ ...params }), signal }),
+  album: (id: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal) => apiRequest<AlbumDetail>(`/api/v1/admin/albums/${id}`, { query: toQuery({ ...params }), signal }),
+  updateAlbum: (id: string, input: Partial<UpdateAlbumCommand> & { expectedVersion: number }) => apiRequest<void>(`/api/v1/admin/albums/${id}`, { method: "PATCH", body: input }),
   mergeAlbums: (input: MergeAlbumsCommand) => apiRequest<AlbumMergeResult>("/api/v1/admin/albums/merge", { method: "POST", body: input }),
-  artists: (params: ListQuery, signal?: AbortSignal) => apiRequest<PageResult<ArtistSummary>>("/api/v1/admin/artists", { query: query(params), signal }),
-  updateArtist: (id: string, input: Partial<UpdateArtistCommand> & { expectedVersion: number }) => apiRequest<unknown>(`/api/v1/admin/artists/${id}`, { method: "PATCH", body: input }),
+  artists: (params: ListQuery, signal?: AbortSignal) => apiRequest<PageResult<ArtistSummary>>("/api/v1/admin/artists", { query: toQuery({ ...params }), signal }),
+  updateArtist: (id: string, input: Partial<UpdateArtistCommand> & { expectedVersion: number }) => apiRequest<void>(`/api/v1/admin/artists/${id}`, { method: "PATCH", body: input }),
 
-  jobs: (params: ListQuery & { status?: string; type?: string }, signal?: AbortSignal) => apiRequest<PageResult<JobSummary>>("/api/v1/admin/jobs", { query: query(params), signal }),
+  jobs: (params: ListQuery & { status?: string; type?: string }, signal?: AbortSignal) => apiRequest<PageResult<JobSummary>>("/api/v1/admin/jobs", { query: toQuery({ ...params }), signal }),
   job: (id: string, signal?: AbortSignal) => apiRequest<JobDetail>(`/api/v1/admin/jobs/${id}`, { signal }),
   retryJob: (id: string) => apiRequest<JobSummary>(`/api/v1/admin/jobs/${id}/retry`, { method: "POST" }),
   cancelJob: (id: string) => apiRequest<void>(`/api/v1/admin/jobs/${id}/cancel`, { method: "POST" }),
   jobEvents: () => openEventStream("/api/v1/admin/jobs/events"),
-  writebackJobs: (params: Pick<ListQuery, "page" | "pageSize" | "cursor"> & { status?: string; trackId?: string }, signal?: AbortSignal) => apiRequest<PageResult<MetadataWritebackJob>>("/api/v1/admin/metadata/writeback-jobs", { query: query(params), signal }),
+  writebackJobs: (params: Pick<ListQuery, "page" | "pageSize" | "cursor"> & { status?: string; trackId?: string }, signal?: AbortSignal) => apiRequest<PageResult<MetadataWritebackJob>>("/api/v1/admin/metadata/writeback-jobs", { query: toQuery({ ...params }), signal }),
   retryWritebackJob: (id: string, expectedVersion: number, reason = "") => apiRequest<MetadataWritebackJob>(`/api/v1/admin/metadata/writeback-jobs/${id}/retry`, { method: "POST", body: { expectedVersion, reason } }),
   cancelWritebackJob: (id: string, expectedVersion: number, reason = "") => apiRequest<MetadataWritebackJob>(`/api/v1/admin/metadata/writeback-jobs/${id}/cancel`, { method: "POST", body: { expectedVersion, reason } }),
 

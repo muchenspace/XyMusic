@@ -18,8 +18,9 @@ const (
 )
 
 // Cleaner removes local asset files after the owning database references have
-// been removed. The database row is marked DELETED only after the file has
-// been removed, so a transient filesystem failure remains retryable.
+// been removed. Files are deleted without holding database row locks; the
+// database row is marked DELETED only after the file has been removed, so a
+// transient filesystem failure remains retryable.
 type Cleaner struct {
 	pool  *pgxpool.Pool
 	media *localmedia.Store
@@ -44,13 +45,8 @@ func (cleaner *Cleaner) RunOnce(ctx context.Context) (bool, error) {
 	if cleaner == nil || cleaner.pool == nil || cleaner.media == nil {
 		return false, errors.New("local asset cleaner is not initialized")
 	}
-	tx, err := cleaner.pool.Begin(ctx)
-	if err != nil {
-		return false, fmt.Errorf("begin local asset cleanup: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
 
-	rows, err := tx.Query(ctx, `
+	rows, err := cleaner.pool.Query(ctx, `
 		SELECT asset.id, asset.storage_path
 		FROM media_assets asset
 		WHERE asset.status = 'DELETE_PENDING'
@@ -64,8 +60,7 @@ func (cleaner *Cleaner) RunOnce(ctx context.Context) (bool, error) {
 		  AND NOT EXISTS (SELECT 1 FROM playlists playlist WHERE playlist.cover_asset_id = asset.id)
 		  AND NOT EXISTS (SELECT 1 FROM user_profiles profile WHERE profile.avatar_asset_id = asset.id)
 		ORDER BY asset.updated_at, asset.id
-		LIMIT $2
-		FOR UPDATE OF asset SKIP LOCKED`, assetCleanupGrace.Seconds(), assetCleanupBatchSize)
+		LIMIT $2`, assetCleanupGrace.Seconds(), assetCleanupBatchSize)
 	if err != nil {
 		return false, fmt.Errorf("list pending local assets: %w", err)
 	}
@@ -84,9 +79,6 @@ func (cleaner *Cleaner) RunOnce(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("iterate pending local assets: %w", err)
 	}
 	rows.Close()
-	if len(assets) == 0 {
-		return false, nil
-	}
 
 	deletedIDs := make([]string, 0, len(assets))
 	var deleteErr error
@@ -100,7 +92,7 @@ func (cleaner *Cleaner) RunOnce(ctx context.Context) (bool, error) {
 
 	worked := false
 	if len(deletedIDs) > 0 {
-		command, err := tx.Exec(ctx, `
+		command, err := cleaner.pool.Exec(ctx, `
 			UPDATE media_assets asset
 			SET status = 'DELETED', updated_at = now()
 			WHERE asset.id = ANY($1::uuid[])
@@ -115,9 +107,6 @@ func (cleaner *Cleaner) RunOnce(ctx context.Context) (bool, error) {
 			  AND NOT EXISTS (SELECT 1 FROM user_profiles profile WHERE profile.avatar_asset_id = asset.id)`, deletedIDs)
 		if err != nil {
 			return false, fmt.Errorf("mark local assets deleted: %w", err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return false, fmt.Errorf("commit local asset cleanup: %w", err)
 		}
 		worked = command.RowsAffected() > 0
 	}

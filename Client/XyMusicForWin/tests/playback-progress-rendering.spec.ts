@@ -315,7 +315,6 @@ function mountOptions(
       [applicationServicesKey as symbol]: services(playbackSession, miniModeTransition),
     },
     stubs: {
-      GlassSurface: true,
       ArtworkImage: { template: "<div class=\"artwork-image\" />" },
     },
     mixins: [{

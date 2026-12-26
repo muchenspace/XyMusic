@@ -2,7 +2,6 @@ package com.xymusic.app.feature.playlist.presentation
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,35 +49,35 @@ internal fun PlaylistHeader(
     onPlayAll: () -> Unit,
     onEdit: () -> Unit,
     playAllEnabled: Boolean,
+    containerWidth: Dp,
+    containerHeight: Dp,
     modifier: Modifier = Modifier,
     landscape: Boolean = false,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val inset = MaterialTheme.spacing.contentPadding
-        val compact = landscape && maxHeight < 360.dp
-        val coverSize = when {
-            compact -> 76.dp
-            landscape -> minOf(180.dp, maxHeight * 0.44f)
-            else -> minOf(202.dp, maxWidth * 0.56f)
-        }
-        val compactControls = landscape || maxWidth < 340.dp
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (landscape) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(if (compact) 10.dp else inset),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 10.dp),
-        ) {
-            PlaylistMetadata(detail.cover, detail.name, detail.description, coverSize, compact, landscape)
-            PlaylistHeaderActionRow(
-                onEdit = onEdit,
-                onPlayAll = onPlayAll,
-                playAllEnabled = playAllEnabled,
-                compact = compactControls,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            )
-        }
+    val inset = MaterialTheme.spacing.contentPadding
+    val compact = landscape && containerHeight < 360.dp
+    val coverSize = when {
+        compact -> 76.dp
+        landscape -> minOf(180.dp, containerHeight * 0.44f)
+        else -> minOf(202.dp, containerWidth * 0.56f)
+    }
+    val compactControls = landscape || containerWidth < 340.dp
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (landscape) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(if (compact) 10.dp else inset),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 10.dp),
+    ) {
+        PlaylistMetadata(detail.cover, detail.name, detail.description, coverSize, compact, landscape)
+        PlaylistHeaderActionRow(
+            onEdit = onEdit,
+            onPlayAll = onPlayAll,
+            playAllEnabled = playAllEnabled,
+            compact = compactControls,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        )
     }
 }
 

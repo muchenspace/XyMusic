@@ -46,11 +46,10 @@ internal class PlayerBackdropPathTracker(
 internal const val AMBIENT_FLOW_CYCLE_SECONDS = 60f
 
 @Immutable
+internal data class AmbientFlowPhases(val p1: Float, val p2: Float, val p3: Float, val p4: Float)
+
+@Immutable
 internal data class AmbientFlowMotion(
-    val p1: Float,
-    val p2: Float,
-    val p3: Float,
-    val p4: Float,
     val orb0X: Float,
     val orb0Y: Float,
     val orb0Radius: Float,
@@ -65,23 +64,27 @@ internal data class AmbientFlowMotion(
     val orb3Radius: Float,
 )
 
-/** Matches Windows `computeAmbientFlowPhases`: brisk 5.0s-12.0s currents wrapping seamlessly every 60s. */
-internal fun computeAmbientFlowMotion(seconds: Float): AmbientFlowMotion {
+private const val AMBIENT_FLOW_BASE_OMEGA = (2.0 * PI / AMBIENT_FLOW_CYCLE_SECONDS).toFloat()
+
+/** Matches Windows `computeAmbientFlowPhases`: 4 multiplies, zero trig, wrapping seamlessly every 60s. */
+internal fun computeAmbientFlowPhases(seconds: Float): AmbientFlowPhases {
     val wrapped = if (!seconds.isFinite()) {
         0f
     } else {
         ((seconds % AMBIENT_FLOW_CYCLE_SECONDS) + AMBIENT_FLOW_CYCLE_SECONDS) % AMBIENT_FLOW_CYCLE_SECONDS
     }
-    val baseOmega = (2.0 * PI / AMBIENT_FLOW_CYCLE_SECONDS).toFloat()
-    val p1 = wrapped * baseOmega * 12f
-    val p2 = wrapped * baseOmega * 9f
-    val p3 = wrapped * baseOmega * 7f
-    val p4 = wrapped * baseOmega * 5f
+    return AmbientFlowPhases(
+        p1 = wrapped * (AMBIENT_FLOW_BASE_OMEGA * 12f),
+        p2 = wrapped * (AMBIENT_FLOW_BASE_OMEGA * 9f),
+        p3 = wrapped * (AMBIENT_FLOW_BASE_OMEGA * 7f),
+        p4 = wrapped * (AMBIENT_FLOW_BASE_OMEGA * 5f),
+    )
+}
+
+/** CPU orb trajectories for the API <33 and software ShaderMatrix fallback renderer only. */
+internal fun computeAmbientFlowOrbs(seconds: Float): AmbientFlowMotion {
+    val (p1, p2, p3, p4) = computeAmbientFlowPhases(seconds)
     return AmbientFlowMotion(
-        p1 = p1,
-        p2 = p2,
-        p3 = p3,
-        p4 = p4,
         orb0X = -0.32f * cos(p1 + 0.3f) - 0.18f * sin(p3),
         orb0Y = 0.28f * sin(p2) + 0.14f * cos(p4),
         orb0Radius = 0.56f + 0.08f * sin(p3),

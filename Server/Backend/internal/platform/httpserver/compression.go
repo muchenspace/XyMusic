@@ -40,16 +40,38 @@ func GzipJSON() gin.HandlerFunc {
 type gzipJSONWriter struct {
 	gin.ResponseWriter
 	gzipWriter *gzip.Writer
+	buffer     []byte
+	bypass     bool
 }
 
 func (writer *gzipJSONWriter) Write(value []byte) (int, error) {
-	if writer.gzipWriter == nil && len(value) >= minimumJSONCompressionSize && !writer.Written() && writer.shouldCompress() {
-		writer.start()
-	}
 	if writer.gzipWriter != nil {
 		return writer.gzipWriter.Write(value)
 	}
-	return writer.ResponseWriter.Write(value)
+	if writer.bypass || writer.ResponseWriter.Written() {
+		return writer.ResponseWriter.Write(value)
+	}
+	if !writer.shouldCompress() {
+		writer.bypass = true
+		return writer.ResponseWriter.Write(value)
+	}
+	if len(writer.buffer) == 0 && len(value) >= minimumJSONCompressionSize {
+		writer.start()
+		return writer.gzipWriter.Write(value)
+	}
+	if len(writer.buffer)+len(value) < minimumJSONCompressionSize {
+		writer.buffer = append(writer.buffer, value...)
+		return len(value), nil
+	}
+	writer.start()
+	if len(writer.buffer) > 0 {
+		if _, err := writer.gzipWriter.Write(writer.buffer); err != nil {
+			writer.buffer = nil
+			return 0, err
+		}
+		writer.buffer = nil
+	}
+	return writer.gzipWriter.Write(value)
 }
 
 func (writer *gzipJSONWriter) WriteString(value string) (int, error) {
@@ -59,6 +81,12 @@ func (writer *gzipJSONWriter) WriteString(value string) (int, error) {
 func (writer *gzipJSONWriter) Flush() {
 	if writer.gzipWriter != nil {
 		_ = writer.gzipWriter.Flush()
+	} else if len(writer.buffer) > 0 {
+		writer.bypass = true
+		_, _ = writer.ResponseWriter.Write(writer.buffer)
+		writer.buffer = nil
+	} else {
+		writer.bypass = true
 	}
 	writer.ResponseWriter.Flush()
 }
@@ -69,6 +97,11 @@ func (writer *gzipJSONWriter) close() {
 		writer.gzipWriter.Reset(io.Discard)
 		jsonCompressorPool.Put(writer.gzipWriter)
 		writer.gzipWriter = nil
+		return
+	}
+	if len(writer.buffer) > 0 {
+		_, _ = writer.ResponseWriter.Write(writer.buffer)
+		writer.buffer = nil
 	}
 }
 

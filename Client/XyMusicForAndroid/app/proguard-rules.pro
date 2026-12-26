@@ -13,8 +13,6 @@
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
 }
--keep class com.xymusic.app.core.data.media.remote.** { *; }
--keep class com.xymusic.app.core.model.media.** { *; }
 
 # Retrofit reads HTTP annotations from service interfaces at runtime.
 -keep,allowoptimization,allowshrinking interface com.xymusic.app.**.*Api

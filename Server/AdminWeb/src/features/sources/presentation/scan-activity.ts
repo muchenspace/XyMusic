@@ -135,7 +135,7 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
     const newlyCompleted = scans?.filter((scan) => isTerminalScanStatus(scan.status) && !completedScanIds.has(scan.id)) ?? [];
     if (!newlyCompleted.length) return;
     newlyCompleted.forEach((scan) => completedScanIds.add(scan.id));
-    options.cache.refreshCatalog();
+    void options.cache.refreshCatalog();
   }
 
   return {

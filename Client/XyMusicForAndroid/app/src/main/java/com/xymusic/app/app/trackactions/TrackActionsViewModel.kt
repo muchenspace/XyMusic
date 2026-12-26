@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Immutable
 data class TrackActionsUiState(
@@ -231,7 +232,9 @@ constructor(
                             if (favorite) R.string.library_favorite_added else R.string.library_favorite_removed,
                         )
                         if (favoriteIntents.value[trackId] == favorite) {
-                            libraryUseCases.observeIsFavorite(trackId).first { it == favorite }
+                            withTimeoutOrNull(FAVORITE_CONFIRMATION_TIMEOUT_MS) {
+                                libraryUseCases.observeIsFavorite(trackId).first { it == favorite }
+                            }
                             clearFavoriteIntent(trackId, favorite)
                         }
                     }
@@ -317,4 +320,8 @@ constructor(
             }
         } ?: flowOf(false)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private companion object {
+        const val FAVORITE_CONFIRMATION_TIMEOUT_MS = 2_000L
+    }
 }

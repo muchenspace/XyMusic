@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId } from "vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { TrackSummary } from "@/features/music/domain/models";
 import {
@@ -11,9 +11,10 @@ import {
 
 const props = defineProps<{ track: TrackSummary }>();
 const trigger = ref<HTMLElement>();
+const tooltipEl = ref<HTMLElement>();
 const open = ref(false);
 const position = reactive({ left: 0, top: 0 });
-const tooltipId = `track-status-${Math.random().toString(36).slice(2)}`;
+const tooltipId = `track-status-${useId()}`;
 
 const statusValue = computed(() => typeof props.track.audioStatus === "string" ? props.track.audioStatus : "");
 const presentation = computed(() => trackAudioStatusPresentation(
@@ -38,10 +39,13 @@ const writebackErrorDetail = computed(() => props.track.metadataStatus === "WRIT
 function place(): void {
   const rect = trigger.value?.getBoundingClientRect();
   if (!rect) return;
-  const width = 320;
+  const width = tooltipEl.value?.offsetWidth || 320;
+  const height = tooltipEl.value?.offsetHeight || 0;
   position.left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2));
   position.top = rect.bottom + 10;
-  if (position.top + 360 > window.innerHeight) position.top = Math.max(12, rect.top - 370);
+  if (height > 0 && position.top + height + 12 > window.innerHeight) {
+    position.top = Math.max(12, rect.top - height - 10);
+  }
 }
 let listening = false;
 let closeTimer: number | undefined;
@@ -100,7 +104,7 @@ onBeforeUnmount(() => {
     <StatusBadge :status="statusValue" :label="presentation.label" :tone="presentation.tone" />
     <Teleport to="body">
       <Transition name="disc-tooltip">
-        <div v-if="open" :id="tooltipId" class="fixed z-[100] w-80 rounded-[10px] border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-left" :style="{ left: `${position.left}px`, top: `${position.top}px` }" role="tooltip" @mouseenter="show" @mouseleave="scheduleHide">
+        <div v-if="open" :id="tooltipId" ref="tooltipEl" class="fixed z-[100] w-80 rounded-[10px] border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-left" :style="{ left: `${position.left}px`, top: `${position.top}px` }" role="tooltip" @mouseenter="show" @mouseleave="scheduleHide">
           <div class="flex items-center justify-between gap-3"><div><p class="text-xs font-semibold text-[var(--muted)]">曲目状态</p><p class="mt-1 font-bold">{{ presentation.label }}</p></div><span class="h-3 w-3 rounded-full" :class="discState === 'ready' ? 'bg-emerald-500' : discState === 'processing' ? 'animate-pulse bg-blue-500' : discState === 'error' ? 'bg-rose-500' : 'bg-slate-400'" /></div>
           <dl class="mt-4 grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 text-xs">
             <dt class="text-[var(--muted)]">当前阶段</dt><dd class="font-semibold">{{ technicalStage.label }}</dd>
@@ -118,8 +122,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.track-disc { position: relative; width: 34px; height: 34px; flex: none; border-radius: 9999px; background: repeating-radial-gradient(circle, transparent 0 2px, rgb(255 255 255 / .12) 3px 4px), var(--disc-color); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18), 0 2px 8px rgb(15 23 42 / .18); transition: transform var(--motion-fast) var(--motion-ease-out), box-shadow var(--motion-fast) ease; }
-.track-disc:hover, .track-disc:focus-visible { transform: rotate(6deg) scale(1.04); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .23), 0 3px 11px rgb(15 23 42 / .24); outline: none; }
+.track-disc { position: relative; width: 34px; height: 34px; flex: none; border-radius: 9999px; background: repeating-radial-gradient(circle, transparent 0 2px, rgb(255 255 255 / .12) 3px 4px), var(--disc-color); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18), 0 2px 8px rgb(15 23 42 / .18); transition: transform var(--motion-fast) var(--motion-ease-out); }
+.track-disc:hover, .track-disc:focus-visible { transform: rotate(6deg) scale(1.04); outline: none; }
 .track-disc--ready { --disc-color: #10b981; }
 .track-disc--processing { --disc-color: #3b82f6; }
 .track-disc--processing::before {

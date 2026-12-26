@@ -44,27 +44,107 @@ export function virtualItemIdentity<T>(
   return `__prim:${typeof item}:${String(item)}`;
 }
 
+export interface VirtualViewportMetrics {
+  scrollTop?: number;
+  width?: number;
+  height?: number;
+}
+
 export interface VirtualViewportSyncOptions<T> {
   viewport: Ref<HTMLElement | undefined>;
   items: () => readonly T[];
   rowKey: () => ((item: T, index: number) => string | number) | undefined;
   datasetKey: () => string | number | undefined;
-  updateMetrics: () => void;
+  contentHeight?: () => number;
+  applyMetrics: (metrics: VirtualViewportMetrics) => void;
+}
+
+export interface VirtualViewportSyncHandle {
+  scheduleScroll: () => void;
+  clampScroll: () => void;
 }
 
 /**
  * Keeps virtual list viewport metrics synchronized with ResizeObserver and
- * preserves scroll position across incremental list updates while resetting
- * scroll to top on dataset/page changes.
+ * passive scroll events via a single rAF scheduler, avoiding forced reflows
+ * while preserving scroll position across incremental list updates.
  */
-export function useVirtualViewportSync<T>(options: VirtualViewportSyncOptions<T>): void {
+export function useVirtualViewportSync<T>(options: VirtualViewportSyncOptions<T>): VirtualViewportSyncHandle {
   let resizeObserver: ResizeObserver | undefined;
+  let rafId: number | undefined;
+  let pendingRect: { width: number; height: number } | undefined;
+  let scrollDirty = false;
+  let cachedWidth = 0;
+  let cachedHeight = 0;
+  let lastScrollTop = 0;
+
   const initialItems = options.items();
   const initialRowKey = options.rowKey();
   let previousLength = initialItems.length;
   let previousFirstKey = previousLength > 0 ? virtualItemIdentity(initialItems[0]!, initialRowKey, 0) : undefined;
   let previousSecondKey = previousLength > 1 ? virtualItemIdentity(initialItems[1]!, initialRowKey, 1) : undefined;
   let previousDatasetKey = options.datasetKey();
+
+  function cancelFrame(): void {
+    if (rafId === undefined) return;
+    window.cancelAnimationFrame(rafId);
+    rafId = undefined;
+  }
+
+  function flush(): void {
+    rafId = undefined;
+    const element = options.viewport.value;
+    if (!element) return;
+
+    const metrics: VirtualViewportMetrics = {};
+    let hasUpdate = false;
+
+    if (pendingRect) {
+      cachedWidth = pendingRect.width;
+      cachedHeight = pendingRect.height;
+      metrics.width = cachedWidth;
+      metrics.height = cachedHeight;
+      pendingRect = undefined;
+      hasUpdate = true;
+    }
+
+    if (scrollDirty) {
+      scrollDirty = false;
+      lastScrollTop = element.scrollTop;
+      metrics.scrollTop = lastScrollTop;
+      hasUpdate = true;
+      if (cachedHeight <= 0 && element.clientHeight > 0) {
+        cachedHeight = element.clientHeight;
+        metrics.height = cachedHeight;
+      }
+      if (cachedWidth <= 0 && element.clientWidth > 0) {
+        cachedWidth = element.clientWidth;
+        metrics.width = cachedWidth;
+      }
+    }
+
+    if (hasUpdate) options.applyMetrics(metrics);
+  }
+
+  function scheduleFlush(): void {
+    if (rafId !== undefined) return;
+    rafId = window.requestAnimationFrame(flush);
+  }
+
+  function scheduleScroll(): void {
+    scrollDirty = true;
+    scheduleFlush();
+  }
+
+  function clampScroll(): void {
+    const element = options.viewport.value;
+    if (!element || !options.contentHeight) return;
+    const maximumScrollTop = Math.max(0, options.contentHeight() - cachedHeight);
+    if (lastScrollTop <= maximumScrollTop) return;
+    lastScrollTop = maximumScrollTop;
+    element.scrollTop = maximumScrollTop;
+    options.applyMetrics({ scrollTop: maximumScrollTop });
+  }
 
   watch(
     () => {
@@ -91,25 +171,60 @@ export function useVirtualViewportSync<T>(options: VirtualViewportSyncOptions<T>
 
       if (!element) return;
       if (datasetChanged || headReplaced || next.length === 0) {
+        scrollDirty = false;
+        lastScrollTop = 0;
         element.scrollTop = 0;
-      } else {
-        const maximumScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
-        if (element.scrollTop > maximumScrollTop) {
-          element.scrollTop = maximumScrollTop;
-        }
+        options.applyMetrics({ scrollTop: 0 });
+        return;
       }
-      options.updateMetrics();
+
+      const height = cachedHeight > 0 ? cachedHeight : element.clientHeight;
+      const totalHeight = options.contentHeight ? options.contentHeight() : element.scrollHeight;
+      const maximumScrollTop = Math.max(0, totalHeight - height);
+      const currentScrollTop = element.scrollTop;
+      const clampedScrollTop = currentScrollTop > maximumScrollTop ? maximumScrollTop : currentScrollTop;
+      if (height !== cachedHeight && height > 0) cachedHeight = height;
+      if (currentScrollTop > maximumScrollTop) {
+        element.scrollTop = clampedScrollTop;
+      }
+      lastScrollTop = clampedScrollTop;
+      options.applyMetrics({
+        scrollTop: clampedScrollTop,
+        ...(height > 0 ? { height } : {}),
+      });
     },
     { flush: "post" },
   );
 
   onMounted(() => {
-    options.updateMetrics();
-    if (typeof ResizeObserver !== "undefined" && options.viewport.value) {
-      resizeObserver = new ResizeObserver(options.updateMetrics);
-      resizeObserver.observe(options.viewport.value);
+    const element = options.viewport.value;
+    if (!element) return;
+    cachedWidth = element.clientWidth;
+    cachedHeight = element.clientHeight;
+    lastScrollTop = element.scrollTop;
+    options.applyMetrics({
+      width: cachedWidth,
+      height: cachedHeight,
+      scrollTop: lastScrollTop,
+    });
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        pendingRect = {
+          width: entry.contentRect.width,
+          height: entry.contentRect.height,
+        };
+        scheduleFlush();
+      });
+      resizeObserver.observe(element);
     }
   });
 
-  onBeforeUnmount(() => resizeObserver?.disconnect());
+  onBeforeUnmount(() => {
+    resizeObserver?.disconnect();
+    cancelFrame();
+  });
+
+  return { scheduleScroll, clampScroll };
 }

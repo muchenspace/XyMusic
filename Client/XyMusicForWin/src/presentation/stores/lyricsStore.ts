@@ -11,6 +11,7 @@ import {
   resolveActiveSecondaryTrack,
   type SecondaryLyricsMode,
 } from "../../domain/secondaryLyrics";
+import { normalizeHexColor } from "../../shared/color";
 import { useApplicationServices } from "../services";
 import { errorMessage } from "../utils/errorMessage";
 
@@ -94,12 +95,12 @@ export const useLyricsStore = defineStore("lyrics", () => {
   }
 
   function setTextColor(scheme: LyricsColorScheme, value: string) {
-    colors[scheme].textColor = normalizeColor(value, DEFAULT_PLAYBACK_LYRICS_COLORS[scheme].textColor);
+    colors[scheme].textColor = normalizeHexColor(value, DEFAULT_PLAYBACK_LYRICS_COLORS[scheme].textColor);
     preferencePersistence.queueTextColor(scheme, colors[scheme].textColor);
   }
 
   function setHighlightColor(scheme: LyricsColorScheme, value: string) {
-    colors[scheme].highlightColor = normalizeColor(value, DEFAULT_PLAYBACK_LYRICS_COLORS[scheme].highlightColor);
+    colors[scheme].highlightColor = normalizeHexColor(value, DEFAULT_PLAYBACK_LYRICS_COLORS[scheme].highlightColor);
     preferencePersistence.queueHighlightColor(scheme, colors[scheme].highlightColor);
   }
 
@@ -133,7 +134,3 @@ export const useLyricsStore = defineStore("lyrics", () => {
     reset, clearServerCache,
   };
 });
-
-function normalizeColor(value: string, fallback: string): string {
-  return /^#[0-9a-f]{6}$/iu.test(value) ? value.toLowerCase() : fallback;
-}

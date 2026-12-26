@@ -184,7 +184,7 @@ func TestSetupPostRoutesRejectMalformedJSON(t *testing.T) {
 	for _, path := range paths {
 		for name, body := range bodies {
 			t.Run(path+"/"+name, func(t *testing.T) {
-				api := &fakeSetupAPI{requireErr: apperror.Forbidden("Initial setup has already been completed")}
+				api := &fakeSetupAPI{}
 				engine := gin.New()
 				engine.Use(httpserver.TraceIDMiddleware(func() string { return "trace-setup-invalid-json" }))
 				RegisterRoutes(engine, api)
@@ -206,7 +206,7 @@ func TestSetupPostRoutesRejectMalformedJSON(t *testing.T) {
 				if problem.Detail != "请求内容无法解析" {
 					t.Fatalf("detail = %q, want %q", problem.Detail, "请求内容无法解析")
 				}
-				if api.requireCalls != 0 || len(api.calls) != 0 {
+				if api.requireCalls != 1 || len(api.calls) != 0 {
 					t.Fatalf("malformed request reached setup service: requireCalls=%d calls=%#v", api.requireCalls, api.calls)
 				}
 			})

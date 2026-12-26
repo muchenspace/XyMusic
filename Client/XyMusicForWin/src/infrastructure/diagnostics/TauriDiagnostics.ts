@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { error, info, warn } from "@tauri-apps/plugin-log";
 import type { Diagnostics } from "../../application/ports/Diagnostics";
 
@@ -9,7 +10,7 @@ export class TauriDiagnostics implements Diagnostics {
   error(category: string, message: string): void { this.write("error", category, message); }
 
   private write(level: DiagnosticLevel, category: string, message: string): void {
-    if (!isTauriRuntime()) return;
+    if (!isTauri()) return;
     const line = `[${sanitize(category)}] ${sanitize(message)}`;
     void ({ info, warn, error }[level](line)).catch(() => undefined);
   }
@@ -17,8 +18,4 @@ export class TauriDiagnostics implements Diagnostics {
 
 function sanitize(value: string): string {
   return value.replace(/[\r\n]+/g, " ").slice(0, 1000);
-}
-
-function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }

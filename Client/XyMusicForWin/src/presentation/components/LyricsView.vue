@@ -7,6 +7,12 @@ import {
   resolveLyricLineIndex,
   resolveLyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
+import { formatDurationSeconds } from "../../shared/formatTime";
+import {
+  cancelAnimationOrTimeoutFrame,
+  monotonicNow,
+  requestAnimationOrTimeoutFrame,
+} from "../../ui/frameClock";
 import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import { useLyricRows } from "../composables/useLyricRows";
 import { useSmoothLyricsPlaybackPosition } from "../composables/useSmoothLyricsPlaybackPosition";
@@ -427,13 +433,18 @@ function applyLineElementEmphasis(element: HTMLElement, emphasis: number): void 
 }
 
 watch(
-  () => followLyrics.value
-    ? [displayedPlaybackTime.value, lyricsStore.lyrics] as const
-    : null,
-  (visiblePlayback) => {
-    if (visiblePlayback) updateActivePosition();
+  () => (followLyrics.value ? displayedPlaybackTime.value : null),
+  (time) => {
+    if (time !== null) updateActivePosition();
   },
   { immediate: true },
+);
+
+watch(
+  () => (followLyrics.value ? lyricsStore.lyrics : undefined),
+  (lyrics) => {
+    if (lyrics !== undefined) updateActivePosition();
+  },
 );
 
 async function scrollToActiveLine(index = activeIndex.value, forceAnimation = false): Promise<void> {
@@ -833,13 +844,11 @@ function finishExplicitSeekTransition(targetIndex: number, generation: number): 
 }
 
 function requestLyricFollowFrame(callback: FrameRequestCallback): number {
-  if (typeof window.requestAnimationFrame === "function") return window.requestAnimationFrame(callback);
-  return window.setTimeout(() => callback(monotonicNow()), LYRIC_FOLLOW_FRAME_INTERVAL_MS);
+  return requestAnimationOrTimeoutFrame(callback, LYRIC_FOLLOW_FRAME_INTERVAL_MS);
 }
 
 function cancelLyricFollowFrame(handle: number): void {
-  if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(handle);
-  else window.clearTimeout(handle);
+  cancelAnimationOrTimeoutFrame(handle);
 }
 
 function markSeekForAutoFollow(targetIndex: number): void {
@@ -907,11 +916,6 @@ function closeOnEscape(event: KeyboardEvent) {
     player.toggleLyrics();
   }
 }
-
-const formatTime = (seconds: number) => {
-  const value = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  return `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
-};
 
 async function openLyricsMenu(event: MouseEvent) {
   lyricsMenuReturnFocus = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
@@ -1148,11 +1152,6 @@ const DRAG_THRESHOLD_PX = 4;
 const LYRIC_FOLLOW_FRAME_INTERVAL_MS = 16;
 const LYRIC_LAYOUT_CORRECTION_MAX_PASSES = 4;
 const SURFACE_CLOSE_FALLBACK_MS = 520;
-
-function monotonicNow(): number {
-  const timestamp = typeof performance !== "undefined" ? performance.now() : Date.now();
-  return Number.isFinite(timestamp) ? timestamp : Date.now();
-}
 </script>
 
 <template>
@@ -1230,7 +1229,7 @@ function monotonicNow(): number {
                   class="lyric-line"
                   :data-line-index="index"
                   :disabled="line.time === null"
-                  :aria-label="line.time === null ? line.text : `${line.text}，跳转到${formatTime(line.time)}`"
+                  :aria-label="line.time === null ? line.text : `${line.text}，跳转到${formatDurationSeconds(line.time)}`"
                   @focus="lyricRows.onFocus(index)"
                   @click="seek(line, index, $event)"
                 >

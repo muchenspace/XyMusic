@@ -11,7 +11,6 @@ import { invalidateAdminMusicQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
 import VirtualGrid from "@/components/VirtualGrid.vue";
-import ArtworkUploadField from "@/components/ArtworkUploadField.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import CollectionWorkspace from "@/components/CollectionWorkspace.vue";
 import PageHeader from "@/components/PageHeader.vue";
@@ -42,12 +41,12 @@ const batchArtists = computed(() => [...selectedArtists.value.values()]);
 const editorOpen = ref(false);
 const scrapeOpen = ref(false);
 const batchScrapeOpen = ref(false);
+const ArtworkUploadField = defineAsyncComponent(() => import("@/components/ArtworkUploadField.vue"));
 const ArtistArtworkScrapeDialog = defineAsyncComponent(() => import("@/components/ArtistArtworkScrapeDialog.vue"));
 const BatchArtistArtworkScrapeDialog = defineAsyncComponent(() => import("@/components/BatchArtistArtworkScrapeDialog.vue"));
 const scrapeMounted = computed<boolean>((mounted) => mounted || scrapeOpen.value);
 const batchScrapeMounted = computed<boolean>((mounted) => mounted || batchScrapeOpen.value);
 const actionError = ref("");
-let allowEditorClose = false;
 const form = reactive({ name: "", description: "" });
 const maximumBatchArtists = 200;
 
@@ -150,7 +149,6 @@ const saveMutation = useMutation({
     });
   },
   onSuccess: async () => {
-    allowEditorClose = true;
     editorOpen.value = false;
     ui.notify("success", "艺术家资料已更新");
     await refresh();
@@ -169,13 +167,8 @@ watch(() => query.data.value?.items, (items) => {
   selectedArtists.value = next;
 });
 
-watch(search, () => {
+watch(debounced, () => {
   if (selectedArtists.value.size) clearSelection();
-});
-
-watch(editorOpen, (value) => {
-  if (!value && saveMutation.isPending.value && !allowEditorClose) editorOpen.value = true;
-  allowEditorClose = false;
 });
 </script>
 
@@ -288,7 +281,7 @@ watch(editorOpen, (value) => {
     </template>
 
     <template #dialogs>
-      <BaseDialog v-model="editorOpen" title="编辑艺术家" :description="selected ? `更新于 ${formatDate(selected.updatedAt)}` : ''" width="lg">
+      <BaseDialog v-model="editorOpen" title="编辑艺术家" :description="selected ? `更新于 ${formatDate(selected.updatedAt)}` : ''" width="lg" :prevent-close="saveMutation.isPending.value">
         <div v-if="selected" class="grid gap-6 sm:grid-cols-[120px_1fr]">
           <ArtworkUploadField
             :target-id="selected.id"
@@ -313,7 +306,7 @@ watch(editorOpen, (value) => {
             在线刮削头像
           </AppButton>
           <span class="flex-1" />
-          <AppButton @click="editorOpen = false">取消</AppButton>
+          <AppButton :disabled="saveMutation.isPending.value" @click="editorOpen = false">取消</AppButton>
           <AppButton variant="primary" :loading="saveMutation.isPending.value" @click="saveMutation.mutate()">保存艺术家</AppButton>
         </template>
       </BaseDialog>

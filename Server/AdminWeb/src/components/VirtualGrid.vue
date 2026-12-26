@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { computed, ref, watch } from "vue";
-import { useVirtualRows, useVirtualViewportSync } from "@/shared/presentation/virtual-scroll";
+import { useVirtualRows, useVirtualViewportSync, type VirtualViewportMetrics } from "@/shared/presentation/virtual-scroll";
 
 const props = withDefaults(defineProps<{
   items: readonly T[];
@@ -46,40 +46,26 @@ const visibleItems = computed(() => props.items.slice(startIndex.value, endIndex
 const contentHeight = computed(() => Math.max(0, rowCount.value * props.itemHeight));
 const cellHeight = computed(() => Math.max(1, props.itemHeight - props.gap));
 
-function updateMetrics(): void {
-  const element = viewport.value;
-  if (!element) return;
-  viewportWidth.value = element.clientWidth;
-  viewportHeight.value = element.clientHeight;
-  scrollTop.value = element.scrollTop;
+function applyMetrics(metrics: VirtualViewportMetrics): void {
+  if (metrics.width !== undefined) viewportWidth.value = metrics.width;
+  if (metrics.height !== undefined) viewportHeight.value = metrics.height;
+  if (metrics.scrollTop !== undefined) scrollTop.value = metrics.scrollTop;
 }
 
-function onScroll(event: Event): void {
-  const element = event.currentTarget as HTMLElement;
-  scrollTop.value = element.scrollTop;
-  if (viewportWidth.value <= 0 || viewportHeight.value <= 0) {
-    viewportWidth.value = element.clientWidth;
-    viewportHeight.value = element.clientHeight;
-  }
-}
-
-useVirtualViewportSync({
+const sync = useVirtualViewportSync({
   viewport,
   items: () => props.items,
   rowKey: () => props.rowKey,
   datasetKey: () => props.datasetKey,
-  updateMetrics,
+  contentHeight: () => contentHeight.value,
+  applyMetrics,
 });
 
-watch(columns, () => {
-  const element = viewport.value;
-  if (!element) return;
-  const maximumScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
-  if (element.scrollTop > maximumScrollTop) {
-    element.scrollTop = maximumScrollTop;
-  }
-  updateMetrics();
-}, { flush: "post" });
+function onScroll(): void {
+  sync.scheduleScroll();
+}
+
+watch(columns, () => sync.clampScroll(), { flush: "post" });
 </script>
 
 <template>

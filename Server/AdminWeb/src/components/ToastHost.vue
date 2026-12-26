@@ -34,7 +34,7 @@ const icons = { success: CheckCircle2, error: AlertCircle, info: Info, warning: 
 <style scoped>
 .toast-enter-active,
 .toast-leave-active { transition: opacity var(--motion-base) var(--motion-ease-out), transform var(--motion-base) var(--motion-ease-out); }
-.toast-leave-active { position: absolute; }
+.toast-leave-active { position: absolute; right: 0; width: 100%; }
 .toast-move { transition: transform var(--motion-base) var(--motion-ease-out); }
 .toast-enter-from,
 .toast-leave-to { opacity: 0; transform: translate3d(0, -8px, 0) scale(.985); }

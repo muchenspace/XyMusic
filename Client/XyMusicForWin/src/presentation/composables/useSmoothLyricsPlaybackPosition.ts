@@ -8,6 +8,11 @@ import {
   type LyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
 import { sampleLyricCorrection } from "../../shared/lyrics/transition";
+import {
+  cancelAnimationOrTimeoutFrame,
+  monotonicNow,
+  requestAnimationOrTimeoutFrame,
+} from "../../ui/frameClock";
 
 interface PlaybackSource {
   currentTime: () => number;
@@ -221,18 +226,10 @@ function areRenderPlanDependenciesEqual(
     && current.every((dependency, index) => Object.is(dependency, previous[index]));
 }
 
-function monotonicNow(): number {
-  const timestamp = typeof performance !== "undefined" ? performance.now() : Date.now();
-  return Number.isFinite(timestamp) ? timestamp : Date.now();
-}
-
 function requestFrame(callback: FrameRequestCallback): number {
-  return typeof window.requestAnimationFrame === "function"
-    ? window.requestAnimationFrame(callback)
-    : window.setTimeout(() => callback(monotonicNow()), LYRICS_UPDATE_INTERVAL_MS);
+  return requestAnimationOrTimeoutFrame(callback, LYRICS_UPDATE_INTERVAL_MS);
 }
 
 function cancelFrame(handle: number): void {
-  if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(handle);
-  else window.clearTimeout(handle);
+  cancelAnimationOrTimeoutFrame(handle);
 }

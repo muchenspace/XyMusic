@@ -10,20 +10,40 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
+
+	"xymusic/server/internal/platform/fsguard"
 	"xymusic/server/internal/shared/apperror"
 )
 
+const (
+	uploadBufferSize   = 64 * 1024
+	writeProbeInterval = 30 * time.Second
+)
+
 var (
-	ErrPathTraversal = errors.New("path traversal detected")
-	ErrSymlinkEscape = errors.New("symlink escape detected")
+	ErrPathTraversal = fsguard.ErrPathTraversal
+	ErrSymlinkEscape = fsguard.ErrSymlinkEscape
+
+	uploadBufferPool = sync.Pool{
+		New: func() any {
+			buffer := make([]byte, uploadBufferSize)
+			return &buffer
+		},
+	}
 )
 
 type Store struct {
 	assetDir       string
 	maxUploadBytes int64
+
+	probeMu        sync.Mutex
+	lastWriteProbe time.Time
+	probeGroup     singleflight.Group
 }
 
 func NewStore(assetDir string, maxUploadBytes int64) (*Store, error) {
@@ -54,81 +74,53 @@ func (s *Store) Ping(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	testFile := filepath.Join(s.assetDir, ".ping_"+uuid.NewString())
-	if err := os.WriteFile(testFile, []byte("ok"), 0o600); err != nil {
-		return fmt.Errorf("verify asset directory writeability: %w", err)
+	info, err := os.Stat(s.assetDir)
+	if err != nil {
+		return fmt.Errorf("verify asset directory: %w", err)
 	}
-	_ = os.Remove(testFile)
-
-	return nil
+	if !info.IsDir() {
+		return errors.New("asset directory path is not a directory")
+	}
+	s.probeMu.Lock()
+	recent := !s.lastWriteProbe.IsZero() && time.Since(s.lastWriteProbe) < writeProbeInterval
+	s.probeMu.Unlock()
+	if recent {
+		return nil
+	}
+	pending := s.probeGroup.DoChan("write-probe", func() (any, error) {
+		s.probeMu.Lock()
+		recent := !s.lastWriteProbe.IsZero() && time.Since(s.lastWriteProbe) < writeProbeInterval
+		s.probeMu.Unlock()
+		if recent {
+			return nil, nil
+		}
+		testFile := filepath.Join(s.assetDir, ".ping_"+uuid.NewString())
+		if err := os.WriteFile(testFile, []byte("ok"), 0o600); err != nil {
+			_ = os.Remove(testFile)
+			return nil, fmt.Errorf("verify asset directory writeability: %w", err)
+		}
+		if err := os.Remove(testFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("cleanup asset directory ping file: %w", err)
+		}
+		s.probeMu.Lock()
+		s.lastWriteProbe = time.Now()
+		s.probeMu.Unlock()
+		return nil, nil
+	})
+	select {
+	case result := <-pending:
+		return result.Err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *Store) ResolveAssetPath(relativePath string) (string, error) {
-	return resolveSecurePath(s.assetDir, relativePath)
-}
-
-func resolveSecurePath(baseDir, relativePath string) (string, error) {
-	relativePath = strings.TrimSpace(relativePath)
-	if relativePath == "" {
+	resolved, err := fsguard.ResolveContained(s.assetDir, relativePath, true)
+	if errors.Is(err, fsguard.ErrEmptyPath) {
 		return "", apperror.Validation("path must not be empty")
 	}
-	if filepath.VolumeName(relativePath) != "" {
-		return "", ErrPathTraversal
-	}
-	cleanedRel := filepath.Clean(filepath.FromSlash(relativePath))
-	if strings.HasPrefix(cleanedRel, "..") || filepath.IsAbs(cleanedRel) {
-		return "", ErrPathTraversal
-	}
-	fullPath := filepath.Join(baseDir, cleanedRel)
-	cleanFull := filepath.Clean(fullPath)
-	if !isSubdirectory(baseDir, cleanFull) {
-		return "", ErrPathTraversal
-	}
-	// Check symlinks on the target path or its closest existing ancestor so
-	// not-yet-created upload targets cannot bypass symlink confinement.
-	evalBase, err := filepath.EvalSymlinks(baseDir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("resolve asset directory symlinks: %w", err)
-	}
-	if err == nil {
-		evalTarget, targetErr := evalClosestExistingPath(cleanFull, baseDir)
-		if targetErr != nil {
-			return "", fmt.Errorf("resolve asset path symlinks: %w", targetErr)
-		}
-		if evalTarget != "" && !isSubdirectory(evalBase, evalTarget) {
-			return "", ErrSymlinkEscape
-		}
-	}
-	return cleanFull, nil
-}
-
-func evalClosestExistingPath(target, baseDir string) (string, error) {
-	current := target
-	for {
-		resolved, err := filepath.EvalSymlinks(current)
-		if err == nil {
-			return resolved, nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-		if current == baseDir {
-			return "", nil
-		}
-		parent := filepath.Dir(current)
-		if parent == current || !isSubdirectory(baseDir, parent) {
-			return "", nil
-		}
-		current = parent
-	}
-}
-
-func isSubdirectory(base, target string) bool {
-	rel, err := filepath.Rel(base, target)
-	if err != nil {
-		return false
-	}
-	return !strings.HasPrefix(rel, "..") && rel != ".."
+	return resolved, err
 }
 
 func (s *Store) CreateTempUploadFile(prefix string) (tempPath string, file *os.File, err error) {
@@ -167,7 +159,10 @@ func (s *Store) WriteUploadStream(
 	limitReader := io.LimitReader(reader, expectedSize+1)
 	writer := io.MultiWriter(file, hasher)
 
-	buffer := make([]byte, 64*1024)
+	bufferPtr := uploadBufferPool.Get().(*[]byte)
+	buffer := *bufferPtr
+	defer uploadBufferPool.Put(bufferPtr)
+
 	var totalWritten int64
 	var streamErr error
 	for {
@@ -193,7 +188,9 @@ func (s *Store) WriteUploadStream(
 		}
 	}
 
-	_ = file.Close()
+	if closeErr := file.Close(); closeErr != nil && streamErr == nil {
+		streamErr = fmt.Errorf("close upload stream: %w", closeErr)
+	}
 
 	if streamErr != nil {
 		_ = os.Remove(targetTempPath)
@@ -228,7 +225,7 @@ func (s *Store) CommitUpload(ctx context.Context, tempPath string, relativeDestP
 	}
 	if err := os.Rename(tempPath, destPath); err != nil {
 		// Try copy if rename fails across cross-device volumes
-		if copyErr := copyFile(tempPath, destPath); copyErr != nil {
+		if copyErr := copyFileAtomic(tempPath, destPath); copyErr != nil {
 			return "", fmt.Errorf("commit upload file: %w", copyErr)
 		}
 		_ = os.Remove(tempPath)
@@ -237,21 +234,45 @@ func (s *Store) CommitUpload(ctx context.Context, tempPath string, relativeDestP
 	return filepath.ToSlash(cleanRel), nil
 }
 
-func copyFile(src, dst string) error {
+func copyFileAtomic(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+
+	destDir := filepath.Dir(dst)
+	tmp, err := os.CreateTemp(destDir, ".copy-*.tmp")
 	if err != nil {
 		return err
 	}
-	defer out.Close()
-	if _, err := io.Copy(out, in); err != nil {
+	tmpPath := tmp.Name()
+	success := false
+	defer func() {
+		if !success {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
 		return err
 	}
-	return out.Sync()
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	success = true
+	return nil
 }
 
 func (s *Store) OpenAsset(relativePath string) (*os.File, error) {
@@ -380,7 +401,7 @@ func (s *Store) UploadFile(ctx context.Context, relativeDestPath string, sourceF
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return 0, fmt.Errorf("create dest directory: %w", err)
 	}
-	if err := copyFile(sourceFilePath, destPath); err != nil {
+	if err := copyFileAtomic(sourceFilePath, destPath); err != nil {
 		return 0, fmt.Errorf("upload local file: %w", err)
 	}
 	fi, err := os.Stat(destPath)

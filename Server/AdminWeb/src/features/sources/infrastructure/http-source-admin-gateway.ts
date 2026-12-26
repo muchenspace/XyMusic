@@ -1,4 +1,5 @@
 import { adminApi } from "@/api/admin";
+import { isRecord } from "@/api/http-core";
 import type {
   SourceAdminGateway,
   SourceScanSubscription,
@@ -7,13 +8,28 @@ import type {
   DirectoryListing,
   LibrarySource,
   LibrarySourceInput,
-  SourceProcessingSummary,
   SourceScan,
   SourceScanPage,
   SourcePage,
   SourcePageQuery,
   StartSourceScanInput,
 } from "@/features/sources/domain/models";
+
+const SCAN_STATUSES = new Set<SourceScan["status"]>(["PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]);
+
+function isSourceScan(value: unknown): value is SourceScan {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.rootId === "string"
+    && typeof value.status === "string"
+    && SCAN_STATUSES.has(value.status as SourceScan["status"])
+    && typeof value.discoveredFiles === "number"
+    && typeof value.processedFiles === "number"
+    && typeof value.failedFiles === "number"
+    && typeof value.cancelRequested === "boolean"
+    && typeof value.createdAt === "string"
+    && typeof value.updatedAt === "string";
+}
 
 export class HttpSourceAdminGateway implements SourceAdminGateway {
   list(query: SourcePageQuery, signal?: AbortSignal): Promise<SourcePage> {
@@ -40,10 +56,6 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
     return adminApi.scanSource(sourceId, input);
   }
 
-  processing(sourceId: string, signal?: AbortSignal): Promise<SourceProcessingSummary> {
-    return adminApi.sourceProcessing(sourceId, signal);
-  }
-
   listScans(sourceId: string, query: SourcePageQuery, signal?: AbortSignal): Promise<SourceScanPage> {
     return adminApi.scans(sourceId, query, signal);
   }
@@ -60,8 +72,17 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
   ): SourceScanSubscription {
     const events = adminApi.scanEvents(sourceId, scanId);
     const progress = (event: Event) => {
+      if (!(event instanceof MessageEvent) || typeof event.data !== "string") {
+        onError();
+        return;
+      }
       try {
-        onProgress(JSON.parse((event as MessageEvent<string>).data) as SourceScan);
+        const payload: unknown = JSON.parse(event.data);
+        if (!isSourceScan(payload)) {
+          onError();
+          return;
+        }
+        onProgress(payload);
       } catch {
         onError();
       }

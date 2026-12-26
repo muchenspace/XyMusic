@@ -413,9 +413,6 @@ func (state *assembly) wireAdminMedia() error {
 		state.identityService,
 		adminMediaService,
 	)
-	if err != nil {
-		return fmt.Errorf("create admin media routes: %w", err)
-	}
 	return nil
 }
 
@@ -888,11 +885,13 @@ func (state *assembly) wireHTTP() error {
 	if err != nil {
 		return fmt.Errorf("configure admin web assets: %w", err)
 	}
-	cors := httpserver.UnrestrictedCORSConfig()
+	cors := httpserver.PublicBearerCORSConfig()
+	adminCORS := httpserver.AdminCORSConfig(state.resolved.HTTP.CORSAllowedOrigins)
 	readiness := &dependencyReadiness{database: state.db, localMedia: state.localMedia}
 	state.readiness = readiness
 	engine, err := httpserver.New(httpserver.Options{
 		CORS:             cors,
+		AdminCORS:        &adminCORS,
 		RequestLimits:    httpserver.DefaultRequestLimits(),
 		Readiness:        readiness,
 		Metrics:          state.metrics,

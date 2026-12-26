@@ -94,12 +94,14 @@ object NetworkModule {
     fun provideAppDns(
         appSettingsRepository: AppSettingsRepository,
         networkMonitor: DefaultNetworkMonitor,
+        logger: NetworkEventLogger,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
     ): AppDns = AppDns(
         appSettingsRepository = appSettingsRepository,
         ioDispatcher = ioDispatcher,
         networkChanges = networkMonitor.changes,
         onRoutesChanged = sharedConnectionPool::evictAll,
+        logger = logger,
     )
 
     @Provides

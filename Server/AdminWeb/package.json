@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "@tanstack/vue-query": "^5.66.9",
-    "@tanstack/vue-table": "^8.21.2",
     "@vee-validate/zod": "^4.15.0",
     "@vueuse/core": "^13.0.0",
     "lucide-vue-next": "^0.475.0",

@@ -343,7 +343,7 @@ internal class LibraryFavoriteOperations(
                     if (pendingAddTrackIds.isEmpty()) {
                         emptySet()
                     } else {
-                        catalogDao.tracks(pendingAddTrackIds).mapTo(hashSetOf()) { it.track.id }
+                        catalogDao.tracksInBatches(pendingAddTrackIds).mapTo(hashSetOf()) { it.track.id }
                     }
                 operations.forEach { operation ->
                     val trackId = operation.targetId ?: return@forEach

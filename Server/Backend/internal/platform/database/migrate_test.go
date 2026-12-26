@@ -27,7 +27,10 @@ func TestReadBaselineRejectsInvalidMigrationName(t *testing.T) {
 func TestDatabaseMigrationChain(t *testing.T) {
 	directory := filepath.Join("..", "..", "..", "migrations")
 	files, err := filepath.Glob(filepath.Join(directory, "*.sql"))
-	if err != nil || len(files) != 2 || filepath.Base(files[0]) != "0000_initial.sql" || filepath.Base(files[1]) != "0001_music_memories.sql" {
+	if err != nil || len(files) != 3 ||
+		filepath.Base(files[0]) != "0000_initial.sql" ||
+		filepath.Base(files[1]) != "0001_music_memories.sql" ||
+		filepath.Base(files[2]) != "0002_indexes_and_fk_tuning.sql" {
 		t.Fatalf("unexpected migration files %v: %v", files, err)
 	}
 	baseline, err := ReadBaseline(directory)
@@ -81,6 +84,17 @@ func TestDatabaseMigrationChain(t *testing.T) {
 		"TRANSLATION TEXT",
 		"ROMANIZATION TEXT",
 		"OFFSET_TENTHS BIGINT NOT NULL",
+		"TAG_SCRAPING_JOB_ITEMS_TRACK_ID_INDEX",
+		"ARTIST_ARTWORK_SCRAPING_JOB_ITEMS_ARTIST_ID_INDEX",
+		"FAVORITE_TRACKS_TRACK_ID_INDEX",
+		"PLAY_HISTORY_TRACK_ID_INDEX",
+		"METADATA_WRITEBACK_JOBS_ROOT_ID_INDEX",
+		"REFRESH_TOKENS_PARENT_TOKEN_ID_INDEX",
+		"DROP INDEX IF EXISTS LOCAL_MUSIC_SOURCES_ROOT_CHECKSUM_INDEX",
+		"DROP INDEX IF EXISTS LOCAL_MUSIC_SOURCE_TRACKS_TRACK_INDEX",
+		"DROP INDEX IF EXISTS LIBRARY_SCAN_RUNS_CLAIM_INDEX",
+		"ALBUMS_RELEASE_DATE_DESC_ID_DESC_INDEX",
+		"TRACKS_ALBUM_COALESCED_ORDER_INDEX",
 	} {
 		if !strings.Contains(sql, expected) {
 			t.Fatalf("baseline migration missing expected element %q", expected)

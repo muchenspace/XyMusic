@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -125,7 +126,7 @@ func (s *Store) Save(cfg config.Config) error {
 		"APP_ENV", "MIGRATIONS_DIRECTORY", "ADMIN_WEB_DIRECTORY", "MEDIA_TOOLS_DIRECTORY",
 		"MEDIA_TOOLS_MODE", "LOCAL_MUSIC_DIRECTORY", "MEDIA_ASSET_DIRECTORY",
 		"HTTP_IPV4_HOST", "HTTP_IPV4_PORT", "HTTP_IPV6_HOST", "HTTP_IPV6_PORT",
-		"HTTP_TRUSTED_PROXY_ADDRESSES", "DATABASE_URL", "DATABASE_MAX_CONNECTIONS",
+		"HTTP_TRUSTED_PROXY_ADDRESSES", "CORS_ALLOWED_ORIGINS", "DATABASE_URL", "DATABASE_MAX_CONNECTIONS",
 		"ACCESS_TOKEN_SECRET", "IDEMPOTENCY_ENCRYPTION_SECRET", "CURSOR_SIGNING_SECRET", "PLAYBACK_TICKET_SECRET",
 		"ACCESS_TOKEN_TTL_SECONDS", "REFRESH_TOKEN_TTL_SECONDS",
 		"MEDIA_UPLOAD_TTL_SECONDS", "MEDIA_STREAM_TTL_SECONDS", "MEDIA_MAX_UPLOAD_BYTES",
@@ -188,7 +189,6 @@ func atomicWrite(path string, content []byte) error {
 		return err
 	}
 	next := path + ".next"
-	backup := path + ".backup"
 	_ = os.Remove(next)
 	file, err := os.OpenFile(next, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -209,24 +209,24 @@ func atomicWrite(path string, content []byte) error {
 		_ = os.Remove(next)
 		return err
 	}
-	_, statErr := os.Stat(path)
-	exists := statErr == nil
-	if exists {
-		_ = os.Remove(backup)
-		if err := os.Rename(path, backup); err != nil {
-			_ = os.Remove(next)
-			return err
-		}
-	}
 	if err := os.Rename(next, path); err != nil {
-		if exists {
-			_ = os.Rename(backup, path)
-		}
 		_ = os.Remove(next)
 		return err
 	}
-	_ = os.Remove(backup)
+	syncDirectory(directory)
 	return nil
+}
+
+func syncDirectory(path string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer dir.Close()
+	_ = dir.Sync()
 }
 
 func validConfigurationFile(path string) bool {

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -31,7 +32,7 @@ internal fun WordByWordLyricText(
     modifier: Modifier = Modifier,
     isActive: Boolean = true,
     lineIndex: Int = if (isActive) 0 else 1,
-    currentLyricIndex: Int = 0,
+    currentLyricIndex: State<Int>? = null,
     lineEmphasis: State<Float>? = null,
     baseColor: Color,
     highlightColor: Color,
@@ -51,16 +52,17 @@ internal fun WordByWordLyricText(
                     // the exact timestamp makes a newly-entering wrapped line flash before its
                     // scroll transition has settled.  Reading the state from the draw phase keeps
                     // this high-frequency update out of composition and layout.
+                    val resolvedCurrentIndex = currentLyricIndex?.value ?: 0
                     val emphasis =
                         wordByWordHighlightEmphasis(
-                            isActive = lineIndex == currentLyricIndex,
+                            isActive = lineIndex == resolvedCurrentIndex,
                             lineEmphasis = lineEmphasis?.value,
                         )
                             .smoothLyricEmphasis()
                     if (emphasis <= 0f || normalizedWords.isEmpty()) return@drawWithContent
                     val clock = wordByWordHighlightPlaybackPosition(
                         lineIndex = lineIndex,
-                        currentLyricIndex = currentLyricIndex,
+                        currentLyricIndex = resolvedCurrentIndex,
                         playbackPositionMs = playbackPosition,
                     ) ?: return@drawWithContent
                     drawCache.drawHighlight(
@@ -166,9 +168,12 @@ internal fun normalizedTimedWordLayouts(text: String, words: List<PlayerLyricWor
 private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>) {
     private val completedPath = Path()
     private val selectionRect = RectF()
+    private val completedRectBands = ArrayList<RectF>()
+    private val activeBands = ArrayList<RectF>()
+    private val tempRect = RectF()
+    private var completedAllRects = true
 
-    // Reused per frame to merge completed words, finished fragments, and the
-    // active partial fragment into one clip mask and a single highlight drawText pass.
+    // Reused per frame only when a non-rectangular or multi-run bidi fragment requires clipPath.
     private val highlightPath = Path()
     private val partialRectPath = Path()
     private val partialClipPath = Path()
@@ -183,6 +188,8 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         this.layoutResult = layoutResult
         wordPaths.fill(null)
         completedPath.reset()
+        completedRectBands.clear()
+        completedAllRects = true
         completedPathCount = 0
     }
 
@@ -222,16 +229,17 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         highlightColor: Color,
         alpha: Float,
     ) {
-        ensureCompletedPath(layout, completedCount)
+        ensureCompletedRegions(layout, completedCount)
         val highlightAlpha = alpha.coerceIn(0f, 1f)
         val currentWord = word
         val clampedFraction = fraction.coerceIn(0f, 1f)
         if (currentWord == null || clampedFraction <= 0f || currentWord.totalAdvance <= 0f) {
             if (completedCount > 0) {
-                clipPath(completedPath) {
-                    drawText(layout, color = highlightColor, alpha = highlightAlpha)
-                }
+                drawCompletedOnly(layout, highlightColor, highlightAlpha)
             }
+            return
+        }
+        if (completedAllRects && tryDrawRectFastPath(layout, currentWord, clampedFraction, highlightColor, highlightAlpha)) {
             return
         }
         highlightPath.reset()
@@ -259,6 +267,108 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
                 drawText(layout, color = highlightColor, alpha = highlightAlpha)
             }
         }
+    }
+
+    private fun ContentDrawScope.drawCompletedOnly(
+        layout: TextLayoutResult,
+        highlightColor: Color,
+        highlightAlpha: Float,
+    ) {
+        if (completedAllRects) {
+            for (index in completedRectBands.indices) {
+                val band = completedRectBands[index]
+                clipRect(left = band.left, top = band.top, right = band.right, bottom = band.bottom) {
+                    drawText(layout, color = highlightColor, alpha = highlightAlpha)
+                }
+            }
+        } else {
+            clipPath(completedPath) {
+                drawText(layout, color = highlightColor, alpha = highlightAlpha)
+            }
+        }
+    }
+
+    /**
+     * Hardware-scissored fast path for rectangular runs (no highlightPath.addPath copy, no stencil clip).
+     * Falls back to clipPath if any active fragment is non-rectangular or overlaps an existing band
+     * (which would otherwise double-composite alpha).
+     */
+    private fun ContentDrawScope.tryDrawRectFastPath(
+        layout: TextLayoutResult,
+        currentWord: WordHighlightPath,
+        clampedFraction: Float,
+        highlightColor: Color,
+        highlightAlpha: Float,
+    ): Boolean {
+        activeBands.clear()
+        for (index in completedRectBands.indices) {
+            val band = completedRectBands[index]
+            activeBands.add(RectF(band))
+        }
+        var remainingAdvance = currentWord.totalAdvance * clampedFraction
+        for (index in currentWord.fragments.indices) {
+            val fragment = currentWord.fragments[index]
+            if (!fragment.rectangularSelection) return false
+            if (remainingAdvance >= fragment.advanceWidth) {
+                if (!appendRectBand(activeBands, fragment.bounds.left, fragment.bounds.top, fragment.bounds.right, fragment.bounds.bottom)) {
+                    return false
+                }
+                remainingAdvance -= fragment.advanceWidth
+            } else {
+                if (remainingAdvance > 0f && fragment.bounds.width > 0f && fragment.advanceWidth > 0f) {
+                    val revealFraction = (remainingAdvance / fragment.advanceWidth).coerceIn(0f, 1f)
+                    val revealWidth = min(fragment.bounds.width * revealFraction, fragment.bounds.width)
+                    val revealLeft = if (fragment.isRightToLeft) fragment.bounds.right - revealWidth else fragment.bounds.left
+                    val revealRight = if (fragment.isRightToLeft) fragment.bounds.right else fragment.bounds.left + revealWidth
+                    if (!appendRectBand(activeBands, revealLeft, fragment.bounds.top, revealRight, fragment.bounds.bottom)) {
+                        return false
+                    }
+                }
+                break
+            }
+        }
+        if (activeBands.isEmpty()) return true
+        for (index in activeBands.indices) {
+            val band = activeBands[index]
+            clipRect(left = band.left, top = band.top, right = band.right, bottom = band.bottom) {
+                drawText(layout, color = highlightColor, alpha = highlightAlpha)
+            }
+        }
+        return true
+    }
+
+    private fun appendRectBand(
+        bands: MutableList<RectF>,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+    ): Boolean {
+        if (right <= left || bottom <= top) return true
+        val last = bands.lastOrNull()
+        if (last != null && abs(last.top - top) <= 0.5f && abs(last.bottom - bottom) <= 0.5f) {
+            if (left <= last.right + 1f && right >= last.left - 1f) {
+                last.left = minOf(last.left, left)
+                last.right = maxOf(last.right, right)
+                return true
+            }
+            // Disjoint band on the same line (e.g., bidi reordering): avoid double alpha overlap risk.
+            tempRect.set(left, top, right, bottom)
+            for (index in bands.indices) {
+                if (RectF.intersects(bands[index], tempRect)) return false
+            }
+        } else {
+            for (index in bands.indices) {
+                val other = bands[index]
+                if (top < other.bottom - 0.5f && bottom > other.top + 0.5f &&
+                    left < other.right - 0.5f && right > other.left + 0.5f
+                ) {
+                    return false
+                }
+            }
+        }
+        bands.add(RectF(left, top, right, bottom))
+        return true
     }
 
     private fun appendPartialFragmentPath(fragment: WordHighlightFragment, remainingAdvance: Float): Boolean {
@@ -303,14 +413,32 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         return true
     }
 
-    private fun ensureCompletedPath(layout: TextLayoutResult, completedCount: Int) {
+    private fun ensureCompletedRegions(layout: TextLayoutResult, completedCount: Int) {
         if (completedCount < completedPathCount) {
             completedPath.reset()
+            completedRectBands.clear()
+            completedAllRects = true
             completedPathCount = 0
         }
         while (completedPathCount < completedCount) {
             val fragments = wordPath(layout, completedPathCount).fragments
-            for (index in fragments.indices) completedPath.addPath(fragments[index].path)
+            for (index in fragments.indices) {
+                val fragment = fragments[index]
+                completedPath.addPath(fragment.path)
+                if (completedAllRects) {
+                    if (!fragment.rectangularSelection ||
+                        !appendRectBand(
+                            completedRectBands,
+                            fragment.bounds.left,
+                            fragment.bounds.top,
+                            fragment.bounds.right,
+                            fragment.bounds.bottom,
+                        )
+                    ) {
+                        completedAllRects = false
+                    }
+                }
+            }
             completedPathCount++
         }
     }

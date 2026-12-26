@@ -158,44 +158,50 @@ func TestCORSWildcardAllowsAnyOriginAndRequestHeader(t *testing.T) {
 	}
 }
 
-func TestCORSUnrestrictedCredentialsReflectAnyValidOrigin(t *testing.T) {
+func TestCORSWildcardCredentialsRejectedAndScopedAdminEnforced(t *testing.T) {
+	if _, err := CORS(CORSConfig{AllowAllOrigins: true, AllowCredentials: true}); err == nil {
+		t.Fatal("expected wildcard origin with credentials to be rejected")
+	}
+	if _, err := CORS(CORSConfig{AllowedOrigins: []string{"null"}}); err == nil {
+		t.Fatal("expected null origin to be rejected")
+	}
+
+	adminCORS := AdminCORSConfig(nil)
 	engine := mustEngine(t, Options{
-		CORS: UnrestrictedCORSConfig(),
+		CORS:      PublicBearerCORSConfig(),
+		AdminCORS: &adminCORS,
 		RegisterRoutes: func(engine *gin.Engine) {
-			engine.POST("/api/resource", func(c *gin.Context) { c.Status(http.StatusCreated) })
+			engine.POST("/api/v1/auth/login", func(c *gin.Context) { c.Status(http.StatusOK) })
+			engine.POST("/api/v1/admin/auth/login", func(c *gin.Context) { c.Status(http.StatusOK) })
 		},
 	})
 
-	for _, origin := range []string{"https://admin.example", "http://192.0.2.10:4173", "tauri://localhost"} {
-		preflight := request(t, http.MethodOptions, "/api/resource", nil)
+	for _, origin := range []string{"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"} {
+		preflight := request(t, http.MethodOptions, "/api/v1/auth/login", nil)
 		preflight.Header.Set("Origin", origin)
 		preflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
-		preflight.Header.Set("Access-Control-Request-Headers", "Content-Type, X-Custom-Client")
+		preflight.Header.Set("Access-Control-Request-Headers", "Authorization, Content-Type")
 		response := execute(engine, preflight)
 
 		if response.Code != http.StatusNoContent {
-			t.Fatalf("origin %q preflight status = %d, body = %s", origin, response.Code, response.Body.String())
+			t.Fatalf("bearer origin %q preflight status = %d, body = %s", origin, response.Code, response.Body.String())
 		}
-		assertHeader(t, response, "Access-Control-Allow-Origin", origin)
-		assertHeader(t, response, "Access-Control-Allow-Credentials", "true")
-		if vary := strings.Join(response.Header().Values("Vary"), ","); !strings.Contains(vary, "Origin") {
-			t.Fatalf("origin %q is missing Origin from Vary: %q", origin, vary)
-		}
-		if allowed := strings.ToLower(response.Header().Get("Access-Control-Allow-Headers")); !strings.Contains(allowed, "x-custom-client") {
-			t.Fatalf("origin %q custom header is not allowed: %q", origin, allowed)
+		assertHeader(t, response, "Access-Control-Allow-Origin", "*")
+		if creds := response.Header().Get("Access-Control-Allow-Credentials"); creds != "" {
+			t.Fatalf("bearer origin %q unexpectedly allowed credentials: %q", origin, creds)
 		}
 	}
 
-	invalid := request(t, http.MethodOptions, "/api/resource", nil)
-	invalid.Header.Set("Origin", "https://invalid.example/path")
-	invalid.Header.Set("Access-Control-Request-Method", http.MethodPost)
-	invalidResponse := execute(engine, invalid)
-	assertProblem(t, invalidResponse, http.StatusForbidden, "CORS_ORIGIN_FORBIDDEN")
-
-	sameOrigin := request(t, http.MethodGet, "/health/live", nil)
-	sameOriginResponse := execute(engine, sameOrigin)
-	if vary := strings.Join(sameOriginResponse.Header().Values("Vary"), ","); !strings.Contains(vary, "Origin") {
-		t.Fatalf("response without Origin header is missing Vary: Origin: %q", vary)
+	adminPreflight := request(t, http.MethodOptions, "/api/v1/admin/auth/login", nil)
+	adminPreflight.Header.Set("Origin", "https://attacker.example")
+	adminPreflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	adminResponse := execute(engine, adminPreflight)
+	assertProblem(t, adminResponse, http.StatusForbidden, "CORS_ORIGIN_FORBIDDEN")
+	if origin := adminResponse.Header().Get("Access-Control-Allow-Origin"); origin != "" {
+		t.Fatalf("admin preflight reflected untrusted origin: %q", origin)
+	}
+	if vary := strings.Join(adminResponse.Header().Values("Vary"), ","); !strings.Contains(vary, "Origin") {
+		t.Fatalf("admin response missing Vary: Origin: %q", vary)
 	}
 }
 

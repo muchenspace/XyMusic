@@ -93,6 +93,7 @@ interface TargetSurface {
   readonly verticalAnchor: number;
   width: number;
   height: number;
+  visible: boolean;
 }
 
 interface UniformLocations {
@@ -134,16 +135,28 @@ export class AmbientFlowRenderer {
   private transitionElapsedMs = TRANSITION_DURATION_MS;
   private lastColorsRef: PlaybackBackdropColors | null = null;
   private lastAngleDeg = Number.NaN;
+  private lastElapsedSeconds = 0;
 
-  constructor(private readonly onAvailabilityChange?: (available: boolean) => void) {
+  constructor(
+    private readonly onAvailabilityChange?: (available: boolean) => void,
+    private readonly onVisibilityChange?: () => void,
+  ) {
     this.observer = typeof ResizeObserver === "function"
       ? new ResizeObserver((entries) => {
+        let visibilityChanged = false;
+        let needsRedraw = false;
         for (const entry of entries) {
           const target = this.targets.get(entry.target as HTMLCanvasElement);
           if (!target) continue;
+          const wasVisible = target.visible;
           if (syncTargetSize(target, entry.contentRect.width, entry.contentRect.height)) {
-            this.blitTarget(target);
+            needsRedraw = true;
           }
+          if (wasVisible !== target.visible) visibilityChanged = true;
+        }
+        if (visibilityChanged) this.onVisibilityChange?.();
+        if (needsRedraw && this.hasRendered && !this.contextLost && this.hasVisibleTarget) {
+          this.render(this.lastElapsedSeconds, 0);
         }
       })
       : null;
@@ -151,6 +164,13 @@ export class AmbientFlowRenderer {
 
   get targetCount(): number {
     return this.targets.size;
+  }
+
+  get hasVisibleTarget(): boolean {
+    for (const target of this.targets.values()) {
+      if (target.visible) return true;
+    }
+    return false;
   }
 
   get isAvailable(): boolean {
@@ -202,13 +222,14 @@ export class AmbientFlowRenderer {
       verticalAnchor: binding.verticalAnchor ?? 0.5,
       width: 0,
       height: 0,
+      visible: false,
     };
     syncTargetSize(target, rectWidth, rectHeight);
     this.targets.set(binding.canvas, target);
     this.observer?.observe(binding.canvas);
 
-    if (this.hasRendered && this.sourceCanvas && !this.contextLost) {
-      this.blitTarget(target);
+    if (this.hasRendered && this.toPalette && !this.contextLost && target.visible) {
+      this.render(this.lastElapsedSeconds, 0);
     }
 
     return () => {
@@ -218,9 +239,10 @@ export class AmbientFlowRenderer {
   }
 
   render(elapsedSeconds: number, deltaMs: number): boolean {
-    if (!this.targets.size || !this.toPalette || this.unavailable || this.contextLost) return false;
+    if (!this.hasVisibleTarget || !this.toPalette || this.unavailable || this.contextLost) return false;
     if (!this.ensureWebGl()) return false;
 
+    this.lastElapsedSeconds = elapsedSeconds;
     const gl = this.gl!;
     const uniforms = this.uniforms!;
     const palette = this.stepTransition(deltaMs);
@@ -283,7 +305,7 @@ export class AmbientFlowRenderer {
 
   private blitTarget(target: TargetSurface): void {
     if (!this.sourceCanvas || !this.hasRendered || this.contextLost) return;
-    if (target.width <= 0 || target.height <= 0) return;
+    if (!target.visible || target.width <= 0 || target.height <= 0) return;
     const crop = computeFlowCoverCrop(
       AMBIENT_FLOW_TEXTURE_SIZE,
       target.width,
@@ -333,7 +355,6 @@ export class AmbientFlowRenderer {
         depth: false,
         stencil: false,
         powerPreference: "low-power",
-        preserveDrawingBuffer: true,
       });
       if (!gl) return this.markUnavailable();
 
@@ -389,15 +410,21 @@ export class AmbientFlowRenderer {
 }
 
 function syncTargetSize(target: TargetSurface, rawWidth: number, rawHeight: number): boolean {
-  const safeW = Math.max(1, rawWidth);
-  const safeH = Math.max(1, rawHeight);
-  const scale = Math.min(1, MAX_TARGET_CANVAS_EDGE / Math.max(safeW, safeH));
-  const nextWidth = Math.max(1, Math.round(safeW * scale));
-  const nextHeight = Math.max(1, Math.round(safeH * scale));
-  if (nextWidth === target.width && nextHeight === target.height) return false;
-  target.width = target.canvas.width = nextWidth;
-  target.height = target.canvas.height = nextHeight;
-  return true;
+  if (rawWidth <= 0 || rawHeight <= 0) {
+    target.visible = false;
+    return false;
+  }
+  const wasHidden = !target.visible;
+  target.visible = true;
+  const scale = Math.min(1, MAX_TARGET_CANVAS_EDGE / Math.max(rawWidth, rawHeight));
+  const nextWidth = Math.max(1, Math.round(rawWidth * scale));
+  const nextHeight = Math.max(1, Math.round(rawHeight * scale));
+  const sizeChanged = nextWidth !== target.width || nextHeight !== target.height;
+  if (sizeChanged) {
+    target.width = target.canvas.width = nextWidth;
+    target.height = target.canvas.height = nextHeight;
+  }
+  return wasHidden || sizeChanged;
 }
 
 function createFlowProgram(gl: WebGLRenderingContext): WebGLProgram | null {

@@ -29,6 +29,7 @@ type ControlRuntimeOptions struct {
 	AdminWebDirectory  string
 	Listeners          config.HTTP
 	CORS               httpserver.CORSConfig
+	AdminCORS          *httpserver.CORSConfig
 	TrustedProxies     []string
 	AllowedHosts       []string
 	ApplicationVersion string
@@ -158,7 +159,7 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 	}
 	handler, err := control.NewHandler(control.HandlerOptions{
 		Manager: manager, Setup: setupService, RegisterAdminRoutes: adminAssets.Register,
-		CORS: options.CORS, RequestLimits: httpserver.DefaultRequestLimits(), TrustedProxies: options.TrustedProxies,
+		CORS: options.CORS, AdminCORS: options.AdminCORS, RequestLimits: httpserver.DefaultRequestLimits(), TrustedProxies: options.TrustedProxies,
 		AllowedHosts: options.AllowedHosts, WorkerStatus: workerMonitor,
 	})
 	if err != nil {

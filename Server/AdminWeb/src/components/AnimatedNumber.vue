@@ -23,6 +23,9 @@ const props = withDefaults(defineProps<{
 let displayed = normalize(props.value);
 const visibleNumber = ref(Math.round(displayed));
 let animation: ((now: number) => boolean) | undefined;
+const reducedMotionQuery = typeof window !== "undefined" && typeof window.matchMedia === "function"
+  ? window.matchMedia("(prefers-reduced-motion: reduce)")
+  : undefined;
 
 const formatted = computed(() => numberFormat.format(visibleNumber.value));
 
@@ -43,7 +46,7 @@ function cancelAnimation(): void {
 }
 
 function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return Boolean(reducedMotionQuery?.matches);
 }
 
 function animateTo(target: number): void {
@@ -58,6 +61,11 @@ function animateTo(target: number): void {
 
   const startedAt = performance.now();
   animation = (now: number): boolean => {
+    if (document.hidden) {
+      display(target);
+      animation = undefined;
+      return false;
+    }
     const progress = Math.min(1, Math.max(0, (now - startedAt) / duration));
     const eased = 1 - Math.pow(1 - progress, 3);
     display(progress === 1 ? target : startValue + distance * eased);

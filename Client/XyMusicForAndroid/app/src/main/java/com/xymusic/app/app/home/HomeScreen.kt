@@ -492,7 +492,7 @@ private fun RecommendedTracksPagerDeck(
             Spacer(modifier = Modifier.height(6.dp))
             HomePagerIndicator(
                 pageCount = recommendedPages.size,
-                currentPage = pagerState.currentPage,
+                currentPage = { pagerState.currentPage },
                 modifier = Modifier.testTag(HomeTestTags.RecommendationsIndicator),
             )
         }

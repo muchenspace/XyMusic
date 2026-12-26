@@ -17,6 +17,7 @@ import (
 	"xymusic/server/internal/modules/adminmetadata"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/transport/adminauth"
 )
@@ -205,7 +206,7 @@ func mutateJSON[T any, P any](
 		return err
 	}
 	key := c.GetHeader("Idempotency-Key")
-	if !idempotencyKeyPattern.MatchString(key) {
+	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
 	result, err := routes.idempotency.Execute(c.Request.Context(), adminmetadata.IdempotencyInput{
@@ -410,7 +411,7 @@ func bindWritebackList(c *gin.Context) (adminmetadata.WritebackListInput, error)
 		return adminmetadata.WritebackListInput{}, adminmetadata.InvalidContract()
 	}
 	trackID, trackPresent := routeLastQuery(c, "trackId")
-	if trackPresent && !routeUUIDPattern.MatchString(trackID) {
+	if trackPresent && !identifiers.IsUUID(trackID) {
 		return adminmetadata.WritebackListInput{}, adminmetadata.InvalidContract()
 	}
 	cursor, cursorPresent := routeLastQuery(c, "cursor")
@@ -445,13 +446,10 @@ func routeLastQuery(c *gin.Context, name string) (string, bool) {
 }
 
 func routeUUID(value string) (string, error) {
-	if !routeUUIDPattern.MatchString(value) {
+	if !identifiers.IsUUID(value) {
 		return "", adminmetadata.InvalidContract()
 	}
 	return value, nil
 }
 
-var (
-	routeUUIDPattern      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)
-)
+var routeUUIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

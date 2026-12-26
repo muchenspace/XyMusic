@@ -8,17 +8,6 @@ const SETUP_STATUS_QUERY_KEY = appQueryKeys.setupStatus;
 export const SETUP_STATUS_STALE_MS = 5_000;
 export const SETUP_REQUIRED_DEDUP_MS = 1_000;
 
-export function canReuseSetupState(
-  state: SetupStatus | undefined,
-  checkedAt: number,
-  now = Date.now(),
-): state is SetupStatus {
-  if (!state || checkedAt <= 0) return false;
-  const age = now - checkedAt;
-  if (age < 0) return false;
-  return age < (state.setupRequired ? SETUP_REQUIRED_DEDUP_MS : SETUP_STATUS_STALE_MS);
-}
-
 export function cacheSetupState(value: SetupStatus): void {
   queryClient.setQueryData(SETUP_STATUS_QUERY_KEY, value);
 }

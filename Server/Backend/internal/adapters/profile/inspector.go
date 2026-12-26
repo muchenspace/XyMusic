@@ -31,7 +31,7 @@ func NewFFmpegAvatarInspector(
 	ffprobePath string,
 	ffmpegPath string,
 ) (*FFmpegAvatarInspector, error) {
-	return newFFmpegAvatarInspector(localMedia, ffprobePath, ffmpegPath, osCommandRunner{})
+	return newFFmpegAvatarInspector(localMedia, ffprobePath, ffmpegPath, mediaexec.OSCommandRunner{})
 }
 
 func newFFmpegAvatarInspector(
@@ -50,7 +50,7 @@ func newFFmpegAvatarInspector(
 		return nil, errors.New("avatar inspector ffmpeg path is required")
 	}
 	if runner == nil {
-		runner = osCommandRunner{}
+		runner = mediaexec.OSCommandRunner{}
 	}
 	return &FFmpegAvatarInspector{
 		localMedia:  localMedia,
@@ -110,5 +110,3 @@ func (inspector *FFmpegAvatarInspector) Inspect(
 		Height:         normalized.Height,
 	}, nil
 }
-
-type osCommandRunner = mediaexec.OSCommandRunner

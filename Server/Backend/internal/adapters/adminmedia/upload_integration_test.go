@@ -36,6 +36,9 @@ func (stub *mediaStoreStub) FindUpload(ctx context.Context, uploadID string) (ad
 	}
 	return stub.findUpload(ctx, uploadID)
 }
+func (stub *mediaStoreStub) AttachUploadContent(_ context.Context, _, _, _ string, _ time.Time) (string, bool, error) {
+	return "", true, nil
+}
 func (stub *mediaStoreStub) ClaimUploadCompletion(ctx context.Context, uploadID, token string, now time.Time, lease time.Duration) (adminmedia.CompletionClaim, error) {
 	if stub.claimUploadCompletion == nil {
 		return adminmedia.CompletionClaim{}, nil
@@ -175,6 +178,7 @@ func TestDirectUploadAndComplete(t *testing.T) {
 				ID:                     uploadID,
 				Purpose:                adminmedia.PurposeTrackSource,
 				TargetID:               "00000000-0000-0000-0000-000000000001",
+				UploaderID:             "admin-1",
 				StoragePath:            "temp/upload_upload-1.partial",
 				Status:                 adminmedia.UploadStatusCreated,
 				ExpectedSize:           int64(len(data)),
@@ -217,7 +221,7 @@ func TestDirectUploadAndComplete(t *testing.T) {
 	service := newTestMediaService(t, store, inspector, now)
 
 	// Direct upload
-	err := service.UploadDirect(context.Background(), "upload-1", bytes.NewReader(data), int64(len(data)))
+	err := service.UploadDirect(context.Background(), "admin-1", "upload-1", bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}

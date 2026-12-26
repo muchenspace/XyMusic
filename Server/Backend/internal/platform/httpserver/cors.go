@@ -55,16 +55,37 @@ func DefaultCORSConfig() CORSConfig {
 	}
 }
 
-// UnrestrictedCORSConfig accepts every valid browser origin. Credentialed
-// requests reflect the request Origin because browsers reject credentials
-// when Access-Control-Allow-Origin is the literal wildcard.
-func UnrestrictedCORSConfig() CORSConfig {
+// PublicBearerCORSConfig allows cross-origin requests for stateless Bearer API
+// routes without cookies or browser credentials (e.g. desktop WebView2 clients).
+func PublicBearerCORSConfig() CORSConfig {
 	config := DefaultCORSConfig()
 	config.AllowAllOrigins = true
-	config.AllowCredentials = true
+	config.AllowCredentials = false
 	config.AllowedHeaders = []string{"*"}
+	return config
+}
+
+// AdminCORSConfig restricts credentialed cookie-authenticated admin and setup
+// routes to an explicit origin allow-list. An empty list denies cross-origin
+// requests while leaving same-origin /admin/ unaffected.
+func AdminCORSConfig(allowedOrigins []string) CORSConfig {
+	config := DefaultCORSConfig()
+	config.AllowedOrigins = append([]string(nil), allowedOrigins...)
+	config.AllowAllOrigins = false
+	config.AllowCredentials = len(allowedOrigins) > 0
 	config.ExposedHeaders = append(config.ExposedHeaders, "X-CSRF-Token")
 	return config
+}
+
+// IsCookieAuthRoute reports whether path belongs to the cookie-authenticated
+// administration or first-run setup surfaces.
+func IsCookieAuthRoute(path string) bool {
+	return path == "/api/v1/admin" ||
+		strings.HasPrefix(path, "/api/v1/admin/") ||
+		path == "/api/setup" ||
+		strings.HasPrefix(path, "/api/setup/") ||
+		path == "/admin" ||
+		strings.HasPrefix(path, "/admin/")
 }
 
 type compiledCORS struct {
@@ -77,7 +98,6 @@ type compiledCORS struct {
 	exposedList     string
 	allowAnyHeader  bool
 	credentials     bool
-	reflectOrigin   bool
 	maxAgeInSeconds int64
 }
 
@@ -87,99 +107,119 @@ func CORS(config CORSConfig) (gin.HandlerFunc, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	return func(c *gin.Context) {
-		if compiled.allowAll || len(compiled.origins) > 0 {
-			addVary(c.Writer.Header(), "Origin")
-		}
-		origin := strings.TrimSpace(c.GetHeader("Origin"))
-		if origin == "" {
-			c.Next()
+		handleCORS(c, compiled)
+	}, nil
+}
+
+// ScopedCORS applies adminConfig to cookie-authenticated admin/setup routes and
+// defaultConfig to all other routes (e.g. stateless Bearer APIs).
+func ScopedCORS(defaultConfig, adminConfig CORSConfig) (gin.HandlerFunc, error) {
+	compiledDefault, err := compileCORS(defaultConfig)
+	if err != nil {
+		return nil, err
+	}
+	compiledAdmin, err := compileCORS(adminConfig)
+	if err != nil {
+		return nil, err
+	}
+	return func(c *gin.Context) {
+		if IsCookieAuthRoute(c.Request.URL.Path) {
+			handleCORS(c, compiledAdmin)
 			return
 		}
+		handleCORS(c, compiledDefault)
+	}, nil
+}
 
-		preflight := c.Request.Method == http.MethodOptions &&
-			strings.TrimSpace(c.GetHeader("Access-Control-Request-Method")) != ""
-		allowed := compiled.allowAll
-		if compiled.reflectOrigin && !validOrigin(origin) {
-			allowed = false
-		}
-		if !allowed {
-			_, allowed = compiled.origins[origin]
-		}
-		if !compiled.allowAll || compiled.reflectOrigin {
-			addVary(c.Writer.Header(), "Origin")
-		}
-		if !allowed {
-			if preflight {
-				writeProblem(c, newHTTPProblem(
-					http.StatusForbidden,
-					"CORS_ORIGIN_FORBIDDEN",
-					"跨域来源无效",
-					"请求中的 Origin 不是有效的浏览器来源",
-					TraceID(c),
-					requestInstance(c),
-				))
-				return
-			}
-			c.Next()
-			return
-		}
+func handleCORS(c *gin.Context, compiled compiledCORS) {
+	if !compiled.allowAll || len(compiled.origins) > 0 {
+		addVary(c.Writer.Header(), "Origin")
+	}
+	origin := strings.TrimSpace(c.GetHeader("Origin"))
+	if origin == "" {
+		c.Next()
+		return
+	}
 
-		if compiled.allowAll && !compiled.reflectOrigin {
-			c.Header("Access-Control-Allow-Origin", "*")
-		} else {
-			c.Header("Access-Control-Allow-Origin", origin)
-		}
-		if compiled.credentials {
-			c.Header("Access-Control-Allow-Credentials", "true")
-		}
-
-		if !preflight {
-			if compiled.exposedList != "" {
-				c.Header("Access-Control-Expose-Headers", compiled.exposedList)
-			}
-			c.Next()
-			return
-		}
-
-		addVary(c.Writer.Header(), "Access-Control-Request-Method")
-		addVary(c.Writer.Header(), "Access-Control-Request-Headers")
-		requestedMethod := strings.ToUpper(strings.TrimSpace(c.GetHeader("Access-Control-Request-Method")))
-		if _, ok := compiled.methods[requestedMethod]; !ok || !compiled.requestHeadersAllowed(c.GetHeader("Access-Control-Request-Headers")) {
+	preflight := c.Request.Method == http.MethodOptions &&
+		strings.TrimSpace(c.GetHeader("Access-Control-Request-Method")) != ""
+	allowed := compiled.allowAll
+	if !allowed {
+		_, allowed = compiled.origins[origin]
+	}
+	if !allowed {
+		if preflight {
 			writeProblem(c, newHTTPProblem(
 				http.StatusForbidden,
-				"CORS_PREFLIGHT_FORBIDDEN",
-				"跨域预检未通过",
-				"请求方法或请求头不符合服务端跨域协议",
+				"CORS_ORIGIN_FORBIDDEN",
+				"跨域来源无效",
+				"请求中的 Origin 不是有效的浏览器来源",
 				TraceID(c),
 				requestInstance(c),
 			))
 			return
 		}
+		c.Next()
+		return
+	}
 
-		c.Header("Access-Control-Allow-Methods", compiled.methodList)
-		if compiled.allowAnyHeader {
-			requestedHeaders := strings.TrimSpace(c.GetHeader("Access-Control-Request-Headers"))
-			if requestedHeaders == "" {
-				c.Header("Access-Control-Allow-Headers", "*")
-			} else {
-				c.Header("Access-Control-Allow-Headers", requestedHeaders)
-			}
-		} else if compiled.headerList != "" {
-			c.Header("Access-Control-Allow-Headers", compiled.headerList)
+	if compiled.allowAll {
+		c.Header("Access-Control-Allow-Origin", "*")
+	} else {
+		c.Header("Access-Control-Allow-Origin", origin)
+	}
+	if compiled.credentials {
+		c.Header("Access-Control-Allow-Credentials", "true")
+	}
+
+	if !preflight {
+		if compiled.exposedList != "" {
+			c.Header("Access-Control-Expose-Headers", compiled.exposedList)
 		}
-		if compiled.maxAgeInSeconds > 0 {
-			c.Header("Access-Control-Max-Age", fmt.Sprintf("%d", compiled.maxAgeInSeconds))
+		c.Next()
+		return
+	}
+
+	addVary(c.Writer.Header(), "Access-Control-Request-Method")
+	addVary(c.Writer.Header(), "Access-Control-Request-Headers")
+	requestedMethod := strings.ToUpper(strings.TrimSpace(c.GetHeader("Access-Control-Request-Method")))
+	if _, ok := compiled.methods[requestedMethod]; !ok || !compiled.requestHeadersAllowed(c.GetHeader("Access-Control-Request-Headers")) {
+		writeProblem(c, newHTTPProblem(
+			http.StatusForbidden,
+			"CORS_PREFLIGHT_FORBIDDEN",
+			"跨域预检未通过",
+			"请求方法或请求头不符合服务端跨域协议",
+			TraceID(c),
+			requestInstance(c),
+		))
+		return
+	}
+
+	c.Header("Access-Control-Allow-Methods", compiled.methodList)
+	if compiled.allowAnyHeader {
+		requestedHeaders := strings.TrimSpace(c.GetHeader("Access-Control-Request-Headers"))
+		if requestedHeaders == "" {
+			c.Header("Access-Control-Allow-Headers", "*")
+		} else {
+			c.Header("Access-Control-Allow-Headers", requestedHeaders)
 		}
-		c.AbortWithStatus(http.StatusNoContent)
-	}, nil
+	} else if compiled.headerList != "" {
+		c.Header("Access-Control-Allow-Headers", compiled.headerList)
+	}
+	if compiled.maxAgeInSeconds > 0 {
+		c.Header("Access-Control-Max-Age", fmt.Sprintf("%d", compiled.maxAgeInSeconds))
+	}
+	c.AbortWithStatus(http.StatusNoContent)
 }
 
 func compileCORS(input CORSConfig) (compiledCORS, error) {
 	defaults := DefaultCORSConfig()
 	if input.AllowAllOrigins && len(input.AllowedOrigins) > 0 {
 		return compiledCORS{}, fmt.Errorf("CORS wildcard and explicit origins cannot be combined")
+	}
+	if input.AllowAllOrigins && input.AllowCredentials {
+		return compiledCORS{}, fmt.Errorf("CORS wildcard origins cannot be combined with credentials")
 	}
 	if input.MaxAge < 0 {
 		return compiledCORS{}, fmt.Errorf("CORS max age cannot be negative")
@@ -272,7 +312,6 @@ func compileCORS(input CORSConfig) (compiledCORS, error) {
 		exposedList:     strings.Join(exposed, ", "),
 		allowAnyHeader:  allowAnyHeader,
 		credentials:     input.AllowCredentials,
-		reflectOrigin:   input.AllowAllOrigins && input.AllowCredentials,
 		maxAgeInSeconds: int64(maxAge / time.Second),
 	}, nil
 }
@@ -294,10 +333,7 @@ func (c compiledCORS) requestHeadersAllowed(raw string) bool {
 }
 
 func validOrigin(origin string) bool {
-	if origin == "null" {
-		return true
-	}
-	if origin == "" || strings.ContainsAny(origin, "\r\n") {
+	if origin == "" || origin == "null" || strings.ContainsAny(origin, "\r\n") {
 		return false
 	}
 	parsed, err := url.Parse(origin)

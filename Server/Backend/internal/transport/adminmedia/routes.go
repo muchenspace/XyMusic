@@ -2,22 +2,22 @@ package adminmediahttp
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"xymusic/server/internal/modules/adminmedia"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/transport/adminauth"
 )
 
 type Application interface {
 	CreateUpload(c context.Context, actorID string, idempotencyKey string, input adminmedia.CreateUploadInput) (adminmedia.UploadReservationDTO, bool, error)
-	UploadDirect(c context.Context, uploadID string, body io.Reader, contentLength int64) error
+	UploadDirect(c context.Context, actorID string, uploadID string, body io.Reader, contentLength int64) error
 	CompleteUpload(c context.Context, actorID string, uploadID string, idempotencyKey string, input adminmedia.CompleteUploadInput) (adminmedia.UploadCompletionDTO, bool, error)
 }
 
@@ -38,12 +38,12 @@ func (routes *Routes) Register(router gin.IRouter) {
 }
 
 func (routes *Routes) createUpload(c *gin.Context) error {
-	var input adminmedia.CreateUploadInput
-	if err := decodeMediaJSON(c, &input); err != nil {
-		return err
-	}
 	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
 	if err != nil {
+		return err
+	}
+	var input adminmedia.CreateUploadInput
+	if err := httpserver.DecodeJSON(c, &input); err != nil {
 		return err
 	}
 	result, replayed, err := routes.application.CreateUpload(
@@ -57,7 +57,7 @@ func (routes *Routes) createUpload(c *gin.Context) error {
 	}
 	result.UploadURL = mediaUploadContentPath(result.ID)
 	result.UploadPath = result.UploadURL
-	c.Header("X-Idempotent-Replay", formatReplay(replayed))
+	c.Header("X-Idempotent-Replay", strconv.FormatBool(replayed))
 	c.JSON(http.StatusCreated, result)
 	return nil
 }
@@ -69,14 +69,15 @@ func mediaUploadContentPath(uploadID string) string {
 }
 
 func (routes *Routes) uploadDirect(c *gin.Context) error {
-	uploadID := c.Param("id")
-	if _, err := uuid.Parse(uploadID); err != nil {
-		return apperror.Validation("id must be a UUID")
-	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	if err != nil {
 		return err
 	}
-	err := routes.application.UploadDirect(c.Request.Context(), uploadID, c.Request.Body, c.Request.ContentLength)
+	uploadID := c.Param("id")
+	if !identifiers.IsUUID(uploadID) {
+		return apperror.Validation("id must be a UUID")
+	}
+	err = routes.application.UploadDirect(c.Request.Context(), actor.UserID, uploadID, c.Request.Body, c.Request.ContentLength)
 	if err != nil {
 		return err
 	}
@@ -85,16 +86,16 @@ func (routes *Routes) uploadDirect(c *gin.Context) error {
 }
 
 func (routes *Routes) completeUpload(c *gin.Context) error {
+	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	if err != nil {
+		return err
+	}
 	uploadID := c.Param("id")
-	if _, err := uuid.Parse(uploadID); err != nil {
+	if !identifiers.IsUUID(uploadID) {
 		return apperror.Validation("id must be a UUID")
 	}
 	var input adminmedia.CompleteUploadInput
-	if err := decodeMediaJSON(c, &input); err != nil {
-		return err
-	}
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
-	if err != nil {
+	if err := httpserver.DecodeJSON(c, &input); err != nil {
 		return err
 	}
 	result, replayed, err := routes.application.CompleteUpload(
@@ -107,25 +108,7 @@ func (routes *Routes) completeUpload(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	c.Header("X-Idempotent-Replay", formatReplay(replayed))
+	c.Header("X-Idempotent-Replay", strconv.FormatBool(replayed))
 	c.JSON(http.StatusOK, result)
 	return nil
-}
-
-func decodeMediaJSON(c *gin.Context, destination any) error {
-	if c == nil || c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody {
-		return apperror.Validation("Request body is required")
-	}
-	decoder := json.NewDecoder(c.Request.Body)
-	if err := decoder.Decode(destination); err != nil {
-		return apperror.Validation("Request body is invalid")
-	}
-	return nil
-}
-
-func formatReplay(value bool) string {
-	if value {
-		return "true"
-	}
-	return "false"
 }

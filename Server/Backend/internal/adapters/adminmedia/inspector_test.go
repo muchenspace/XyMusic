@@ -81,3 +81,26 @@ func TestInspectorAudioSuccess(t *testing.T) {
 		t.Fatalf("unexpected duration: %v", inspected.DurationMs)
 	}
 }
+
+func TestInspectorRejectsDisallowedAudioExtensionAndInvalidDuration(t *testing.T) {
+	if _, err := safeAudioExtension("evil.html", "audio/flac", "flac"); err == nil {
+		t.Fatal("expected .html audio extension to be rejected")
+	}
+	if _, err := safeAudioExtension("cover.svg", "audio/mpeg", "mp3"); err == nil {
+		t.Fatal("expected .svg audio extension to be rejected")
+	}
+	if ext, err := safeAudioExtension("track", "audio/flac", "flac"); err != nil || ext != ".flac" {
+		t.Fatalf("expected MIME fallback .flac, got %q err=%v", ext, err)
+	}
+	for _, raw := range []string{
+		`{"format":{"duration":"NaN"},"streams":[{"codec_name":"flac"}]}`,
+		`{"format":{"duration":"Inf"},"streams":[{"codec_name":"flac"}]}`,
+		`{"format":{"duration":"0"},"streams":[{"codec_name":"flac"}]}`,
+		`{"format":{"duration":"-5"},"streams":[{"codec_name":"flac"}]}`,
+		`{"format":{"duration":"999999"},"streams":[{"codec_name":"flac"}]}`,
+	} {
+		if _, _, _, _, _, err := parseAudioProbe(raw); err == nil {
+			t.Fatalf("expected invalid duration error for %s", raw)
+		}
+	}
+}

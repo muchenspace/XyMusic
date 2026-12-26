@@ -63,11 +63,6 @@ export class MusicAdminUseCases {
     return this.gateway.getPermanentDeleteTracksJob(jobId, signal);
   }
 
-  deleteTrackPermanently(trackId: string, expectedVersion: number) {
-    if (!trackId || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new Error("曲目版本无效，请刷新后重试");
-    return this.gateway.deleteTrackPermanently(trackId, expectedVersion);
-  }
-
   writeTrackMetadata(trackId: string, expectedVersion: number, reason = ""): Promise<void> {
     return this.gateway.writeTrackMetadata(trackId, expectedVersion, reason);
   }

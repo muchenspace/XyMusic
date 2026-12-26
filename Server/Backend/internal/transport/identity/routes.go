@@ -3,6 +3,7 @@ package identityhttp
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,7 +75,7 @@ func (routes *Routes) login(c *gin.Context) error {
 	if err := routes.consume(c, "login:"+clientAddress(c), 30, 15*time.Minute); err != nil {
 		return err
 	}
-	if err := routes.consume(c, "login-account:"+identity.RateLimitSubject(input.Username), 10, 15*time.Minute); err != nil {
+	if err := routes.consume(c, "login-account:"+identity.RateLimitSubject(input.Username)+":"+clientAddress(c), 10, 15*time.Minute); err != nil {
 		return err
 	}
 	result, err := routes.identity.Login(c.Request.Context(), input)
@@ -104,7 +105,7 @@ func (routes *Routes) refresh(c *gin.Context) error {
 		return err
 	}
 	c.Header("Cache-Control", "no-store")
-	c.Header("X-Idempotent-Replay", formatBoolean(result.Replayed))
+	c.Header("X-Idempotent-Replay", strconv.FormatBool(result.Replayed))
 	c.JSON(http.StatusOK, result.Session)
 	return nil
 }
@@ -146,13 +147,6 @@ func clientAddress(c *gin.Context) string {
 		return "unknown"
 	}
 	return address
-}
-
-func formatBoolean(value bool) string {
-	if value {
-		return "true"
-	}
-	return "false"
 }
 
 func routeValidationError() error {

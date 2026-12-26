@@ -12,7 +12,7 @@ import (
 	"xymusic/server/internal/modules/identity"
 )
 
-func TestArtistArtworkRouteContractsRejectMalformedInputsBeforeAuthentication(t *testing.T) {
+func TestArtistArtworkRouteContractsRejectMalformedInputsAfterAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{
 		UserID: "admin", Role: identity.RoleAdmin,
@@ -39,6 +39,7 @@ func TestArtistArtworkRouteContractsRejectMalformedInputsBeforeAuthentication(t 
 	}
 	for _, test := range tests {
 		request := httptest.NewRequest(http.MethodPost, test.path, bytes.NewBufferString(test.body))
+		request.Header.Set("Authorization", "Bearer admin")
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, request)
@@ -46,8 +47,8 @@ func TestArtistArtworkRouteContractsRejectMalformedInputsBeforeAuthentication(t 
 			t.Fatalf("%s status=%d body=%s", test.path, response.Code, response.Body.String())
 		}
 	}
-	if identityService.calls != 0 {
-		t.Fatalf("malformed artist artwork requests authenticated %d times", identityService.calls)
+	if identityService.calls != len(tests) {
+		t.Fatalf("artist artwork requests authenticated %d times, want %d", identityService.calls, len(tests))
 	}
 }
 

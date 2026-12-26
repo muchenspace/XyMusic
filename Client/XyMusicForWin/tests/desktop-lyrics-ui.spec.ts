@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import DesktopLyricsApp from "../src/desktop-lyrics/DesktopLyricsApp.vue";
 import WordByWordLyricText from "../src/ui/WordByWordLyricText.vue";
 import type { DesktopLyricsBridge } from "../src/application/ports/DesktopLyricsBridge";
-import type { DesktopLyricsClockPayload, DesktopLyricsStatePayload } from "../src/desktop-lyrics/protocol";
+import type { DesktopLyricsClockPayload, DesktopLyricsStatePayload, DesktopLyricsStylePayload } from "../src/desktop-lyrics/protocol";
 
 const TEST_TRANSPORT_EPOCH = "test-main-window";
 
@@ -21,6 +21,7 @@ describe("desktop lyrics window UI", () => {
       let clockListener!: (clock: DesktopLyricsClockPayload) => void;
       const bridge: DesktopLyricsBridge = {
         async onState() { return () => undefined; },
+        async onStyle() { return () => undefined; },
         async onClock(listener) { clockListener = listener; return () => undefined; },
         async emitAction() {},
       };
@@ -59,6 +60,7 @@ describe("desktop lyrics window UI", () => {
       let clockListener!: (clock: DesktopLyricsClockPayload) => void;
       const bridge: DesktopLyricsBridge = {
         async onState() { return () => undefined; },
+        async onStyle() { return () => undefined; },
         async onClock(listener) { clockListener = listener; return () => undefined; },
         async emitAction() {},
       };
@@ -117,6 +119,7 @@ describe("desktop lyrics window UI", () => {
       let clockListener!: (clock: DesktopLyricsClockPayload) => void;
       const bridge: DesktopLyricsBridge = {
         async onState() { return () => undefined; },
+        async onStyle() { return () => undefined; },
         async onClock(listener) { clockListener = listener; return () => undefined; },
         async emitAction() {},
       };
@@ -150,6 +153,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState() { return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -201,6 +205,7 @@ describe("desktop lyrics window UI", () => {
       let stateListener!: (state: DesktopLyricsStatePayload) => void;
       const bridge: DesktopLyricsBridge = {
         async onState(listener) { stateListener = listener; return () => undefined; },
+        async onStyle() { return () => undefined; },
         async onClock() { return () => undefined; },
         async emitAction() {},
       };
@@ -231,6 +236,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -266,6 +272,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -311,6 +318,7 @@ describe("desktop lyrics window UI", () => {
       let stateListener!: (state: DesktopLyricsStatePayload) => void;
       const bridge: DesktopLyricsBridge = {
         async onState(listener) { stateListener = listener; return () => undefined; },
+        async onStyle() { return () => undefined; },
         async onClock() { return () => undefined; },
         async emitAction() {},
       };
@@ -371,6 +379,7 @@ describe("desktop lyrics window UI", () => {
       };
       const bridge: DesktopLyricsBridge = {
         async onState(listener) { stateListener = listener; return () => undefined; },
+        async onStyle() { return () => undefined; },
         async onClock() { return () => undefined; },
         async emitAction() {},
       };
@@ -404,6 +413,7 @@ describe("desktop lyrics window UI", () => {
       const snapshot = desktopLyricsState({ isPlaying: true, positionSeconds: 0.5, anchoredAtMs: Date.now() });
       const bridge: DesktopLyricsBridge = {
         async onState(listener) { stateListener = listener; return () => undefined; },
+        async onStyle() { return () => undefined; },
         async onClock() { return () => undefined; },
         async emitAction() {},
       };
@@ -432,6 +442,7 @@ describe("desktop lyrics window UI", () => {
     const removeClockListener = vi.fn();
     const bridge: DesktopLyricsBridge = {
       async onState() { return stateRegistration.promise; },
+      async onStyle() { return () => undefined; },
       async onClock() { return clockRegistration.promise; },
       async emitAction() {},
     };
@@ -456,6 +467,7 @@ describe("desktop lyrics window UI", () => {
     const emitAction = vi.fn(async () => undefined);
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock() { return () => undefined; },
       emitAction,
     };
@@ -485,6 +497,7 @@ describe("desktop lyrics window UI", () => {
     const emitAction = vi.fn(async () => undefined);
     const bridge: DesktopLyricsBridge = {
       async onState() { return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock() { return () => undefined; },
       emitAction,
     };
@@ -508,6 +521,7 @@ describe("desktop lyrics window UI", () => {
     const emitAction = vi.fn(async () => undefined);
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       emitAction,
     };
@@ -574,6 +588,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -597,6 +612,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -620,6 +636,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -671,6 +688,7 @@ describe("desktop lyrics window UI", () => {
     let stateListener!: (state: DesktopLyricsStatePayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock() { return () => undefined; },
       async emitAction() {},
     };
@@ -702,6 +720,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -740,6 +759,7 @@ describe("desktop lyrics window UI", () => {
     let clockListener!: (clock: DesktopLyricsClockPayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock(listener) { clockListener = listener; return () => undefined; },
       async emitAction() {},
     };
@@ -818,6 +838,7 @@ describe("desktop lyrics window UI", () => {
     let stateListener!: (state: DesktopLyricsStatePayload) => void;
     const bridge: DesktopLyricsBridge = {
       async onState(listener) { stateListener = listener; return () => undefined; },
+      async onStyle() { return () => undefined; },
       async onClock() { return () => undefined; },
       async emitAction() {},
     };
@@ -869,6 +890,39 @@ describe("desktop lyrics window UI", () => {
     expect(wrapper.findAll(".desktop-lyric-translation")).toHaveLength(1);
     expect(wrapper.get(".desktop-lyric-translation").text()).toBe("gam tin o");
 
+    wrapper.unmount();
+  });
+
+  it("applies style-only patches without replacing lyrics or resetting clock", async () => {
+    let styleListener!: (style: DesktopLyricsStylePayload) => void;
+    const bridge: DesktopLyricsBridge = {
+      async onState() { return () => undefined; },
+      async onStyle(listener) { styleListener = listener; return () => undefined; },
+      async onClock() { return () => undefined; },
+      async emitAction() {},
+    };
+    const wrapper = mount(DesktopLyricsApp, {
+      props: { bridge, initialState: desktopLyricsState({ revision: 1, positionSeconds: 2.5 }) },
+    });
+    await flushPromises();
+    const activeNode = wrapper.get(".desktop-lyric-line-current").element;
+
+    styleListener({
+      version: 4,
+      transportEpoch: TEST_TRANSPORT_EPOCH,
+      revision: 2,
+      fontScale: 1.35,
+      textColor: "#112233",
+      highlightColor: "#445566",
+    });
+    await nextTick();
+
+    const root = wrapper.get(".desktop-lyrics-app");
+    expect(root.attributes("style")).toContain("--desktop-lyric-scale: 1.35");
+    expect(root.attributes("style")).toContain("--desktop-lyric-text: #112233");
+    expect(root.attributes("style")).toContain("--desktop-lyric-highlight: #445566");
+    expect(wrapper.get(".desktop-lyric-line-current").element).toBe(activeNode);
+    expect(wrapper.get(".desktop-lyric-line-current").text()).toContain("second line");
     wrapper.unmount();
   });
 });

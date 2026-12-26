@@ -27,7 +27,6 @@
   --motion-press: 100ms;
   --motion-ease-out: cubic-bezier(.2, .8, .2, 1);
   --motion-ease-in: cubic-bezier(.4, 0, 1, 1);
-  --lift-shadow: 0 8px 20px rgba(24, 39, 58, .09);
 }
 
 .dark {
@@ -47,7 +46,6 @@
   --danger: #ff8a80;
   --warning: #f1b859;
   --success: #73c991;
-  --lift-shadow: 0 10px 24px rgba(0, 0, 0, .24);
 }
 
 * { box-sizing: border-box; }
@@ -93,9 +91,6 @@ body {
 }
 .content-swap-leave-to { opacity: 0; }
 
-.interactive-tile {
-  transition: background-color var(--motion-fast) ease, box-shadow var(--motion-base) var(--motion-ease-out), transform var(--motion-base) var(--motion-ease-out);
-}
 .media-tile {
   transition: background-color var(--motion-fast) ease;
 }
@@ -123,7 +118,6 @@ button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .52; }
-img { content-visibility: auto; }
 ::selection { background: color-mix(in srgb, var(--primary) 22%, transparent); }
 
 .ui-dialog {
@@ -167,14 +161,15 @@ details[open] > summary::after { content: "−"; }
   outline: none;
   background: var(--surface-solid);
   color: var(--text);
-  transition: border-color .12s ease, box-shadow .12s ease;
+  transition: border-color .12s ease;
 }
 .ui-input, .ui-select { min-height: 36px; padding: 7px 10px; }
 .ui-textarea { min-height: 92px; resize: vertical; padding: 9px 10px; }
 .ui-input::placeholder, .ui-textarea::placeholder { color: color-mix(in srgb, var(--muted) 72%, transparent); }
 .ui-input:focus, .ui-select:focus, .ui-textarea:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  outline-offset: 0;
 }
 .ui-input:disabled, .ui-select:disabled, .ui-textarea:disabled { background: var(--surface-muted); color: var(--muted); }
 .ui-error { margin-top: 5px; color: var(--danger); font-size: 12px; }
@@ -192,7 +187,7 @@ details[open] > summary::after { content: "−"; }
   font-size: 13px;
   font-weight: 650;
   line-height: 1;
-  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease-out);
 }
 .btn:active:not(:disabled) { transform: translateY(0) scale(.98); }
 .btn:focus-visible {
@@ -210,7 +205,7 @@ details[open] > summary::after { content: "−"; }
 .btn-icon { width: 34px; padding: 0; }
 
 .pressable {
-  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-press) var(--motion-ease-out);
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease, transform var(--motion-press) var(--motion-ease-out);
 }
 .pressable:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(.98); }
 
@@ -299,7 +294,7 @@ details[open] > summary::after { content: "−"; }
   border: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 42%, transparent);
-  transition: background .15s ease;
+  transition: background-color .15s ease;
 }
 .switch::after {
   content: "";
@@ -337,13 +332,6 @@ details[open] > summary::after { content: "−"; }
   [role="link"], .ui-card a, .data-table tbody tr { -webkit-tap-highlight-color: transparent; }
   .btn:hover:not(:disabled) { transform: translateY(-1px); }
   .btn:active:not(:disabled) { transform: translateY(0) scale(.98); }
-  .interactive-tile:hover {
-    position: relative;
-    z-index: 1;
-    transform: translate3d(0, -1px, 0);
-    box-shadow: var(--lift-shadow);
-  }
-  .interactive-tile:hover .media-artwork { transform: scale(1.035); }
   .media-tile:hover .media-artwork { transform: scale(1.035); }
 }
 

@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
@@ -51,70 +51,70 @@ internal fun NowPlayingContent(
     onCyclePlaybackMode: () -> Unit,
     onAddToPlaylist: () -> Unit,
     wideLayout: Boolean,
+    availableWidth: Dp,
+    availableHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier) {
-        if (wideLayout) {
-            val artworkSize = minOf(maxHeight - 40.dp, maxWidth * 0.50f, 520.dp).coerceAtLeast(160.dp)
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 44.dp, vertical = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(36.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlayerArtwork(
-                    item = item,
-                    isPlaying = isPlaying,
-                    shadowTint = artworkShadowTint,
-                    modifier = Modifier.size(artworkSize),
+    if (wideLayout) {
+        val artworkSize = minOf(availableHeight - 40.dp, availableWidth * 0.50f, 520.dp).coerceAtLeast(160.dp)
+        Row(
+            modifier = modifier.fillMaxSize().padding(horizontal = 44.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(36.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerArtwork(
+                item = item,
+                isPlaying = isPlaying,
+                shadowTint = artworkShadowTint,
+                modifier = Modifier.size(artworkSize),
+            )
+            ArtworkDetails(
+                item = item,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                onCyclePlaybackMode = onCyclePlaybackMode,
+                onAddToPlaylist = onAddToPlaylist,
+                modifier = Modifier.weight(1f),
+                stackActions = true,
+            )
+        }
+    } else {
+        val compactLayout = availableHeight < 360.dp
+        val artworkSize =
+            if (compactLayout) {
+                minOf(
+                    availableWidth - 44.dp,
+                    (availableHeight - 90.dp).coerceAtLeast(56.dp),
+                    260.dp,
                 )
-                ArtworkDetails(
-                    item = item,
-                    shuffleEnabled = shuffleEnabled,
-                    repeatMode = repeatMode,
-                    onCyclePlaybackMode = onCyclePlaybackMode,
-                    onAddToPlaylist = onAddToPlaylist,
-                    modifier = Modifier.weight(1f),
-                    stackActions = true,
-                )
+            } else {
+                minOf(availableWidth - 44.dp, availableHeight * 0.68f, 560.dp).coerceAtLeast(140.dp)
             }
-        } else {
-            val compactLayout = maxHeight < 360.dp
-            val artworkSize =
-                if (compactLayout) {
-                    minOf(
-                        maxWidth - 44.dp,
-                        (maxHeight - 90.dp).coerceAtLeast(56.dp),
-                        260.dp,
-                    )
-                } else {
-                    minOf(maxWidth - 44.dp, maxHeight * 0.68f, 560.dp).coerceAtLeast(140.dp)
-                }
-            Column(
-                modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 22.dp, vertical = if (compactLayout) 4.dp else 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(modifier = Modifier.weight(1f))
-                PlayerArtwork(
-                    item = item,
-                    isPlaying = isPlaying,
-                    shadowTint = artworkShadowTint,
-                    modifier = Modifier.size(artworkSize),
-                )
-                Spacer(modifier = Modifier.height(if (compactLayout) 12.dp else 28.dp))
-                ArtworkDetails(
-                    item = item,
-                    shuffleEnabled = shuffleEnabled,
-                    repeatMode = repeatMode,
-                    onCyclePlaybackMode = onCyclePlaybackMode,
-                    onAddToPlaylist = onAddToPlaylist,
-                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
-                    compact = compactLayout,
-                )
-                Spacer(modifier = Modifier.weight(0.9f))
-            }
+        Column(
+            modifier =
+            modifier
+                .fillMaxSize()
+                .padding(horizontal = 22.dp, vertical = if (compactLayout) 4.dp else 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(modifier = Modifier.weight(1f))
+            PlayerArtwork(
+                item = item,
+                isPlaying = isPlaying,
+                shadowTint = artworkShadowTint,
+                modifier = Modifier.size(artworkSize),
+            )
+            Spacer(modifier = Modifier.height(if (compactLayout) 12.dp else 28.dp))
+            ArtworkDetails(
+                item = item,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                onCyclePlaybackMode = onCyclePlaybackMode,
+                onAddToPlaylist = onAddToPlaylist,
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
+                compact = compactLayout,
+            )
+            Spacer(modifier = Modifier.weight(0.9f))
         }
     }
 }

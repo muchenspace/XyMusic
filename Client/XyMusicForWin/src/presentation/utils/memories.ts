@@ -1,3 +1,5 @@
+import { formatDurationSeconds } from "../../shared/formatTime";
+
 export function durationLabel(ms: number): string {
   if (ms < 60_000) return `${Math.floor(ms / 1000)} 秒`;
   const minutes = Math.floor(ms / 60_000);
@@ -5,8 +7,7 @@ export function durationLabel(ms: number): string {
 }
 
 export function timestamp(ms: number): string {
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  return formatDurationSeconds(Math.floor(ms / 1000));
 }
 
 export function localDate(date: Date): string {

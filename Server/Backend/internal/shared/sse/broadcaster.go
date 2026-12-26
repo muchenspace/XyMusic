@@ -31,6 +31,7 @@ type TopicOptions struct {
 
 type Broadcaster struct {
 	mu                sync.Mutex
+	wg                sync.WaitGroup
 	topics            map[string]*topic
 	subscribers       int
 	nextClientID      uint64
@@ -154,7 +155,10 @@ func (broadcaster *Broadcaster) Subscribe(
 	current.clients[clientID] = frames
 	broadcaster.subscribers++
 	if len(current.lastFrame) > 0 {
-		frames <- cloneFrame(current.lastFrame)
+		frames <- current.lastFrame
+	}
+	if created {
+		broadcaster.wg.Add(1)
 	}
 	broadcaster.mu.Unlock()
 
@@ -187,28 +191,43 @@ func (broadcaster *Broadcaster) RetryFrame() []byte {
 }
 
 func (broadcaster *Broadcaster) Close() {
+	_ = broadcaster.CloseContext(context.Background())
+}
+
+func (broadcaster *Broadcaster) CloseContext(ctx context.Context) error {
 	if broadcaster == nil {
-		return
+		return nil
 	}
 	broadcaster.mu.Lock()
-	if broadcaster.closed {
-		broadcaster.mu.Unlock()
-		return
-	}
-	broadcaster.closed = true
-	for key, current := range broadcaster.topics {
-		delete(broadcaster.topics, key)
-		current.cancel()
-		for clientID, client := range current.clients {
-			delete(current.clients, clientID)
-			close(client)
-			broadcaster.subscribers--
+	if !broadcaster.closed {
+		broadcaster.closed = true
+		for key, current := range broadcaster.topics {
+			delete(broadcaster.topics, key)
+			current.cancel()
+			for clientID, client := range current.clients {
+				delete(current.clients, clientID)
+				close(client)
+				broadcaster.subscribers--
+			}
 		}
 	}
 	broadcaster.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		broadcaster.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (broadcaster *Broadcaster) run(current *topic) {
+	defer broadcaster.wg.Done()
 	consecutiveFailures := 0
 	for current.context.Err() == nil {
 		value, err := current.options.Load(current.context)
@@ -264,11 +283,11 @@ func (broadcaster *Broadcaster) broadcast(current *topic, frame []byte, cache bo
 		return
 	}
 	if cache {
-		current.lastFrame = cloneFrame(frame)
+		current.lastFrame = frame
 	}
 	for clientID, client := range current.clients {
 		select {
-		case client <- cloneFrame(frame):
+		case client <- frame:
 		default:
 			delete(current.clients, clientID)
 			close(client)
@@ -345,8 +364,4 @@ func validateDuration(value, minimum, maximum time.Duration, label string) error
 		return fmt.Errorf("SSE %s must be between %s and %s", label, minimum, maximum)
 	}
 	return nil
-}
-
-func cloneFrame(frame []byte) []byte {
-	return append([]byte(nil), frame...)
 }

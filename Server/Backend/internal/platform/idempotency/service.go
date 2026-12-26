@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"time"
@@ -19,11 +18,13 @@ import (
 
 	"xymusic/server/internal/platform/security"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 )
 
-var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)
-
-const failedClaimCleanupTimeout = 5 * time.Second
+const (
+	failedClaimCleanupTimeout = 5 * time.Second
+	pendingClaimLease         = 5 * time.Minute
+)
 
 type Service struct {
 	pool   *pgxpool.Pool
@@ -63,7 +64,7 @@ func New(pool *pgxpool.Pool, cipher *security.PayloadCipher) *Service {
 
 func Execute[T any](ctx context.Context, service *Service, input Input, operation func() (HTTPResult[T], error)) (Result[T], error) {
 	var zero Result[T]
-	if !keyPattern.MatchString(input.Key) {
+	if !identifiers.IsIdempotencyKey(input.Key) {
 		return zero, apperror.Validation("Idempotency-Key 无效")
 	}
 	if input.ActorID == "" || input.Scope == "" {
@@ -113,34 +114,32 @@ func Execute[T any](ctx context.Context, service *Service, input Input, operatio
 		return zero, service.releasePendingClaim(ctx, claimID, err)
 	}
 	completedAt := service.now().UTC()
-	command, err := service.pool.Exec(ctx, `
+	var completedID uuid.UUID
+	err = service.pool.QueryRow(ctx, `
 		update idempotency_records
 		set response_status = $1, encrypted_response = $2, expires_at = $3
 		where id = $4 and request_hash = $5
-		  and response_status is null and encrypted_response is null`,
-		result.Status, encrypted, completedAt.Add(input.TTL), claimID, requestHash)
-	if err != nil {
-		return zero, service.releasePendingClaim(ctx, claimID, fmt.Errorf("complete idempotency claim: %w", err))
-	}
-	if command.RowsAffected() != 1 {
+		  and response_status is null and encrypted_response is null
+		  and expires_at > $6
+		returning id`,
+		result.Status, encrypted, completedAt.Add(input.TTL), claimID, requestHash, completedAt,
+	).Scan(&completedID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, service.releasePendingClaim(
 			ctx,
 			claimID,
 			apperror.Conflict(apperror.CodeResourceConflict, "幂等请求在操作完成前已过期", nil),
 		)
 	}
-	completed, err := service.find(ctx, input.ActorID, input.Scope, input.Key, completedAt)
 	if err != nil {
-		return zero, err
-	}
-	if completed == nil || completed.ID != claimID || completed.RequestHash != requestHash {
-		return zero, apperror.Conflict(apperror.CodeResourceConflict, "幂等请求在操作完成前已过期", nil)
+		return zero, service.releasePendingClaim(ctx, claimID, fmt.Errorf("complete idempotency claim: %w", err))
 	}
 	return Result[T]{Status: result.Status, Body: result.Body, Replayed: false}, nil
 }
 
 func (s *Service) claim(ctx context.Context, claimID uuid.UUID, input Input, requestHash string) (bool, error) {
 	now := s.now().UTC()
+	lease := min(input.TTL, pendingClaimLease)
 	var returned uuid.UUID
 	err := s.pool.QueryRow(ctx, `
 		insert into idempotency_records
@@ -154,7 +153,7 @@ func (s *Service) claim(ctx context.Context, claimID uuid.UUID, input Input, req
 			created_at = excluded.created_at,
 			expires_at = excluded.expires_at
 		where idempotency_records.expires_at <= $6
-		returning id`, claimID, input.ActorID, input.Scope, input.Key, requestHash, now, now.Add(input.TTL)).Scan(&returned)
+		returning id`, claimID, input.ActorID, input.Scope, input.Key, requestHash, now, now.Add(lease)).Scan(&returned)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

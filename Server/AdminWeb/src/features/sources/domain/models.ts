@@ -62,29 +62,6 @@ export type SourceScanPage = Page<SourceScan>;
 
 export type SourcePage = Page<LibrarySource>;
 
-export interface SourceProcessingJob {
-  id: string;
-  status: "PENDING" | "PROCESSING" | "READY" | "FAILED" | "CANCELLED";
-  title: string;
-  attempts: number;
-  maxAttempts: number;
-  lastError: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SourceProcessingSummary {
-  queued: number;
-  processing: number;
-  completed: number;
-  failed: number;
-  cancelled: number;
-  active: number;
-  total: number;
-  updatedAt: string | null;
-  jobs: SourceProcessingJob[];
-}
-
 export interface DirectoryListing {
   path: string;
   directories: Array<{ name: string; path: string }>;

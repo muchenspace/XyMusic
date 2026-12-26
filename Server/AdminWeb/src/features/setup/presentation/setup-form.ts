@@ -1,11 +1,6 @@
 import { z } from "zod";
 import type { SetupCompleteInput } from "@/features/setup/domain/models";
 
-const optionalPublicBaseUrl = z.preprocess(
-  (value) => typeof value === "string" ? value.trim() : value,
-  z.string().url("请输入公开地址的协议、IP 和端口").or(z.literal("")).optional(),
-).transform((value) => value || undefined);
-
 const optionalScanInterval = z.preprocess(
   (value) => value === "" ? null : value,
   z.coerce.number().int().min(5).max(10_080).nullable().optional(),
@@ -61,7 +56,7 @@ export const setupStepSchemas = {
   }),
 };
 
-export const setupCompleteSchema = z.object({
+export const setupCompleteSchema: z.ZodType<SetupCompleteInput, z.ZodTypeDef, unknown> = z.object({
   http: setupStepSchemas.http,
   paths: setupStepSchemas.paths,
   database: setupStepSchemas.database,
@@ -74,9 +69,8 @@ export const setupCompleteSchema = z.object({
   storageAction: z.enum(["reset"]).optional(),
 });
 
-
 export function validateSetupComplete(
   input: unknown,
 ): z.SafeParseReturnType<unknown, SetupCompleteInput> {
-  return setupCompleteSchema.safeParse(input) as z.SafeParseReturnType<unknown, SetupCompleteInput>;
+  return setupCompleteSchema.safeParse(input);
 }

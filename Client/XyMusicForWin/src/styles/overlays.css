@@ -1,7 +1,6 @@
 .queue-backdrop { display: contents; }
 .queue-colors,
 .queue-panel {
-  --glass-fill: var(--surface-solid);
   position: fixed;
   z-index: 220;
   top: calc(var(--titlebar-height) + 5px);
@@ -13,9 +12,8 @@
   outline: 0;
 }
 .queue-colors { pointer-events: none; }
-.queue-panel { box-shadow: var(--floating-shadow); }
-.queue-backdrop.has-album-backdrop .queue-panel > .glass-surface { display: none; }
-.queue-panel > .glass-surface { backdrop-filter: none; }
+.queue-panel { background: var(--surface-solid); box-shadow: var(--floating-shadow); }
+.queue-backdrop.has-album-backdrop .queue-panel { background: transparent; }
 .queue-panel > header { display: flex; height: 68px; align-items: center; justify-content: space-between; gap: 14px; padding: 0 14px 0 20px; border-bottom: 1px solid var(--line); }
 .queue-panel > header p { margin: 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 25px; }
 .queue-panel > header span { display: block; margin-top: 2px; color: var(--text-muted); font-size: 13px; }
@@ -189,7 +187,9 @@
   transition: none;
 }
 .lyric-line:disabled { cursor: default; }
-.lyric-line:hover { filter: brightness(1.12); }
+.lyric-line:hover:not(:disabled):not(.active) :is(.lyric-line-text, .lyric-line-words, .lyric-word, .lyric-translation) {
+  color: color-mix(in srgb, var(--playback-lyric-highlight) 32%, var(--playback-lyric-text));
+}
 .lyric-line strong { display: block; min-width: 0; overflow-wrap: anywhere; font-size: calc(40px * var(--lyric-scale)); font-weight: 600; line-height: 1.39; letter-spacing: 0; }
 .lyric-line.active { color: var(--playback-lyric-text); }
 .lyric-line-text {
@@ -299,7 +299,7 @@
 
 .toast-host { position: fixed; z-index: 420; top: calc(var(--titlebar-height) + 12px); right: 16px; display: grid; width: min(344px, calc(100vw - 32px)); gap: 7px; pointer-events: none; }
 .toast, .toast-message { pointer-events: auto; }
-.toast { display: grid; grid-template-columns: 20px minmax(0, 1fr) 28px; align-items: start; gap: 9px; padding: 11px 10px 11px 12px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text); background: var(--glass-panel); backdrop-filter: blur(14px); box-shadow: var(--floating-shadow); }
+.toast { display: grid; grid-template-columns: 20px minmax(0, 1fr) 28px; align-items: start; gap: 9px; padding: 11px 10px 11px 12px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text); background: var(--glass-panel); box-shadow: var(--floating-shadow); }
 .toast > div { min-width: 0; }
 .toast strong, .toast p { margin: 0; }
 .toast strong { display: block; font-size: 13px; font-weight: 650; }
@@ -313,7 +313,7 @@
 .toast--error { border-left-color: var(--danger); }
 .toast--error > svg { color: var(--danger); }
 .toast--info > svg { color: var(--text-secondary); }
-.toast-message { min-height: 44px; padding: 10px 13px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text); background: var(--glass-panel); backdrop-filter: blur(14px); box-shadow: var(--floating-shadow); cursor: pointer; text-align: left; font-size: 14px; }
+.toast-message { min-height: 44px; padding: 10px 13px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text); background: var(--glass-panel); box-shadow: var(--floating-shadow); cursor: pointer; text-align: left; font-size: 14px; }
 .toast-message.toast-success { border-left-color: var(--success); }
 .toast-message.toast-error { border-left-color: var(--danger); }
 .toast-enter-active, .toast-leave-active { transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-emphasized); will-change: transform, opacity; }

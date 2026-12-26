@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
   type DesktopLyricsBridge,
@@ -5,6 +6,7 @@ import {
   type DesktopLyricsActionPayload,
   type DesktopLyricsClockPayload,
   type DesktopLyricsStatePayload,
+  type DesktopLyricsStylePayload,
 } from "../../application/ports/DesktopLyricsBridge";
 import { DESKTOP_LYRICS_EVENTS } from "./desktopLyricsEvents";
 
@@ -50,6 +52,10 @@ export class TauriDesktopLyricsEventBridge implements DesktopLyricsBridge {
     }
   }
 
+  onStyle(listener: (style: DesktopLyricsStylePayload) => void): Promise<DesktopLyricsUnlisten> {
+    return this.listenEvent(DESKTOP_LYRICS_EVENTS.style, listener);
+  }
+
   onClock(listener: (clock: DesktopLyricsClockPayload) => void): Promise<DesktopLyricsUnlisten> {
     return this.listenEvent(DESKTOP_LYRICS_EVENTS.clock, listener);
   }
@@ -67,7 +73,7 @@ export class TauriDesktopLyricsEventBridge implements DesktopLyricsBridge {
     listener: (payload: T) => void,
     onRecovered?: () => void,
   ): Promise<DesktopLyricsUnlisten> {
-    if (!isTauriRuntime()) return listenBrowserEvent(this.browserEvents, eventName, listener);
+    if (!isTauri()) return listenBrowserEvent(this.browserEvents, eventName, listener);
 
     let disposed = false;
     let retryTimer: number | undefined;
@@ -86,7 +92,7 @@ export class TauriDesktopLyricsEventBridge implements DesktopLyricsBridge {
     };
 
     const retry = () => {
-      if (disposed || retryTimer !== undefined || !isTauriRuntime()) return;
+      if (disposed || retryTimer !== undefined || !isTauri()) return;
       const delay = retryDelay;
       retryDelay = Math.min(retryDelay * 2, TAURI_LISTEN_RETRY_MAX_DELAY_MS);
       retryTimer = window.setTimeout(() => {
@@ -131,21 +137,21 @@ export class TauriDesktopLyricsEventBridge implements DesktopLyricsBridge {
 
   private replayReadyAction(): void {
     const action = this.readyAction;
-    if (!action || !this.stateListenerCount || !isTauriRuntime()) return;
+    if (!action || !this.stateListenerCount || !isTauri()) return;
     // `ready` is idempotent: after a listener reconnects it asks the main
     // window to resend a snapshot that may have been emitted during downtime.
     void this.enqueueAction(action).catch(() => undefined);
   }
 
   private async emitEvent<T>(eventName: string, payload: T): Promise<void> {
-    if (!isTauriRuntime()) {
+    if (!isTauri()) {
       dispatchBrowserEvent(this.browserEvents, eventName, payload);
       return;
     }
 
     let failure: unknown;
     for (let attempt = 0; attempt <= TAURI_EMIT_RETRY_DELAYS_MS.length; attempt += 1) {
-      if (!isTauriRuntime()) {
+      if (!isTauri()) {
         dispatchBrowserEvent(this.browserEvents, eventName, payload);
         return;
       }
@@ -201,10 +207,6 @@ function unlistenSafely(unlisten: DesktopLyricsUnlisten | undefined): void {
 
 function browserEventTarget(): EventTarget | undefined {
   return typeof window === "undefined" ? undefined : window;
-}
-
-function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 const noopUnlisten: DesktopLyricsUnlisten = () => undefined;

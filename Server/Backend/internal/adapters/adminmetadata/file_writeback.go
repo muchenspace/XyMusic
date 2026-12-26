@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"xymusic/server/internal/modules/adminmetadata"
+	"xymusic/server/internal/platform/fsguard"
 	"xymusic/server/internal/platform/mediafile"
 	metatags "xymusic/server/internal/shared/metadata"
 )
@@ -272,13 +273,6 @@ func (worker *FileWriteback) Process(
 	if err := assertWritebackContextUnchanged(locked, originalChecksum, expectedMetadata); err != nil {
 		return err
 	}
-	finalSourceChecksum, err := sha256File(sourcePath)
-	if err != nil {
-		return err
-	}
-	if finalSourceChecksum != originalChecksum {
-		return metatags.NewWritebackError("SOURCE_CHANGED", "The source file changed immediately before replacement")
-	}
 	if err := worker.throwIfCancelled(ctx, jobID, workerID, attemptID); err != nil {
 		return err
 	}
@@ -440,7 +434,7 @@ func safeSourcePath(rootPath, sourceRelativePath string) (string, error) {
 	if err != nil {
 		return "", mediafile.FilesystemWritebackError(err, "The source file is unavailable")
 	}
-	if !isContainedPath(root, source) {
+	if !fsguard.Within(root, source, true) {
 		return "", metatags.NewWritebackError("UNSAFE_SOURCE_PATH", "The resolved source file escapes its root")
 	}
 	info, err := os.Stat(source)
@@ -466,7 +460,7 @@ func safeSourceCandidatePath(rootPath, sourceRelativePath string) (string, error
 	if err != nil {
 		return "", mediafile.FilesystemWritebackError(err, "The source directory is unavailable")
 	}
-	if !isContainedPath(root, parent) {
+	if !fsguard.Within(root, parent, true) {
 		return "", metatags.NewWritebackError("UNSAFE_SOURCE_PATH", "The resolved source directory escapes its root")
 	}
 	return filepath.Join(parent, filepath.Base(candidate)), nil
@@ -489,7 +483,7 @@ func safeSourceCandidate(rootPath, sourceRelativePath string) (string, string, e
 	if err != nil {
 		return "", "", metatags.NewWritebackError("UNSAFE_SOURCE_PATH", "The source path is invalid")
 	}
-	if !isContainedPath(root, candidate) {
+	if !fsguard.Within(root, candidate, true) {
 		return "", "", metatags.NewWritebackError("UNSAFE_SOURCE_PATH", "The source path escapes its root")
 	}
 	return root, candidate, nil
@@ -807,15 +801,6 @@ func sha256File(path string) (string, error) {
 		return "", mediafile.FilesystemWritebackError(err, "Unable to checksum media file")
 	}
 	return hex.EncodeToString(hasher.Sum(nil)), nil
-}
-
-func isContainedPath(root, candidate string) bool {
-	relative, err := filepath.Rel(root, candidate)
-	if err != nil {
-		return false
-	}
-	return relative == "." || (relative != ".." &&
-		!strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative))
 }
 
 func samePath(left, right string) bool {

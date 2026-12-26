@@ -15,22 +15,25 @@ func TestRunRejectsExternalConfigurationPathFlags(t *testing.T) {
 	}
 }
 
-func TestFirstRunHTTPDefaultsAllowPublicAccess(t *testing.T) {
-	httpConfig, cors, allowedHosts := firstRunHTTPDefaults()
+func TestFirstRunHTTPDefaultsEnforceSplitCORS(t *testing.T) {
+	httpConfig, cors, adminCORS, allowedHosts := firstRunHTTPDefaults()
 	if httpConfig.IPv4Host != "0.0.0.0" || httpConfig.IPv4Port != 3000 {
 		t.Fatalf("first-run IPv4 listener = %s:%d, want 0.0.0.0:3000", httpConfig.IPv4Host, httpConfig.IPv4Port)
 	}
 	if httpConfig.IPv6Host != "::" || httpConfig.IPv6Port != 3000 {
 		t.Fatalf("first-run IPv6 listener = [%s]:%d, want [::]:3000", httpConfig.IPv6Host, httpConfig.IPv6Port)
 	}
-	if !cors.AllowAllOrigins || len(cors.AllowedOrigins) != 0 || !cors.AllowCredentials {
-		t.Fatalf("first-run CORS = %+v, want unrestricted credentialed origins", cors)
+	if !cors.AllowAllOrigins || len(cors.AllowedOrigins) != 0 || cors.AllowCredentials {
+		t.Fatalf("first-run public Bearer CORS = %+v, want wildcard without credentials", cors)
 	}
 	if len(cors.AllowedHeaders) != 1 || cors.AllowedHeaders[0] != "*" {
 		t.Fatalf("first-run allowed headers = %v, want wildcard", cors.AllowedHeaders)
 	}
-	if !contains(cors.ExposedHeaders, "X-CSRF-Token") {
-		t.Fatalf("first-run exposed headers = %v, want X-CSRF-Token", cors.ExposedHeaders)
+	if adminCORS.AllowAllOrigins || adminCORS.AllowCredentials || len(adminCORS.AllowedOrigins) != 0 {
+		t.Fatalf("first-run admin CORS = %+v, want strict empty allow-list", adminCORS)
+	}
+	if !contains(adminCORS.ExposedHeaders, "X-CSRF-Token") {
+		t.Fatalf("first-run admin exposed headers = %v, want X-CSRF-Token", adminCORS.ExposedHeaders)
 	}
 	if len(allowedHosts) != 0 {
 		t.Fatalf("first-run allowed hosts = %v, want no host restriction", allowedHosts)

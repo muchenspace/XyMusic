@@ -60,6 +60,7 @@ type HTTP struct {
 	IPv6Host              string
 	IPv6Port              int
 	TrustedProxyAddresses []string
+	CORSAllowedOrigins    []string
 }
 
 type Database struct {
@@ -317,6 +318,7 @@ func Parse(env map[string]string) (Config, error) {
 			IPv6Host:              ipv6Host,
 			IPv6Port:              httpIPv6Port,
 			TrustedProxyAddresses: commaSeparated(env["HTTP_TRUSTED_PROXY_ADDRESSES"]),
+			CORSAllowedOrigins:    commaSeparated(env["CORS_ALLOWED_ORIGINS"]),
 		},
 		Database: Database{URL: databaseURL, MaxConnections: int32(databaseConnections)},
 		Security: Security{
@@ -566,13 +568,6 @@ func validatePath(candidate, name string) error {
 		return fmt.Errorf("%s is too long", name)
 	}
 	return nil
-}
-
-func validateOptionalPath(candidate, name string) error {
-	if candidate == "" {
-		return nil
-	}
-	return validatePath(candidate, name)
 }
 
 func validateListenerHost(host string, ipv4 bool, name string) error {

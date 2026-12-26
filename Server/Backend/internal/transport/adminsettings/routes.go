@@ -2,11 +2,9 @@ package adminsettingshttp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"regexp"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -14,6 +12,7 @@ import (
 	"xymusic/server/internal/modules/adminsettings"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/transport/adminauth"
 )
 
@@ -64,19 +63,19 @@ func (routes *Routes) settings(c *gin.Context) error {
 }
 
 func (routes *Routes) apply(c *gin.Context) error {
+	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	if err != nil {
+		return err
+	}
 	var input adminsettings.UpdateInput
-	if err := decodeContractJSON(c, &input); err != nil {
+	if err := httpserver.DecodeStrictJSON(c, &input); err != nil {
 		return err
 	}
 	if input.ExpectedVersion < 1 || !input.HasUpdate() {
 		return routeValidationError()
 	}
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
-	if err != nil {
-		return err
-	}
 	key := c.GetHeader("Idempotency-Key")
-	if !idempotencyKey.MatchString(key) {
+	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
 	result, err := routes.service.ApplyIdempotently(
@@ -85,7 +84,7 @@ func (routes *Routes) apply(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	c.Header("X-Idempotent-Replay", boolText(result.Replayed))
+	c.Header("X-Idempotent-Replay", strconv.FormatBool(result.Replayed))
 	c.JSON(result.Status, result.Body)
 	return nil
 }
@@ -95,7 +94,7 @@ func (routes *Routes) testDatabase(c *gin.Context) error {
 		return err
 	}
 	var input adminsettings.DatabaseInput
-	if err := decodeContractJSON(c, &input); err != nil {
+	if err := httpserver.DecodeStrictJSON(c, &input); err != nil {
 		return err
 	}
 	result, err := routes.service.TestDatabase(c.Request.Context(), input)
@@ -111,7 +110,7 @@ func (routes *Routes) testStorage(c *gin.Context) error {
 		return err
 	}
 	var input adminsettings.StorageInput
-	if err := decodeContractJSON(c, &input); err != nil {
+	if err := httpserver.DecodeStrictJSON(c, &input); err != nil {
 		return err
 	}
 	result, err := routes.service.TestStorage(c.Request.Context(), input)
@@ -127,7 +126,7 @@ func (routes *Routes) testMediaTools(c *gin.Context) error {
 		return err
 	}
 	var input adminsettings.MediaToolsInput
-	if err := decodeContractJSON(c, &input); err != nil {
+	if err := httpserver.DecodeStrictJSON(c, &input); err != nil {
 		return err
 	}
 	result, err := routes.service.TestMediaTools(c.Request.Context(), input)
@@ -145,7 +144,7 @@ func (routes *Routes) testLocalLibrary(c *gin.Context) error {
 	var input struct {
 		Directory *string `json:"directory,omitempty"`
 	}
-	if err := decodeContractJSON(c, &input); err != nil {
+	if err := httpserver.DecodeStrictJSON(c, &input); err != nil {
 		return err
 	}
 	result, err := routes.service.TestLocalLibrary(c.Request.Context(), input.Directory)
@@ -169,35 +168,6 @@ func (routes *Routes) systemInformation(c *gin.Context) error {
 	return nil
 }
 
-func boolText(value bool) string {
-	if value {
-		return "true"
-	}
-	return "false"
-}
-
 func routeValidationError() error {
 	return apperror.Validation("请求参数不符合接口要求")
 }
-
-func decodeContractJSON(c *gin.Context, destination any) error {
-	if c == nil || c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody {
-		return routeValidationError()
-	}
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
-		var maximumBytesError *http.MaxBytesError
-		if errors.As(err, &maximumBytesError) {
-			return apperror.PayloadTooLarge("Request body exceeds the permitted size")
-		}
-		return routeValidationError()
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return routeValidationError()
-	}
-	return nil
-}
-
-var idempotencyKey = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)

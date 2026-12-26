@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
 import com.xymusic.app.core.database.entity.AlbumArtistCreditEntity
 import com.xymusic.app.core.database.entity.AlbumEntity
@@ -26,41 +27,11 @@ abstract class CatalogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun insertArtistsIfMissing(artists: List<ArtistEntity>)
 
-    @Query(
-        """
-        UPDATE artists SET
-            name = :name,
-            cached_at_epoch_ms = :cachedAtEpochMs
-        WHERE id = :id
-        """,
-    )
-    protected abstract suspend fun updateArtistReference(id: String, name: String, cachedAtEpochMs: Long)
+    @Update
+    protected abstract suspend fun updateArtists(artists: List<ArtistEntity>)
 
-    @Query(
-        """
-        UPDATE artists SET
-            name = :name,
-            artwork_asset_id = :assetId,
-            artwork_url = :url,
-            artwork_cache_key = :cacheKey,
-            artwork_mime_type = :mimeType,
-            artwork_width = :width,
-            artwork_height = :height,
-            cached_at_epoch_ms = :cachedAtEpochMs
-        WHERE id = :id
-        """,
-    )
-    protected abstract suspend fun updateArtistSummary(
-        id: String,
-        name: String,
-        assetId: String?,
-        url: String?,
-        cacheKey: String?,
-        mimeType: String?,
-        width: Int?,
-        height: Int?,
-        cachedAtEpochMs: Long,
-    )
+    @Query("SELECT * FROM artists WHERE id IN (:artistIds)")
+    protected abstract suspend fun artistsByIds(artistIds: List<String>): List<ArtistEntity>
 
     @Upsert
     abstract suspend fun upsertAlbum(album: AlbumEntity)
@@ -68,45 +39,11 @@ abstract class CatalogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun insertAlbumsIfMissing(albums: List<AlbumEntity>)
 
-    @Query(
-        """
-        UPDATE albums SET
-            title = :title,
-            cached_at_epoch_ms = :cachedAtEpochMs
-        WHERE id = :id
-        """,
-    )
-    protected abstract suspend fun updateAlbumReference(id: String, title: String, cachedAtEpochMs: Long)
+    @Update
+    protected abstract suspend fun updateAlbums(albums: List<AlbumEntity>)
 
-    @Query(
-        """
-        UPDATE albums SET
-            title = :title,
-            release_date_epoch_ms = :releaseDateEpochMs,
-            track_count = :trackCount,
-            cover_asset_id = :assetId,
-            cover_url = :url,
-            cover_cache_key = :cacheKey,
-            cover_mime_type = :mimeType,
-            cover_width = :width,
-            cover_height = :height,
-            cached_at_epoch_ms = :cachedAtEpochMs
-        WHERE id = :id
-        """,
-    )
-    protected abstract suspend fun updateAlbumSummary(
-        id: String,
-        title: String,
-        releaseDateEpochMs: Long?,
-        trackCount: Int,
-        assetId: String?,
-        url: String?,
-        cacheKey: String?,
-        mimeType: String?,
-        width: Int?,
-        height: Int?,
-        cachedAtEpochMs: Long,
-    )
+    @Query("SELECT * FROM albums WHERE id IN (:albumIds)")
+    protected abstract suspend fun albumsByIds(albumIds: List<String>): List<AlbumEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     protected abstract suspend fun insertAlbumCredits(credits: List<AlbumArtistCreditEntity>)
@@ -140,60 +77,110 @@ abstract class CatalogDao {
 
     @Transaction
     open suspend fun mergeArtistReferences(artists: List<ArtistEntity>) {
-        if (artists.isEmpty()) return
-        insertArtistsIfMissing(artists.map { it.copy(detailCachedAtEpochMs = null) })
-        artists.forEach { artist ->
-            updateArtistReference(artist.id, artist.name, artist.cachedAtEpochMs)
+        mergeArtistsBatch(artists) { existing, incoming ->
+            existing.copy(name = incoming.name, cachedAtEpochMs = incoming.cachedAtEpochMs)
         }
     }
 
     @Transaction
     open suspend fun mergeArtistSummaries(artists: List<ArtistEntity>) {
-        if (artists.isEmpty()) return
-        insertArtistsIfMissing(artists.map { it.copy(detailCachedAtEpochMs = null) })
-        artists.forEach { artist ->
-            updateArtistSummary(
-                id = artist.id,
-                name = artist.name,
-                assetId = artist.artwork?.assetId,
-                url = artist.artwork?.url,
-                cacheKey = artist.artwork?.cacheKey,
-                mimeType = artist.artwork?.mimeType,
-                width = artist.artwork?.width,
-                height = artist.artwork?.height,
-                cachedAtEpochMs = artist.cachedAtEpochMs,
+        mergeArtistsBatch(artists) { existing, incoming ->
+            existing.copy(
+                name = incoming.name,
+                artwork = incoming.artwork,
+                cachedAtEpochMs = incoming.cachedAtEpochMs,
             )
         }
     }
 
     @Transaction
     open suspend fun mergeAlbumReferences(albums: List<AlbumEntity>) {
-        if (albums.isEmpty()) return
-        insertAlbumsIfMissing(albums.map { it.copy(detailCachedAtEpochMs = null) })
-        albums.forEach { album ->
-            updateAlbumReference(album.id, album.title, album.cachedAtEpochMs)
+        mergeAlbumsBatch(albums) { existing, incoming ->
+            existing.copy(title = incoming.title, cachedAtEpochMs = incoming.cachedAtEpochMs)
         }
     }
 
     @Transaction
     open suspend fun mergeAlbumSummaries(albums: List<AlbumEntity>) {
-        if (albums.isEmpty()) return
-        insertAlbumsIfMissing(albums.map { it.copy(detailCachedAtEpochMs = null) })
-        albums.forEach { album ->
-            updateAlbumSummary(
-                id = album.id,
-                title = album.title,
-                releaseDateEpochMs = album.releaseDateEpochMs,
-                trackCount = album.trackCount,
-                assetId = album.cover?.assetId,
-                url = album.cover?.url,
-                cacheKey = album.cover?.cacheKey,
-                mimeType = album.cover?.mimeType,
-                width = album.cover?.width,
-                height = album.cover?.height,
-                cachedAtEpochMs = album.cachedAtEpochMs,
+        mergeAlbumsBatch(albums) { existing, incoming ->
+            existing.copy(
+                title = incoming.title,
+                releaseDateEpochMs = incoming.releaseDateEpochMs,
+                trackCount = incoming.trackCount,
+                cover = incoming.cover,
+                cachedAtEpochMs = incoming.cachedAtEpochMs,
             )
         }
+    }
+
+    private suspend fun mergeArtistsBatch(
+        artists: List<ArtistEntity>,
+        merge: (existing: ArtistEntity, incoming: ArtistEntity) -> ArtistEntity,
+    ) {
+        if (artists.isEmpty()) return
+        val existingById = loadExistingArtists(artists.map(ArtistEntity::id))
+        val toInsert = LinkedHashMap<String, ArtistEntity>()
+        val toUpdate = LinkedHashMap<String, ArtistEntity>()
+        for (incoming in artists) {
+            val existing = existingById[incoming.id]
+            if (existing != null) {
+                val base = toUpdate[incoming.id] ?: existing
+                val merged = merge(base, incoming)
+                if (merged != existing) toUpdate[incoming.id] = merged
+            } else {
+                val pending = toInsert[incoming.id]
+                toInsert[incoming.id] = if (pending != null) {
+                    merge(pending, incoming).copy(detailCachedAtEpochMs = null)
+                } else {
+                    incoming.copy(detailCachedAtEpochMs = null)
+                }
+            }
+        }
+        if (toInsert.isNotEmpty()) insertArtistsIfMissing(toInsert.values.toList())
+        if (toUpdate.isNotEmpty()) updateArtists(toUpdate.values.toList())
+    }
+
+    private suspend fun mergeAlbumsBatch(
+        albums: List<AlbumEntity>,
+        merge: (existing: AlbumEntity, incoming: AlbumEntity) -> AlbumEntity,
+    ) {
+        if (albums.isEmpty()) return
+        val existingById = loadExistingAlbums(albums.map(AlbumEntity::id))
+        val toInsert = LinkedHashMap<String, AlbumEntity>()
+        val toUpdate = LinkedHashMap<String, AlbumEntity>()
+        for (incoming in albums) {
+            val existing = existingById[incoming.id]
+            if (existing != null) {
+                val base = toUpdate[incoming.id] ?: existing
+                val merged = merge(base, incoming)
+                if (merged != existing) toUpdate[incoming.id] = merged
+            } else {
+                val pending = toInsert[incoming.id]
+                toInsert[incoming.id] = if (pending != null) {
+                    merge(pending, incoming).copy(detailCachedAtEpochMs = null)
+                } else {
+                    incoming.copy(detailCachedAtEpochMs = null)
+                }
+            }
+        }
+        if (toInsert.isNotEmpty()) insertAlbumsIfMissing(toInsert.values.toList())
+        if (toUpdate.isNotEmpty()) updateAlbums(toUpdate.values.toList())
+    }
+
+    private suspend fun loadExistingArtists(ids: List<String>): Map<String, ArtistEntity> {
+        val result = HashMap<String, ArtistEntity>()
+        ids.distinct().chunked(SQLITE_SAFE_QUERY_PARAMETER_COUNT).forEach { batch ->
+            for (entity in artistsByIds(batch)) result[entity.id] = entity
+        }
+        return result
+    }
+
+    private suspend fun loadExistingAlbums(ids: List<String>): Map<String, AlbumEntity> {
+        val result = HashMap<String, AlbumEntity>()
+        ids.distinct().chunked(SQLITE_SAFE_QUERY_PARAMETER_COUNT).forEach { batch ->
+            for (entity in albumsByIds(batch)) result[entity.id] = entity
+        }
+        return result
     }
 
     @Transaction

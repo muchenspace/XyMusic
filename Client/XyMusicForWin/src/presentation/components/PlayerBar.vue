@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { NotebookPen } from "@lucide/vue";
 import { useJournalStore } from "../stores/journalStore";
 import { Check, Ellipsis, Heart, ListMusic, LoaderCircle, Monitor, PanelTopOpen, Pause, Play, Repeat1, Repeat2, Shuffle, SkipBack, SkipForward } from "@lucide/vue";
@@ -17,11 +17,17 @@ import PlayerVolume from "./PlayerVolume.vue";
 withDefaults(defineProps<{ backdrop?: PlayerBackdrop; fullBackdrop?: boolean }>(), {
   fullBackdrop: false,
 });
-defineEmits<{ favorite: [track: Track] }>();
+const emit = defineEmits<{ favorite: [track: Track]; "update:popup-open": [open: boolean] }>();
 const player = usePlayerStore();
 const journal = useJournalStore();
 const desktopLyrics = useDesktopLyricsStore();
 const windowControls = useDesktopWindowStore();
+const modeMenuOpen = ref(false);
+const extrasMenuOpen = ref(false);
+const volumeOpen = ref(false);
+const hasMenuOpen = computed(() => modeMenuOpen.value || extrasMenuOpen.value);
+const hasPopupOpen = computed(() => hasMenuOpen.value || volumeOpen.value);
+watch(hasPopupOpen, (open) => emit("update:popup-open", open));
 const modes = {
   "repeat-all": { label: "列表循环", icon: Repeat2 },
   "repeat-one": { label: "单曲循环", icon: Repeat1 },
@@ -36,7 +42,7 @@ async function enterMiniMode(): Promise<void> {
 </script>
 
 <template>
-  <footer v-if="player.currentTrack" class="player-bar" :class="{ 'is-full-backdrop': fullBackdrop }" aria-label="音乐播放器">
+  <footer v-if="player.currentTrack" class="player-bar" :class="{ 'is-full-backdrop': fullBackdrop, 'has-menu-open': hasMenuOpen }" aria-label="音乐播放器">
     <div class="player-glass" aria-hidden="true">
       <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
     </div>
@@ -93,7 +99,7 @@ async function enterMiniMode(): Promise<void> {
     </div>
 
     <div class="player-extras">
-      <PlayerMenu class="mode-menu" :backdrop="backdrop" :label="`播放模式，当前${mode.label}`" :active="player.playMode !== 'repeat-all'">
+      <PlayerMenu class="mode-menu" :backdrop="backdrop" :label="`播放模式，当前${mode.label}`" :active="player.playMode !== 'repeat-all'" @update:open="modeMenuOpen = $event">
         <template #icon><component :is="mode.icon" :size="19" /></template>
         <button
           v-for="key in PLAY_MODE_ORDER"
@@ -112,8 +118,8 @@ async function enterMiniMode(): Promise<void> {
       <button type="button" class="bar-button" title="播放队列" aria-label="播放队列" :class="{ enabled: player.queueOpen }" :aria-pressed="player.queueOpen" @click="player.toggleQueue">
         <ListMusic :size="21" />
       </button>
-      <PlayerVolume :backdrop="backdrop" />
-      <PlayerMenu class="extras-menu" :backdrop="backdrop" label="更多播放选项">
+      <PlayerVolume :backdrop="backdrop" @update:open="volumeOpen = $event" />
+      <PlayerMenu class="extras-menu" :backdrop="backdrop" label="更多播放选项" @update:open="extrasMenuOpen = $event">
         <template #icon><Ellipsis :size="22" /></template>
         <button type="button" role="menuitem" tabindex="-1" @click="journal.write(player.currentTrack, player.currentTime, 'player')">
           <NotebookPen :size="17" />写音乐手账

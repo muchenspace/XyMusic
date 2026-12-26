@@ -25,6 +25,7 @@ type AssetStore interface {
 type Store interface {
 	CreateUpload(context.Context, UploadReservation) error
 	FindUpload(context.Context, string) (UploadReservation, error)
+	AttachUploadContent(context.Context, string, string, string, time.Time) (string, bool, error)
 	ClaimUploadCompletion(context.Context, string, string, time.Time, time.Duration) (CompletionClaim, error)
 	UploadCompletionStatus(context.Context, string) (string, error)
 	FinalizeUpload(context.Context, FinalizeUploadParams) error

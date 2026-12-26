@@ -12,6 +12,10 @@ import (
 )
 
 func (routes *Routes) createArtistArtworkBatch(c *gin.Context) error {
+	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	if err != nil {
+		return err
+	}
 	var input admintagscraping.CreateArtistArtworkBatchInput
 	shape, err := decodeContractJSON(c, &input, "items", "options")
 	if err != nil {
@@ -20,8 +24,9 @@ func (routes *Routes) createArtistArtworkBatch(c *gin.Context) error {
 	if err := validateArtistArtworkBatchContract(input, shape); err != nil {
 		return err
 	}
-	return routes.mutate(
+	return routes.mutateWithActor(
 		c,
+		actor,
 		"admin.tag-scraping.artist-artwork.batch.create",
 		input,
 		http.StatusAccepted,
@@ -32,15 +37,15 @@ func (routes *Routes) createArtistArtworkBatch(c *gin.Context) error {
 }
 
 func (routes *Routes) getArtistArtworkBatch(c *gin.Context) error {
+	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+		return err
+	}
 	jobID, err := contractUUID(c.Param("id"))
 	if err != nil {
 		return err
 	}
 	updatedAfter, err := contractUpdatedAfter(c)
 	if err != nil {
-		return err
-	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	job, err := routes.artistArtworkBatches.Job(c.Request.Context(), jobID, updatedAfter)

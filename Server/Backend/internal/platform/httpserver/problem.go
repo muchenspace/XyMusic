@@ -46,6 +46,9 @@ func (p Problem) MarshalJSON() ([]byte, error) {
 		"suggestion": p.Suggestion,
 		"traceId":    p.TraceID,
 	}
+	if p.Instance != "" {
+		document["instance"] = p.Instance
+	}
 	for key, value := range p.Extensions {
 		if _, reserved := reservedProblemMembers[key]; reserved {
 			continue

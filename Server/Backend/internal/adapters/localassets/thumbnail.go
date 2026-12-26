@@ -24,7 +24,7 @@ import (
 const (
 	thumbnailCacheBytes   = 16 * 1024 * 1024
 	thumbnailCacheEntries = 512
-	maxThumbnailPixels    = 4_000_000
+	maxThumbnailPixels    = 25_000_000
 	maxOriginalImageBytes = 16 * 1024 * 1024
 )
 
@@ -109,7 +109,13 @@ func (store *MediaReader) remember(key string, image thumbnail) {
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	for store.bytes+len(image.data) > thumbnailCacheBytes || store.recent.Len() >= thumbnailCacheEntries {
+	if existing := store.entries[key]; existing != nil {
+		old := existing.Value.(thumbnailEntry)
+		store.bytes -= len(old.data)
+		store.recent.Remove(existing)
+		delete(store.entries, key)
+	}
+	for store.recent.Len() > 0 && (store.bytes+len(image.data) > thumbnailCacheBytes || store.recent.Len() >= thumbnailCacheEntries) {
 		oldest := store.recent.Back()
 		entry := oldest.Value.(thumbnailEntry)
 		delete(store.entries, entry.key)

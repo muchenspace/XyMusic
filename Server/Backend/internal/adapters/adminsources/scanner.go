@@ -26,7 +26,6 @@ var supportedAudioExtensions = map[string]struct{}{
 }
 
 const (
-	scanControlFileInterval    = 256
 	defaultScanFinalizeTimeout = 5 * time.Minute
 	// A short fill window lets fast preparation workers form useful database
 	// batches without adding noticeable latency to a small scan.
@@ -815,11 +814,26 @@ func discoverLibraryFilesStream(
 	}
 	count := 0
 	walk := func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if walkErr != nil {
+			if path == root {
+				return walkErr
+			}
+			file := DiscoveredFile{
+				AudioPath:    path,
+				RelativePath: relativeLibraryPath(root, path),
+				ScanError:    walkErr,
+			}
+			if err := emit(file); err != nil {
+				return err
+			}
+			count++
+			if entry != nil && entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
 			if entry.IsDir() {
@@ -842,6 +856,8 @@ func discoverLibraryFilesStream(
 		file := DiscoveredFile{AudioPath: path, RelativePath: relativePath}
 		if info, infoErr := entry.Info(); infoErr == nil {
 			file.FileInfo = info
+		} else {
+			file.ScanError = infoErr
 		}
 		if err := emit(file); err != nil {
 			return err

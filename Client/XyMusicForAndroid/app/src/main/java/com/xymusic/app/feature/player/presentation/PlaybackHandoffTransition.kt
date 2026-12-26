@@ -14,13 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -28,6 +28,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.xymusic.app.feature.player.domain.PlaybackHandoffOffer
@@ -96,7 +98,6 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         .drawWithCache {
             val page = if (showPlayer) obtainGraphicsLayer() else null
             var recorded = false
-            val path = Path()
             val growX = 9.dp.toPx()
             val growY = 4.dp.toPx()
             onDrawWithContent {
@@ -113,7 +114,7 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
                     drawContent()
                     return@onDrawWithContent
                 }
-                drawReveal(color, time, growX, growY, path, page)
+                drawReveal(color, time, growX, growY, page)
             }
         }
 
@@ -122,16 +123,18 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         time: Float,
         growX: Float,
         growY: Float,
-        path: Path,
         page: GraphicsLayer?,
     ) {
         if (page != null) page.alpha = fadeIn(CONTENT_START, CONTENT_OPAQUE)
         if (capsule.isEmpty) {
-            if (page != null && time > CONTENT_START) drawLayer(page)
+            if (page != null && time > CONTENT_START) {
+                page.clip = false
+                drawLayer(page)
+            }
             return
         }
-        // Interpolate the four edges directly. A new Rect and RoundRect for every
-        // animation frame would only be converted back to floats by the native path.
+        // Interpolate the four edges directly and clip via the RenderNode rounded-rect outline
+        // so the 480ms reveal runs without Path allocation or stencil clipping.
         val remaining = 1f - Expansion.transform(time)
         val stretchAmount = stretch.value
         val halfWidth = (capsule.width / 2f + growX * stretchAmount).coerceAtMost(size.width / 2f)
@@ -142,15 +145,19 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         val right = size.width - left
         val bottom = size.height + (centerY + halfHeight - size.height) * remaining
         val radius = halfHeight * remaining
+        val rectTopLeft = Offset(left, top)
+        val rectSize = Size(right - left, bottom - top)
         if (time <= CONTENT_START) {
-            drawRoundRect(color, Offset(left, top), Size(right - left, bottom - top), CornerRadius(radius))
+            drawRoundRect(color, rectTopLeft, rectSize, CornerRadius(radius))
             return
         }
-        path.reset()
-        path.asAndroidPath().addRoundRect(left, top, right, bottom, radius, radius, android.graphics.Path.Direction.CW)
-        clipPath(path) {
-            if (time < CONTENT_OPAQUE) drawRect(color)
-            if (page != null) drawLayer(page)
+        if (time < CONTENT_OPAQUE) {
+            drawRoundRect(color, rectTopLeft, rectSize, CornerRadius(radius))
+        }
+        if (page != null) {
+            page.clip = true
+            page.setRoundRectOutline(rectTopLeft, rectSize, radius)
+            drawLayer(page)
         }
     }
 
@@ -171,6 +178,22 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
         }
         .graphicsLayer { alpha = fadeIn(0.70f, 0.83f) }
 
+    private val movingCoverShape = object : Shape {
+        override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+            val target = destination
+            val cornerRadiusPx = if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
+                val t = Expansion.transform(content.value)
+                val scale = 1f + (target.width / thumbnail.width - 1f) * t * t * t
+                val startRadiusPx = with(density) { 10.dp.toPx() }
+                val endRadiusPx = with(density) { 13.dp.toPx() }
+                (startRadiusPx + (endRadiusPx - startRadiusPx) * t) / scale
+            } else {
+                with(density) { 10.dp.toPx() }
+            }
+            return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, cornerRadiusPx, cornerRadiusPx))
+        }
+    }
+
     // Move the original image above the pager, which would otherwise clip it
     // as it crosses the status bar and the player's top bar.
     val movingCover =
@@ -178,7 +201,8 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
             .graphicsLayer {
                 val target = destination
                 if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
-                    clip = false
+                    clip = true
+                    shape = movingCoverShape
                     shadowElevation = 0f
                     val t = Expansion.transform(content.value)
                     val parentScale = thumbnail.width / size.width
@@ -202,34 +226,6 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
                     shape = thumbnailShape
                     shadowElevation = 1.dp.toPx()
                     alpha = capsuleAlpha
-                }
-            }
-            .drawWithCache {
-                val clipPath = Path()
-                val startRadiusPx = 10.dp.toPx()
-                val endRadiusPx = 13.dp.toPx()
-                onDrawWithContent {
-                    val target = destination
-                    if (!target.isEmpty && !thumbnail.isEmpty && size.width > 0f) {
-                        val t = Expansion.transform(content.value)
-                        val scale = 1f + (target.width / thumbnail.width - 1f) * t * t * t
-                        val cornerRadius = (startRadiusPx + (endRadiusPx - startRadiusPx) * t) / scale
-                        clipPath.reset()
-                        clipPath.asAndroidPath().addRoundRect(
-                            0f,
-                            0f,
-                            size.width,
-                            size.height,
-                            cornerRadius,
-                            cornerRadius,
-                            android.graphics.Path.Direction.CW,
-                        )
-                        clipPath(clipPath) {
-                            this@onDrawWithContent.drawContent()
-                        }
-                    } else {
-                        drawContent()
-                    }
                 }
             }
 

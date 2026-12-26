@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -273,6 +274,19 @@ private fun PlaybackTimelineSlider(
 ) {
     val sliderValue = draggedPosition ?: interactionPosition.value
     val displayedMs = sliderValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+    val visualSliderValue = rememberUpdatedState(sliderValue)
+    val labelSmall = MaterialTheme.typography.labelSmall
+    val timeStyle = remember(labelSmall) {
+        labelSmall.copy(
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            fontFeatureSettings = "tnum",
+        )
+    }
+    val configuration = LocalConfiguration.current
+    val locale = remember(configuration) {
+        configuration.locales[0] ?: Locale.getDefault()
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         XySlider(
             value = sliderValue.coerceIn(0f, durationMs.coerceAtLeast(1).toFloat()),
@@ -285,19 +299,12 @@ private fun PlaybackTimelineSlider(
             trackHeight = 4f,
             activeColor = PlayerPrimaryContent,
             inactiveColor = PlayerSubtleContent,
-            visualValue = if (draggedPosition == null) visualPosition else rememberUpdatedState(sliderValue),
+            visualValue = if (draggedPosition == null) visualPosition else visualSliderValue,
         )
         Row(
             modifier = Modifier.fillMaxWidth().offset(y = (-8).dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            val timeStyle =
-                MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                )
-            val locale = Locale.getDefault()
             Text(
                 text = remember(displayedMs / 1_000L, locale) { formatPlaybackTime(displayedMs) },
                 style = timeStyle,

@@ -19,6 +19,8 @@
 
 /* Crossfade complete palettes while the contents of the panel stay in place. */
 .album-backdrop-layers {
+  --backdrop-enter-duration: 480ms;
+  --backdrop-exit-duration: 360ms;
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -105,7 +107,7 @@
 .album-backdrop-layer.is-entering {
   opacity: 1;
   will-change: opacity;
-  transition: opacity 480ms var(--ease-emphasized);
+  transition: opacity var(--backdrop-enter-duration) var(--ease-emphasized);
 }
 
 @starting-style {
@@ -117,7 +119,7 @@
 .album-backdrop-layer.is-exiting {
   opacity: 0;
   will-change: opacity;
-  transition: opacity 360ms var(--ease-emphasized);
+  transition: opacity var(--backdrop-exit-duration) var(--ease-emphasized);
 }
 
 /* The opaque playback page draws its own copy of the gradient. Hide the window

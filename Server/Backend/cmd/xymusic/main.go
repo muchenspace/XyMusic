@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -120,7 +121,7 @@ func runServer(
 	configurationPath string,
 ) int {
 	processStartedAt := time.Now()
-	listeners, cors, allowedHosts := firstRunHTTPDefaults()
+	listeners, cors, adminCORS, allowedHosts := firstRunHTTPDefaults()
 	adminDirectory := filepath.Join(root, config.DefaultAdminWebDirectory)
 	trustedProxies := []string(nil)
 	environment := config.Development
@@ -134,7 +135,8 @@ func runServer(
 		adminDirectory = resolved.Paths.AdminWebDirectory
 		trustedProxies = append([]string(nil), resolved.HTTP.TrustedProxyAddresses...)
 		environment = resolved.Environment
-		cors = httpserver.UnrestrictedCORSConfig()
+		cors = httpserver.PublicBearerCORSConfig()
+		adminCORS = httpserver.AdminCORSConfig(resolved.HTTP.CORSAllowedOrigins)
 		allowedHosts = nil
 	}
 	httpserver.SetMode(environment == config.Production)
@@ -142,7 +144,7 @@ func runServer(
 	controlRuntime, err := app.NewControlRuntime(app.ControlRuntimeOptions{
 		RootDirectory: root, ConfigurationPath: configurationPath, Configured: configured,
 		AdminWebDirectory: adminDirectory, Listeners: listeners,
-		CORS: cors, TrustedProxies: trustedProxies, AllowedHosts: allowedHosts,
+		CORS: cors, AdminCORS: &adminCORS, TrustedProxies: trustedProxies, AllowedHosts: allowedHosts,
 		ApplicationVersion: applicationVersion, ProcessStartedAt: processStartedAt, Logger: logger,
 	})
 	if err != nil {
@@ -164,7 +166,11 @@ func runServer(
 		}
 	}()
 	runtimeContext, cancelRuntime := context.WithCancel(ctx)
-	defer cancelRuntime()
+	var retryWG sync.WaitGroup
+	defer func() {
+		cancelRuntime()
+		retryWG.Wait()
+	}()
 	if configured {
 		bootstrapContext, cancelBootstrap := context.WithTimeout(runtimeContext, managedRuntimeInitializationTimeout)
 		err := manager.Initialize(bootstrapContext, raw, setup.RuntimeSourceManaged)
@@ -172,7 +178,11 @@ func runServer(
 		if err != nil {
 			logger.Error("runtime initialization failed; control listener remains available", "error", err)
 			if runtimeContext.Err() == nil {
-				go retryManagedRuntime(runtimeContext, manager, raw, logger)
+				retryWG.Add(1)
+				go func() {
+					defer retryWG.Done()
+					retryManagedRuntime(runtimeContext, manager, raw, logger)
+				}()
 			}
 		}
 	}
@@ -246,13 +256,13 @@ func runServer(
 	}
 }
 
-func firstRunHTTPDefaults() (config.HTTP, httpserver.CORSConfig, []string) {
+func firstRunHTTPDefaults() (config.HTTP, httpserver.CORSConfig, httpserver.CORSConfig, []string) {
 	return config.HTTP{
 		IPv4Host: firstRunIPv4Host,
 		IPv4Port: firstRunListenerPort,
 		IPv6Host: firstRunIPv6Host,
 		IPv6Port: firstRunListenerPort,
-	}, httpserver.UnrestrictedCORSConfig(), nil
+	}, httpserver.PublicBearerCORSConfig(), httpserver.AdminCORSConfig(nil), nil
 }
 
 func isIPv6Unavailable(err error) bool {

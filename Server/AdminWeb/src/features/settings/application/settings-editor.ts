@@ -114,17 +114,32 @@ export function settingsEditorSnapshot(settings: RuntimeSettings): SettingsEdito
   };
 }
 
+export interface SettingsEditableSnapshot {
+  database: SettingsDatabaseForm;
+  storage: SettingsStorageForm;
+  autoDetectMedia: boolean;
+  mediaTools: SettingsMediaToolsForm;
+  localLibrary: SettingsLocalLibraryForm;
+  registration: { enabled: boolean };
+  security: { accessTokenTtlSeconds: number; refreshTokenTtlSeconds: number };
+  http: SettingsHttpForm;
+  proxies: string;
+  includePatterns: string;
+  excludePatterns: string;
+  databasePassword: string;
+}
+
 /** Snapshot compared against the saved baseline for dirty tracking. */
-export function settingsEditableState(state: SettingsEditorState): object {
+export function settingsEditableState(state: SettingsEditorState): SettingsEditableSnapshot {
   return {
-    database: state.database,
-    storage: state.storage,
+    database: { ...state.database },
+    storage: { ...state.storage },
     autoDetectMedia: state.autoDetectMedia,
-    mediaTools: state.mediaTools,
-    localLibrary: state.localLibrary,
-    registration: state.registration,
-    security: state.security,
-    http: state.http,
+    mediaTools: { ...state.mediaTools },
+    localLibrary: { ...state.localLibrary },
+    registration: { ...state.registration },
+    security: { ...state.security },
+    http: { ...state.http },
     proxies: state.proxies,
     includePatterns: state.includePatterns,
     excludePatterns: state.excludePatterns,
@@ -132,10 +147,52 @@ export function settingsEditableState(state: SettingsEditorState): object {
   };
 }
 
-export function settingsSectionChanged(state: SettingsEditorState, baseline: string, section: SettingsSection): boolean {
-  const current = settingsEditableState(state) as Record<string, unknown>;
-  const saved = JSON.parse(baseline || "{}") as Record<string, unknown>;
-  return JSON.stringify(current[section]) !== JSON.stringify(saved[section]);
+function shallowEqualRecord(left: object, right: object): boolean {
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const leftKeys = Object.keys(leftRecord);
+  if (leftKeys.length !== Object.keys(rightRecord).length) return false;
+  for (const key of leftKeys) {
+    if (leftRecord[key] !== rightRecord[key]) return false;
+  }
+  return true;
+}
+
+export function settingsSectionChanged(
+  state: SettingsEditorState,
+  baseline: SettingsEditableSnapshot | undefined,
+  section: SettingsSection,
+): boolean {
+  if (!baseline) return true;
+  const current = state[section];
+  const saved = baseline[section];
+  if (typeof current === "object" && current !== null && typeof saved === "object" && saved !== null) {
+    return !shallowEqualRecord(current, saved);
+  }
+  return current !== saved;
+}
+
+const TRACKED_SECTIONS: readonly SettingsSection[] = [
+  "database",
+  "storage",
+  "mediaTools",
+  "localLibrary",
+  "registration",
+  "security",
+  "http",
+  "proxies",
+  "includePatterns",
+  "excludePatterns",
+  "autoDetectMedia",
+];
+
+export function settingsEditorIsDirty(
+  state: SettingsEditorState,
+  baseline: SettingsEditableSnapshot | undefined,
+): boolean {
+  if (!baseline) return false;
+  if (state.databasePassword !== baseline.databasePassword) return true;
+  return TRACKED_SECTIONS.some((section) => settingsSectionChanged(state, baseline, section));
 }
 
 export function settingsMediaToolsPayload(state: SettingsEditorState): { directory: string } | { ffmpegPath: string; ffprobePath: string } {
@@ -152,7 +209,10 @@ export function settingsLines(value: string): string[] {
  * Assembles the update payload, sending only sections the administrator
  * actually changed relative to the saved baseline.
  */
-export function buildRuntimeSettingsUpdate(state: SettingsEditorState, baseline: string): RuntimeSettingsUpdate {
+export function buildRuntimeSettingsUpdate(
+  state: SettingsEditorState,
+  baseline: SettingsEditableSnapshot | undefined,
+): RuntimeSettingsUpdate {
   const result: RuntimeSettingsUpdate = { expectedVersion: state.version };
   if (settingsSectionChanged(state, baseline, "database") || state.databasePassword.trim()) {
     result.database = { ...state.database, password: state.databasePassword || undefined };

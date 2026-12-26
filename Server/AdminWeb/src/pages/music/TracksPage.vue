@@ -97,9 +97,6 @@ const permanentDeleteError = ref("");
 const actionError = ref("");
 const editorBaseline = shallowRef<TagEditBaseline>();
 const remoteChanged = ref(false);
-let allowArchiveClose = false;
-let allowBatchArchiveClose = false;
-let allowBulkClose = false;
 const bulk = reactive({ primary: "", albumArtists: "", album: "", genres: "", comment: "" });
 const tags = reactive(trackTagForm());
 const editorDirty = computed(() => {
@@ -167,14 +164,15 @@ watch([selectedMetadata, savingMetadata, editorDirty], ([record, saving, dirty])
     remoteChanged.value = true;
   }
 });
-watch(() => tags.lyricsFormat, (format) => {
+function changeLyricsFormat(format: "PLAIN" | "LRC"): void {
+  tags.lyricsFormat = format;
   if (format === "PLAIN") {
     tags.lyricsTiming = "LINE";
     tags.offsetTenths = 0;
   } else {
     importLyrics(tags.lyrics);
   }
-});
+}
 
 function importLyrics(content: string) {
   const imported = tags.lyricsFormat === "LRC" ? importLrcOffset(content) : null;
@@ -360,7 +358,7 @@ async function saveMetadata(): Promise<void> {
     savingMetadata.value = false;
   }
 }
-const stateMutation = useMutation({ mutationFn: ({ track, action }: { track: TrackSummary; action: TrackStateAction }) => musicAdmin.setTrackState(track.id, track.version, action), onSuccess: async (_, variables) => { if (variables.action === "archive") { allowArchiveClose = true; archiveOpen.value = false; } removeSelected([variables.track.id]); const title = variables.action === "archive" ? "曲目已移入回收站" : variables.action === "restore" ? "曲目已恢复" : "曲目已恢复为可用"; ui.notify("success", title); await refresh(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "更新曲目状态失败"; ui.notify("error", "更新曲目状态失败", actionError.value); } });
+const stateMutation = useMutation({ mutationFn: ({ track, action }: { track: TrackSummary; action: TrackStateAction }) => musicAdmin.setTrackState(track.id, track.version, action), onSuccess: async (_, variables) => { if (variables.action === "archive") archiveOpen.value = false; removeSelected([variables.track.id]); const title = variables.action === "archive" ? "曲目已移入回收站" : variables.action === "restore" ? "曲目已恢复" : "曲目已恢复为可用"; ui.notify("success", title); await refresh(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "更新曲目状态失败"; ui.notify("error", "更新曲目状态失败", actionError.value); } });
 
 const batchRestoreMutation = useMutation({
   mutationFn: () => musicAdmin.batchRestoreTracks(batchRestoreTargets.value),
@@ -376,7 +374,6 @@ const batchRestoreMutation = useMutation({
 const batchArchiveMutation = useMutation({
   mutationFn: () => musicAdmin.batchArchiveTracks(batchArchiveTargets.value),
   onSuccess: async (result) => {
-    allowBatchArchiveClose = true;
     batchArchiveOpen.value = false;
     removeSelected(result.items.map((item) => item.trackId));
     ui.notify("success", `已归档 ${result.archived} 首曲目`);
@@ -420,7 +417,7 @@ watch(() => permanentDeleteJobQuery.data.value, (job) => {
   void finalizePermanentDeleteJob(job);
 });
 
-const bulkMutation = useMutation({ mutationFn: () => { const tracks = [...selectedTracks.value.values()]; const archived = tracks.find((track) => track.status === "ARCHIVED"); if (archived) throw new Error(`已归档曲目“${archived.title}”需先恢复后才能批量修改`); const patch: TrackTagPatch = {}; if (bulk.primary.trim()) patch.credits = trackTagNames(bulk.primary).map((name) => ({ name, role: "PRIMARY" })); if (bulk.albumArtists.trim()) { const albumArtists = trackTagNames(bulk.albumArtists); if (!albumArtists.length) throw new Error("请填写至少一个专辑艺术家"); patch.albumArtists = albumArtists; } if (bulk.album.trim()) patch.album = bulk.album.trim(); if (bulk.genres.trim()) patch.genres = trackTagGenres(bulk.genres); if (bulk.comment.trim()) patch.comment = bulk.comment.trim(); if (!Object.keys(patch).length) throw new Error("至少填写一个批量修改字段"); return musicAdmin.batchUpdateTrackMetadata(tracks, patch); }, onSuccess: async (result) => { allowBulkClose = true; bulkOpen.value = false; clearSelection(); ui.notify("success", `已更新 ${result.items.length} 首曲目`); await refresh(); }, onError: (error) => { actionError.value = error instanceof Error ? error.message : "批量修改失败"; } });
+const bulkMutation = useMutation({ mutationFn: () => { const tracks = [...selectedTracks.value.values()]; const archived = tracks.find((track) => track.status === "ARCHIVED"); if (archived) throw new Error(`已归档曲目“${archived.title}”需先恢复后才能批量修改`); const patch: TrackTagPatch = {}; if (bulk.primary.trim()) patch.credits = trackTagNames(bulk.primary).map((name) => ({ name, role: "PRIMARY" })); if (bulk.albumArtists.trim()) { const albumArtists = trackTagNames(bulk.albumArtists); if (!albumArtists.length) throw new Error("请填写至少一个专辑艺术家"); patch.albumArtists = albumArtists; } if (bulk.album.trim()) patch.album = bulk.album.trim(); if (bulk.genres.trim()) patch.genres = trackTagGenres(bulk.genres); if (bulk.comment.trim()) patch.comment = bulk.comment.trim(); if (!Object.keys(patch).length) throw new Error("至少填写一个批量修改字段"); return musicAdmin.batchUpdateTrackMetadata(tracks, patch); }, onSuccess: async (result) => { bulkOpen.value = false; clearSelection(); ui.notify("success", `已更新 ${result.items.length} 首曲目`); await refresh(); }, onError: (error) => { actionError.value = error instanceof Error ? error.message : "批量修改失败"; } });
 function selectedArchivedTrack(): TrackSummary | undefined { return [...selectedTracks.value.values()].find((track) => track.status === "ARCHIVED"); }
 function archivedTargetsOrNotify(tracks: readonly TrackSummary[]): TrackSummary[] | undefined {
   if (!tracks.length) { ui.notify("warning", "请先选择已归档曲目"); return undefined; }
@@ -462,7 +459,7 @@ function closePermanentDelete(): void { if (!permanentDeletePending.value) perma
 function openBulk(): void {
   const archived = selectedArchivedTrack();
   if (archived) { ui.notify("warning", "已归档曲目不能批量修改", `请先恢复“${archived.title}”。`); return; }
-  Object.assign(bulk, { primary: "", albumArtists: "", album: "", genres: "", comment: "", reason: "" }); actionError.value = ""; bulkOpen.value = true;
+  Object.assign(bulk, { primary: "", albumArtists: "", album: "", genres: "", comment: "" }); actionError.value = ""; bulkOpen.value = true;
 }
 function openScrape(): void {
   if (savingMetadata.value || !scrapeMetadata.value) return;
@@ -491,11 +488,9 @@ async function scrapingCompleted(result?: ApplyTagResult): Promise<void> {
   clearSelection();
   await refresh();
 }
-watch(archiveOpen, (value) => { if (!value && stateMutation.isPending.value && stateMutation.variables.value?.action === "archive" && !allowArchiveClose) archiveOpen.value = true; allowArchiveClose = false; });
-watch(batchArchiveOpen, (value) => { if (!value && batchArchiveMutation.isPending.value && !allowBatchArchiveClose) batchArchiveOpen.value = true; if (!value && !batchArchiveMutation.isPending.value) { batchArchiveTargets.value = []; batchArchiveError.value = ""; } allowBatchArchiveClose = false; });
+watch(batchArchiveOpen, (value) => { if (!value && !batchArchiveMutation.isPending.value) { batchArchiveTargets.value = []; batchArchiveError.value = ""; } });
 watch(batchRestoreOpen, (value) => { if (!value && !batchRestoreMutation.isPending.value) { batchRestoreTargets.value = []; batchRestoreError.value = ""; } });
 watch(permanentDeleteOpen, (value) => { if (!value && !permanentDeletePending.value) { permanentDeleteTargets.value = []; permanentDeleteConfirmation.value = ""; permanentDeleteJob.value = undefined; permanentDeleteError.value = ""; } });
-watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allowBulkClose) bulkOpen.value = true; allowBulkClose = false; });
 </script>
 
 <template>
@@ -508,10 +503,10 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
     </template>
     <template #toolbar>
       <nav class="flex gap-1 overflow-x-auto rounded-[8px] bg-[var(--surface-muted)] p-1 sm:w-max"><RouterLink class="pressable rounded-[6px] bg-[var(--surface-solid)] px-4 py-2 text-sm font-bold text-[var(--primary)]" to="/music/tracks">曲目</RouterLink><RouterLink class="pressable rounded-[6px] px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/albums">专辑</RouterLink><RouterLink class="pressable rounded-[6px] px-4 py-2 text-sm font-semibold text-[var(--muted)]" to="/music/artists">艺术家</RouterLink></nav>
-      <Transition name="content-swap">
-        <div v-if="selectedIds.size && selectionKind === 'ARCHIVED'" class="flex flex-wrap items-center gap-3 rounded-[10px] border border-slate-500/25 bg-[var(--surface-solid)] p-3"><span class="grid h-9 w-9 place-items-center rounded-[8px] bg-slate-500/10 text-slate-500"><Archive :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首已归档曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton :disabled="selectionLocked" @click="openBatchRestore"><template #icon><RotateCcw :size="15" /></template>批量恢复</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchPermanentDelete"><template #icon><Trash2 :size="15" /></template>批量永久删除</AppButton></div>
-        <div v-else-if="selectedIds.size && selectionKind === 'ACTIVE'" class="flex flex-wrap items-center gap-3 rounded-[10px] border border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] bg-[var(--surface-solid)] p-3"><span class="grid h-9 w-9 place-items-center rounded-[8px] bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchArchive"><template #icon><Archive :size="15" /></template>批量归档</AppButton><AppButton :disabled="selectionLocked" @click="openBatchScrape"><template #icon><Sparkles :size="15" /></template>在线刮削</AppButton><AppButton variant="primary" :disabled="selectionLocked" @click="openBulk"><template #icon><Tags :size="15" /></template>批量修改</AppButton></div>
-        <div v-else-if="selectedIds.size" class="flex flex-wrap items-center gap-3 rounded-[10px] border border-amber-500/30 bg-[var(--surface-solid)] p-3"><AlertTriangle :size="18" class="text-amber-500" /><p class="mr-auto font-semibold">选择中包含不同曲目状态，请清除后重新选择</p><AppButton variant="ghost" @click="clearSelection"><template #icon><X :size="15" /></template>清除选择</AppButton></div>
+      <Transition name="content-swap" mode="out-in">
+        <div v-if="selectedIds.size && selectionKind === 'ARCHIVED'" key="archived" class="flex flex-wrap items-center gap-3 rounded-[10px] border border-slate-500/25 bg-[var(--surface-solid)] p-3"><span class="grid h-9 w-9 place-items-center rounded-[8px] bg-slate-500/10 text-slate-500"><Archive :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首已归档曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton :disabled="selectionLocked" @click="openBatchRestore"><template #icon><RotateCcw :size="15" /></template>批量恢复</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchPermanentDelete"><template #icon><Trash2 :size="15" /></template>批量永久删除</AppButton></div>
+        <div v-else-if="selectedIds.size && selectionKind === 'ACTIVE'" key="active" class="flex flex-wrap items-center gap-3 rounded-[10px] border border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] bg-[var(--surface-solid)] p-3"><span class="grid h-9 w-9 place-items-center rounded-[8px] bg-[var(--primary-soft)] text-[var(--primary)]"><Check :size="17" /></span><p class="mr-auto font-semibold">已选择 {{ selectedIds.size }} 首曲目</p><AppButton variant="ghost" :disabled="selectionLocked" @click="clearSelection"><template #icon><X :size="15" /></template>取消</AppButton><AppButton variant="danger" :disabled="selectionLocked" @click="openBatchArchive"><template #icon><Archive :size="15" /></template>批量归档</AppButton><AppButton :disabled="selectionLocked" @click="openBatchScrape"><template #icon><Sparkles :size="15" /></template>在线刮削</AppButton><AppButton variant="primary" :disabled="selectionLocked" @click="openBulk"><template #icon><Tags :size="15" /></template>批量修改</AppButton></div>
+        <div v-else-if="selectedIds.size" key="mixed" class="flex flex-wrap items-center gap-3 rounded-[10px] border border-amber-500/30 bg-[var(--surface-solid)] p-3"><AlertTriangle :size="18" class="text-amber-500" /><p class="mr-auto font-semibold">选择中包含不同曲目状态，请清除后重新选择</p><AppButton variant="ghost" @click="clearSelection"><template #icon><X :size="15" /></template>清除选择</AppButton></div>
       </Transition>
     </template>
     <template #filters>
@@ -539,7 +534,7 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
         :row-key="trackKey"
       >
         <template #header>
-          <tr><th><input type="checkbox" :checked="pageSelected" :indeterminate="pagePartiallySelected" :disabled="!selectablePageTracks.length || selectionLocked" :aria-label="selectionScope === 'ARCHIVED' ? '选择当前页全部已归档曲目' : '选择当前页全部曲目'" @change="togglePage" /></th><th>曲目</th><th>专辑</th><th>时长 / 格式</th><th>音源</th><th>音频状态</th><th>Tag 状态</th><th>操作</th></tr>
+          <tr><th class="w-12"><input type="checkbox" :checked="pageSelected" :indeterminate="pagePartiallySelected" :disabled="!selectablePageTracks.length || selectionLocked" :aria-label="selectionScope === 'ARCHIVED' ? '选择当前页全部已归档曲目' : '选择当前页全部曲目'" @change="togglePage" /></th><th>曲目</th><th class="w-[15%]">专辑</th><th class="w-24">时长 / 格式</th><th class="w-[16%]">音源</th><th class="w-44">音频状态</th><th class="w-28">Tag 状态</th><th class="w-32">操作</th></tr>
         </template>
         <template #default="{ item: track }">
             <tr :style="{ height: '76px' }" :class="track.status !== 'ARCHIVED' ? 'cursor-pointer' : undefined" :tabindex="track.status === 'ARCHIVED' ? -1 : 0" :aria-label="track.status === 'ARCHIVED' ? `已归档曲目：${track.title}` : `编辑曲目：${track.title}`" @click="track.status !== 'ARCHIVED' && edit(track)" @keydown.enter="track.status !== 'ARCHIVED' && edit(track)" @keydown.space.prevent="track.status !== 'ARCHIVED' && edit(track)">
@@ -567,7 +562,7 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
       <div v-else-if="editorTab === 'lyrics'" key="lyrics" class="mt-6 grid gap-5 sm:grid-cols-2">
         <div>
           <label class="ui-label">歌词格式</label>
-          <select v-model="tags.lyricsFormat" class="ui-select" aria-label="歌词格式">
+          <select :value="tags.lyricsFormat" class="ui-select" aria-label="歌词格式" @change="changeLyricsFormat(($event.target as HTMLSelectElement).value as 'PLAIN' | 'LRC')">
             <option value="PLAIN">普通文本</option>
             <option value="LRC">LRC 时间轴</option>
           </select>
@@ -616,7 +611,7 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
       <template #footer><AppButton v-if="selectedTrack?.status !== 'ARCHIVED'" :disabled="savingMetadata || !scrapeMetadata" @click="openScrape"><template #icon><Sparkles :size="15" /></template>在线刮削</AppButton><span class="flex-1" /><AppButton :disabled="savingMetadata" @click="closeEditor">关闭</AppButton><AppButton v-if="selectedTrack?.status !== 'ARCHIVED'" variant="primary" :disabled="!editorBaseline" :loading="savingMetadata" @click="saveMetadata"><template #icon><Save :size="15" /></template>{{ writeBackAfterSave ? '保存并写回' : '保存覆盖值' }}</AppButton></template>
     </BaseDialog>
 
-    <BaseDialog v-model="bulkOpen" :title="`批量修改 ${selectedIds.size} 首曲目`" description="服务端在一个事务中校验全部元数据版本；任一冲突则整体回滚。" width="lg"><div class="grid gap-5 sm:grid-cols-2"><div><label class="ui-label">主要艺术家</label><input v-model="bulk.primary" class="ui-input" placeholder="填写后会替换全部署名" /></div><div><label class="ui-label">专辑艺术家</label><input v-model="bulk.albumArtists" class="ui-input" placeholder="可选；多个名称使用分号或换行分隔" /></div><div><label class="ui-label">专辑</label><input v-model="bulk.album" class="ui-input" /></div><div><label class="ui-label">流派</label><input v-model="bulk.genres" class="ui-input" /></div><div><label class="ui-label">备注</label><input v-model="bulk.comment" class="ui-input" /></div></div><p v-if="actionError" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton @click="bulkOpen = false">取消</AppButton><AppButton variant="primary" :loading="bulkMutation.isPending.value" @click="bulkMutation.mutate()">应用批量修改</AppButton></template></BaseDialog>
+    <BaseDialog v-model="bulkOpen" :title="`批量修改 ${selectedIds.size} 首曲目`" description="服务端在一个事务中校验全部元数据版本；任一冲突则整体回滚。" width="lg" :prevent-close="bulkMutation.isPending.value"><div class="grid gap-5 sm:grid-cols-2"><div><label class="ui-label">主要艺术家</label><input v-model="bulk.primary" class="ui-input" placeholder="填写后会替换全部署名" /></div><div><label class="ui-label">专辑艺术家</label><input v-model="bulk.albumArtists" class="ui-input" placeholder="可选；多个名称使用分号或换行分隔" /></div><div><label class="ui-label">专辑</label><input v-model="bulk.album" class="ui-input" /></div><div><label class="ui-label">流派</label><input v-model="bulk.genres" class="ui-input" /></div><div><label class="ui-label">备注</label><input v-model="bulk.comment" class="ui-input" /></div></div><p v-if="actionError" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton :disabled="bulkMutation.isPending.value" @click="bulkOpen = false">取消</AppButton><AppButton variant="primary" :loading="bulkMutation.isPending.value" @click="bulkMutation.mutate()">应用批量修改</AppButton></template></BaseDialog>
     <BaseDialog v-model="batchRestoreOpen" :title="`批量恢复 ${batchRestoreTargets.length} 首曲目`" description="恢复操作会原子校验全部曲目版本；任一曲目状态或版本变化时不会恢复任何曲目。" :prevent-close="batchRestoreMutation.isPending.value">
       <div class="rounded-[8px] bg-[var(--surface-muted)] p-4"><p class="font-semibold">恢复后曲目会重新进入曲库</p><p class="mt-1 text-xs leading-5 text-[var(--muted)]">不会删除本地文件或媒体对象；服务端会再次确认每首曲目仍然可播放。</p></div>
       <div class="mt-4 max-h-56 divide-y divide-[var(--border)] overflow-y-auto rounded-[8px] border border-[var(--border)]"><div v-for="track in batchRestoreTargets.slice(0, 8)" :key="track.id" class="px-4 py-3"><p class="truncate font-semibold">{{ track.title }}</p><p class="mt-0.5 truncate text-xs text-[var(--muted)]">{{ track.artists.join('、') || '未知艺术家' }}</p></div><p v-if="batchRestoreTargets.length > 8" class="px-4 py-3 text-xs text-[var(--muted)]">另有 {{ batchRestoreTargets.length - 8 }} 首曲目</p></div>
@@ -629,7 +624,7 @@ watch(bulkOpen, (value) => { if (!value && bulkMutation.isPending.value && !allo
       <p v-if="batchArchiveError" class="mt-4 whitespace-pre-line rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ batchArchiveError }}</p>
       <template #footer><AppButton :disabled="batchArchiveMutation.isPending.value" @click="batchArchiveOpen = false">取消</AppButton><AppButton variant="danger" :loading="batchArchiveMutation.isPending.value" @click="batchArchiveMutation.mutate()"><template #icon><Archive :size="15" /></template>确认批量归档</AppButton></template>
     </BaseDialog>
-    <BaseDialog v-model="archiveOpen" title="删除曲目" description="曲目会移入回收站；空专辑和艺术家会同步隐藏，恢复曲目后会重新出现。"><div class="rounded-[8px] bg-[var(--surface-muted)] p-4"><p class="font-semibold">{{ deletionTrack?.title }}</p><p class="mt-1 text-xs text-[var(--muted)]">本地文件和关联会保留；可以在回收站中恢复曲目，或永久删除原始文件和全部数据。</p></div><p v-if="actionError" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton @click="archiveOpen = false">取消</AppButton><AppButton variant="danger" :loading="stateMutation.isPending.value" @click="stateMutation.mutate({ track: deletionTrack!, action: 'archive' })">移入回收站</AppButton></template></BaseDialog>
+    <BaseDialog v-model="archiveOpen" title="删除曲目" description="曲目会移入回收站；空专辑和艺术家会同步隐藏，恢复曲目后会重新出现。" :prevent-close="stateMutation.isPending.value && stateMutation.variables.value?.action === 'archive'"><div class="rounded-[8px] bg-[var(--surface-muted)] p-4"><p class="font-semibold">{{ deletionTrack?.title }}</p><p class="mt-1 text-xs text-[var(--muted)]">本地文件和关联会保留；可以在回收站中恢复曲目，或永久删除原始文件和全部数据。</p></div><p v-if="actionError" class="mt-4 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton :disabled="stateMutation.isPending.value && stateMutation.variables.value?.action === 'archive'" @click="archiveOpen = false">取消</AppButton><AppButton variant="danger" :loading="stateMutation.isPending.value" @click="stateMutation.mutate({ track: deletionTrack!, action: 'archive' })">移入回收站</AppButton></template></BaseDialog>
     <BaseDialog v-model="permanentDeleteOpen" :title="permanentDeleteJob ? '永久删除任务' : `永久删除 ${permanentDeleteTargets.length} 首曲目`" :description="permanentDeleteJob ? '任务由服务端持久化执行，页面持续查询逐项结果。' : '此操作不可恢复，并会清理曲目关联的本地文件与媒体对象。'" width="lg" :prevent-close="permanentDeletePending">
       <template v-if="!permanentDeleteJob">
         <div class="rounded-[8px] border border-rose-500/30 bg-rose-500/10 p-4"><p class="font-semibold text-[var(--danger)]">将永久删除 {{ permanentDeleteTargets.length }} 首曲目</p><p class="mt-2 text-xs leading-5 text-[var(--muted)]">歌单引用、收藏、播放历史、Tag、歌词及媒体资产都会进入删除或安全清理流程；不再有任何曲目的专辑和艺术家也会一并删除。</p></div>

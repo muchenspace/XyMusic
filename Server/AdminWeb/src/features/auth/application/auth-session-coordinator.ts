@@ -28,10 +28,11 @@ export class AuthSessionCoordinator {
 
   ensureSession(force = false): Promise<AdminSession | null> {
     if (this.state.getChecked() && !force) return Promise.resolve(this.state.getSession());
-    if (this.pending) return this.pending;
+    if (!force && this.pending) return this.pending;
+    if (force) this.sessionEpoch += 1;
     const requestEpoch = this.sessionEpoch;
     this.state.beginLoading();
-    this.pending = this.gateway.session()
+    const request = this.gateway.session()
       .then(async (value) => {
         if (requestEpoch !== this.sessionEpoch) return this.state.getSession();
         const current = this.state.getSession();
@@ -57,9 +58,10 @@ export class AuthSessionCoordinator {
       })
       .finally(() => {
         this.state.endLoading();
-        this.pending = undefined;
+        if (this.pending === request) this.pending = undefined;
       });
-    return this.pending;
+    this.pending = request;
+    return request;
   }
 
   async login(username: string, password: string): Promise<void> {

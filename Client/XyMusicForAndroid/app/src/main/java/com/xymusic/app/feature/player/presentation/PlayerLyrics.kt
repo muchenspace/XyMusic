@@ -9,12 +9,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +70,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
@@ -89,6 +89,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 internal fun LyricsContent(
     uiState: PlayerUiState,
     onSeek: (Long) -> Unit,
+    paneWidth: Dp,
+    paneHeight: Dp,
     modifier: Modifier = Modifier,
     centerActiveLine: Boolean = false,
     playbackPosition: State<Float>? = null,
@@ -97,7 +99,7 @@ internal fun LyricsContent(
     val listState = rememberLazyListState()
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     val displayPosition = playbackPosition ?: rememberPlaybackPositionSnapshotState(uiState.player)
-    var currentLyricIndex by remember(
+    val currentLyricIndexState = remember(
         uiState.player.currentQueueItemId,
         uiState.player.currentItem?.trackId,
         uiState.lyrics,
@@ -122,12 +124,24 @@ internal fun LyricsContent(
         displayPosition,
     ) {
         if (!uiState.synchronizedLyrics || uiState.lyrics.isEmpty()) return@LaunchedEffect
-        var previousIndex = currentLyricIndex
+        var currentIndex = currentLyricIndexState.intValue
+        var intervalStartMs = uiState.lyrics.getOrNull(currentIndex)?.timeMs ?: Long.MIN_VALUE
+        var intervalEndMs = uiState.lyrics.getOrNull(currentIndex + 1)?.timeMs ?: Long.MAX_VALUE
+        // Compare against cached interval bounds so frames inside the active line skip binary search,
+        // and emit the resolved index itself so consecutive boundary jumps are never deduplicated away.
         snapshotFlow {
-            playbackLyricIndex(uiState.lyrics, displayPosition.value.toLong(), previousIndex)
-        }.collect { index ->
-            previousIndex = index
-            currentLyricIndex = index
+            val pos = displayPosition.value.toLong()
+            if (pos in intervalStartMs until intervalEndMs) {
+                currentIndex
+            } else {
+                playbackLyricIndex(uiState.lyrics, pos, currentIndex)
+            }
+        }.collect { nextIndex ->
+            if (nextIndex == currentIndex) return@collect
+            currentIndex = nextIndex
+            intervalStartMs = uiState.lyrics.getOrNull(nextIndex)?.timeMs ?: Long.MIN_VALUE
+            intervalEndMs = uiState.lyrics.getOrNull(nextIndex + 1)?.timeMs ?: Long.MAX_VALUE
+            currentLyricIndexState.intValue = nextIndex
         }
     }
     var autoFollow by rememberSaveable(
@@ -162,7 +176,7 @@ internal fun LyricsContent(
         uiState.lyrics,
         uiState.synchronizedLyrics,
     ) {
-        mutableStateOf(LyricEmphasisTransition.settled(currentLyricIndex))
+        mutableStateOf(LyricEmphasisTransition.settled(currentLyricIndexState.intValue))
     }
 
     LaunchedEffect(isDragged) {
@@ -177,8 +191,8 @@ internal fun LyricsContent(
         delay(LyricAnimationConstants.SEEK_ACK_TIMEOUT_MILLIS)
         if (pendingLyricSeek == request) pendingLyricSeek = null
     }
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val lyricMetrics = playerLyricMetrics(maxWidth, maxHeight)
+    Box(modifier = modifier.fillMaxSize()) {
+        val lyricMetrics = playerLyricMetrics(paneWidth, paneHeight)
         // The slider's default position uses the pane's native lyric typography.
         val typeScale = uiState.lyricsFontScalePercent.toFloat() / AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT
         val fontSize = lyricMetrics.fontSizeSp * typeScale
@@ -186,8 +200,9 @@ internal fun LyricsContent(
         // Precomputed so item keys stay stable when lines shift and no string is
         // allocated per item per recomposition.
         val lyricKeys = remember(uiState.lyrics) { lyricLineKeys(uiState.lyrics) }
-        val lineTextStyle =
-            LocalTextStyle.current.merge(
+        val baseTextStyle = LocalTextStyle.current
+        val lineTextStyle = remember(baseTextStyle, fontSize, lineHeight) {
+            baseTextStyle.merge(
                 TextStyle(
                     fontSize = fontSize.sp,
                     lineHeight = lineHeight.sp,
@@ -196,10 +211,11 @@ internal fun LyricsContent(
                     letterSpacing = 0.sp,
                 ),
             )
+        }
         val translationFontSizeSp = (fontSize * 0.68f).coerceAtLeast(14f)
         val translationLineHeightSp = (lineHeight * 0.68f).coerceAtLeast(20f)
-        val translationTextStyle =
-            LocalTextStyle.current.merge(
+        val translationTextStyle = remember(baseTextStyle, translationFontSizeSp, translationLineHeightSp) {
+            baseTextStyle.merge(
                 TextStyle(
                     fontSize = translationFontSizeSp.sp,
                     lineHeight = translationLineHeightSp.sp,
@@ -208,6 +224,7 @@ internal fun LyricsContent(
                     letterSpacing = 0.sp,
                 ),
             )
+        }
         LaunchedEffect(
             uiState.synchronizedLyrics,
             uiState.player.currentItem?.trackId,
@@ -216,26 +233,27 @@ internal fun LyricsContent(
             centerActiveLine,
             fontSize,
         ) {
-            emphasisTransition = LyricEmphasisTransition.settled(currentLyricIndex)
+            val initialIndex = currentLyricIndexState.intValue
+            emphasisTransition = LyricEmphasisTransition.settled(initialIndex)
             emphasisPhase.snapTo(0f)
-            var activeLinePosition = currentLyricIndex.toFloat()
-            var settledLinePosition = currentLyricIndex.toFloat()
+            var activeLinePosition = initialIndex.toFloat()
+            var settledLinePosition = initialIndex.toFloat()
             var transitionPhaseVelocity = 0f
-            var previousLyricIndexCollected = currentLyricIndex.takeIf { it >= 0 }
+            var previousLyricIndexCollected = initialIndex.takeIf { it >= 0 }
             var previousAutoFollow = autoFollow
 
             if (uiState.lyrics.isNotEmpty()) {
-                if (currentLyricIndex >= 0 && autoFollow) {
+                if (initialIndex >= 0 && autoFollow) {
                     // A size change can leave the previous line bounds in layoutInfo until the next frame.
                     if (centerActiveLine && listState.layoutInfo.visibleItemsInfo.isNotEmpty()) {
                         withFrameNanos {}
                     }
                     listState.followLyricLine(
-                        index = centeredLyricTargetIndex(currentLyricIndex, centerActiveLine),
+                        index = centeredLyricTargetIndex(initialIndex, centerActiveLine),
                         centerActiveLine = centerActiveLine,
                         scrollMode = LyricFollowScrollMode.Snap,
                     )
-                } else if (currentLyricIndex < 0 && autoFollow) {
+                } else if (initialIndex < 0 && autoFollow) {
                     listState.scrollToItem(0)
                 }
             }
@@ -310,7 +328,7 @@ internal fun LyricsContent(
                     // timestamps. Keep those samples out of this collector so they cannot cancel
                     // and restart the user-visible transition. The real index is picked up after
                     // the request is released.
-                    lyricIndex = explicitSeek?.targetIndex ?: currentLyricIndex,
+                    lyricIndex = explicitSeek?.targetIndex ?: currentLyricIndexState.intValue,
                     pendingSeek = pendingLyricSeek,
                     activeSeek = explicitSeek,
                     autoFollow = autoFollow,
@@ -512,7 +530,7 @@ internal fun LyricsContent(
                     horizontal = lyricMetrics.horizontalPadding,
                     vertical =
                     when {
-                        centerActiveLine -> maxHeight / 2
+                        centerActiveLine -> paneHeight / 2
                         else -> lyricMetrics.verticalPadding
                     },
                 ),
@@ -523,7 +541,6 @@ internal fun LyricsContent(
                     key = { index, _ -> lyricKeys[index] },
                     contentType = { _, _ -> "lyric-line" },
                 ) { index, line ->
-                    val active = uiState.synchronizedLyrics && index == currentLyricIndex
                     val lineEmphasis = remember(emphasisPhaseState, index) {
                         derivedStateOf {
                             val transition = emphasisTransition
@@ -565,7 +582,7 @@ internal fun LyricsContent(
                                         val targetIndex = canonicalLyricTargetIndex(uiState.lyrics, index)
                                         activeLyricSeek = null
                                         pendingLyricSeek = LyricSeekRequest(
-                                            sourceIndex = currentLyricIndex.takeIf { it >= 0 }
+                                            sourceIndex = currentLyricIndexState.intValue.takeIf { it >= 0 }
                                                 ?: index,
                                             targetIndex = targetIndex,
                                             requestedAtElapsedRealtimeMs = SystemClock.elapsedRealtime(),
@@ -575,7 +592,7 @@ internal fun LyricsContent(
                                     }
                                 },
                             ).semantics {
-                                if (uiState.synchronizedLyrics) selected = active
+                                if (uiState.synchronizedLyrics) selected = currentLyricIndexState.intValue == index
                             }
                     val secondaryText = line.secondaryText(uiState.activeSecondaryLyricsTrack)
                     if (secondaryText != null) {
@@ -585,9 +602,8 @@ internal fun LyricsContent(
                                     text = line.text,
                                     words = line.words,
                                     playbackPosition = displayPosition,
-                                    isActive = active,
                                     lineIndex = index,
-                                    currentLyricIndex = currentLyricIndex,
+                                    currentLyricIndex = currentLyricIndexState,
                                     lineEmphasis = lineEmphasis,
                                     modifier = Modifier.fillMaxWidth(),
                                     baseColor = PlayerMutedContent,
@@ -641,9 +657,8 @@ internal fun LyricsContent(
                             text = line.text,
                             words = line.words,
                             playbackPosition = displayPosition,
-                            isActive = active,
                             lineIndex = index,
-                            currentLyricIndex = currentLyricIndex,
+                            currentLyricIndex = currentLyricIndexState,
                             lineEmphasis = lineEmphasis,
                             modifier = lineModifier,
                             baseColor = PlayerMutedContent,
@@ -958,10 +973,10 @@ private suspend fun animateLyricLineTransition(
             null
         }
     val lineDistance = lyricIndex - startLinePosition
-    val scrollDistance = initialScrollDelta ?: 0f
+    val initialScrollDistance = initialScrollDelta ?: 0f
     val transitionDurationMillis = lyricTransitionDurationMillis(
         lineDistance = lineDistance,
-        scrollDistance = scrollDistance,
+        scrollDistance = initialScrollDistance,
     )
     val animationSpec: FiniteAnimationSpec<Float> = if (preserveVelocity) {
         spring(
@@ -980,6 +995,7 @@ private suspend fun animateLyricLineTransition(
         .takeIf { preserveVelocity && it.isFinite() }
         ?: 0f
     var appliedScroll = 0f
+    var previousProgress = 0f
     emphasisPhase.animateTo(
         targetValue = targetEmphasisPhase,
         animationSpec = animationSpec,
@@ -993,45 +1009,46 @@ private suspend fun animateLyricLineTransition(
             }
         val linePosition = startLinePosition + lineDistance * progress
         onFrame(linePosition, velocity)
-        val nextScroll = scrollDistance * progress
-        val scrollDelta = nextScroll - appliedScroll
-        if (abs(scrollDelta) > 0.01f) {
-            appliedScroll += listState.dispatchRawDelta(scrollDelta)
+        if (autoFollow) {
+            // Once the target enters visibleItemsInfo, steer live toward the measured delta so
+            // scroll converges in ONE smooth pass with zero post-animation bump.
+            val measuredRemaining = if (centerActiveLine) {
+                listState.centeredItemDelta(targetIndex)
+            } else {
+                listState.alignedItemDelta(targetIndex)
+            }
+            val remainingDelta = measuredRemaining
+                ?: (initialScrollDistance - appliedScroll).takeIf { initialScrollDelta != null }
+            if (remainingDelta != null) {
+                val scrollStep = if (progress >= 1f) {
+                    remainingDelta
+                } else {
+                    val remainingFraction = (1f - previousProgress).coerceAtLeast(LYRIC_POSITION_EPSILON)
+                    val stepFraction = ((progress - previousProgress) / remainingFraction).coerceIn(0f, 1f)
+                    remainingDelta * stepFraction
+                }
+                if (abs(scrollStep) > 0.01f) {
+                    appliedScroll += listState.dispatchRawDelta(scrollStep)
+                }
+            }
         }
+        previousProgress = progress
     }
     onFrame(lyricIndex.toFloat(), 0f)
     if (autoFollow) {
-        listState.correctLyricLineAlignment(
-            index = targetIndex,
-            centerActiveLine = centerActiveLine,
-            correctionDurationMillis = transitionDurationMillis,
-        )
-    }
-}
-
-private suspend fun LazyListState.correctLyricLineAlignment(
-    index: Int,
-    centerActiveLine: Boolean,
-    correctionDurationMillis: Int,
-) {
-    val correctionSpec =
-        tween<Float>(
-            durationMillis =
-            correctionDurationMillis.coerceIn(
-                LyricAnimationConstants.CORRECTION_MIN_DURATION_MILLIS,
-                LyricAnimationConstants.CORRECTION_MAX_DURATION_MILLIS,
-            ),
-            easing = FastOutSlowInEasing,
-        )
-    repeat(LyricAnimationConstants.LAYOUT_CORRECTION_MAX_PASS_COUNT) {
-        val measuredDelta = if (centerActiveLine) centeredItemDelta(index) else alignedItemDelta(index)
-        val delta = measuredDelta ?: estimatedItemDelta(index, centerActiveLine) ?: return
-        if (abs(delta) <= LyricAnimationConstants.LAYOUT_STABILITY_EPSILON_PX) {
-            if (measuredDelta != null) return
-            withFrameNanos {}
+        val residual = if (centerActiveLine) {
+            listState.centeredItemDelta(targetIndex)
         } else {
-            animateScrollBy(value = delta, animationSpec = correctionSpec)
-            withFrameNanos {}
+            listState.alignedItemDelta(targetIndex)
+        }
+        if (residual != null && abs(residual) > LyricAnimationConstants.LAYOUT_STABILITY_EPSILON_PX) {
+            listState.scrollBy(residual)
+        } else if (residual == null) {
+            listState.estimatedItemDelta(targetIndex, centerActiveLine)?.let { delta ->
+                if (abs(delta) > LyricAnimationConstants.LAYOUT_STABILITY_EPSILON_PX) {
+                    listState.scrollBy(delta)
+                }
+            }
         }
     }
 }
@@ -1232,12 +1249,9 @@ private object LyricAnimationConstants {
     const val TRANSITION_MAX_DURATION_MILLIS = 520
     const val TRANSITION_LINE_DISTANCE_PX = 56f
     const val TRANSITION_PIXELS_PER_SECOND = 185f
-    const val CORRECTION_MIN_DURATION_MILLIS = 90
-    const val CORRECTION_MAX_DURATION_MILLIS = 180
     const val DENSE_LYRIC_TIME_GAP_MILLIS = 450L
     const val BASELINE_MAX_FRAME_COUNT = 8
     const val REQUIRED_STABLE_FRAMES = 2
-    const val LAYOUT_CORRECTION_MAX_PASS_COUNT = 4
     const val LAYOUT_STABILITY_EPSILON_PX = 0.5f
     const val SEEK_ACK_TIMEOUT_MILLIS = 1_500L
 }

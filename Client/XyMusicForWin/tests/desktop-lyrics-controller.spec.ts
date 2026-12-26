@@ -302,6 +302,37 @@ describe("desktop lyrics controller", () => {
 
     controller.dispose();
   });
+
+  it("debounces style-only patches without re-sending snapshots", async () => {
+    const scheduler = new ManualTaskScheduler();
+    const sent: Array<{ revision?: number; transportEpoch: string }> = [];
+    const integration = createIntegration({
+      sendSnapshot: vi.fn(async (snapshot: { revision?: number; transportEpoch: string }) => { sent.push(snapshot); }),
+      sendStyle: vi.fn(async (style: { revision?: number; transportEpoch: string }) => { sent.push(style); }),
+    });
+    const controller = new DesktopLyricsController(integration, createPreferences(), scheduler, new FakePageLifecycle(), "test-epoch");
+    await controller.initialize();
+    await controller.setVisible(true);
+
+    controller.scheduleStyle(() => ({ fontScale: 1.1, textColor: "#111111", highlightColor: "#222222" }));
+    controller.scheduleStyle(() => ({ fontScale: 1.25, textColor: "#aaaaaa", highlightColor: "#bbbbbb" }));
+    expect(integration.sendStyle).not.toHaveBeenCalled();
+
+    scheduler.runAll();
+    await settle();
+
+    expect(integration.sendSnapshot).not.toHaveBeenCalled();
+    expect(integration.sendStyle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      version: 4,
+      transportEpoch: "test-epoch",
+      revision: 1,
+      fontScale: 1.25,
+      textColor: "#aaaaaa",
+      highlightColor: "#bbbbbb",
+    }));
+
+    controller.dispose();
+  });
 });
 
 function createIntegration(overrides: Partial<DesktopLyrics> = {}): DesktopLyrics & Record<string, ReturnType<typeof vi.fn>> {
@@ -312,6 +343,7 @@ function createIntegration(overrides: Partial<DesktopLyrics> = {}): DesktopLyric
     setLocked: vi.fn(async (locked: boolean) => ({ ...state(), locked })),
     setFullscreenBehavior: vi.fn(async (fullscreenBehavior: "show" | "hide") => ({ ...state(), fullscreenBehavior })),
     sendSnapshot: vi.fn(async () => undefined),
+    sendStyle: vi.fn(async () => undefined),
     sendClock: vi.fn(async () => undefined),
     onAction: vi.fn(async () => () => undefined),
     onWindowState: vi.fn(async () => () => undefined),

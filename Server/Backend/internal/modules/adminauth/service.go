@@ -82,7 +82,7 @@ func (service *Service) Login(ctx context.Context, clientIP string, input LoginI
 	if err := service.limiter.Consume(ctx, "admin-login:"+clientIP, 20, 15*time.Minute); err != nil {
 		return LoginResult{}, err
 	}
-	if err := service.limiter.Consume(ctx, "admin-login-account:"+identity.RateLimitSubject(input.Username), 10, 15*time.Minute); err != nil {
+	if err := service.limiter.Consume(ctx, "admin-login-account:"+identity.RateLimitSubject(input.Username)+":"+clientIP, 10, 15*time.Minute); err != nil {
 		return LoginResult{}, err
 	}
 	deviceName := input.DeviceName
@@ -101,8 +101,11 @@ func (service *Service) Login(ctx context.Context, clientIP string, input LoginI
 		return LoginResult{}, err
 	}
 	if actor.Role != identity.RoleAdmin {
-		_ = service.identity.Logout(ctx, actor)
-		return LoginResult{}, apperror.Forbidden("Administrator role is required")
+		forbidden := apperror.Forbidden("Administrator role is required")
+		if logoutErr := service.identity.Logout(ctx, actor); logoutErr != nil {
+			return LoginResult{}, errors.Join(forbidden, logoutErr)
+		}
+		return LoginResult{}, forbidden
 	}
 	csrf, err := newCSRFToken()
 	if err != nil {
@@ -133,7 +136,15 @@ func (service *Service) Refresh(
 		return RefreshResult{}, err
 	}
 	if result.Session.User.Role != identity.RoleAdmin {
-		return RefreshResult{}, apperror.Forbidden("Administrator role is required")
+		forbidden := apperror.Forbidden("Administrator role is required")
+		actor, authErr := service.identity.Authenticate(ctx, "Bearer "+result.Session.Tokens.AccessToken)
+		if authErr != nil {
+			return RefreshResult{}, errors.Join(forbidden, authErr)
+		}
+		if logoutErr := service.identity.Logout(ctx, actor); logoutErr != nil {
+			return RefreshResult{}, errors.Join(forbidden, logoutErr)
+		}
+		return RefreshResult{}, forbidden
 	}
 	csrfToken := csrf.Cookie
 	if csrfToken == "" {

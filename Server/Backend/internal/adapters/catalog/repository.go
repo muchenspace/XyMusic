@@ -692,7 +692,7 @@ const artistSelectSQL = `
 const albumSelectSQL = `
 	SELECT
 		al.id, al.title, al.normalized_title, al.description, al.release_date::text,
-		(SELECT count(*)::int FROM tracks counted_track WHERE counted_track.album_id = al.id AND counted_track.status = 'READY') AS track_count,
+		(SELECT count(*)::int FROM tracks counted_track WHERE counted_track.album_id = al.id AND counted_track.status = 'READY' AND counted_track.published_at IS NOT NULL) AS track_count,
 		asset.id, asset.mime_type, asset.checksum_sha256,
 		asset.width, asset.height, asset.updated_at
 	FROM albums al

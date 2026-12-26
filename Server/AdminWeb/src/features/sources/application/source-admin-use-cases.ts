@@ -6,7 +6,6 @@ import type {
   DirectoryListing,
   LibrarySource,
   LibrarySourceInput,
-  SourceProcessingSummary,
   SourceScan,
   SourceScanPage,
   SourcePage,
@@ -39,10 +38,6 @@ export class SourceAdminUseCases {
 
   startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan> {
     return this.gateway.startScan(sourceId, input);
-  }
-
-  processing(sourceId: string, signal?: AbortSignal): Promise<SourceProcessingSummary> {
-    return this.gateway.processing(sourceId, signal);
   }
 
   listScans(sourceId: string, query: SourcePageQuery, signal?: AbortSignal): Promise<SourceScanPage> {

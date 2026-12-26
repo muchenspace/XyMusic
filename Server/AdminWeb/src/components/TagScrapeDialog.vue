@@ -91,7 +91,10 @@ watch(open, (value) => {
   candidates.value = []; selected.value = undefined; writeBack.value = false;
   error.value = archived.value ? "已归档曲目需先恢复后才能在线刮削" : "";
 }, { immediate: true });
-onUnmounted(cancelLookup);
+onUnmounted(() => {
+  applyGeneration += 1;
+  cancelLookup();
+});
 
 function scrapableTrack(): TrackSummary | undefined {
   const track = props.track;
@@ -143,9 +146,10 @@ async function apply(): Promise<void> {
   loading.value = true; error.value = "";
   try {
     const result = await scraping.apply(trackId, { expectedVersion: props.expectedVersion, candidate: selected.value, verbatim: verbatim.value, fields: { ...fields }, writeBack: writeBack.value, reason: "" });
+    if (generation !== applyGeneration || !open.value || props.track?.id !== trackId) return;
     if (result.warnings.length) ui.notify("warning", "Tag 已应用，但存在警告", result.warnings.join("；"));
     emit("applied", result);
-    if (generation === applyGeneration && open.value && props.track?.id === trackId) open.value = false;
+    open.value = false;
   } catch (cause) {
     if (generation === applyGeneration && open.value) error.value = cause instanceof Error ? cause.message : "应用失败";
   } finally {

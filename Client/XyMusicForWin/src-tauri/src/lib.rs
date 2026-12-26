@@ -41,7 +41,7 @@ pub fn run() {
                 }
             }
             if window.label() == "main" && matches!(event, WindowEvent::Resized(_)) {
-                let _ = desktop_lyrics::synchronize_fullscreen(window.app_handle());
+                let _ = desktop_lyrics::sync_fullscreen_if_changed(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![

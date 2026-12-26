@@ -104,10 +104,10 @@ private fun Modifier.glassDialogFrame(drawBackdrop: (DrawScope.() -> Unit)?, fil
     }
     if (drawBackdrop == null) return frame
     val veil = xy.glass.panel.copy(alpha = if (xy.isLight) 0.26f else 0.24f)
-    return frame.drawBehind {
+    return frame.graphicsLayer().drawBehind {
         drawBackdrop()
         drawRect(veil)
-    }.graphicsLayer()
+    }
 }
 
 /** Keep the controls in their own layer while the clipped background and soft veil render behind them. */
@@ -116,10 +116,10 @@ internal fun Modifier.panelBackdrop(shape: Shape, drawBackdrop: (DrawScope.() ->
     if (drawBackdrop == null) return this
     val xy = MaterialTheme.xyColors
     val veil = xy.glass.panel.copy(alpha = if (xy.isLight) 0.26f else 0.24f)
-    return clip(shape).drawBehind {
+    return clip(shape).graphicsLayer().drawBehind {
         drawBackdrop()
         drawRect(veil)
-    }.graphicsLayer()
+    }
 }
 
 @Composable

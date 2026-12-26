@@ -21,7 +21,7 @@ import {
 } from "lucide-vue-next";
 import { useColorMode } from "@vueuse/core";
 import { useQuery } from "@tanstack/vue-query";
-import { computed, defineAsyncComponent, ref } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { loadRouteLocation, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useUiStore } from "@/stores/ui";
@@ -36,8 +36,10 @@ const ui = useUiStore();
 const { health } = useAdminServices();
 const colorMode = useColorMode({ storageKey: "xymusic-theme", attribute: "class" });
 const catalogOpen = ref(true);
+const drawerAnimating = ref(false);
 const quickSearch = ref("");
 const avatarOpen = ref(false);
+watch(() => ui.sidebarOpen, () => { drawerAnimating.value = true; });
 const ArtworkUploadField = defineAsyncComponent(() => import("@/components/ArtworkUploadField.vue"));
 const readiness = useQuery({
   queryKey: appQueryKeys.serviceReadiness,
@@ -103,8 +105,14 @@ async function logout(): Promise<void> {
     <Transition name="nav-backdrop">
       <div v-if="ui.sidebarOpen" class="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" @click="ui.sidebarOpen = false" />
     </Transition>
-    <aside class="fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-[var(--border)] bg-[var(--surface-solid)] transition-transform duration-200 will-change-transform lg:translate-x-0 lg:will-change-auto"
-      :class="ui.sidebarOpen ? 'translate-x-0' : '-translate-x-full'">
+    <aside
+      class="fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-[var(--border)] bg-[var(--surface-solid)] transition-transform duration-200 lg:translate-x-0 lg:will-change-auto"
+      :class="[
+        ui.sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+        ui.sidebarOpen || drawerAnimating ? 'will-change-transform' : '',
+      ]"
+      @transitionend.self="drawerAnimating = false"
+    >
       <div class="flex h-14 items-center gap-3 border-b border-[var(--border)] px-4">
         <img :src="xymusicIcon" class="h-8 w-8 shrink-0 object-contain" alt="" width="32" height="32" aria-hidden="true" />
         <div>
@@ -122,16 +130,16 @@ async function logout(): Promise<void> {
         </button>
 
         <button type="button" class="mb-1 mt-5 flex w-full items-center justify-between px-3 text-[11px] font-semibold text-[var(--muted)]" @click="catalogOpen = !catalogOpen">
-          <span>音乐资料库</span><ChevronDown :size="14" class="transition" :class="catalogOpen ? '' : '-rotate-90'" />
+          <span>音乐资料库</span><ChevronDown :size="14" class="transition-transform" :class="catalogOpen ? '' : '-rotate-90'" />
         </button>
-        <div class="nav-group-grid" :class="{ 'nav-group-grid-open': catalogOpen }" :aria-hidden="!catalogOpen" :inert="!catalogOpen">
-          <div class="nav-group-inner">
+        <Transition name="nav-group">
+          <div v-show="catalogOpen" class="nav-group-content">
             <button v-for="item in catalog" :key="item.to" type="button" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
               :class="active(item.to) ? 'nav-item-active border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'" @pointerenter="preload(item.to)" @focus="preload(item.to)" @click="navigate(item.to)">
               <span class="nav-item-content"><component :is="item.icon" :size="18" /><span>{{ item.label }}</span></span>
             </button>
           </div>
-        </div>
+        </Transition>
 
         <p class="mb-2 mt-5 px-3 text-[11px] font-semibold text-[var(--muted)]">系统</p>
         <button v-for="item in operations" :key="item.to" type="button" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
@@ -213,20 +221,15 @@ async function logout(): Promise<void> {
 .nav-backdrop-leave-active { transition: opacity var(--motion-base) ease; }
 .nav-backdrop-enter-from,
 .nav-backdrop-leave-to { opacity: 0; }
-.nav-group-grid {
-  display: grid;
-  grid-template-rows: 0fr;
+.nav-group-enter-active,
+.nav-group-leave-active {
+  transition: opacity var(--motion-fast) ease, transform var(--motion-base) var(--motion-ease-out);
+}
+.nav-group-enter-from,
+.nav-group-leave-to {
   opacity: 0;
-  visibility: hidden;
-  transition: grid-template-rows var(--motion-base) var(--motion-ease-out), opacity var(--motion-fast) ease, visibility 0s linear var(--motion-base);
+  transform: translate3d(0, -6px, 0);
 }
-.nav-group-grid-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
-}
-.nav-group-inner { min-height: 0; overflow: hidden; }
 .nav-item {
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
 }

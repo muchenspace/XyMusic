@@ -51,6 +51,7 @@ import kotlinx.coroutines.withContext
 
 enum class LibraryTab { Favorites, Playlists, History, Downloads }
 
+@Immutable
 data class LibraryHistoryUi(
     val track: CatalogTrackUi,
     val lastPositionMs: Long,

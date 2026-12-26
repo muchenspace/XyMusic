@@ -1,8 +1,7 @@
 package com.xymusic.app.app.home
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.lerp as lerpDp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
@@ -57,6 +60,7 @@ import com.xymusic.app.core.ui.media.LocalCatalogPlayback
 import com.xymusic.app.core.ui.media.artistNames
 import com.xymusic.app.ui.theme.XyMotion
 import java.util.Calendar
+import kotlin.math.abs
 
 @Composable
 internal fun HomeSearchCapsule(onClick: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
@@ -193,35 +197,32 @@ internal fun HomeEditorialAlbumCard(
 }
 
 @Composable
-internal fun HomePagerIndicator(pageCount: Int, currentPage: Int, modifier: Modifier = Modifier) {
+internal fun HomePagerIndicator(pageCount: Int, currentPage: () -> Int, modifier: Modifier = Modifier) {
     if (pageCount <= 1) return
     val activeColor = MaterialTheme.colorScheme.onSurfaceVariant
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
-    val widths = List(pageCount) { index ->
-        animateDpAsState(
-            targetValue = if (index == currentPage) 16.dp else 5.dp,
-            animationSpec = tween(durationMillis = XyMotion.Standard, easing = XyMotion.EaseOutQuart),
-            label = "homePagerDotWidth",
-        )
-    }
-    val colors = List(pageCount) { index ->
-        animateColorAsState(
-            targetValue = if (index == currentPage) activeColor else inactiveColor,
-            animationSpec = tween(durationMillis = XyMotion.Quick, easing = XyMotion.EaseOutQuart),
-            label = "homePagerDotColor",
-        )
-    }
+    val selectedPage by remember(currentPage) { derivedStateOf(currentPage) }
+    val indicatorPosition = animateFloatAsState(
+        targetValue = selectedPage.toFloat(),
+        animationSpec = tween(durationMillis = XyMotion.Standard, easing = XyMotion.EaseOutQuart),
+        label = "homePagerIndicatorPosition",
+    )
     Canvas(modifier.size(16.dp + 11.dp * (pageCount - 1), 4.dp)) {
         val gap = 6.dp.toPx()
+        val position = indicatorPosition.value
         var drawnWidth = gap * (pageCount - 1)
-        for (index in widths.indices) drawnWidth += widths[index].value.toPx()
+        for (index in 0 until pageCount) {
+            val activeFraction = (1f - abs(position - index)).coerceIn(0f, 1f)
+            drawnWidth += lerpDp(5.dp, 16.dp, activeFraction).toPx()
+        }
         val scale = if (drawnWidth > size.width) size.width / drawnWidth else 1f
         val rtl = layoutDirection == LayoutDirection.Rtl
         var start = (size.width - drawnWidth * scale) / 2
-        for (index in widths.indices) {
-            val width = widths[index].value.toPx() * scale
+        for (index in 0 until pageCount) {
+            val activeFraction = (1f - abs(position - index)).coerceIn(0f, 1f)
+            val width = lerpDp(5.dp, 16.dp, activeFraction).toPx() * scale
             drawRoundRect(
-                color = colors[index].value,
+                color = lerp(inactiveColor, activeColor, activeFraction),
                 topLeft = Offset(if (rtl) size.width - start - width else start, 0f),
                 size = Size(width, size.height),
                 cornerRadius = CornerRadius(size.height / 2),

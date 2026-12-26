@@ -240,7 +240,7 @@ async function apply(confirmedOverwrite = false): Promise<void> {
         <h3 class="font-bold">应用预览</h3>
         <p class="mt-1 text-xs leading-5 text-[var(--muted)]">仅更新艺术家头像，不修改名称、简介或曲目 Tag。</p>
         <div class="mt-6 grid place-items-center">
-          <img v-if="selectedImageUrl" :src="selectedImageUrl" :alt="selected?.name" class="h-36 w-36 rounded-full object-cover" width="144" height="144" />
+          <img v-if="selectedImageUrl" :src="selectedImageUrl" :alt="selected?.name" class="h-36 w-36 rounded-full object-cover" width="144" height="144" decoding="async" />
           <span v-else class="grid h-36 w-36 place-items-center rounded-full bg-[var(--surface-solid)] text-[var(--muted)]"><Mic2 :size="36" /></span>
         </div>
         <p class="mt-4 truncate text-center font-bold">{{ selected?.name || '未选择候选' }}</p>

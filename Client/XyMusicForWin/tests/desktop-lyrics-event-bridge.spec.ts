@@ -14,12 +14,12 @@ const projectRoot = path.resolve(import.meta.dirname, "..");
 
 describe("desktop lyrics event adapter", () => {
   afterEach(() => {
-    delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    delete (globalThis as typeof globalThis & { isTauri?: boolean }).isTauri;
     vi.useRealTimers();
   });
 
   it("maps state, clock, and action events through the Tauri transport", async () => {
-    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    (globalThis as typeof globalThis & { isTauri?: boolean }).isTauri = true;
     const removeStateListener = vi.fn();
     let stateEventListener: ((event: { payload: DesktopLyricsStatePayload }) => void) | undefined;
     const listenSpy = vi.fn();
@@ -93,7 +93,7 @@ describe("desktop lyrics event adapter", () => {
 
   it("retries Tauri delivery without treating webview-local browser events as a fallback", async () => {
     vi.useFakeTimers();
-    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    (globalThis as typeof globalThis & { isTauri?: boolean }).isTauri = true;
     const nativeUnlisten = vi.fn();
     let nativeStateListener: ((event: { payload: DesktopLyricsStatePayload }) => void) | undefined;
     let listenAttempts = 0;
@@ -146,7 +146,7 @@ describe("desktop lyrics event adapter", () => {
 
   it("cancels a pending Tauri listener retry when the consumer unlistens", async () => {
     vi.useFakeTimers();
-    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    (globalThis as typeof globalThis & { isTauri?: boolean }).isTauri = true;
     const listen = vi.fn(async () => { throw new Error("event transport unavailable"); });
     const events: DesktopLyricsEventTransport = {
       listen,
@@ -163,7 +163,7 @@ describe("desktop lyrics event adapter", () => {
 
   it("does not dispatch failed native control actions to the overlay's local window", async () => {
     vi.useFakeTimers();
-    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    (globalThis as typeof globalThis & { isTauri?: boolean }).isTauri = true;
     const receivedLocalAction = vi.fn();
     const receiveLocalAction = (event: Event) => receivedLocalAction((event as CustomEvent<DesktopLyricsActionPayload>).detail);
     window.addEventListener(DESKTOP_LYRICS_EVENTS.action, receiveLocalAction);
@@ -199,6 +199,7 @@ describe("desktop lyrics event adapter", () => {
     expect(adapterSource).toContain('from "@tauri-apps/api/event"');
     expect(desktopLyricsAdapterSource).toContain('from "../desktop/desktopLyricsEvents"');
     expect(desktopLyricsAdapterSource).toContain("DESKTOP_LYRICS_EVENTS.state");
+    expect(desktopLyricsAdapterSource).toContain("DESKTOP_LYRICS_EVENTS.style");
     expect(desktopLyricsAdapterSource).toContain("DESKTOP_LYRICS_EVENTS.clock");
     expect(desktopLyricsAdapterSource).toContain("DESKTOP_LYRICS_EVENTS.action");
     expect(desktopLyricsAdapterSource).not.toContain("xy-music://desktop-lyrics/state");

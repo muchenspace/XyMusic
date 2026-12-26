@@ -103,6 +103,22 @@ impl DesktopLyricsManagerState {
         self.desired.requested_visible
     }
 
+    pub(crate) fn should_create_window(&self, requested_visible: bool, fullscreen: bool) -> bool {
+        let hidden_by_fullscreen = self.desired.hidden_by_fullscreen
+            || (fullscreen && self.desired.fullscreen_behavior == FullscreenBehavior::Hide);
+        requested_visible && !hidden_by_fullscreen
+    }
+
+    pub(crate) fn needs_window_for_fullscreen(&self, fullscreen: bool) -> bool {
+        let hidden = fullscreen && self.desired.fullscreen_behavior == FullscreenBehavior::Hide;
+        self.desired.requested_visible && !hidden
+    }
+
+    pub(crate) fn needs_window_for_behavior(&self, behavior: FullscreenBehavior, fullscreen: bool) -> bool {
+        let hidden = fullscreen && behavior == FullscreenBehavior::Hide;
+        self.desired.requested_visible && !hidden
+    }
+
     pub(crate) fn invalidate_applied(&mut self) {
         self.applied = None;
     }

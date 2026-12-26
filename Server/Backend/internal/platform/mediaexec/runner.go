@@ -42,6 +42,7 @@ func (OSCommandRunner) Run(
 	commandContext, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	command := exec.CommandContext(commandContext, executable, arguments...)
+	command.WaitDelay = 2 * time.Second
 	stdout := processio.NewHeadBuffer(maxCommandStdoutBytes)
 	stderr := processio.NewHeadBuffer(maxCommandStderrBytes)
 	command.Stdout = stdout

@@ -58,10 +58,10 @@ describe("administrator HTTP API contract", () => {
       "album", "albumDuplicates", "albums", "archiveTrack", "artists",
       "batchArchiveTracks", "batchRestoreTracks", "browseSourceDirectories", "bulkUpdateTracks", "cancelJob", "cancelScan",
       "cancelWritebackJob", "createPermanentDeleteTracksJob", "createSource", "createUser", "dashboard", "deleteSource",
-      "deleteTrackPermanently", "deleteUser", "job", "jobEvents", "jobs", "mergeAlbums",
+      "deleteUser", "job", "jobEvents", "jobs", "mergeAlbums",
       "permanentDeleteTracksJob", "publishTrack", "resetUserPassword", "restoreTrack", "restoreUser", "retryJob",
       "retryWritebackJob", "revokeUserSession", "scanEvents", "scanSource", "scans",
-      "settings", "sourceProcessing", "sources", "systemInformation",
+      "settings", "sources", "systemInformation",
       "testDatabase", "testLocalLibrary", "testMediaTools", "testStorage", "track",
       "trackMetadata", "tracks", "updateAlbum", "updateArtist", "updateSettings",
       "updateSource", "updateTrackMetadata", "updateUser", "user", "users",
@@ -97,7 +97,6 @@ describe("administrator HTTP API contract", () => {
     await expectRequest(() => adminApi.scanSource("source-1"), "/api/v1/admin/sources/source-1/scans", { method: "POST" });
     const cleanup = { confirmEmptyCleanupRunId: "scan-1" };
     await expectRequest(() => adminApi.scanSource("source-1", cleanup), "/api/v1/admin/sources/source-1/scans", { method: "POST", body: cleanup });
-    await expectRequest(() => adminApi.sourceProcessing("source-1", signal), "/api/v1/admin/sources/source-1/processing", { signal });
     await expectRequest(() => adminApi.scans("source-1", { page: 2, pageSize: 10 }, signal), "/api/v1/admin/sources/source-1/scans", { query: { page: 2, pageSize: 10 }, signal });
     await expectRequest(() => adminApi.cancelScan("source-1", "scan-1"), "/api/v1/admin/sources/source-1/scans/scan-1/cancel", { method: "POST" });
     adminApi.scanEvents("source-1", "scan-1");
@@ -108,7 +107,7 @@ describe("administrator HTTP API contract", () => {
     const listQuery = { page: 1, pageSize: 25, search: "song", sort: "updatedAt", order: "desc" as const };
     await expectRequest(() => adminApi.tracks({ ...listQuery, status: "READY", metadataStatus: "NORMAL", sourceId: "source-1" }, signal), "/api/v1/admin/tracks", { query: { ...listQuery, status: "READY", metadataStatus: "NORMAL", sourceId: "source-1" }, signal });
     await expectRequest(() => adminApi.tracks({ ...listQuery, page: 100_001, cursor: "signed-cursor" }, signal), "/api/v1/admin/tracks", { query: { ...listQuery, page: 100_001, cursor: "signed-cursor" }, signal });
-    await expectRequest(() => adminApi.track("track-1", signal), "/api/v1/admin/tracks/track-1", { signal });
+    await expectRequest(() => adminApi.track("track-1", {}, signal), "/api/v1/admin/tracks/track-1", { signal });
     await expectRequest(() => adminApi.trackMetadata("track-1", signal), "/api/v1/admin/tracks/track-1/metadata", { signal });
     const metadataUpdate = { expectedVersion: 3, patch: { title: "Updated" }, reason: "test" };
     await expectRequest(() => adminApi.updateTrackMetadata("track-1", metadataUpdate), "/api/v1/admin/tracks/track-1/metadata", { method: "PATCH", body: metadataUpdate });
@@ -120,7 +119,6 @@ describe("administrator HTTP API contract", () => {
     await expectRequest(() => adminApi.batchRestoreTracks(mutationItems), "/api/v1/admin/tracks/batch/restore", { method: "POST", body: { items: mutationItems } });
     await expectRequest(() => adminApi.createPermanentDeleteTracksJob(mutationItems), "/api/v1/admin/tracks/batch/delete-permanently", { method: "POST", body: { items: mutationItems } });
     await expectRequest(() => adminApi.permanentDeleteTracksJob("delete-job-1", signal), "/api/v1/admin/tracks/batch/delete-permanently/delete-job-1", { signal });
-    await expectRequest(() => adminApi.deleteTrackPermanently("track-1", 3), "/api/v1/admin/tracks/track-1", { method: "DELETE", body: { expectedVersion: 3 } });
     await expectRequest(() => adminApi.writeTrackMetadata("track-1", 3, "write"), "/api/v1/admin/tracks/track-1/metadata/writeback", { method: "POST", body: { expectedVersion: 3, reason: "write" } });
     await expectRequest(() => adminApi.bulkUpdateTracks([{ trackId: "track-1", expectedVersion: 3 }], { genres: ["Rock"] }, "batch"), "/api/v1/admin/metadata/batch", { method: "POST", body: { items: [{ trackId: "track-1", expectedVersion: 3 }], patch: { genres: ["Rock"] }, reason: "batch" } });
 

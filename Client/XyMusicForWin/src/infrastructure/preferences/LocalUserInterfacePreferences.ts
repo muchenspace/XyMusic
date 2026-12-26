@@ -15,6 +15,7 @@ import {
 } from "../../application/ports/UserInterfacePreferences";
 import type { SecondaryLyricsMode } from "../../domain/secondaryLyrics";
 import { isSecondaryLyricsMode } from "../../domain/secondaryLyrics";
+import { normalizeHexColor } from "../../shared/color";
 import { safeLocalStorage } from "../storage/webStorage";
 
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
@@ -54,12 +55,12 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
       secondaryLyricsMode: normalizeSecondaryLyricsMode(this.get(SECONDARY_MODE_KEY)),
       colors: {
         dark: {
-          textColor: normalizeColor(this.get(LYRICS_DARK_TEXT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.dark.textColor),
-          highlightColor: normalizeColor(this.get(LYRICS_DARK_HIGHLIGHT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.dark.highlightColor),
+          textColor: normalizeHexColor(this.get(LYRICS_DARK_TEXT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.dark.textColor),
+          highlightColor: normalizeHexColor(this.get(LYRICS_DARK_HIGHLIGHT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.dark.highlightColor),
         },
         light: {
-          textColor: normalizeColor(this.get(LYRICS_LIGHT_TEXT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.light.textColor),
-          highlightColor: normalizeColor(this.get(LYRICS_LIGHT_HIGHLIGHT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.light.highlightColor),
+          textColor: normalizeHexColor(this.get(LYRICS_LIGHT_TEXT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.light.textColor),
+          highlightColor: normalizeHexColor(this.get(LYRICS_LIGHT_HIGHLIGHT_COLOR_KEY), DEFAULT_PLAYBACK_LYRICS_COLORS.light.highlightColor),
         },
       },
     };
@@ -75,12 +76,12 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
 
   writeLyricsTextColor(scheme: LyricsColorScheme, value: string): void {
     const fallback = DEFAULT_PLAYBACK_LYRICS_COLORS[scheme].textColor;
-    this.set(scheme === "dark" ? LYRICS_DARK_TEXT_COLOR_KEY : LYRICS_LIGHT_TEXT_COLOR_KEY, normalizeColor(value, fallback));
+    this.set(scheme === "dark" ? LYRICS_DARK_TEXT_COLOR_KEY : LYRICS_LIGHT_TEXT_COLOR_KEY, normalizeHexColor(value, fallback));
   }
 
   writeLyricsHighlightColor(scheme: LyricsColorScheme, value: string): void {
     const fallback = DEFAULT_PLAYBACK_LYRICS_COLORS[scheme].highlightColor;
-    this.set(scheme === "dark" ? LYRICS_DARK_HIGHLIGHT_COLOR_KEY : LYRICS_LIGHT_HIGHLIGHT_COLOR_KEY, normalizeColor(value, fallback));
+    this.set(scheme === "dark" ? LYRICS_DARK_HIGHLIGHT_COLOR_KEY : LYRICS_LIGHT_HIGHLIGHT_COLOR_KEY, normalizeHexColor(value, fallback));
   }
 
   readDesktopLyrics(): DesktopLyricsPreferencesSnapshot {
@@ -112,18 +113,18 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
   }
 
   writeDesktopLyricsTextColor(value: string): void {
-    this.set(DESKTOP_LYRICS_TEXT_COLOR_KEY, normalizeColor(value, DEFAULT_DESKTOP_LYRICS_TEXT_COLOR));
+    this.set(DESKTOP_LYRICS_TEXT_COLOR_KEY, normalizeHexColor(value, DEFAULT_DESKTOP_LYRICS_TEXT_COLOR));
   }
 
   writeDesktopLyricsHighlightColor(value: string): void {
-    this.set(DESKTOP_LYRICS_HIGHLIGHT_COLOR_KEY, normalizeColor(value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR));
+    this.set(DESKTOP_LYRICS_HIGHLIGHT_COLOR_KEY, normalizeHexColor(value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR));
   }
 
   private readDesktopLyricsColors(): Pick<DesktopLyricsPreferencesSnapshot, "textColor" | "highlightColor"> {
     const storedTextColor = this.tryGet(DESKTOP_LYRICS_TEXT_COLOR_KEY);
     const storedHighlightColor = this.tryGet(DESKTOP_LYRICS_HIGHLIGHT_COLOR_KEY);
-    const textColor = normalizeColor(storedTextColor.value, DEFAULT_DESKTOP_LYRICS_TEXT_COLOR);
-    const highlightColor = normalizeColor(storedHighlightColor.value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR);
+    const textColor = normalizeHexColor(storedTextColor.value, DEFAULT_DESKTOP_LYRICS_TEXT_COLOR);
+    const highlightColor = normalizeHexColor(storedHighlightColor.value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR);
     return { textColor, highlightColor };
   }
 
@@ -166,10 +167,6 @@ function normalizeDesktopLyricsFontScale(value: number): number {
   return Number.isFinite(value) && value >= MIN_DESKTOP_LYRICS_FONT_SCALE && value <= MAX_DESKTOP_LYRICS_FONT_SCALE
     ? Number(value.toFixed(2))
     : DEFAULT_DESKTOP_LYRICS_FONT_SCALE;
-}
-
-function normalizeColor(value: string | null | undefined, fallback: string): string {
-  return typeof value === "string" && /^#[0-9a-f]{6}$/iu.test(value) ? value.toLowerCase() : fallback;
 }
 
 function normalizeFontScale(value: number): number {

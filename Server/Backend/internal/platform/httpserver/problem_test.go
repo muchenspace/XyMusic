@@ -146,6 +146,14 @@ func TestCORSConfigurationValidation(t *testing.T) {
 			config: CORSConfig{AllowedOrigins: []string{"https://client.example/path"}},
 		},
 		{
+			name:   "null origin rejected",
+			config: CORSConfig{AllowedOrigins: []string{"null"}},
+		},
+		{
+			name:   "wildcard origin with credentials rejected",
+			config: CORSConfig{AllowAllOrigins: true, AllowCredentials: true},
+		},
+		{
 			name:   "invalid header",
 			config: CORSConfig{AllowedHeaders: []string{"Bad Header"}},
 		},

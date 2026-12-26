@@ -72,6 +72,21 @@ class TrackActionsViewModelTest {
     }
 
     @Test
+    fun favoriteConfirmationTimeoutReleasesMutatingStateWhenDbFlipsConcurrently() = runTest {
+        val library = FakeLibraryRepository().apply { skipDbUpdate = true }
+        val viewModel = viewModel(library)
+        backgroundScope.launch { viewModel.uiState.collect() }
+
+        viewModel.setPlayerTrack(TRACK_ID)
+        runCurrent()
+        viewModel.togglePlayerFavorite()
+        advanceUntilIdle()
+
+        assertThat(viewModel.uiState.value.isFavoriteMutating).isFalse()
+        assertThat(viewModel.uiState.value.playerIsFavorite).isFalse()
+    }
+
+    @Test
     fun playlistsAreObservedOnlyWhileTheActionsSheetIsVisible() = runTest {
         val playlists = FakePlaylistRepository()
         val viewModel = viewModel(FakeLibraryRepository(), playlists)
@@ -107,6 +122,7 @@ private class FakeLibraryRepository : LibraryRepository {
     val firstCallStarted = CompletableDeferred<Unit>()
     val releaseFirstCall = CompletableDeferred<Unit>()
     var blockFirstCall = false
+    var skipDbUpdate = false
 
     override fun observeIsFavorite(trackId: String): Flow<Boolean> = stateFor(trackId)
 
@@ -120,7 +136,9 @@ private class FakeLibraryRepository : LibraryRepository {
             firstCallStarted.complete(Unit)
             releaseFirstCall.await()
         }
-        stateFor(trackId).value = favorite
+        if (!skipDbUpdate) {
+            stateFor(trackId).value = favorite
+        }
         return LibraryResult.Success(Unit)
     }
 

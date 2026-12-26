@@ -145,16 +145,14 @@ func (assets *Assets) serve(c *gin.Context) {
 }
 
 func (assets *Assets) safePath(rawPath string) (string, bool) {
-	if strings.ContainsRune(rawPath, 0) {
+	if strings.Contains(rawPath, ":") {
 		return "", false
 	}
-	normalized := strings.ReplaceAll(rawPath, "\\", "/")
-	candidate := filepath.Clean(filepath.Join(assets.root, filepath.FromSlash(normalized)))
-	relative, err := filepath.Rel(assets.root, candidate)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) || strings.Contains(relative, ":") {
+	resolved, err := httpserver.ResolveContainedPath(assets.root, rawPath)
+	if err != nil {
 		return "", false
 	}
-	return candidate, true
+	return resolved, true
 }
 
 var contentTypes = map[string]string{

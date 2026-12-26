@@ -7,13 +7,13 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/textlength"
 )
 
 var (
 	registrationusernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
 	installationIDPattern       = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	idempotencyKeyPattern       = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)
 	bearerTokenPattern          = regexp.MustCompile(`(?i)^Bearer\s+(.+)$`)
 )
 
@@ -93,7 +93,7 @@ func ValidateRefreshInput(refreshToken, idempotencyKey string) error {
 	if length < 32 || length > 4096 {
 		return apperror.Validation("refreshToken is invalid")
 	}
-	if !idempotencyKeyPattern.MatchString(idempotencyKey) {
+	if !identifiers.IsIdempotencyKey(idempotencyKey) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
 	return nil

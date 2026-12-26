@@ -6,11 +6,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +43,7 @@ import com.xymusic.app.app.trackactions.TrackActionsUiState
 import com.xymusic.app.app.trackactions.TrackActionsViewModel
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.media.CatalogPlayback
+import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.feature.library.presentation.JournalDraft
 import com.xymusic.app.feature.library.presentation.JournalEditorHost
@@ -69,7 +67,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private class HandoffEntry(val motion: PlaybackHandoffTransition, val preview: Job, val accepted: Deferred<Boolean>)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainNavigation(
     snackbarHostState: SnackbarHostState,
@@ -106,7 +103,20 @@ fun MainNavigation(
     val prepared = remember(offer) { offer?.let(::PlaybackHandoffTransition) }
     val capsule = handoffEntry?.motion ?: prepared
     val playerVisible = playerPresented || playerMotion.shouldCompose
-    val artwork = rememberPlaybackArtwork(playerUiState, mainBackdropEnabled, playerVisible)
+    val trackActionsUiState by trackActionsViewModel.uiState.collectAsStateWithLifecycle()
+    val playerIsFavorite = trackActionsUiState.playerIsFavorite
+    val hasPlayerItem = playerUiState.player.currentItem != null
+    val imeVisibleState = remember { mutableStateOf(false) }
+    val artwork = rememberPlaybackArtwork(
+        uiState = playerUiState,
+        mainBackdropEnabled = mainBackdropEnabled,
+        playerVisible = playerVisible,
+        hasVisibleDynamicSurface = {
+            playerVisible ||
+                trackActionsUiState.selectedTrackId != null ||
+                (hasPlayerItem && !imeVisibleState.value)
+        },
+    )
     val backdrop = remember(artwork) {
         val palette = artwork.palette
         val draw = artwork.mainBackdrop
@@ -139,9 +149,6 @@ fun MainNavigation(
             }
         }
     }
-    val trackActionsUiState by trackActionsViewModel.uiState.collectAsStateWithLifecycle()
-    val playerIsFavorite = trackActionsUiState.playerIsFavorite
-    val hasPlayerItem = playerUiState.player.currentItem != null
 
     fun continueFromCapsule(motion: PlaybackHandoffTransition) {
         if (handoffEntry != null || handoff.offer.value !== motion.offer) return
@@ -235,33 +242,64 @@ fun MainNavigation(
         trackActionsViewModel.setPlayerTrack(playerTrackId)
     }
 
+    val navigateMain = remember(navController) {
+        { destination: MainDestination -> navController.navigateMain(destination.route) }
+    }
+    val onTrackPlay = remember(catalogPlaybackViewModel) {
+        { tracks: List<CatalogTrackUi>, track: CatalogTrackUi ->
+            catalogPlaybackViewModel.playQueue(tracks = tracks, startTrack = track)
+        }
+    }
+    val onOpenPlayer = remember {
+        {
+            handoffEntry = null
+            playerPresented = true
+        }
+    }
+    val onDismissPlayer = remember(handoff) {
+        {
+            if (handoffEntry != null && !playerPresented) handoff.dismiss()
+            handoffEntry = null
+            playerPresented = false
+        }
+    }
+    val activeAlbumId = playerUiState.player.currentItem?.albumId
+        ?.takeIf { playerUiState.player.shouldPauseOnToggle }
+    val animateTrack = playerUiState.player.isPlaying && !playerPresented
+    val catalogPlayback = remember(playerTrackId, animateTrack, activeAlbumId, loadingAlbumId) {
+        CatalogPlayback(
+            activeTrackId = playerTrackId,
+            animateTrack = animateTrack,
+            playingAlbumId = activeAlbumId,
+            loadingAlbumId = loadingAlbumId,
+        )
+    }
+
     BoxWithConstraints(modifier = modifier) {
-        // Read inside the subcomposition so an IME show/hide only invalidates the
-        // chrome subtree instead of the whole navigation body.
-        val imeVisible = WindowInsets.isImeVisible
         val compactLandscape = isCompactLandscape(maxWidth, maxHeight)
         val layoutConfig =
-            MainNavigationLayoutConfig(
-                useNavigationRail = maxWidth >= 600.dp,
-                compactPlayerBar = compactLandscape,
-                hasPlayerItem = hasPlayerItem,
-            )
+            remember(maxWidth, compactLandscape, hasPlayerItem) {
+                MainNavigationLayoutConfig(
+                    useNavigationRail = maxWidth >= 600.dp,
+                    compactPlayerBar = compactLandscape,
+                    hasPlayerItem = hasPlayerItem,
+                )
+            }
         val chromeState =
-            mainNavigationChromeState(
-                config = layoutConfig,
-                currentRoute = currentRoute,
-                lastSelectedMainDestination = lastSelectedMainDestination,
-                imeVisible = imeVisible,
-            )
-        val navigateMain: (MainDestination) -> Unit = { destination ->
-            navController.navigateMain(destination.route)
-        }
+            remember(layoutConfig, currentRoute, lastSelectedMainDestination) {
+                mainNavigationChromeState(
+                    config = layoutConfig,
+                    currentRoute = currentRoute,
+                    lastSelectedMainDestination = lastSelectedMainDestination,
+                )
+            }
 
         MainNavigationLayout(
             config = layoutConfig,
             chromeState = chromeState,
             backdrop = backdrop,
             snackbarHostState = snackbarHostState,
+            onImeVisibilityChanged = { imeVisibleState.value = it },
             navigationRail = {
                 MainNavigationRail(
                     currentDestination = chromeState.selectedMainDestination,
@@ -275,29 +313,22 @@ fun MainNavigation(
                 )
             },
             miniPlayer = { miniPlayerModifier ->
-                if (!imeVisible) {
-                    PlayerMiniBarRoute(
-                        uiState = playerUiState,
-                        drawBackdrop = miniBarBackdrop,
-                        playbackPosition = miniBarPosition,
-                        onOpenPlayer = {
-                            handoffEntry = null
-                            playerPresented = true
-                        },
-                        onTogglePlayback = playerViewModel::togglePlayback,
-                        onNext = playerViewModel::skipToNext,
-                        compact = layoutConfig.compactPlayerBar,
-                        fullBackdrop = mainBackdropEnabled,
-                        modifier = miniPlayerModifier,
-                    )
-                }
+                PlayerMiniBarRoute(
+                    uiState = playerUiState,
+                    drawBackdrop = miniBarBackdrop,
+                    playbackPosition = miniBarPosition,
+                    onOpenPlayer = onOpenPlayer,
+                    onTogglePlayback = playerViewModel::togglePlayback,
+                    onNext = playerViewModel::skipToNext,
+                    compact = layoutConfig.compactPlayerBar,
+                    fullBackdrop = mainBackdropEnabled,
+                    modifier = miniPlayerModifier,
+                )
             },
         ) { chromeInsets ->
             MainNavHost(
                 navController = navController,
-                onTrackPlay = { tracks, track ->
-                    catalogPlaybackViewModel.playQueue(tracks = tracks, startTrack = track)
-                },
+                onTrackPlay = onTrackPlay,
                 onAlbumPlay = catalogPlaybackViewModel::toggleOrPlayAlbum,
                 onTrackMore = trackActionsViewModel::open,
                 isDarkTheme = isDarkTheme,
@@ -306,13 +337,7 @@ fun MainNavigation(
                 onServerEndpointChanged = onServerEndpointChanged,
                 layoutConfig = layoutConfig,
                 chromeInsets = chromeInsets,
-                playback = CatalogPlayback(
-                    activeTrackId = playerTrackId,
-                    animateTrack = playerUiState.player.isPlaying && !playerPresented,
-                    playingAlbumId = playerUiState.player.currentItem?.albumId
-                        ?.takeIf { playerUiState.player.shouldPauseOnToggle },
-                    loadingAlbumId = loadingAlbumId,
-                ),
+                playback = catalogPlayback,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -320,11 +345,7 @@ fun MainNavigation(
             motion = playerMotion,
             visible = playerPresented,
             handoff = handoffEntry?.motion ?: prepared?.takeUnless { playerPresented || playerMotion.shouldCompose },
-            onDismissRequest = {
-                if (handoffEntry != null && !playerPresented) handoff.dismiss()
-                handoffEntry = null
-                playerPresented = false
-            },
+            onDismissRequest = onDismissPlayer,
             modifier = Modifier.fillMaxSize(),
         ) { onDismiss, dismissGestureModifier ->
             PlayerOverlayContent(
@@ -400,12 +421,20 @@ private fun PlayerOverlayContent(
     modifier: Modifier,
 ) {
     val draft = remember { mutableStateOf<JournalDraft?>(null) }
-    PlayerScreen(
-        onWriteNote = {
+    val currentTrackId = uiState.player.currentItem?.trackId
+    val onWriteNote = remember(uiState.player.currentItem, playbackPosition) {
+        {
             uiState.player.currentItem?.let { item ->
                 draft.value = JournalDraft(item.trackId, item.title, playbackPosition.value.toLong())
             }
-        },
+            Unit
+        }
+    }
+    val onAddCurrentTrackToPlaylist = remember(currentTrackId, onAddToPlaylist) {
+        { currentTrackId?.let(onAddToPlaylist); Unit }
+    }
+    PlayerScreen(
+        onWriteNote = onWriteNote,
         noteEditor = { drawBackdrop ->
             JournalEditorHost(draft, drawBackdrop) { draft.value = null }
         },
@@ -425,11 +454,7 @@ private fun PlayerOverlayContent(
         onSleepTimerChange = playerViewModel::setSleepTimer,
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
-        onAddToPlaylist = {
-            uiState.player.currentItem
-                ?.trackId
-                ?.let(onAddToPlaylist)
-        },
+        onAddToPlaylist = onAddCurrentTrackToPlaylist,
         playbackPosition = playbackPosition,
         dismissGestureModifier = modifier,
         onToggleLyricsTranslation = playerViewModel::toggleLyricsTranslation,

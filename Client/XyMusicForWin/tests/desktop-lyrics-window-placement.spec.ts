@@ -15,11 +15,11 @@ describe("desktop lyrics window placement", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     windowApi.availableMonitors.mockResolvedValue([]);
-    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    (globalThis as typeof globalThis & { isTauri?: boolean }).isTauri = true;
   });
 
   afterEach(() => {
-    delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    delete (globalThis as typeof globalThis & { isTauri?: boolean }).isTauri;
   });
 
   it("releases every registered listener when a companion registration fails", async () => {

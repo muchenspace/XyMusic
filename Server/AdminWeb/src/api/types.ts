@@ -17,7 +17,6 @@ export type {
   PermanentDeleteTracksJob,
   PermanentDeleteTrackItemStatus,
   PermanentDeleteTracksJobStatus,
-  PermanentDeleteTrackResult,
   TrackMutationTarget,
   TrackDetail,
   TrackMetadataRecord,
@@ -44,7 +43,6 @@ export type {
 export type {
   LibrarySource,
   LibrarySourceInput,
-  SourceProcessingSummary,
   SourceScan,
 } from "@/features/sources/domain/models";
 export type {

@@ -39,7 +39,13 @@ export const useThemeStore = defineStore("theme", () => {
 
   function setPreference(value: ThemePreference): void {
     const target = resolveTheme(value, mediaQuery?.matches ?? false);
-    if (!initialized || theme.value === target || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (
+      !initialized
+      || theme.value === target
+      || document.hidden
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      || typeof document.startViewTransition !== "function"
+    ) {
       preference.value = value;
       return;
     }

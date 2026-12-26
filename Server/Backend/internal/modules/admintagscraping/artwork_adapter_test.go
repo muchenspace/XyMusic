@@ -20,7 +20,7 @@ func TestAdminMediaArtworkApplierCompletesWithBoundedExecutionFence(t *testing.T
 			}
 			return MediaUploadReservation{ID: "upload-1"}, false, nil
 		},
-		uploadDirect: func(context.Context, string, io.Reader, int64) error {
+		uploadDirect: func(context.Context, string, string, io.Reader, int64) error {
 			return nil
 		},
 		completeUpload: func(ctx context.Context, _, uploadID string, key string, input MediaCompleteUploadInput) (MediaUploadCompletion, bool, error) {
@@ -72,7 +72,7 @@ func TestAdminMediaArtworkApplierCancellationDuringCompletionPreventsAttachAndCl
 			}
 			return MediaUploadReservation{ID: "upload-1"}, false, nil
 		},
-		uploadDirect: func(context.Context, string, io.Reader, int64) error {
+		uploadDirect: func(context.Context, string, string, io.Reader, int64) error {
 			return nil
 		},
 		completeUpload: func(ctx context.Context, _, uploadID string, key string, input MediaCompleteUploadInput) (MediaUploadCompletion, bool, error) {
@@ -141,7 +141,7 @@ func TestAdminMediaArtworkApplierArtistScrape(t *testing.T) {
 			}
 			return MediaUploadReservation{ID: "upload-1"}, false, nil
 		},
-		uploadDirect: func(context.Context, string, io.Reader, int64) error { return nil },
+		uploadDirect: func(context.Context, string, string, io.Reader, int64) error { return nil },
 		completeUpload: func(ctx context.Context, _, uploadID string, key string, input MediaCompleteUploadInput) (MediaUploadCompletion, bool, error) {
 			if len(key) < 8 {
 				t.Fatalf("artist complete idempotency key = %q", key)
@@ -175,7 +175,7 @@ func TestAdminMediaArtworkApplierArtistScrape(t *testing.T) {
 
 type artworkMediaStub struct {
 	createUpload   func(context.Context, string, string, MediaCreateUploadInput) (MediaUploadReservation, bool, error)
-	uploadDirect   func(context.Context, string, io.Reader, int64) error
+	uploadDirect   func(context.Context, string, string, io.Reader, int64) error
 	completeUpload func(context.Context, string, string, string, MediaCompleteUploadInput) (MediaUploadCompletion, bool, error)
 	abandonUpload  func(context.Context, string, string) error
 }
@@ -184,8 +184,8 @@ func (stub *artworkMediaStub) CreateUpload(ctx context.Context, actorID string, 
 	return stub.createUpload(ctx, actorID, key, input)
 }
 
-func (stub *artworkMediaStub) UploadDirect(ctx context.Context, uploadID string, body io.Reader, contentLength int64) error {
-	return stub.uploadDirect(ctx, uploadID, body, contentLength)
+func (stub *artworkMediaStub) UploadDirect(ctx context.Context, actorID string, uploadID string, body io.Reader, contentLength int64) error {
+	return stub.uploadDirect(ctx, actorID, uploadID, body, contentLength)
 }
 
 func (stub *artworkMediaStub) CompleteUpload(ctx context.Context, actorID, uploadID string, key string, input MediaCompleteUploadInput) (MediaUploadCompletion, bool, error) {

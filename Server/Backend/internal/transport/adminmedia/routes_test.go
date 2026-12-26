@@ -68,7 +68,7 @@ func (stub *mediaAppStub) CreateUpload(_ context.Context, _ string, _ string, in
 	}, true, nil
 }
 
-func (stub *mediaAppStub) UploadDirect(_ context.Context, uploadID string, _ io.Reader, _ int64) error {
+func (stub *mediaAppStub) UploadDirect(_ context.Context, _ string, uploadID string, _ io.Reader, _ int64) error {
 	stub.uploadID = uploadID
 	stub.directUploaded = true
 	return nil

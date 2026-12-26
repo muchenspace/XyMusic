@@ -12,6 +12,7 @@ import type {
   DesktopLyricsActionPayload,
   DesktopLyricsClockPayload,
   DesktopLyricsStatePayload,
+  DesktopLyricsStylePayload,
 } from "./protocol";
 import {
   DESKTOP_LYRICS_PROTOCOL_VERSION,
@@ -27,6 +28,11 @@ import {
   type DesktopLyricsFrame,
 } from "./timeline";
 import { sampleLyricCorrection } from "../shared/lyrics/transition";
+import {
+  cancelAnimationOrTimeoutFrame,
+  monotonicNow,
+  requestAnimationOrTimeoutFrame,
+} from "../ui/frameClock";
 import {
   LYRIC_PLAYBACK_POSITION_CORRECTION_EPSILON_SECONDS,
   LYRIC_PLAYBACK_POSITION_CORRECTION_MS,
@@ -187,6 +193,25 @@ function applyState(payload: DesktopLyricsStatePayload): void {
   optimisticLocked.value = false;
   optimisticFontScale.value = null;
   schedulePlaybackUpdate(true);
+}
+
+function applyStyle(payload: DesktopLyricsStylePayload): void {
+  if (disposed) return;
+  if (payload.version !== DESKTOP_LYRICS_PROTOCOL_VERSION) {
+    clearProtocolState();
+    return;
+  }
+  if (!state.value || !isSupportedStyle(payload) || payload.transportEpoch !== activeTransportEpoch) return;
+  if (payload.revision <= stateRevision) return;
+  stateRevision = payload.revision;
+  state.value = {
+    ...state.value,
+    revision: payload.revision,
+    fontScale: payload.fontScale,
+    textColor: payload.textColor,
+    highlightColor: payload.highlightColor,
+  };
+  optimisticFontScale.value = null;
 }
 
 function applyClock(payload: DesktopLyricsClockPayload): void {
@@ -384,6 +409,7 @@ onBeforeUnmount(() => {
 async function connectBridgeListeners(): Promise<void> {
   const registrations = [
     bridge.onState(applyState).then(retainUnlistener),
+    bridge.onStyle(applyStyle).then(retainUnlistener),
     bridge.onClock(applyClock).then(retainUnlistener),
   ];
   await Promise.allSettled(registrations);
@@ -450,20 +476,22 @@ function isSupportedState(
     && validTimelineSample(value);
 }
 
+function isSupportedStyle(
+  value: DesktopLyricsStylePayload | null | undefined,
+): value is DesktopLyricsStylePayload {
+  return value?.version === DESKTOP_LYRICS_PROTOCOL_VERSION
+    && typeof value.transportEpoch === "string" && value.transportEpoch.trim().length > 0
+    && Number.isSafeInteger(value.revision) && value.revision > 0
+    && typeof value.fontScale === "number" && Number.isFinite(value.fontScale)
+    && typeof value.textColor === "string" && typeof value.highlightColor === "string";
+}
+
 function requestPlaybackFrame(callback: FrameRequestCallback): number {
-  return typeof window.requestAnimationFrame === "function"
-    ? window.requestAnimationFrame(callback)
-    : window.setTimeout(() => callback(monotonicNow()), 16);
+  return requestAnimationOrTimeoutFrame(callback);
 }
 
 function cancelPlaybackFrame(handle: number): void {
-  if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(handle);
-  else window.clearTimeout(handle);
-}
-
-function monotonicNow(): number {
-  const timestamp = typeof performance !== "undefined" ? performance.now() : Date.now();
-  return Number.isFinite(timestamp) ? timestamp : Date.now();
+  cancelAnimationOrTimeoutFrame(handle);
 }
 
 </script>

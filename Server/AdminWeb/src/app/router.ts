@@ -9,7 +9,6 @@ export {
   SETUP_REQUIRED_DEDUP_MS,
   SETUP_STATUS_STALE_MS,
   cacheSetupState,
-  canReuseSetupState,
   invalidateSetupState,
 } from "@/app/setup-status";
 

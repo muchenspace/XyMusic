@@ -47,7 +47,7 @@ func (adapter *AdminMediaArtworkApplier) ApplyAlbumArtwork(
 		return err
 	}
 	if err := adapter.media.UploadDirect(
-		ctx, upload.ID, bytes.NewReader(artwork.Bytes), int64(len(artwork.Bytes)),
+		ctx, actorID, upload.ID, bytes.NewReader(artwork.Bytes), int64(len(artwork.Bytes)),
 	); err != nil {
 		return adapter.abandonAfterFailure(ctx, actorID, upload.ID, err)
 	}

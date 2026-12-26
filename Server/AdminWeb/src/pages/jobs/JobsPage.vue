@@ -37,7 +37,6 @@ const { page, pageSize, cursor, changePage, changePageSize } = useCursorPaginati
 const selectedId = ref("");
 const detailOpen = ref(false);
 const streamConnected = ref(false);
-const listsEnabled = ref(false);
 const writebackStatus = ref("");
 const { page: writebackPage, pageSize: writebackPageSize, cursor: writebackCursor, changePage: changeWritebackPage, changePageSize: changeWritebackPageSize } = useCursorPagination({
   initialPageSize: DEFAULT_PAGE_SIZE,
@@ -50,11 +49,9 @@ const writebackAction = ref<"retry" | "cancel">("retry");
 const writebackActionOpen = ref(false);
 let eventSource: JobEventSubscription | undefined;
 let invalidationTimer: number | undefined;
-let firstEventTimer: number | undefined;
-let allowWritebackActionClose = false;
+let wasHidden = false;
 
 const query = useQuery(() => ({
-  enabled: listsEnabled.value,
   shallow: true,
   staleTime: 0,
   queryKey: jobQueryKeys.list({ page: page.value, pageSize: pageSize.value, status: status.value, type: type.value, search: debouncedSearch.value, cursor: cursor.value }),
@@ -67,7 +64,7 @@ const selectedSummary = computed(() => query.data.value?.items.find((job) => job
 const detailQuery = useQuery(() => ({
   queryKey: jobQueryKeys.detail(selectedId.value),
   queryFn: ({ signal, queryKey: [, , , id] }) => jobAdmin.detail(id, signal),
-  enabled: listsEnabled.value && detailOpen.value && Boolean(selectedId.value),
+  enabled: detailOpen.value && Boolean(selectedId.value),
   staleTime: 0,
   refetchInterval: streamConnected.value ? false : (state) =>
     state.state.data?.status === "QUEUED" || state.state.data?.status === "RUNNING" ? 5_000 : false,
@@ -75,7 +72,6 @@ const detailQuery = useQuery(() => ({
 const selected = computed<JobDetail | JobSummary | undefined>(() => detailQuery.data.value ?? selectedSummary.value);
 const running = computed(() => query.data.value?.items.filter((job) => job.status === "RUNNING").length ?? 0);
 const writebackQuery = useQuery(() => ({
-  enabled: listsEnabled.value,
   shallow: true,
   staleTime: 0,
   queryKey: jobQueryKeys.writebacks({ page: writebackPage.value, pageSize: writebackPageSize.value, status: writebackStatus.value, cursor: writebackCursor.value }),
@@ -112,38 +108,31 @@ watch(fetchingJobs, (fetching) => {
 function disconnectStream(): void {
   eventSource?.close();
   eventSource = undefined;
-  listsEnabled.value = false;
   streamConnected.value = false;
   refreshPending = false;
-  if (firstEventTimer !== undefined) window.clearTimeout(firstEventTimer);
-  firstEventTimer = undefined;
   if (invalidationTimer !== undefined) window.clearTimeout(invalidationTimer);
   invalidationTimer = undefined;
 }
 
-function enableLists(): void {
-  if (firstEventTimer !== undefined) window.clearTimeout(firstEventTimer);
-  firstEventTimer = undefined;
-  listsEnabled.value = true;
-}
-
 function syncStreamVisibility(): void {
   if (document.hidden) {
+    wasHidden = true;
     disconnectStream();
     return;
   }
+  if (wasHidden) {
+    wasHidden = false;
+    queueRefresh();
+  }
   if (eventSource) return;
-  firstEventTimer = window.setTimeout(enableLists, 250);
   eventSource = jobAdmin.watch(
     () => { streamConnected.value = true; },
     () => {
       streamConnected.value = true;
-      if (listsEnabled.value) queueRefresh();
-      else enableLists();
+      queueRefresh();
     },
     () => {
       streamConnected.value = false;
-      enableLists();
     },
   );
 }
@@ -172,12 +161,8 @@ const writebackMutation = useMutation({
       writebackAction.value,
     );
   },
-  onSuccess: async () => { allowWritebackActionClose = true; writebackActionOpen.value = false; ui.notify("success", writebackAction.value === "retry" ? "Tag 写回任务已重试" : "Tag 写回取消请求已提交"); await writebackQuery.refetch(); },
+  onSuccess: async () => { writebackActionOpen.value = false; ui.notify("success", writebackAction.value === "retry" ? "Tag 写回任务已重试" : "Tag 写回取消请求已提交"); await writebackQuery.refetch(); },
   onError: (error) => ui.notify("error", "Tag 写回操作失败", error instanceof Error ? error.message : undefined),
-});
-watch(writebackActionOpen, (value) => {
-  if (!value && writebackMutation.isPending.value && !allowWritebackActionClose) writebackActionOpen.value = true;
-  allowWritebackActionClose = false;
 });
 </script>
 
@@ -201,7 +186,7 @@ watch(writebackActionOpen, (value) => {
           :row-key="jobKey"
         >
           <template #header>
-<tr><th>任务</th><th>状态</th><th>进度</th><th>处理数量</th><th>尝试次数</th><th>创建时间</th><th>操作</th></tr>
+<tr><th>任务</th><th class="w-28">状态</th><th class="w-48">进度</th><th class="w-32">处理数量</th><th class="w-24">尝试次数</th><th class="w-40">创建时间</th><th class="w-32">操作</th></tr>
           </template>
           <template #default="{ item: job }">
 <tr class="cursor-pointer" tabindex="0" :aria-label="`查看任务：${job.title}`" @click="details(job)" @keydown.enter="details(job)" @keydown.space.prevent="details(job)"><td><div class="flex items-center gap-3"><span class="grid h-10 w-10 place-items-center rounded-[8px] bg-[var(--surface-muted)] text-[var(--primary)]"><FileCog :size="18" /></span><div><p class="max-w-80 truncate font-semibold">{{ job.title }}</p><p class="mt-1 text-[10px] font-bold text-[var(--muted)]">{{ humanize(job.type) }} · {{ job.id.slice(0, 8) }}</p></div></div></td><td><StatusBadge :status="job.status" dot /></td><td class="w-52"><div class="flex items-center gap-3"><div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full rounded-full" :class="job.status === 'FAILED' ? 'bg-rose-500' : 'bg-[var(--primary)]'" :style="{ '--progress': (Math.max(job.status === 'QUEUED' ? 2 : 0, percent(job))) / 100 }" /></div><span class="w-9 text-right text-xs font-semibold">{{ Math.round(percent(job)) }}%</span></div></td><td><span class="font-semibold">{{ job.processed.toLocaleString() }}</span><span class="text-[var(--muted)]"> / {{ job.total.toLocaleString() }}</span></td><td>{{ job.attempts }}</td><td class="text-xs text-[var(--muted)]">{{ formatDate(job.createdAt) }}</td><td @click.stop @keydown.stop><div class="flex gap-1"><button class="btn btn-ghost btn-icon" type="button" :aria-label="`查看任务：${job.title}`" @click="details(job)"><Eye :size="15" /></button><button v-if="job.status === 'FAILED'" class="btn btn-ghost btn-icon" type="button" :aria-label="`重试任务：${job.title}`" :disabled="retryMutation.isPending.value" @click="retryMutation.mutate(job)"><RotateCcw :size="15" /></button><button v-if="['QUEUED','RUNNING'].includes(job.status)" class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" :aria-label="`取消任务：${job.title}`" :disabled="cancelMutation.isPending.value" @click="cancelMutation.mutate(job)"><Ban :size="15" /></button></div></td></tr>
@@ -222,7 +207,7 @@ watch(writebackActionOpen, (value) => {
           :row-key="writebackKey"
         >
           <template #header>
-<tr><th>任务 / 曲目</th><th>状态</th><th>元数据版本</th><th>尝试</th><th>错误</th><th>创建时间</th><th>操作</th></tr>
+<tr><th>任务 / 曲目</th><th class="w-28">状态</th><th class="w-24">元数据版本</th><th class="w-20">尝试</th><th class="w-52">错误</th><th class="w-40">创建时间</th><th class="w-24">操作</th></tr>
           </template>
           <template #default="{ item: job }">
 <tr><td><p class="font-mono text-xs font-semibold">{{ job.id.slice(0, 8) }}</p><p class="mt-1 font-mono text-[10px] text-[var(--muted)]">{{ job.trackId }}</p></td><td><StatusBadge :status="job.status" dot /></td><td>{{ job.metadataVersion }}</td><td>{{ job.attempts }} / {{ job.maxAttempts }}</td><td><p v-if="job.lastError" class="max-w-52 truncate text-xs text-[var(--danger)]" :title="job.lastError">{{ job.lastErrorCode }} · {{ job.lastError }}</p><span v-else>—</span></td><td class="text-xs text-[var(--muted)]">{{ formatDate(job.createdAt) }}</td><td><div class="flex gap-1"><button v-if="['FAILED','CANCELLED'].includes(job.status)" class="btn btn-ghost btn-icon" type="button" aria-label="重试写回" @click="askWriteback(job, 'retry')"><RotateCcw :size="15" /></button><button v-if="['PENDING','PROCESSING'].includes(job.status)" class="btn btn-ghost btn-icon text-[var(--danger)]" type="button" aria-label="取消写回" @click="askWriteback(job, 'cancel')"><Ban :size="15" /></button><span v-if="job.status === 'READY'">—</span></div></td></tr>
@@ -237,6 +222,6 @@ watch(writebackActionOpen, (value) => {
       <template v-else-if="selected"><div class="flex items-center justify-between rounded-[8px] bg-[var(--surface-muted)] p-4"><div><p class="font-bold">{{ selected.title }}</p><p class="mt-1 text-xs text-[var(--muted)]">尝试 {{ selected.attempts }}<template v-if="detailQuery.data.value"> / {{ detailQuery.data.value.maxAttempts }}</template> 次</p></div><StatusBadge :status="selected.status" dot /></div><div class="mt-5"><div class="mb-2 flex justify-between text-xs font-semibold"><span>处理进度</span><span>{{ selected.processed }} / {{ selected.total }}</span></div><div class="h-2 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full rounded-full bg-[var(--primary)]" :style="{ '--progress': (percent(selected)) / 100 }" /></div></div><dl class="mt-6 grid grid-cols-2 gap-4 text-sm"><div><dt class="text-xs text-[var(--muted)]">创建时间</dt><dd class="mt-1 font-semibold">{{ formatDate(selected.createdAt) }}</dd></div><div><dt class="text-xs text-[var(--muted)]">开始时间</dt><dd class="mt-1 font-semibold">{{ formatDate(selected.startedAt ?? undefined) }}</dd></div><div><dt class="text-xs text-[var(--muted)]">完成时间</dt><dd class="mt-1 font-semibold">{{ formatDate(selected.completedAt ?? undefined) }}</dd></div><div><dt class="text-xs text-[var(--muted)]">任务类型</dt><dd class="mt-1 font-semibold">{{ humanize(selected.type) }}</dd></div><template v-if="detailQuery.data.value"><div><dt class="text-xs text-[var(--muted)]">更新时间</dt><dd class="mt-1 font-semibold">{{ formatDate(detailQuery.data.value.updatedAt) }}</dd></div><div><dt class="text-xs text-[var(--muted)]">任务来源</dt><dd class="mt-1 font-semibold">{{ humanize(detailQuery.data.value.source) }}</dd></div><div><dt class="text-xs text-[var(--muted)]">Worker 心跳</dt><dd class="mt-1 font-semibold">{{ formatDate(detailQuery.data.value.heartbeatAt ?? undefined) }}</dd></div><div><dt class="text-xs text-[var(--muted)]">锁定至</dt><dd class="mt-1 font-semibold">{{ formatDate(detailQuery.data.value.lockedUntil ?? undefined) }}</dd></div></template></dl><div v-if="detailQuery.data.value?.cancelRequested" class="mt-5 rounded-md border border-amber-500/25 bg-amber-500/8 p-3 text-sm text-amber-700 dark:text-amber-300">已提交取消请求，Worker 将在安全点停止任务。</div><div v-if="selected.error" class="mt-5 rounded-[8px] border border-rose-500/20 bg-rose-500/8 p-4"><p class="flex items-center gap-2 font-semibold text-[var(--danger)]"><AlertTriangle :size="16" />{{ selected.error.code }}</p><p class="mt-2 text-sm leading-6 text-[var(--muted)]">{{ selected.error.message }}</p></div><p class="mt-5 flex items-center gap-1.5 text-xs text-[var(--muted)]"><Clock3 :size="13" />任务状态由服务端工作进程持续更新。</p></template>
       <template #footer><AppButton v-if="selected?.status === 'FAILED'" :loading="retryMutation.isPending.value" @click="retrySelected"><template #icon><RotateCcw :size="15" /></template>重试任务</AppButton><AppButton @click="detailOpen = false">关闭</AppButton></template>
     </BaseDialog>
-    <BaseDialog v-model="writebackActionOpen" :title="writebackAction === 'retry' ? '重试 Tag 写回' : '取消 Tag 写回'" :description="selectedWriteback?.id"><div class="rounded-[8px] bg-[var(--surface-muted)] p-4 text-sm text-[var(--muted)]"><p>确定要{{ writebackAction === 'retry' ? '重新尝试执行' : '取消' }}此 Tag 写回任务吗？</p></div><template #footer><AppButton @click="writebackActionOpen = false">取消</AppButton><AppButton :variant="writebackAction === 'cancel' ? 'danger' : 'primary'" :loading="writebackMutation.isPending.value" @click="writebackMutation.mutate()">确认</AppButton></template></BaseDialog>
+    <BaseDialog v-model="writebackActionOpen" :title="writebackAction === 'retry' ? '重试 Tag 写回' : '取消 Tag 写回'" :description="selectedWriteback?.id" :prevent-close="writebackMutation.isPending.value"><div class="rounded-[8px] bg-[var(--surface-muted)] p-4 text-sm text-[var(--muted)]"><p>确定要{{ writebackAction === 'retry' ? '重新尝试执行' : '取消' }}此 Tag 写回任务吗？</p></div><template #footer><AppButton :disabled="writebackMutation.isPending.value" @click="writebackActionOpen = false">取消</AppButton><AppButton :variant="writebackAction === 'cancel' ? 'danger' : 'primary'" :loading="writebackMutation.isPending.value" @click="writebackMutation.mutate()">确认</AppButton></template></BaseDialog>
   </div>
 </template>

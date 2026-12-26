@@ -8,5 +8,6 @@ export {
   type DesktopLyricsActionPayload,
   type DesktopLyricsClockPayload,
   type DesktopLyricsStatePayload,
+  type DesktopLyricsStylePayload,
   type DesktopLyricsTrack,
 } from "../application/ports/DesktopLyricsBridge";

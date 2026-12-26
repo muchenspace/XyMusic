@@ -96,21 +96,35 @@ internal fun ListeningCalendar(
         }
         if (report != null && summary != null) {
             item(key = "calendar", contentType = "calendar") { MonthGrid(date, report.days, onDate) }
-            item { SectionTitle(R.string.memory_top_tracks) }
-            if (summary.tracks.isEmpty()) item { Text(stringResource(R.string.memory_empty)) }
-            items(summary.tracks, key = { it.track.id }, contentType = { "track" }) { MemoryRow(it, onPlay, onWrite) }
+            item(key = "top-tracks-title", contentType = "section-title") { SectionTitle(R.string.memory_top_tracks) }
+            if (summary.tracks.isEmpty()) {
+                item(key = "top-tracks-empty", contentType = "empty") { Text(stringResource(R.string.memory_empty)) }
+            }
+            items(
+                summary.tracks,
+                key = { "top-track:${it.track.id}" },
+                contentType = { "track" },
+            ) { MemoryRow(it, onPlay, onWrite) }
             ranks(R.string.memory_top_artists, summary.artists)
             ranks(R.string.memory_top_albums, summary.albums)
-            item { SectionTitle(R.string.memory_past) }
+            item(key = "past-title", contentType = "section-title") { SectionTitle(R.string.memory_past) }
             if (report.onThisDay.isEmpty() && !state.loading && state.error == null) {
-                item { Text(stringResource(R.string.memory_no_day)) }
+                item(key = "past-empty", contentType = "empty") { Text(stringResource(R.string.memory_no_day)) }
             }
-            items(report.onThisDay, contentType = { "track" }) { MemoryRow(it, onPlay, onWrite) }
-            item { SectionTitle(R.string.memory_timeline) }
+            items(
+                report.onThisDay,
+                key = { "past:${it.track.id}:${it.at.orEmpty()}" },
+                contentType = { "track" },
+            ) { MemoryRow(it, onPlay, onWrite) }
+            item(key = "timeline-title", contentType = "section-title") { SectionTitle(R.string.memory_timeline) }
             if (report.timeline.isEmpty() && !state.loading && state.error == null) {
-                item { Text(stringResource(R.string.memory_no_day)) }
+                item(key = "timeline-empty", contentType = "empty") { Text(stringResource(R.string.memory_no_day)) }
             }
-            items(report.timeline, contentType = { "track" }) { MemoryRow(it, onPlay, onWrite) }
+            items(
+                report.timeline,
+                key = { "timeline:${it.track.id}:${it.at.orEmpty()}" },
+                contentType = { "track" },
+            ) { MemoryRow(it, onPlay, onWrite) }
         }
     }
 }
@@ -122,8 +136,12 @@ private fun SectionTitle(title: Int) {
 
 private fun LazyListScope.ranks(title: Int, rows: List<ListeningRank>) {
     if (rows.isEmpty()) return
-    item { SectionTitle(title) }
-    items(rows, contentType = { "rank" }) { rank ->
+    item(key = "rank-title-$title", contentType = "section-title") { SectionTitle(title) }
+    items(
+        rows,
+        key = { "rank:$title:${it.name}" },
+        contentType = { "rank" },
+    ) { rank ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text(rank.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(stringResource(R.string.memory_times, rank.plays), color = MaterialTheme.colorScheme.onSurfaceVariant)

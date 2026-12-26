@@ -13,12 +13,6 @@ import com.xymusic.app.domain.server.ServerConfigRepository
 import com.xymusic.app.domain.server.ServerEndpoint
 import java.io.IOException
 import javax.inject.Inject
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -196,7 +190,8 @@ constructor() : Interceptor {
                 .build()
                 .toString()
                 .removeSuffix("/")
-        val rewritten = rewriteResourceUrls(body.string(), serverOrigin)
+        val rawBody = body.string()
+        val rewritten = rewriteResourceUrls(rawBody, serverOrigin)
         val rewrittenBytes = rewritten.toByteArray(Charsets.UTF_8)
         return response
             .newBuilder()
@@ -246,69 +241,235 @@ constructor(private val clock: ServerSynchronizedClock) : Interceptor {
 // Resource URLs in JSON are relative by contract. They must be made absolute before
 // Coil/Media3 consumes them because those consumers do not inherit Retrofit's
 // configured base URL.
-private val RESOURCE_URL_PREFIXES = listOf(
+private val RESOURCE_URL_PREFIXES = arrayOf(
     "/api/v1/assets/",
     "/api/v1/playback/streams/",
     "/api/v1/users/me/avatar/uploads/",
 )
 
-private val RESOURCE_URL_JSON = Json
-private val ESCAPED_RESOURCE_SLASH = Regex("""\\u002[fF]""")
+private val MAX_RESOURCE_PREFIX_LENGTH = RESOURCE_URL_PREFIXES.maxOf(String::length)
 
 /**
- * Prefixes matching relative resource URL strings in a JSON payload with [serverOrigin].
+ * Prefixes matching relative resource URL string values in a JSON payload with [serverOrigin].
  *
- * Uses JSON AST traversal so escaped slashes (`\/`) are decoded before matching and arbitrary
- * text containing URL-like substrings is left intact. Returns [content] unchanged when invalid
- * JSON or no resource URLs are present.
+ * Scans JSON strings in a single pass with zero AST parsing, clone, or full re-serialization.
+ * Decodes escaped slashes (`\/`, `\u002f`/`\u002F`) when checking prefixes and leaves object keys,
+ * arbitrary text containing URL-like substrings, and malformed JSON untouched.
  */
 internal fun rewriteResourceUrls(content: String, serverOrigin: String): String {
-    if ('/' !in content && !ESCAPED_RESOURCE_SLASH.containsMatchIn(content)) return content
-    val root =
-        try {
-            RESOURCE_URL_JSON.parseToJsonElement(content)
-        } catch (_: SerializationException) {
-            return content
+    if ('/' !in content && '\\' !in content) return content
+    var out: StringBuilder? = null
+    var copyStart = 0
+    var index = 0
+    val length = content.length
+    while (index < length) {
+        val ch = content[index]
+        if (ch != '"') {
+            index++
+            continue
         }
-    val rewritten = rewriteJsonElement(root, serverOrigin) ?: return content
-    return RESOURCE_URL_JSON.encodeToString(JsonElement.serializer(), rewritten)
+        val valueStart = index + 1
+        if (valueStart >= length) return content
+        val mightStartWithSlash = couldStartWithSlash(content, valueStart)
+        if (!mightStartWithSlash) {
+            val closeIndex = skipJsonString(content, valueStart)
+            if (closeIndex < 0) return content
+            index = closeIndex + 1
+            continue
+        }
+        val decoded = decodeMatchingResourceUrl(content, valueStart, serverOrigin)
+        if (decoded == null) {
+            val closeIndex = skipJsonString(content, valueStart)
+            if (closeIndex < 0) return content
+            index = closeIndex + 1
+            continue
+        }
+        // Object keys are always followed by ':'. Never rewrite keys.
+        val nextToken = skipJsonWhitespace(content, decoded.closeIndex + 1)
+        if (nextToken >= length || content[nextToken] == ':') {
+            index = decoded.closeIndex + 1
+            continue
+        }
+        val builder = out ?: StringBuilder(length + 64).also { out = it }
+        builder.append(content, copyStart, valueStart)
+        appendJsonEscaped(builder, decoded.rewrittenValue)
+        copyStart = decoded.closeIndex
+        index = decoded.closeIndex + 1
+    }
+    val builder = out ?: return content
+    if (!hasValidJsonTail(content)) return content
+    builder.append(content, copyStart, length)
+    return builder.toString()
 }
 
-private fun rewriteJsonElement(element: JsonElement, serverOrigin: String): JsonElement? = when (element) {
-    is JsonObject -> rewriteJsonObject(element, serverOrigin)
-    is JsonArray -> rewriteJsonArray(element, serverOrigin)
-    is JsonPrimitive -> rewriteJsonPrimitive(element, serverOrigin)
+private class RewrittenJsonString(val rewrittenValue: String, val closeIndex: Int)
+
+private fun couldStartWithSlash(content: String, index: Int): Boolean {
+    val first = content[index]
+    if (first == '/') return true
+    if (first != '\\' || index + 1 >= content.length) return false
+    val second = content[index + 1]
+    if (second == '/') return true
+    return second == 'u' &&
+        index + 5 < content.length &&
+        content[index + 2] == '0' &&
+        content[index + 3] == '0' &&
+        content[index + 4] == '2' &&
+        (content[index + 5] == 'f' || content[index + 5] == 'F')
 }
 
-private fun rewriteJsonObject(obj: JsonObject, serverOrigin: String): JsonObject? {
-    var updated: LinkedHashMap<String, JsonElement>? = null
-    for ((key, value) in obj) {
-        val rewritten = rewriteJsonElement(value, serverOrigin)
-        if (rewritten != null) {
-            val copy = updated ?: LinkedHashMap(obj).also { updated = it }
-            copy[key] = rewritten
+private fun skipJsonString(content: String, start: Int): Int {
+    var i = start
+    val length = content.length
+    while (i < length) {
+        val ch = content[i]
+        if (ch == '"') return i
+        if (ch == '\\') {
+            i += 2
+            continue
+        }
+        i++
+    }
+    return -1
+}
+
+private fun decodeMatchingResourceUrl(
+    content: String,
+    start: Int,
+    serverOrigin: String,
+): RewrittenJsonString? {
+    val decoded = StringBuilder(64)
+    var i = start
+    var matchedPrefix = false
+    val length = content.length
+    while (i < length) {
+        val ch = content[i]
+        if (ch == '"') {
+            if (!matchedPrefix) {
+                matchedPrefix = matchesResourcePrefix(decoded)
+            }
+            return if (matchedPrefix) {
+                RewrittenJsonString(serverOrigin + decoded.toString(), i)
+            } else {
+                null
+            }
+        }
+        if (ch == '\\') {
+            if (i + 1 >= length) return null
+            val escaped = content[i + 1]
+            if (escaped == 'u') {
+                if (i + 5 >= length) return null
+                val codeUnit = parseHex4(content, i + 2)
+                if (codeUnit < 0) return null
+                decoded.append(codeUnit.toChar())
+                i += 6
+            } else {
+                val decodedChar = when (escaped) {
+                    '"', '\\', '/' -> escaped
+                    'b' -> '\b'
+                    'f' -> '\u000C'
+                    'n' -> '\n'
+                    'r' -> '\r'
+                    't' -> '\t'
+                    else -> return null
+                }
+                decoded.append(decodedChar)
+                i += 2
+            }
+        } else {
+            if (ch < ' ') return null
+            decoded.append(ch)
+            i++
+        }
+        if (!matchedPrefix) {
+            if (decoded.length > MAX_RESOURCE_PREFIX_LENGTH) return null
+            if (!canMatchAnyResourcePrefix(decoded)) return null
+            if (matchesResourcePrefix(decoded)) matchedPrefix = true
         }
     }
-    return updated?.let(::JsonObject)
+    return null
 }
 
-private fun rewriteJsonArray(array: JsonArray, serverOrigin: String): JsonArray? {
-    var updated: MutableList<JsonElement>? = null
-    array.forEachIndexed { index, item ->
-        val rewritten = rewriteJsonElement(item, serverOrigin)
-        if (rewritten != null) {
-            val copy = updated ?: array.toMutableList().also { updated = it }
-            copy[index] = rewritten
+private fun canMatchAnyResourcePrefix(prefix: CharSequence): Boolean {
+    for (candidate in RESOURCE_URL_PREFIXES) {
+        if (prefix.length <= candidate.length && candidate.startsWith(prefix)) return true
+        if (prefix.length > candidate.length && prefix.startsWith(candidate)) return true
+    }
+    return false
+}
+
+private fun matchesResourcePrefix(value: CharSequence): Boolean {
+    for (prefix in RESOURCE_URL_PREFIXES) {
+        if (value.length >= prefix.length && value.startsWith(prefix)) return true
+    }
+    return false
+}
+
+private fun parseHex4(content: String, offset: Int): Int {
+    var result = 0
+    for (i in 0 until 4) {
+        val digit = content[offset + i].digitToIntOrNull(16) ?: return -1
+        result = (result shl 4) or digit
+    }
+    return result
+}
+
+private fun skipJsonWhitespace(content: String, start: Int): Int {
+    var i = start
+    while (i < content.length) {
+        when (content[i]) {
+            ' ', '\t', '\r', '\n' -> i++
+            else -> return i
         }
     }
-    return updated?.let(::JsonArray)
+    return i
 }
 
-private fun rewriteJsonPrimitive(primitive: JsonPrimitive, serverOrigin: String): JsonPrimitive? {
-    if (!primitive.isString) return null
-    val value = primitive.content
-    if (RESOURCE_URL_PREFIXES.none { prefix -> value.startsWith(prefix) }) return null
-    return JsonPrimitive("$serverOrigin$value")
+private fun appendJsonEscaped(out: StringBuilder, value: String) {
+    for (ch in value) {
+        when (ch) {
+            '"' -> out.append("\\\"")
+            '\\' -> out.append("\\\\")
+            '\b' -> out.append("\\b")
+            '\u000C' -> out.append("\\f")
+            '\n' -> out.append("\\n")
+            '\r' -> out.append("\\r")
+            '\t' -> out.append("\\t")
+            else -> if (ch < ' ') {
+                out.append("\\u")
+                val hex = ch.code.toString(16).padStart(4, '0')
+                out.append(hex)
+            } else {
+                out.append(ch)
+            }
+        }
+    }
+}
+
+private fun hasValidJsonTail(content: String): Boolean {
+    var depth = 0
+    var i = 0
+    val length = content.length
+    val stack = ArrayDeque<Char>()
+    while (i < length) {
+        when (val ch = content[i]) {
+            '"' -> {
+                val close = skipJsonString(content, i + 1)
+                if (close < 0) return false
+                i = close
+            }
+            '{', '[' -> {
+                stack.addLast(if (ch == '{') '}' else ']')
+                depth++
+            }
+            '}', ']' -> {
+                if (depth == 0 || stack.removeLast() != ch) return false
+                depth--
+            }
+        }
+        i++
+    }
+    return depth == 0
 }
 
 class ClientMetadataInterceptor
@@ -341,31 +502,13 @@ constructor(
     private val tokenVault: TokenVault,
     private val serverConfigRepository: ServerConfigRepository,
     private val serverRuntimeCoordinator: ServerRuntimeCoordinator = ServerRuntimeCoordinator(),
-    private val sessionIdentityProvider: SessionIdentityProvider =
-        SessionIdentityProvider {
-            tokenVault.read()?.let { tokens ->
-                ActiveSessionIdentity(
-                    tokens.userId,
-                    tokens.sessionId,
-                    serverRuntimeCoordinator.captureGeneration(),
-                )
-            }
-        },
+    private val sessionIdentityProvider: SessionIdentityProvider,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val unboundRequest = chain.request()
+        val originalRequest = chain.request()
         val sessionContext =
-            unboundRequest.tag(SessionRequestContext::class.java)
-                ?: captureFallbackContext()
-        val originalRequest =
-            if (unboundRequest.tag(SessionRequestContext::class.java) == null) {
-                unboundRequest
-                    .newBuilder()
-                    .tag(SessionRequestContext::class.java, sessionContext)
-                    .build()
-            } else {
-                unboundRequest
-            }
+            originalRequest.tag(SessionRequestContext::class.java)
+                ?: throw StaleSessionRequestException()
         val requestBuilder = originalRequest.newBuilder()
         val endpoint = serverConfigRepository.currentEndpoint()
         val requestContext = originalRequest.tag(ServerRequestContext::class.java)
@@ -397,29 +540,6 @@ constructor(
             requestBuilder.removeHeader(AUTHORIZATION_HEADER)
         }
         return chain.proceed(requestBuilder.build())
-    }
-
-    private fun captureFallbackContext(): SessionRequestContext {
-        val generation = serverRuntimeCoordinator.captureGeneration()
-        val endpoint =
-            serverConfigRepository.currentEndpoint()
-                ?: throw IOException("Server endpoint is not configured")
-        val identity = sessionIdentityProvider.activeIdentity()
-        val tokens = tokenVault.read()
-        serverRuntimeCoordinator.requireCurrent(generation)
-        val isConsistent =
-            identity != null &&
-                tokens != null &&
-                identity.serverGeneration == generation &&
-                tokens.userId == identity.userId &&
-                tokens.sessionId == identity.sessionId
-        return SessionRequestContext(
-            userId = identity?.userId?.takeIf { isConsistent },
-            sessionId = identity?.sessionId?.takeIf { isConsistent },
-            serverGeneration = generation,
-            serverEndpoint = endpoint,
-            accessToken = tokens?.accessToken?.takeIf { isConsistent },
-        )
     }
 }
 

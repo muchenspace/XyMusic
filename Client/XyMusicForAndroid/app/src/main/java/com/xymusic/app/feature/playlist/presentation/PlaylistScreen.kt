@@ -154,6 +154,8 @@ fun PlaylistScreen(
 
     BoxWithConstraints(modifier = modifier) {
         val wideLandscape = isWideLandscape(maxWidth, maxHeight)
+        val containerWidth = maxWidth
+        val containerHeight = maxHeight
         if (wideLandscape) {
             PlaylistLandscapeScreen(
                 uiState = uiState,
@@ -161,6 +163,8 @@ fun PlaylistScreen(
                 reorderState = reorderState,
                 menuExpanded = menuExpanded,
                 compactLandscape = isCompactLandscape(maxWidth, maxHeight),
+                containerWidth = containerWidth,
+                containerHeight = containerHeight,
                 actions =
                 PlaylistLandscapeActions(
                     onBack = onBack,
@@ -239,6 +243,8 @@ fun PlaylistScreen(
                                         onEdit = { showEditDialog = true },
                                         playAllEnabled =
                                         uiState.entriesComplete && detail.entries.isNotEmpty() && !uiState.isMutating,
+                                        containerWidth = containerWidth,
+                                        containerHeight = containerHeight,
                                     )
                                 }
                                 item(key = "playlist-track-heading") {

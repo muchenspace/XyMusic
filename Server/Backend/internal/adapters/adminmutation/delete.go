@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+	"sort"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/modules/adminmutation"
+	"xymusic/server/internal/platform/fsguard"
 	"xymusic/server/internal/shared/apperror"
 )
 
@@ -136,6 +137,32 @@ func (repository *Repository) DeleteTrackPermanently(
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		return adminmutation.DeleteResult{}, err
+	}
+	if len(rootIDs) > 0 {
+		sort.Strings(rootIDs)
+		rootRows, err := tx.Query(ctx, `SELECT id FROM library_roots WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE`, rootIDs)
+		if err != nil {
+			_ = tx.Rollback(ctx)
+			return adminmutation.DeleteResult{}, fmt.Errorf("lock library roots before permanent deletion: %w", err)
+		}
+		rootRows.Close()
+		if err := rootRows.Err(); err != nil {
+			_ = tx.Rollback(ctx)
+			return adminmutation.DeleteResult{}, fmt.Errorf("iterate locked library roots: %w", err)
+		}
+		var active bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM library_scan_runs WHERE root_id=ANY($1::uuid[]) AND status IN('PENDING','RUNNING'))`, rootIDs).Scan(&active); err != nil {
+			_ = tx.Rollback(ctx)
+			return adminmutation.DeleteResult{}, fmt.Errorf("recheck active library scans: %w", err)
+		}
+		if active {
+			_ = tx.Rollback(ctx)
+			return adminmutation.DeleteResult{}, apperror.Conflict(
+				apperror.CodeResourceConflict,
+				"Wait for the source scan to finish before permanent deletion",
+				map[string]any{"conflictResourceType": "library_scan"},
+			)
+		}
 	}
 	writebacks, err := lockTrackWritebacksForDeletion(ctx, tx, id)
 	if err != nil {
@@ -399,7 +426,7 @@ func secureSourcePath(rootPath, sourcePath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !pathWithin(root, candidate, false) {
+	if !fsguard.Within(root, candidate, false) {
 		return "", apperror.Forbidden("Source file path is outside the configured music directory")
 	}
 	realRoot, err := filepath.EvalSymlinks(root)
@@ -412,42 +439,16 @@ func secureSourcePath(rootPath, sourcePath string) (string, error) {
 		if !os.IsNotExist(err) {
 			return "", err
 		}
-		resolved, err = nearestExistingPath(filepath.Dir(candidate))
+		resolved, err = fsguard.ClosestExisting(filepath.Dir(candidate), "")
 		allowRoot = true
 		if err != nil {
 			return "", err
 		}
 	}
-	if !pathWithin(realRoot, resolved, allowRoot) {
+	if !fsguard.Within(realRoot, resolved, allowRoot) {
 		return "", apperror.Forbidden("Source file path is outside the configured music directory")
 	}
 	return candidate, nil
-}
-
-func nearestExistingPath(path string) (string, error) {
-	candidate := path
-	for {
-		resolved, err := filepath.EvalSymlinks(candidate)
-		if err == nil {
-			return resolved, nil
-		}
-		if !os.IsNotExist(err) {
-			return "", err
-		}
-		parent := filepath.Dir(candidate)
-		if parent == candidate {
-			return "", err
-		}
-		candidate = parent
-	}
-}
-
-func pathWithin(root, candidate string, allowRoot bool) bool {
-	relative, err := filepath.Rel(root, candidate)
-	if err != nil {
-		return false
-	}
-	return (allowRoot || relative != ".") && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative)
 }
 
 func stageSourceFilesForDeletion(paths []string, trackID string) ([]stagedSourceFile, error) {

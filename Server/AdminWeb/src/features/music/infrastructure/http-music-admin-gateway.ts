@@ -62,10 +62,6 @@ export class HttpMusicAdminGateway implements MusicAdminGateway {
     return adminApi.permanentDeleteTracksJob(jobId, signal);
   }
 
-  deleteTrackPermanently(trackId: string, expectedVersion: number) {
-    return adminApi.deleteTrackPermanently(trackId, expectedVersion);
-  }
-
   async writeTrackMetadata(trackId: string, expectedVersion: number, reason = ""): Promise<void> {
     await adminApi.writeTrackMetadata(trackId, expectedVersion, reason);
   }

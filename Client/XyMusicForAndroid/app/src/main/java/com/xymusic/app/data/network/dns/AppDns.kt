@@ -1,5 +1,6 @@
 package com.xymusic.app.data.network.dns
 
+import com.xymusic.app.data.network.NetworkEventLogger
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.DnsSettings
 import com.xymusic.app.domain.settings.isIpAddress
@@ -26,9 +27,21 @@ class AppDns(
     private val systemDns: Dns = Dns.SYSTEM,
     networkChanges: Flow<Unit> = emptyFlow(),
     private val onRoutesChanged: () -> Unit = {},
+    private val logger: NetworkEventLogger = NetworkEventLogger {},
 ) : Dns {
     @Volatile
     private var resolver = Resolver(DnsSettings())
+
+    // Reuse a single bootstrap client/pool/dispatcher across all DoH instances so network or
+    // settings changes never leak OkHttp threads or connection pools.
+    private val bootstrapClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(systemDns)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
 
     init {
         val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -106,7 +119,12 @@ class AppDns(
 
         private fun customLookup(hostname: String): List<InetAddress>? {
             if (settings.dohEnabled && !hostname.equals(dohUrl?.host, ignoreCase = true)) {
-                val addresses = runCatching { doh?.lookup(hostname) }.getOrNull()
+                val addresses = try {
+                    doh?.lookup(hostname)
+                } catch (failure: Exception) {
+                    logger.log("DoH lookup failed for $hostname: ${failure.javaClass.simpleName}: ${failure.message}")
+                    null
+                }
                 if (!addresses.isNullOrEmpty()) return addresses
             }
             return tryResolveUdp(hostname, settings.dnsServer)
@@ -127,13 +145,6 @@ class AppDns(
             }
         }
 
-        val bootstrapClient = OkHttpClient.Builder()
-            .dns(systemDns)
-            .callTimeout(5, TimeUnit.SECONDS)
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
-
         val builder = DnsOverHttps.Builder()
             .client(bootstrapClient)
             .url(httpUrl)
@@ -143,7 +154,12 @@ class AppDns(
             builder.bootstrapDnsHosts(bootstrapIps)
         }
 
-        return runCatching { builder.build() }.getOrNull()
+        return try {
+            builder.build()
+        } catch (failure: Exception) {
+            logger.log("DoH client setup failed for ${httpUrl.host}: ${failure.javaClass.simpleName}: ${failure.message}")
+            null
+        }
     }
 
     private fun tryResolveUdp(hostname: String, dnsServers: String): List<InetAddress>? {
@@ -157,8 +173,11 @@ class AppDns(
                 if (result.isNotEmpty()) {
                     return result
                 }
-            } catch (_: Exception) {
-                // Try next server on failure
+            } catch (failure: Exception) {
+                logger.log(
+                    "UDP DNS lookup failed for $hostname via $serverIp: " +
+                        "${failure.javaClass.simpleName}: ${failure.message}",
+                )
             }
         }
         return null

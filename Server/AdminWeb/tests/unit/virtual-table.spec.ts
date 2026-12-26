@@ -1,10 +1,33 @@
 ﻿import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { h } from "vue";
 import VirtualTable from "@/components/VirtualTable.vue";
 
+function stubRaf(): () => void {
+  let nextId = 1;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    const id = nextId++;
+    callbacks.set(id, callback);
+    return id;
+  });
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+    callbacks.delete(id);
+  });
+  return () => {
+    const pending = [...callbacks.values()];
+    callbacks.clear();
+    for (const callback of pending) callback(performance.now());
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("VirtualTable", () => {
-  it("renders only a small viewport window for a very large page", async () => {
+  it("renders only a small viewport window for a very large page and coalesces scrolls in rAF", async () => {
+    const flushRaf = stubRaf();
     const items = Array.from({ length: 100_000 }, (_, id) => ({ id }));
     const wrapper = mount(VirtualTable<{ id: number }>, {
       props: {
@@ -30,8 +53,12 @@ describe("VirtualTable", () => {
     const viewport = wrapper.element as HTMLElement;
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 200 });
     Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 4_000_000 });
-    Object.defineProperty(viewport, "scrollTop", { configurable: true, writable: true, value: 2_000_000 });
+    Object.defineProperty(viewport, "scrollTop", { configurable: true, writable: true, value: 1_000_000 });
     await viewport.dispatchEvent(new Event("scroll"));
+    viewport.scrollTop = 2_000_000;
+    await viewport.dispatchEvent(new Event("scroll"));
+    expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
+    flushRaf();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find("tbody tr[data-row=\"50000\"]").exists()).toBe(true);
@@ -39,6 +66,7 @@ describe("VirtualTable", () => {
   });
 
   it("preserves scroll position across incremental updates and resets when the leading item changes", async () => {
+    const flushRaf = stubRaf();
     const items = Array.from({ length: 40 }, (_, id) => ({ id }));
     const wrapper = mount(VirtualTable<{ id: number }>, {
       props: { items, columns: 1, rowHeight: 40, height: "200px" },
@@ -52,6 +80,7 @@ describe("VirtualTable", () => {
     Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1600 });
     Object.defineProperty(viewport, "scrollTop", { configurable: true, writable: true, value: 320 });
     await viewport.dispatchEvent(new Event("scroll"));
+    flushRaf();
     await wrapper.vm.$nextTick();
 
     await wrapper.setProps({ items: [...items, { id: 40 }] });
@@ -64,6 +93,7 @@ describe("VirtualTable", () => {
   });
 
   it("removes fixed height limits in fill mode and expands visible rows when container grows", async () => {
+    const flushRaf = stubRaf();
     const items = Array.from({ length: 200 }, (_, id) => ({ id }));
     const wrapper = mount(VirtualTable<{ id: number }>, {
       props: {
@@ -90,6 +120,7 @@ describe("VirtualTable", () => {
 
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 900 });
     await viewport.dispatchEvent(new Event("scroll"));
+    flushRaf();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.findAll("tbody tr[data-row]").length).toBeGreaterThanOrEqual(18);

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { DesktopTheme, DesktopWindow } from "../../application/ports/DesktopWindow";
 import { SerialTaskQueue } from "../../shared/scheduling/SerialTaskQueue";
@@ -9,46 +9,46 @@ export class TauriDesktopWindow implements DesktopWindow {
   private readonly windowModeTransitions = new SerialTaskQueue();
 
   async minimize(): Promise<void> {
-    if (isTauriRuntime()) await getCurrentWindow().minimize();
+    if (isTauri()) await getCurrentWindow().minimize();
   }
 
   toggleMaximize(): Promise<void> {
     return this.windowModeTransitions.run(async () => {
-      if (!isTauriRuntime()) return;
+      if (!isTauri()) return;
       await invoke("toggle_main_window_maximize");
     });
   }
 
   toggleFullscreen(): Promise<void> {
     return this.windowModeTransitions.run(async () => {
-      if (!isTauriRuntime()) return;
+      if (!isTauri()) return;
       await invoke("toggle_main_window_fullscreen");
     });
   }
 
   async isMaximized(): Promise<boolean> {
-    return isTauriRuntime() ? getCurrentWindow().isMaximized() : false;
+    return isTauri() ? getCurrentWindow().isMaximized() : false;
   }
 
   async isFullscreen(): Promise<boolean> {
-    return isTauriRuntime() ? getCurrentWindow().isFullscreen() : false;
+    return isTauri() ? getCurrentWindow().isFullscreen() : false;
   }
 
   async isFocused(): Promise<boolean> {
-    if (!isTauriRuntime()) return browserWindowFocused();
+    if (!isTauri()) return browserWindowFocused();
     return invoke<boolean>("is_main_window_focused");
   }
 
   async close(): Promise<void> {
-    if (isTauriRuntime()) await invoke("hide_main_window");
+    if (isTauri()) await invoke("hide_main_window");
   }
 
   async onResized(listener: () => void): Promise<() => void> {
-    return isTauriRuntime() ? getCurrentWindow().onResized(listener) : () => undefined;
+    return isTauri() ? getCurrentWindow().onResized(listener) : () => undefined;
   }
 
   async onFocusChanged(listener: (focused: boolean) => void): Promise<() => void> {
-    if (isTauriRuntime()) {
+    if (isTauri()) {
       return getCurrentWindow().listen<boolean>(MAIN_WINDOW_FOCUS_EVENT, ({ payload }) => listener(payload));
     }
     const sync = () => listener(browserWindowFocused());
@@ -64,21 +64,17 @@ export class TauriDesktopWindow implements DesktopWindow {
   }
 
   async setTheme(theme: DesktopTheme): Promise<void> {
-    if (!isTauriRuntime()) return;
+    if (!isTauri()) return;
     const appWindow = getCurrentWindow() as ReturnType<typeof getCurrentWindow> & { setTheme?: (value: DesktopTheme) => Promise<void> };
     await appWindow.setTheme?.(theme);
   }
 
   setMiniMode(enabled: boolean): Promise<void> {
     return this.windowModeTransitions.run(async () => {
-      if (!isTauriRuntime()) return;
+      if (!isTauri()) return;
       await invoke("set_mini_mode", { enabled });
     });
   }
-}
-
-function isTauriRuntime(): boolean {
-  return "__TAURI_INTERNALS__" in window;
 }
 
 function browserWindowFocused(): boolean {

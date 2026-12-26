@@ -114,13 +114,6 @@ export interface PermanentDeleteTracksJob {
   items: PermanentDeleteTrackJobItem[];
 }
 
-export interface PermanentDeleteTrackResult {
-  deleted: boolean;
-  deletedFiles: number;
-  quarantinedFiles: number;
-  scheduledObjects: number;
-}
-
 export interface MetadataCredit {
   name: string;
   role: CreditRole;

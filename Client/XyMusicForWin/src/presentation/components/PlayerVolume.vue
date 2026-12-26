@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 import { Volume1, Volume2, VolumeX } from "@lucide/vue";
 import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import { usePlayerStore } from "../stores/playerStore";
 import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 
 defineProps<{ backdrop?: PlayerBackdrop }>();
+const emit = defineEmits<{ "update:open": [open: boolean] }>();
 const player = usePlayerStore();
 const open = ref(false);
 const button = ref<HTMLButtonElement>();
 let volumeBeforeMute = player.volume || 72;
 watch(() => player.volume, value => { if (value > 0) volumeBeforeMute = value; });
+watch(open, (value) => emit("update:open", value));
+onBeforeUnmount(() => {
+  if (open.value) emit("update:open", false);
+});
 
 function toggleMute() {
   player.volume = player.volume > 0 ? 0 : volumeBeforeMute;

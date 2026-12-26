@@ -39,5 +39,4 @@ const editorBackdrop = computed(() => draft.value?.source === "player" ? props.b
 
 <style scoped>
 .anchor { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
-.anchor input { width: 16px; height: 16px; margin: 0; }
 </style>

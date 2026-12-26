@@ -4,17 +4,14 @@
   background: var(--bg);
 }
 
-/* Only floating controls and dialogs sample the content behind them. */
-.glass-surface {
+.dialog-surface {
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  background: var(--glass-fill, var(--glass-panel));
-  backdrop-filter: var(--lens, blur(14px));
+  background: var(--glass-panel);
 }
-.glass-surface svg { position: absolute; }
 
 .selection-glass {
   position: absolute;
@@ -31,7 +28,7 @@
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .window-shell, .mini-player { --glass-group: var(--surface-solid); --glass-pane: var(--surface-solid); }
-  .glass-surface { backdrop-filter: none; background: var(--surface-solid); }
+  .dialog-surface { background: var(--surface-solid); }
 }
 @media (forced-colors: active) {
   .selection-glass { background: Highlight; forced-color-adjust: none; }

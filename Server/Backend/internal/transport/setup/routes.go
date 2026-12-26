@@ -2,9 +2,6 @@ package setuphttp
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"strings"
@@ -45,11 +42,11 @@ func RegisterRoutes(router gin.IRouter, service API) {
 	group.POST("/source/test", setupHandler(service.RequireSetup, service.TestSource))
 	group.POST("/administrator/test", setupHandler(service.RequireSetup, service.TestAdministrator))
 	group.POST("/complete", httpserver.Handle(func(c *gin.Context) error {
-		var input setup.SetupInput
-		if err := decodeSetupJSON(c, &input); err != nil {
+		if err := service.RequireSetup(); err != nil {
 			return err
 		}
-		if err := service.RequireSetup(); err != nil {
+		var input setup.SetupInput
+		if err := decodeSetupJSON(c, &input); err != nil {
 			return err
 		}
 		response, err := service.Complete(c.Request.Context(), input)
@@ -67,11 +64,11 @@ func setupHandler[Input any, Output any](
 	operation func(context.Context, Input) (Output, error),
 ) gin.HandlerFunc {
 	return httpserver.Handle(func(c *gin.Context) error {
-		var input Input
-		if err := decodeSetupJSON(c, &input); err != nil {
+		if err := requireSetup(); err != nil {
 			return err
 		}
-		if err := requireSetup(); err != nil {
+		var input Input
+		if err := decodeSetupJSON(c, &input); err != nil {
 			return err
 		}
 		response, err := operation(c.Request.Context(), input)
@@ -91,22 +88,5 @@ func decodeSetupJSON(c *gin.Context, target any) error {
 		return apperror.Validation("Setup requests must use application/json")
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, config.MaxStructuredRequestBodyBytes)
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		var maximumBytes *http.MaxBytesError
-		if errors.As(err, &maximumBytes) {
-			return apperror.PayloadTooLarge("Setup request body is too large")
-		}
-		return apperror.New(
-			apperror.CodeValidationError,
-			"请求内容无法解析",
-			apperror.WithCause(err),
-		)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return apperror.Validation("Setup request body must contain one JSON document")
-	}
-	return nil
+	return httpserver.DecodeStrictJSON(c, target)
 }

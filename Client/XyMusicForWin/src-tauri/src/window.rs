@@ -298,54 +298,28 @@ where
         .map_err(|_| "window thread did not complete the mode transition".to_string())?
 }
 
-#[tauri::command]
-pub fn set_mini_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or_else(|| "main window is unavailable".to_string())?;
-    let state = app.state::<MiniModeState>();
-    let mut snapshot = state
-        .0
-        .lock()
-        .map_err(|_| "mini-mode state lock is poisoned")?;
-
-    if window.is_fullscreen().map_err(|error| error.to_string())? {
-        return Err("mini mode cannot change while true fullscreen is active".to_string());
+fn apply_mini_window(window: &WebviewWindow, was_maximized: bool) -> Result<(), String> {
+    if was_maximized {
+        window.unmaximize().map_err(|error| error.to_string())?;
     }
+    window
+        .set_min_size(None::<Size>)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_max_size(Some(LogicalSize::new(MINI_WIDTH, MINI_HEIGHT)))
+        .map_err(|error| error.to_string())?;
+    window
+        .set_size(LogicalSize::new(MINI_WIDTH, MINI_HEIGHT))
+        .map_err(|error| error.to_string())?;
+    window
+        .set_resizable(false)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_always_on_top(true)
+        .map_err(|error| error.to_string())
+}
 
-    if enabled {
-        if snapshot.is_some() {
-            return Ok(());
-        }
-        *snapshot = Some(WindowSnapshot {
-            size: window.outer_size().map_err(|error| error.to_string())?,
-            position: window.outer_position().map_err(|error| error.to_string())?,
-            maximized: window.is_maximized().map_err(|error| error.to_string())?,
-        });
-        if window.is_maximized().map_err(|error| error.to_string())? {
-            window.unmaximize().map_err(|error| error.to_string())?;
-        }
-        window
-            .set_min_size(None::<Size>)
-            .map_err(|error| error.to_string())?;
-        window
-            .set_max_size(Some(LogicalSize::new(MINI_WIDTH, MINI_HEIGHT)))
-            .map_err(|error| error.to_string())?;
-        window
-            .set_size(LogicalSize::new(MINI_WIDTH, MINI_HEIGHT))
-            .map_err(|error| error.to_string())?;
-        window
-            .set_resizable(false)
-            .map_err(|error| error.to_string())?;
-        window
-            .set_always_on_top(true)
-            .map_err(|error| error.to_string())?;
-        return Ok(());
-    }
-
-    let Some(previous) = snapshot.take() else {
-        return Ok(());
-    };
+fn restore_window_from_mini(window: &WebviewWindow, previous: WindowSnapshot) -> Result<(), String> {
     window
         .set_always_on_top(false)
         .map_err(|error| error.to_string())?;
@@ -367,6 +341,80 @@ pub fn set_mini_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
     if previous.maximized {
         window.maximize().map_err(|error| error.to_string())?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_mini_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let window = app
+        .get_webview_window(MAIN_WINDOW)
+        .ok_or_else(|| "main window is unavailable".to_string())?;
+    let state = app.state::<MiniModeState>();
+
+    if enabled {
+        let already_mini = state
+            .0
+            .lock()
+            .map_err(|_| "mini-mode state lock is poisoned")?
+            .is_some();
+        if already_mini {
+            return Ok(());
+        }
+        let (tx, rx) = sync_channel(1);
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let outcome = (|| {
+                    if target.is_fullscreen().map_err(|error| error.to_string())? {
+                        return Err(
+                            "mini mode cannot change while true fullscreen is active".to_string(),
+                        );
+                    }
+                    let previous = WindowSnapshot {
+                        size: target.outer_size().map_err(|error| error.to_string())?,
+                        position: target.outer_position().map_err(|error| error.to_string())?,
+                        maximized: target.is_maximized().map_err(|error| error.to_string())?,
+                    };
+                    if let Err(error) = apply_mini_window(&target, previous.maximized) {
+                        let _ = restore_window_from_mini(&target, previous);
+                        return Err(error);
+                    }
+                    Ok(previous)
+                })();
+                let _ = tx.send(outcome);
+            })
+            .map_err(|error| error.to_string())?;
+        let previous = rx
+            .recv()
+            .map_err(|_| "window thread did not complete the mode transition".to_string())??;
+        *state
+            .0
+            .lock()
+            .map_err(|_| "mini-mode state lock is poisoned")? = Some(previous);
+        return Ok(());
+    }
+
+    let Some(previous) = *state
+        .0
+        .lock()
+        .map_err(|_| "mini-mode state lock is poisoned")?
+    else {
+        return Ok(());
+    };
+    run_on_main_window_thread(&window, move |window| {
+        if window.is_fullscreen().map_err(|error| error.to_string())? {
+            return Err("mini mode cannot change while true fullscreen is active".to_string());
+        }
+        if let Err(error) = restore_window_from_mini(window, previous) {
+            let _ = apply_mini_window(window, false);
+            return Err(error);
+        }
+        Ok(())
+    })?;
+    *state
+        .0
+        .lock()
+        .map_err(|_| "mini-mode state lock is poisoned")? = None;
     Ok(())
 }
 

@@ -5,6 +5,6 @@ self.onmessage = async (event: MessageEvent<File>) => {
     const checksum = await sha256Hex(await event.data.arrayBuffer());
     self.postMessage({ checksum });
   } catch (error) {
-    self.postMessage({ error: error instanceof Error && /[\u3400-\u9fff]/u.test(error.message) ? error.message : "无法计算封面摘要" });
+    self.postMessage({ error: error instanceof Error && error.message.trim() ? error.message : "无法计算封面摘要" });
   }
 };

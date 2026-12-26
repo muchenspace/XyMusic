@@ -91,6 +91,57 @@ func (repository *Repository) FindUpload(ctx context.Context, uploadID string) (
 	return upload, nil
 }
 
+func (repository *Repository) AttachUploadContent(
+	ctx context.Context,
+	actorID string,
+	uploadID string,
+	storagePath string,
+	now time.Time,
+) (string, bool, error) {
+	tx, err := repository.pool.Begin(ctx)
+	if err != nil {
+		return "", false, fmt.Errorf("begin attach upload content: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var uploaderID string
+	var status string
+	var previousPath string
+	var expiresAt time.Time
+	err = tx.QueryRow(ctx, `
+		select uploader_id, status::text, storage_path, expires_at
+		from media_uploads
+		where id = $1
+		for update`, uploadID).Scan(&uploaderID, &status, &previousPath, &expiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, apperror.NotFound("Media upload was not found")
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("lock upload for content attach: %w", err)
+	}
+	if uploaderID != actorID {
+		return "", false, apperror.Forbidden("Forbidden")
+	}
+	if status != adminmedia.UploadStatusCreated || !expiresAt.After(now) {
+		if err := tx.Commit(ctx); err != nil {
+			return "", false, fmt.Errorf("commit upload content check: %w", err)
+		}
+		return "", false, nil
+	}
+	command, err := tx.Exec(ctx, `
+		update media_uploads
+		set storage_path = $2, updated_at = $3
+		where id = $1 and uploader_id = $4 and status = 'CREATED'`,
+		uploadID, storagePath, now, actorID)
+	if err != nil {
+		return "", false, fmt.Errorf("update upload storage path: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", false, fmt.Errorf("commit attach upload content: %w", err)
+	}
+	return previousPath, command.RowsAffected() == 1, nil
+}
+
 func (repository *Repository) ClaimUploadCompletion(
 	ctx context.Context,
 	uploadID string,
@@ -131,11 +182,15 @@ func (repository *Repository) ClaimUploadCompletion(
 		}
 	}
 	if !upload.ExpiresAt.After(now) {
-		_, _ = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			update media_uploads
 			set status = 'EXPIRED', completion_token = null, completion_started_at = null
-			where id = $1`, upload.ID)
-		_ = tx.Commit(ctx)
+			where id = $1`, upload.ID); err != nil {
+			return adminmedia.CompletionClaim{}, fmt.Errorf("mark expired upload: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return adminmedia.CompletionClaim{}, fmt.Errorf("commit expired upload: %w", err)
+		}
 		return adminmedia.CompletionClaim{Outcome: adminmedia.CompletionExpired, Upload: upload}, nil
 	}
 	if upload.Status != adminmedia.UploadStatusCreated && upload.Status != adminmedia.UploadStatusCompleting {
@@ -337,7 +392,9 @@ func (repository *Repository) FinalizeUpload(ctx context.Context, input adminmed
 		}
 	}
 	if previousAssetID != nil && *previousAssetID != input.AssetID {
-		markReplacedAssetPendingDelete(ctx, tx, *previousAssetID, input.Now)
+		if err := markReplacedAssetPendingDelete(ctx, tx, *previousAssetID, input.Now); err != nil {
+			return err
+		}
 	}
 
 	command, err := tx.Exec(ctx, `
@@ -436,8 +493,8 @@ func scanUploadReservation(row rowScanner) (adminmedia.UploadReservation, error)
 	return upload, err
 }
 
-func markReplacedAssetPendingDelete(ctx context.Context, tx pgx.Tx, assetID string, now time.Time) {
-	_, _ = tx.Exec(ctx, `
+func markReplacedAssetPendingDelete(ctx context.Context, tx pgx.Tx, assetID string, now time.Time) error {
+	_, err := tx.Exec(ctx, `
 		update media_assets
 		set status = 'DELETE_PENDING', updated_at = $2
 		where id = $1
@@ -449,4 +506,8 @@ func markReplacedAssetPendingDelete(ctx context.Context, tx pgx.Tx, assetID stri
 		  and not exists (select 1 from playlists where cover_asset_id = media_assets.id)
 		  and not exists (select 1 from user_profiles where avatar_asset_id = media_assets.id)`,
 		assetID, now)
+	if err != nil {
+		return fmt.Errorf("mark replaced asset pending delete: %w", err)
+	}
+	return nil
 }

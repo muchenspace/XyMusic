@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -193,6 +194,7 @@ internal fun MineContent(
                     onOpenLibrary = onOpenLibrary,
                     onOpenSettings = onOpenSettings,
                     onCreatePlaylist = onCreatePlaylist,
+                    viewportWidth = maxWidth,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -211,6 +213,7 @@ private fun PortraitMineContent(
     onOpenLibrary: (LibraryTab) -> Unit,
     onOpenSettings: () -> Unit,
     onCreatePlaylist: () -> Unit,
+    viewportWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -254,26 +257,24 @@ private fun PortraitMineContent(
             }
         } else {
             item(key = "playlist-row") {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val gutter = MaterialTheme.spacing.contentPadding
-                    val gap = MaterialTheme.spacing.compact
-                    val tileWidth = ((maxWidth - gutter * 2 - gap) / 2).coerceIn(96.dp, 196.dp)
-                    LazyRow(
-                        modifier = Modifier.testTag(MineTestTags.PlaylistsRow),
-                        contentPadding = PaddingValues(horizontal = gutter, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
-                    ) {
-                        items(
-                            items = libraryUiState.playlists,
-                            key = PlaylistSummary::id,
-                            contentType = { "playlist" },
-                        ) { playlist ->
-                            PlaylistTile(
-                                playlist = playlist,
-                                onClick = { onPlaylistClick(playlist.id) },
-                                modifier = Modifier.width(tileWidth),
-                            )
-                        }
+                val gutter = MaterialTheme.spacing.contentPadding
+                val gap = MaterialTheme.spacing.compact
+                val tileWidth = ((viewportWidth - gutter * 2 - gap) / 2).coerceIn(96.dp, 196.dp)
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().testTag(MineTestTags.PlaylistsRow),
+                    contentPadding = PaddingValues(horizontal = gutter, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    items(
+                        items = libraryUiState.playlists,
+                        key = PlaylistSummary::id,
+                        contentType = { "playlist" },
+                    ) { playlist ->
+                        PlaylistTile(
+                            playlist = playlist,
+                            onClick = { onPlaylistClick(playlist.id) },
+                            modifier = Modifier.width(tileWidth),
+                        )
                     }
                 }
             }

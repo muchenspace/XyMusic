@@ -3,6 +3,7 @@ import {
   type DesktopLyricsAction,
   type DesktopLyricsClock,
   type DesktopLyricsSnapshot,
+  type DesktopLyricsStyle,
   type DesktopLyricsTrack as ApplicationDesktopLyricsTrack,
 } from "./DesktopLyrics";
 
@@ -11,6 +12,7 @@ export { DESKTOP_LYRICS_PROTOCOL_VERSION };
 export type DesktopLyricsTrack = ApplicationDesktopLyricsTrack;
 export type DesktopLyricsClockPayload = DesktopLyricsClock;
 export type DesktopLyricsStatePayload = DesktopLyricsSnapshot;
+export type DesktopLyricsStylePayload = DesktopLyricsStyle;
 export type DesktopLyricsActionPayload = DesktopLyricsAction;
 
 export type DesktopLyricsUnlisten = () => void;
@@ -21,6 +23,7 @@ export type DesktopLyricsUnlisten = () => void;
  */
 export interface DesktopLyricsBridge {
   onState(listener: (state: DesktopLyricsStatePayload) => void): Promise<DesktopLyricsUnlisten>;
+  onStyle(listener: (style: DesktopLyricsStylePayload) => void): Promise<DesktopLyricsUnlisten>;
   onClock(listener: (clock: DesktopLyricsClockPayload) => void): Promise<DesktopLyricsUnlisten>;
   emitAction(action: DesktopLyricsActionPayload): Promise<void>;
 }

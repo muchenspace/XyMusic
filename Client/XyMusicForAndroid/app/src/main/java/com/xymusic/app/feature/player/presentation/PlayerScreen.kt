@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
@@ -19,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -93,13 +98,25 @@ internal fun PlayerScreen(
             },
         )
     }
+    val showTrackInfo = remember(portraitPagerState) {
+        derivedStateOf { portraitPagerState.currentPage != PlayerContentTab.Artwork.ordinal }
+    }
+    val dismissGestureEnabled = remember(portraitPagerState) {
+        derivedStateOf { portraitPagerState.currentPage == PlayerContentTab.Artwork.ordinal }
+    }
+    val layoutDirection = LocalLayoutDirection.current
+    val safeDrawingPadding = WindowInsets.safeDrawing.asPaddingValues()
+    val systemBarsPadding = WindowInsets.systemBars.asPaddingValues()
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val screenMaxWidth = maxWidth
+        val screenMaxHeight = maxHeight
         BackHandler(
             enabled = !confirmClearQueue && !showSpeedDialog && !showSleepTimerDialog,
         ) {
             onBack()
         }
-        val windowLayoutSpec = playerLayoutSpec(maxWidth, maxHeight)
+        val windowLayoutSpec = playerLayoutSpec(screenMaxWidth, screenMaxHeight)
         val isLandscape = windowLayoutSpec.usesLandscapePlayerLayout
         // Landscape immersion (status bar hidden) is applied app-wide by
         // AppLandscapeSystemBarsEffect at the root. Keeping it here too would
@@ -142,19 +159,10 @@ internal fun PlayerScreen(
             animationSpec = PlayerAmbientColorAnimationSpec,
             label = "playerArtworkShadowTint",
         )
-        Box(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .then(
-                    if (!isLandscape &&
-                        portraitPagerState.currentPage == PlayerContentTab.Artwork.ordinal
-                    ) {
-                        dismissGestureModifier
-                    } else {
-                        Modifier
-                    },
-                ),
+        PlayerDismissContainer(
+            enableDismiss = !isLandscape,
+            dismissGestureEnabled = dismissGestureEnabled,
+            dismissGestureModifier = dismissGestureModifier,
         ) {
             val background = if (drawBackdrop == null) {
                 Modifier.background(MaterialTheme.colorScheme.background)
@@ -171,6 +179,16 @@ internal fun PlayerScreen(
                             .windowInsetsPadding(WindowInsets.safeDrawing),
                     )
                 } else {
+                    val landscapeWidth = (
+                        screenMaxWidth -
+                            safeDrawingPadding.calculateStartPadding(layoutDirection) -
+                            safeDrawingPadding.calculateEndPadding(layoutDirection)
+                        ).coerceAtLeast(0.dp)
+                    val landscapeHeight = (
+                        screenMaxHeight -
+                            safeDrawingPadding.calculateTopPadding() -
+                            safeDrawingPadding.calculateBottomPadding()
+                        ).coerceAtLeast(0.dp)
                     HorizontalPager(
                         state = landscapePagerState,
                         modifier =
@@ -191,6 +209,8 @@ internal fun PlayerScreen(
                                     onTogglePlayback = onTogglePlayback,
                                     onPrevious = onPrevious,
                                     onNext = onNext,
+                                    availableWidth = landscapeWidth,
+                                    availableHeight = landscapeHeight,
                                     artworkShadowTint = artworkShadowTint,
                                     leftPaneModifier = dismissGestureModifier,
                                     onToggleLyricsTranslation = onToggleLyricsTranslation,
@@ -209,6 +229,8 @@ internal fun PlayerScreen(
                                     onRemove = onRemoveQueueItem,
                                     onMove = onMoveQueueItem,
                                     onClear = { confirmClearQueue = true },
+                                    paneWidth = landscapeWidth,
+                                    paneHeight = landscapeHeight,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                         }
@@ -221,11 +243,22 @@ internal fun PlayerScreen(
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.systemBars),
                 ) {
+                    val contentWidth = (
+                        screenMaxWidth -
+                            systemBarsPadding.calculateStartPadding(layoutDirection) -
+                            systemBarsPadding.calculateEndPadding(layoutDirection)
+                        ).coerceAtLeast(0.dp)
+                    val contentHeight = (
+                        screenMaxHeight -
+                            systemBarsPadding.calculateTopPadding() -
+                            systemBarsPadding.calculateBottomPadding()
+                        ).coerceAtLeast(0.dp)
+                    val windowSpec = playerLayoutSpec(contentWidth, contentHeight)
                     if (current == null) {
                         PlayerTopBar(
                             item = null,
                             drawBackdrop = drawBackdrop,
-                            showTrackInfo = false,
+                            showTrackInfo = FalseState,
                             isFavorite = isFavorite,
                             onDismiss = onBack,
                             onToggleFavorite = onToggleFavorite,
@@ -234,97 +267,126 @@ internal fun PlayerScreen(
                             sleepTimerRemainingMs = uiState.sleepTimerRemainingMs,
                             onShowSpeed = { showSpeedDialog = true },
                             onShowSleepTimer = { showSleepTimerDialog = true },
-                            layoutSpec = windowLayoutSpec,
+                            layoutSpec = windowSpec,
                         )
                         EmptyPlayer(modifier = Modifier.weight(1f))
                     } else {
-                        BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                            val windowSpec = playerLayoutSpec(maxWidth, maxHeight)
-                            val contentSpec = playerLayoutSpec(
-                                width = maxWidth,
-                                height = (maxHeight - windowSpec.topBarHeight).coerceAtLeast(0.dp),
-                            )
-                            val wideLayout = contentSpec.usesWideArtworkLayout
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                PlayerTopBar(
-                                    item = current,
-                                    onWriteNote = onWriteNote,
-                                    drawBackdrop = drawBackdrop,
-                                    showTrackInfo = portraitPagerState.currentPage != PlayerContentTab.Artwork.ordinal,
-                                    isFavorite = isFavorite,
-                                    onDismiss = onBack,
-                                    onToggleFavorite = onToggleFavorite,
-                                    onAddToPlaylist = onAddToPlaylist,
-                                    playbackSpeed = uiState.player.playbackSpeed,
-                                    sleepTimerRemainingMs = uiState.sleepTimerRemainingMs,
-                                    onShowSpeed = { showSpeedDialog = true },
-                                    onShowSleepTimer = { showSleepTimerDialog = true },
-                                    layoutSpec = windowSpec,
-                                )
-                                HorizontalPager(
-                                    state = portraitPagerState,
-                                    modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .testTag(PlayerTestTags.ContentPager),
-                                    key = { page -> PlayerContentTab.entries[page] },
-                                ) { page ->
-                                    val tab = PlayerContentTab.entries[page]
-                                    when (tab) {
-                                        PlayerContentTab.Artwork ->
-                                            NowPlayingContent(
-                                                item = current,
-                                                isPlaying = uiState.player.shouldPauseOnToggle,
-                                                artworkShadowTint = artworkShadowTint,
-                                                shuffleEnabled = uiState.player.shuffleEnabled,
-                                                repeatMode = uiState.player.repeatMode,
-                                                onCyclePlaybackMode = onCyclePlaybackMode,
-                                                onAddToPlaylist = onAddToPlaylist,
-                                                wideLayout = wideLayout,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        PlayerContentTab.Lyrics ->
-                                            LyricsContent(
-                                                uiState = uiState,
-                                                onSeek = onSeek,
-                                                playbackPosition = displayedPlaybackPosition,
-                                                centerActiveLine = true,
-                                                onToggleLyricsTranslation = onToggleLyricsTranslation,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        PlayerContentTab.Queue ->
-                                            QueueContent(
-                                                queue = queueUiState,
-                                                drawBackdrop = drawBackdrop,
-                                                currentQueueItemId = uiState.player.currentQueueItemId,
-                                                isPlaying = uiState.player.isPlaying,
-                                                shuffleEnabled = uiState.player.shuffleEnabled,
-                                                repeatMode = uiState.player.repeatMode,
-                                                onCyclePlaybackMode = onCyclePlaybackMode,
-                                                onSelect = onSelectQueueItem,
-                                                onRemove = onRemoveQueueItem,
-                                                onMove = onMoveQueueItem,
-                                                onClear = { confirmClearQueue = true },
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                    }
-                                }
-                                PlaybackControls(
-                                    uiState = uiState,
-                                    playbackPosition = displayedPlaybackPosition,
-                                    onSeek = onSeek,
-                                    onTogglePlayback = onTogglePlayback,
-                                    onPrevious = onPrevious,
-                                    onNext = onNext,
-                                    layoutSpec = contentSpec,
-                                )
+                        val contentSpec = playerLayoutSpec(
+                            width = contentWidth,
+                            height = (contentHeight - windowSpec.topBarHeight).coerceAtLeast(0.dp),
+                        )
+                        val wideLayout = contentSpec.usesWideArtworkLayout
+                        val estimatedControlsHeight =
+                            contentSpec.controlsTopPadding +
+                                58.dp +
+                                contentSpec.controlsSectionSpacing +
+                                contentSpec.playButtonSize +
+                                contentSpec.controlsBottomPadding
+                        val pagerHeight = (contentSpec.height - estimatedControlsHeight).coerceAtLeast(0.dp)
+                        PlayerTopBar(
+                            item = current,
+                            onWriteNote = onWriteNote,
+                            drawBackdrop = drawBackdrop,
+                            showTrackInfo = showTrackInfo,
+                            isFavorite = isFavorite,
+                            onDismiss = onBack,
+                            onToggleFavorite = onToggleFavorite,
+                            onAddToPlaylist = onAddToPlaylist,
+                            playbackSpeed = uiState.player.playbackSpeed,
+                            sleepTimerRemainingMs = uiState.sleepTimerRemainingMs,
+                            onShowSpeed = { showSpeedDialog = true },
+                            onShowSleepTimer = { showSleepTimerDialog = true },
+                            layoutSpec = windowSpec,
+                        )
+                        HorizontalPager(
+                            state = portraitPagerState,
+                            modifier =
+                            Modifier
+                                .weight(1f)
+                                .testTag(PlayerTestTags.ContentPager),
+                            key = { page -> PlayerContentTab.entries[page] },
+                        ) { page ->
+                            val tab = PlayerContentTab.entries[page]
+                            when (tab) {
+                                PlayerContentTab.Artwork ->
+                                    NowPlayingContent(
+                                        item = current,
+                                        isPlaying = uiState.player.shouldPauseOnToggle,
+                                        artworkShadowTint = artworkShadowTint,
+                                        shuffleEnabled = uiState.player.shuffleEnabled,
+                                        repeatMode = uiState.player.repeatMode,
+                                        onCyclePlaybackMode = onCyclePlaybackMode,
+                                        onAddToPlaylist = onAddToPlaylist,
+                                        wideLayout = wideLayout,
+                                        availableWidth = contentWidth,
+                                        availableHeight = pagerHeight,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                PlayerContentTab.Lyrics ->
+                                    LyricsContent(
+                                        uiState = uiState,
+                                        onSeek = onSeek,
+                                        playbackPosition = displayedPlaybackPosition,
+                                        centerActiveLine = true,
+                                        onToggleLyricsTranslation = onToggleLyricsTranslation,
+                                        paneWidth = contentWidth,
+                                        paneHeight = pagerHeight,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                PlayerContentTab.Queue ->
+                                    QueueContent(
+                                        queue = queueUiState,
+                                        drawBackdrop = drawBackdrop,
+                                        currentQueueItemId = uiState.player.currentQueueItemId,
+                                        isPlaying = uiState.player.isPlaying,
+                                        shuffleEnabled = uiState.player.shuffleEnabled,
+                                        repeatMode = uiState.player.repeatMode,
+                                        onCyclePlaybackMode = onCyclePlaybackMode,
+                                        onSelect = onSelectQueueItem,
+                                        onRemove = onRemoveQueueItem,
+                                        onMove = onMoveQueueItem,
+                                        onClear = { confirmClearQueue = true },
+                                        paneWidth = contentWidth,
+                                        paneHeight = pagerHeight,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
                             }
                         }
+                        PlaybackControls(
+                            uiState = uiState,
+                            playbackPosition = displayedPlaybackPosition,
+                            onSeek = onSeek,
+                            onTogglePlayback = onTogglePlayback,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
+                            layoutSpec = contentSpec,
+                        )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PlayerDismissContainer(
+    enableDismiss: Boolean,
+    dismissGestureEnabled: State<Boolean>,
+    dismissGestureModifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    // Isolate pager-page reads so swiping between Artwork/Lyrics/Queue never recomposes PlayerScreen.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (enableDismiss && dismissGestureEnabled.value) dismissGestureModifier else Modifier),
+    ) {
+        content()
+    }
+}
+
+private val FalseState: State<Boolean> = object : State<Boolean> {
+    override val value: Boolean = false
 }
 
 private enum class LandscapePlayerPage {

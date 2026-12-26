@@ -20,6 +20,7 @@ interface PaletteExtraction {
  */
 export class ArtworkPaletteService {
   private readonly cache = new Map<string, ArtworkPalette>();
+  private readonly negativeCache = new Set<string>();
   private active: PaletteExtraction | null = null;
   private warming: PaletteExtraction | null = null;
 
@@ -55,6 +56,10 @@ export class ArtworkPaletteService {
       this.cancel();
       return { kind: "resolved", palette: cached };
     }
+    if (this.touchNegative(key)) {
+      this.cancel();
+      return { kind: "resolved", palette: null };
+    }
 
     if (this.active?.key === key) return this.active.result;
     this.cancel();
@@ -72,7 +77,7 @@ export class ArtworkPaletteService {
   async prefetch(url: string | null | undefined, cacheKey?: string | null): Promise<void> {
     const normalizedUrl = normalizeNonEmpty(url);
     const key = resolveArtworkPaletteKey(normalizedUrl, cacheKey);
-    if (!normalizedUrl || !key || this.cache.has(key) || this.active?.key === key) return;
+    if (!normalizedUrl || !key || this.cache.has(key) || this.negativeCache.has(key) || this.active?.key === key) return;
     if (this.warming?.key !== key) {
       this.warming?.controller.abort();
       this.warming = this.start(normalizedUrl, key);
@@ -90,6 +95,7 @@ export class ArtworkPaletteService {
     this.warming?.controller.abort();
     this.warming = null;
     this.cache.clear();
+    this.negativeCache.clear();
   }
 
   private start(url: string, key: string): PaletteExtraction {
@@ -105,13 +111,20 @@ export class ArtworkPaletteService {
 
   private async extract(url: string, key: string, controller: CancellationToken): Promise<ArtworkPaletteLoadOutcome> {
     let palette: ArtworkPalette | null = null;
+    let failedWithError = false;
     try {
       palette = await this.extractor.extract(url, controller.signal);
     } catch {
-      // A transient extraction failure must not block playback or poison the cache.
+      // Transient extraction failures stay retryable instead of poisoning the negative cache.
+      failedWithError = true;
     }
     if (controller.aborted) return { kind: "stale" };
-    if (palette) this.remember(key, palette);
+    if (palette) {
+      this.negativeCache.delete(key);
+      this.remember(key, palette);
+    } else if (!failedWithError) {
+      this.rememberNegative(key);
+    }
     return { kind: "resolved", palette };
   }
 
@@ -123,6 +136,24 @@ export class ArtworkPaletteService {
       const oldest = this.cache.keys().next().value;
       if (oldest === undefined) break;
       this.cache.delete(oldest);
+    }
+  }
+
+  private touchNegative(key: string): boolean {
+    if (!this.negativeCache.has(key)) return false;
+    this.negativeCache.delete(key);
+    this.negativeCache.add(key);
+    return true;
+  }
+
+  private rememberNegative(key: string): void {
+    const limit = Math.max(1, Math.floor(this.maxEntries));
+    this.negativeCache.delete(key);
+    this.negativeCache.add(key);
+    while (this.negativeCache.size > limit) {
+      const oldest = this.negativeCache.values().next().value;
+      if (oldest === undefined) break;
+      this.negativeCache.delete(oldest);
     }
   }
 }

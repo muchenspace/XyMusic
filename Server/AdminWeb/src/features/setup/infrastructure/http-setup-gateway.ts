@@ -18,10 +18,12 @@ export function normalizeMediaStorageConfig(input: MediaStorageConfig): MediaSto
 }
 
 export function normalizeSetupSourceInput(input: SetupSourceInput): SetupSourceInput {
-  const scanInterval = input.scanIntervalMinutes as unknown;
+  const scanInterval = input.scanIntervalMinutes;
   return {
     ...input,
-    scanIntervalMinutes: scanInterval === "" || scanInterval == null ? null : Number(scanInterval),
+    scanIntervalMinutes: typeof scanInterval === "number" && Number.isFinite(scanInterval)
+      ? scanInterval
+      : null,
   };
 }
 

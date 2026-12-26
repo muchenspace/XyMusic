@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +53,7 @@ import com.xymusic.app.ui.theme.xyColors
 internal fun PlayerTopBar(
     item: PlayerQueueItem?,
     drawBackdrop: (DrawScope.() -> Unit)?,
-    showTrackInfo: Boolean = true,
+    showTrackInfo: State<Boolean>,
     isFavorite: Boolean,
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -98,8 +99,8 @@ internal fun PlayerTopBar(
 }
 
 @Composable
-private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: Boolean, artworkSize: Dp) {
-    if (!visible) return
+private fun PlayerTopBarTrackInfo(item: PlayerQueueItem?, visible: State<Boolean>, artworkSize: Dp) {
+    if (!visible.value) return
     if (item == null) {
         Text(
             text = stringResource(R.string.player_now_playing),

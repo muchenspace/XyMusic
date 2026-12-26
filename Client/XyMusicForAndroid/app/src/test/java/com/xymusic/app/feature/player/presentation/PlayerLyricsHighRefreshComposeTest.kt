@@ -70,7 +70,7 @@ class PlayerLyricsHighRefreshComposeTest {
                     words = listOf(PlayerLyricWordUi(0L, "clock", endTimeMs = 1_000L)),
                     playbackPosition = clock,
                     lineIndex = 1,
-                    currentLyricIndex = current.intValue,
+                    currentLyricIndex = current,
                     lineEmphasis = emphasis,
                     baseColor = androidx.compose.ui.graphics.Color.Gray,
                     highlightColor = androidx.compose.ui.graphics.Color.White,

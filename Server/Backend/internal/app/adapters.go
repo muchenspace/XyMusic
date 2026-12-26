@@ -51,11 +51,12 @@ func (adapter adminTagScrapingMediaAdapter) CreateUpload(
 
 func (adapter adminTagScrapingMediaAdapter) UploadDirect(
 	ctx context.Context,
+	actorID string,
 	uploadID string,
 	body io.Reader,
 	contentLength int64,
 ) error {
-	return adapter.media.UploadDirect(ctx, uploadID, body, contentLength)
+	return adapter.media.UploadDirect(ctx, actorID, uploadID, body, contentLength)
 }
 
 func (adapter adminTagScrapingMediaAdapter) CompleteUpload(

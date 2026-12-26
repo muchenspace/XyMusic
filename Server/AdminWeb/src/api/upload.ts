@@ -1,4 +1,4 @@
-import { HttpResponseError } from "@/api/response-errors";
+import { HttpConnectionError, HttpResponseError } from "@/api/response-errors";
 import { buildApiUrl, problemDetailsFromPayload, UPLOAD_TIMEOUT_MS } from "@/api/http-core";
 import { csrfToken, refreshAdminSession, setCsrfToken } from "@/api/auth-session";
 
@@ -45,16 +45,16 @@ function uploadBinaryOnce(path: string, body: Blob, options: BinaryUploadOptions
       }
       reject(new HttpResponseError(problemDetailsFromPayload(request.status, request.statusText, payload, "上传失败")));
     });
-    request.addEventListener("error", () => { cleanup(); reject(new Error("上传连接中断，请检查网络后重试")); });
-    request.addEventListener("abort", () => { cleanup(); reject(new DOMException("上传已取消", "AbortError")); });
+    request.addEventListener("error", () => { cleanup(); reject(new HttpConnectionError("network", new Error("XMLHttpRequest error"))); });
+    request.addEventListener("abort", () => { cleanup(); reject(new HttpConnectionError("aborted", new DOMException("上传已取消", "AbortError"))); });
 
     request.addEventListener("timeout", () => {
       cleanup();
-      reject(new DOMException("上传超时，请稍后重试", "TimeoutError"));
+      reject(new HttpConnectionError("timeout", new DOMException("上传超时，请稍后重试", "TimeoutError")));
     });
 
     if (options.signal?.aborted) {
-      reject(new DOMException("上传已取消", "AbortError"));
+      reject(new HttpConnectionError("aborted", options.signal.reason ?? new DOMException("上传已取消", "AbortError")));
       return;
     }
     options.signal?.addEventListener("abort", abort, { once: true });

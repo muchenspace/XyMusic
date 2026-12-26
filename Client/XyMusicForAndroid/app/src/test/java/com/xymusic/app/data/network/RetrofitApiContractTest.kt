@@ -5,6 +5,8 @@ import com.xymusic.app.app.di.LibraryNetworkModule
 import com.xymusic.app.app.di.NetworkModule
 import com.xymusic.app.core.data.media.remote.RandomCatalogRequestDto
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
+import com.xymusic.app.core.session.ActiveSessionIdentity
+import com.xymusic.app.core.session.SessionIdentityProvider
 import com.xymusic.app.core.security.AccessToken
 import com.xymusic.app.core.security.RefreshToken
 import com.xymusic.app.core.security.SessionTokens
@@ -646,16 +648,24 @@ class RetrofitApiContractTest {
                 refreshTokenExpiresAtEpochMillis = Long.MAX_VALUE,
             )
         val runtime = ServerRuntimeCoordinator()
+        val generation = runtime.captureGeneration()
         val repository = InMemoryServerConfigRepository.from(server.url("/"))
         val endpoint = checkNotNull(repository.currentEndpoint())
+        val vault = InMemoryTokenVault(tokens)
+        val identityProvider = SessionIdentityProvider {
+            ActiveSessionIdentity(USER_ID, SESSION_ID, generation)
+        }
+        val binder = SessionRequestContextBinder(vault, identityProvider, runtime, repository)
         val client =
             OkHttpClient
                 .Builder()
+                .addInterceptor(SessionRequestContextInterceptor(binder))
                 .addInterceptor(
                     BearerTokenInterceptor(
-                        tokenVault = InMemoryTokenVault(tokens),
+                        tokenVault = vault,
                         serverConfigRepository = repository,
                         serverRuntimeCoordinator = runtime,
+                        sessionIdentityProvider = identityProvider,
                     ),
                 ).build()
         return ProtectedFixture(
@@ -664,7 +674,7 @@ class RetrofitApiContractTest {
             SessionRequestContext(
                 userId = USER_ID,
                 sessionId = SESSION_ID,
-                serverGeneration = runtime.captureGeneration(),
+                serverGeneration = generation,
                 serverEndpoint = endpoint,
                 accessToken = tokens.accessToken,
             ),

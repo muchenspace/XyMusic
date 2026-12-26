@@ -91,7 +91,7 @@ class FakeDesktopLyricsController implements DesktopLyricsController {
   readonly sendSnapshot = vi.fn(async () => undefined);
   readonly sendClock = vi.fn(async () => undefined);
   readonly requestSnapshot = vi.fn();
-  readonly scheduleSnapshot = vi.fn();
+  readonly scheduleStyle = vi.fn();
   readonly offerClock = vi.fn();
   readonly discardPendingClock = vi.fn();
   readonly cancelPendingSends = vi.fn();

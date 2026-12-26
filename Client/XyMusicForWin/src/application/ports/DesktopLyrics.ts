@@ -34,6 +34,15 @@ export interface DesktopLyricsSnapshot {
   highlightColor: string;
 }
 
+export interface DesktopLyricsStyle {
+  version: typeof DESKTOP_LYRICS_PROTOCOL_VERSION;
+  transportEpoch: string;
+  revision: number;
+  fontScale: number;
+  textColor: string;
+  highlightColor: string;
+}
+
 export interface DesktopLyricsClock {
   version: typeof DESKTOP_LYRICS_PROTOCOL_VERSION;
   /** Matches the snapshot transport epoch that established this clock's state. */
@@ -80,6 +89,7 @@ export interface DesktopLyrics {
   setLocked(locked: boolean): Promise<DesktopLyricsWindowState>;
   setFullscreenBehavior(value: DesktopLyricsFullscreenBehavior): Promise<DesktopLyricsWindowState>;
   sendSnapshot(snapshot: DesktopLyricsSnapshot): Promise<void>;
+  sendStyle(style: DesktopLyricsStyle): Promise<void>;
   sendClock(clock: DesktopLyricsClock): Promise<void>;
   onAction(listener: (action: DesktopLyricsAction) => void): Promise<() => void>;
   onWindowState(listener: (state: DesktopLyricsWindowState) => void): Promise<() => void>;

@@ -112,7 +112,7 @@ func TestSettingsMutationRequiresContractAndIdempotencyKey(t *testing.T) {
 	}
 }
 
-func TestSettingsMutationContractValidationPrecedesAuthentication(t *testing.T) {
+func TestSettingsMutationAuthenticationPrecedesContractValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	identityService := &settingsIdentityStub{err: apperror.Unauthorized(
 		apperror.CodeAuthenticationRequired,
@@ -130,31 +130,32 @@ func TestSettingsMutationContractValidationPrecedesAuthentication(t *testing.T) 
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, request)
-		if response.Code != http.StatusBadRequest ||
-			response.Header().Get("WWW-Authenticate") != "" ||
-			!strings.Contains(response.Body.String(), `"code":"VALIDATION_ERROR"`) ||
-			!strings.Contains(response.Body.String(), `"detail":"请求参数不符合接口要求"`) {
+		if response.Code != http.StatusUnauthorized ||
+			response.Header().Get("WWW-Authenticate") != "Bearer" ||
+			!strings.Contains(response.Body.String(), `"code":"AUTHENTICATION_REQUIRED"`) {
 			t.Fatalf("body %q = %d headers=%v response=%s", body, response.Code, response.Header(), response.Body.String())
 		}
 	}
-	if identityService.calls != 0 {
-		t.Fatalf("invalid contracts authenticated %d time(s)", identityService.calls)
+	if identityService.calls != 2 {
+		t.Fatalf("unauthenticated contracts authenticated %d time(s), want 2", identityService.calls)
 	}
 
-	request := httptest.NewRequest(
-		http.MethodPatch,
-		"/api/v1/admin/settings",
-		strings.NewReader(`{"expectedVersion":1,"registration":{"enabled":true}}`),
-	)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Idempotency-Key", "settings-key-123")
-	response := httptest.NewRecorder()
-	engine.ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized || response.Header().Get("WWW-Authenticate") != "Bearer" {
-		t.Fatalf("valid unauthenticated request = %d headers=%v body=%s", response.Code, response.Header(), response.Body.String())
+	authedIdentity := &settingsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	authedRoutes, err := NewRoutes(&settingsAPIStub{}, authedIdentity)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if identityService.calls != 1 {
-		t.Fatalf("valid contract authentication calls = %d", identityService.calls)
+	authedEngine := gin.New()
+	authedRoutes.Register(authedEngine)
+	for _, body := range []string{`{}`, `{`} {
+		request := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/settings", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer admin")
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		authedEngine.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"VALIDATION_ERROR"`) {
+			t.Fatalf("authenticated body %q = %d response=%s", body, response.Code, response.Body.String())
+		}
 	}
 }
 

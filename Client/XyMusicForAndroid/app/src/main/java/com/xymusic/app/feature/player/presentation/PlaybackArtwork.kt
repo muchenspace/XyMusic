@@ -15,9 +15,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -28,7 +30,10 @@ import com.xymusic.app.ui.theme.AmbientBackdropPath
 import com.xymusic.app.ui.theme.AmbientBackdropStops
 import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
+import kotlin.math.ceil
 import kotlin.math.min
+import kotlin.math.roundToLong
+import kotlinx.coroutines.flow.collectLatest
 
 /** One artwork request per current cover, shared by the mini bar, navigation and expanded player. */
 internal class PlaybackArtwork(
@@ -42,6 +47,7 @@ internal fun rememberPlaybackArtwork(
     uiState: PlayerUiState,
     mainBackdropEnabled: Boolean,
     playerVisible: Boolean,
+    hasVisibleDynamicSurface: () -> Boolean,
 ): PlaybackArtwork {
     val current = uiState.player.currentItem
     val palette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
@@ -52,10 +58,14 @@ internal fun rememberPlaybackArtwork(
 
     val dynamic = uiState.backdropMode == PlayerBackdropMode.DYNAMIC
     val motion = if (dynamic) BackdropMotion.Dynamic else BackdropMotion.Static
+    val surfaceVisible = remember(showMain, playerVisible, hasVisibleDynamicSurface) {
+        { showMain || playerVisible || hasVisibleDynamicSurface() }
+    }
     val scene = rememberBackdropScene(
         ambientPalette = palette ?: PlayerFallbackAmbientPalette,
         backdropPath = uiState.backdropPath,
         active = dynamic,
+        hasVisibleSurface = surfaceVisible,
     )
     val main = if (showMain) scene.rememberDraw(motion) else null
     val player = if (showPlayer) scene.rememberDraw(motion) else null
@@ -113,13 +123,19 @@ private fun rememberBackdropAngle(angleDeg: Float): State<Float> {
 
 // Wraps on the exact 60s aurora shader cycle while preserving sub-frame remainders across refresh rates.
 internal class AmbientDriftClock(
-    private val frameIntervalNanos: Long = AMBIENT_FLOW_FRAME_INTERVAL_NANOS,
+    private var frameIntervalNanos: Long = AMBIENT_FLOW_FRAME_INTERVAL_NANOS,
 ) {
     var elapsedNanos = 0L
         private set
 
     // Allow for nanosecond rounding at exact multiples of the display period.
     private var pendingNanos = 1_000L
+
+    fun updateFrameInterval(intervalNanos: Long) {
+        if (intervalNanos <= 0L || intervalNanos == frameIntervalNanos) return
+        frameIntervalNanos = intervalNanos
+        pendingNanos = pendingNanos.coerceAtMost(intervalNanos)
+    }
 
     fun advanceBy(deltaNanos: Long): Boolean {
         if (deltaNanos <= 0L) return false
@@ -131,21 +147,35 @@ internal class AmbientDriftClock(
     }
 }
 
+/** Pick an integer display-period divisor targeting <=60fps so 90Hz panels tick evenly every 2 frames (45fps). */
+internal fun ambientFlowFrameIntervalNanos(refreshRateHz: Float?): Long {
+    if (refreshRateHz == null || !refreshRateHz.isFinite() || refreshRateHz < 30f) {
+        return AMBIENT_FLOW_FRAME_INTERVAL_NANOS
+    }
+    val divisor = ceil(refreshRateHz / 60.5f).toInt().coerceAtLeast(1)
+    return (divisor * 1_000_000_000.0 / refreshRateHz).roundToLong()
+}
+
 @Composable
-private fun rememberAmbientDriftTime(active: Boolean): LongState {
+private fun rememberAmbientDriftTime(active: Boolean, hasVisibleSurface: () -> Boolean): LongState {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val view = LocalView.current
     val clock = remember { AmbientDriftClock() }
     val elapsed = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(active, lifecycle, clock) {
+    LaunchedEffect(active, lifecycle, view, clock, hasVisibleSurface) {
         if (!active) return@LaunchedEffect
         // A dialog takes window focus while its host activity remains resumed.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var lastFrame = withInfiniteAnimationFrameNanos { it }
-            val advance: (Long) -> Unit = { frame ->
-                if (clock.advanceBy(frame - lastFrame)) elapsed.longValue = clock.elapsedNanos
-                lastFrame = frame
+            clock.updateFrameInterval(ambientFlowFrameIntervalNanos(view.display?.refreshRate))
+            snapshotFlow(hasVisibleSurface).collectLatest { visible ->
+                if (!visible) return@collectLatest
+                var lastFrame = withInfiniteAnimationFrameNanos { it }
+                val advance: (Long) -> Unit = { frame ->
+                    if (clock.advanceBy(frame - lastFrame)) elapsed.longValue = clock.elapsedNanos
+                    lastFrame = frame
+                }
+                while (true) withInfiniteAnimationFrameNanos(advance)
             }
-            while (true) withInfiniteAnimationFrameNanos(advance)
         }
     }
     return elapsed
@@ -156,6 +186,7 @@ internal fun rememberBackdropScene(
     ambientPalette: ArtworkAmbientPalette,
     backdropPath: AmbientBackdropPath,
     active: Boolean,
+    hasVisibleSurface: () -> Boolean = { true },
 ): BackdropScene {
     val colors = rememberBackdropColors(ambientPalette)
     val animatedAngleDeg = rememberBackdropAngle(backdropPath.angleDeg)
@@ -194,7 +225,7 @@ internal fun rememberBackdropScene(
             )
         }
     }
-    val elapsed = rememberAmbientDriftTime(active = active)
+    val elapsed = rememberAmbientDriftTime(active = active, hasVisibleSurface = hasVisibleSurface)
     val orbAlpha = if (MaterialTheme.xyColors.isLight) 0.86f else 0.84f
     val renderer = remember { createAmbientBackdropRenderer() }
     return remember(colors, path, elapsed, orbAlpha, renderer) {

@@ -3,6 +3,7 @@ import type {
   DesktopLyricsAction,
   DesktopLyricsClock,
   DesktopLyricsSnapshot,
+  DesktopLyricsStyle,
   DesktopLyricsWindowState,
 } from "../ports/DesktopLyrics";
 import { DESKTOP_LYRICS_PROTOCOL_VERSION } from "../ports/DesktopLyrics";
@@ -12,6 +13,7 @@ import type {
   DesktopLyricsPlaybackRequest,
   DesktopLyricsControllerState,
   DesktopLyricsSnapshotInput,
+  DesktopLyricsStyleInput,
 } from "../ports/DesktopLyricsController";
 import type { PageLifecycle } from "../ports/PageLifecycle";
 import type { TaskScheduler } from "../ports/TaskScheduler";
@@ -21,6 +23,7 @@ import {
   type DesktopLyricsFullscreenBehavior,
   type UserInterfacePreferences,
 } from "../ports/UserInterfacePreferences";
+import { normalizeHexColor } from "../../shared/color";
 import { SerialTaskQueue } from "../../shared/scheduling/SerialTaskQueue";
 
 /**
@@ -58,7 +61,10 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
   private snapshotSending = false;
   private snapshotPending = false;
   private createPendingSnapshot: (() => DesktopLyricsSnapshotInput) | null = null;
-  private cancelSnapshotTimer: (() => void) | undefined;
+  private styleSending = false;
+  private stylePending = false;
+  private createPendingStyle: (() => DesktopLyricsStyleInput) | null = null;
+  private cancelStyleTimer: (() => void) | undefined;
   private clockSending = false;
   private pendingClock: DesktopLyricsClockInput | null = null;
   private lastClockAt = 0;
@@ -236,7 +242,7 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
 
   setTextColor(value: string): void {
     if (this.disposed) return;
-    const normalized = normalizeColor(value, DEFAULT_DESKTOP_LYRICS_TEXT_COLOR);
+    const normalized = normalizeHexColor(value, DEFAULT_DESKTOP_LYRICS_TEXT_COLOR);
     if (normalized === this.stateValue.textColor) return;
     this.updateState({ textColor: normalized });
     this.preferences.writeDesktopLyricsTextColor(normalized);
@@ -244,7 +250,7 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
 
   setHighlightColor(value: string): void {
     if (this.disposed) return;
-    const normalized = normalizeColor(value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR);
+    const normalized = normalizeHexColor(value, DEFAULT_DESKTOP_LYRICS_HIGHLIGHT_COLOR);
     if (normalized === this.stateValue.highlightColor) return;
     this.updateState({ highlightColor: normalized });
     this.preferences.writeDesktopLyricsHighlightColor(normalized);
@@ -267,13 +273,20 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
     void this.drainSnapshots();
   }
 
-  scheduleSnapshot(create: () => DesktopLyricsSnapshotInput): void {
+  scheduleStyle(create: () => DesktopLyricsStyleInput): void {
     if (this.disposed || !this.stateValue.visible) return;
-    this.cancelSnapshotTimer?.();
-    this.cancelSnapshotTimer = this.scheduler.delay(() => {
-      this.cancelSnapshotTimer = undefined;
-      this.requestSnapshot(create);
-    }, SNAPSHOT_STYLE_DEBOUNCE_MS);
+    this.cancelStyleTimer?.();
+    this.cancelStyleTimer = this.scheduler.delay(() => {
+      this.cancelStyleTimer = undefined;
+      if (this.disposed || !this.stateValue.visible) return;
+      this.sendsCancelled = false;
+      this.createPendingStyle = create;
+      if (this.styleSending) {
+        this.stylePending = true;
+        return;
+      }
+      void this.drainStyles();
+    }, STYLE_PATCH_DEBOUNCE_MS);
   }
 
   offerClock(create: () => DesktopLyricsClockInput | null): void {
@@ -301,9 +314,10 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
 
   cancelPendingSends(): void {
     this.sendsCancelled = true;
-    this.cancelSnapshotTimer?.();
-    this.cancelSnapshotTimer = undefined;
+    this.cancelStyleTimer?.();
+    this.cancelStyleTimer = undefined;
     this.createPendingSnapshot = null;
+    this.createPendingStyle = null;
     this.pendingClock = null;
   }
 
@@ -378,6 +392,34 @@ export class DesktopLyricsController implements DesktopLyricsControllerPort {
       await this.integration.sendSnapshot(snapshot);
     } catch {
       // A hidden or restarting lyric window can temporarily miss a snapshot; ready will request another.
+    }
+  }
+
+  private async drainStyles(): Promise<void> {
+    this.styleSending = true;
+    try {
+      do {
+        this.stylePending = false;
+        await this.sendStyleNow();
+      } while (this.stylePending && !this.disposed && !this.sendsCancelled);
+    } finally {
+      this.styleSending = false;
+    }
+  }
+
+  private async sendStyleNow(): Promise<void> {
+    const create = this.createPendingStyle;
+    if (!create) return;
+    const style: DesktopLyricsStyle = {
+      version: DESKTOP_LYRICS_PROTOCOL_VERSION,
+      transportEpoch: this.transportEpoch,
+      revision: ++this.transportRevision,
+      ...create(),
+    };
+    try {
+      await this.integration.sendStyle(style);
+    } catch {
+      // The next snapshot or style update will repair transient delivery failures.
     }
   }
 
@@ -539,10 +581,6 @@ function normalizeFontScale(value: number): number {
   return Number.isFinite(rounded) ? Math.max(0.75, Math.min(1.5, rounded)) : 1;
 }
 
-function normalizeColor(value: string, fallback: string): string {
-  return /^#[0-9a-f]{6}$/iu.test(value) ? value.toLowerCase() : fallback;
-}
-
 function normalizeNativeStateRevision(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
@@ -552,4 +590,4 @@ const INITIALIZE_RETRY_BASE_MS = 600;
 export const FONT_SCALE_PERSIST_DEBOUNCE_MS = 180;
 const CLOCK_INTERVAL_MS = 250;
 const CLOCK_JUMP_SECONDS = 0.75;
-const SNAPSHOT_STYLE_DEBOUNCE_MS = 120;
+const STYLE_PATCH_DEBOUNCE_MS = 120;

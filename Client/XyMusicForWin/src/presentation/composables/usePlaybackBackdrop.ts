@@ -19,8 +19,8 @@ export interface PlaybackBackdropState {
   readonly player: ComputedRef<PlayerBackdrop | undefined>;
 }
 
-const MIN_FRAME_INTERVAL_MS = 1000 / 60 - 0.5;
 const MAX_FRAME_DELTA_MS = 100;
+const MILLISECONDS_PER_SECOND = 1_000;
 
 export const playbackFlowKey: InjectionKey<(canvas: HTMLCanvasElement) => () => void> = Symbol("playback-flow");
 
@@ -30,16 +30,17 @@ function providePlaybackFlow(
   webglAvailable: { value: boolean },
 ): void {
   const store = usePlaybackBackdropStore();
-  const renderer = new AmbientFlowRenderer((available) => {
-    webglAvailable.value = available;
-  });
   let frame: number | undefined;
   let previous: number | undefined;
   let elapsedSeconds = 0;
-  let pendingMs = 0;
+
+  const renderer = new AmbientFlowRenderer(
+    (available) => { webglAvailable.value = available; },
+    sync,
+  );
 
   function renderFrame(deltaMs: number): void {
-    if (!colors.value || !renderer.targetCount) return;
+    if (!colors.value || !renderer.hasVisibleTarget) return;
     renderer.setBackdrop(colors.value, store.layout.angleDeg);
     renderer.render(elapsedSeconds, deltaMs);
   }
@@ -48,15 +49,10 @@ function providePlaybackFlow(
     const rawDeltaMs = previous === undefined ? 0 : now - previous;
     const deltaMs = Math.max(0, Math.min(MAX_FRAME_DELTA_MS, rawDeltaMs));
     previous = now;
-    elapsedSeconds = wrapAmbientFlowSeconds(elapsedSeconds + deltaMs / 1000);
-    pendingMs += deltaMs;
-    if (pendingMs >= MIN_FRAME_INTERVAL_MS) {
-      const stepMs = pendingMs;
-      pendingMs = 0;
-      if (!renderer.render(elapsedSeconds, stepMs)) {
-        stop();
-        return;
-      }
+    elapsedSeconds = wrapAmbientFlowSeconds(elapsedSeconds + deltaMs / MILLISECONDS_PER_SECOND);
+    if (!renderer.render(elapsedSeconds, deltaMs)) {
+      stop();
+      return;
     }
     frame = window.requestAnimationFrame(tick);
   }
@@ -65,16 +61,14 @@ function providePlaybackFlow(
     if (frame !== undefined) window.cancelAnimationFrame(frame);
     frame = undefined;
     previous = undefined;
-    pendingMs = 0;
   }
 
   function sync(): void {
-    if (!renderer.targetCount || player.value?.drift !== "running" || !renderer.isAvailable) {
+    if (!renderer.hasVisibleTarget || player.value?.drift !== "running" || !renderer.isAvailable) {
       stop();
       return;
     }
     if (frame === undefined) {
-      pendingMs = MIN_FRAME_INTERVAL_MS;
       frame = window.requestAnimationFrame(tick);
     }
   }
@@ -102,7 +96,7 @@ function providePlaybackFlow(
   });
 
   watch(() => player.value?.drift, (drift) => {
-    if (drift && renderer.isAvailable && renderer.targetCount) renderFrame(0);
+    if (drift && renderer.isAvailable && renderer.hasVisibleTarget) renderFrame(0);
     sync();
   }, { flush: "post" });
 

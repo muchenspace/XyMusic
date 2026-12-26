@@ -278,18 +278,19 @@ internal class PlaybackPersistenceController(
             return
         }
         val stampedQueue = stampQueueMediaItems(queue)
-        var items =
+        val (rawItems, retainedIds) =
             withContext(ioDispatcher) {
-                buildStoredQueueItems(stampedQueue, currentQueueItemId, currentPosition)
+                val built = buildStoredQueueItems(stampedQueue, currentQueueItemId, currentPosition)
+                built to built.mapTo(HashSet(built.size)) { it.queueItemId }
             }
-        items = ensureCurrentQueueItem(items)
+        val items = ensureCurrentQueueItem(rawItems)
         if (!isCurrentPersistenceTarget(target)) return
         if (
             queueStore.replace(target.ownerUserId, items) is PlayerResult.Success &&
             isCurrentPersistenceTarget(target)
         ) {
             persistedMediaItems = queue.takeIf { it.size == items.size }
-            enqueuedAtByQueueItemId.keys.retainAll(items.mapTo(HashSet()) { it.queueItemId })
+            enqueuedAtByQueueItemId.keys.retainAll(retainedIds)
             checkpoint?.let { eventSink.record(target.ownerUserId, it) }
         }
     }
@@ -348,10 +349,7 @@ internal class PlaybackPersistenceController(
         currentPosition: Long,
         enqueuedAtEpochMillis: Long,
     ): StoredPlaybackQueueItem? {
-        val trackId =
-            runCatching {
-                PlaybackMediaUri.trackId(requireNotNull(mediaItem.localConfiguration).uri)
-            }.getOrNull() ?: return null
+        val trackId = mediaItem.resolveTrackId() ?: return null
         val isCurrent = mediaItem.mediaId == currentQueueItemId
         return StoredPlaybackQueueItem(
             queueItemId = mediaItem.mediaId,
@@ -401,10 +399,7 @@ internal class PlaybackPersistenceController(
         val mediaItem = player.currentMediaItem ?: return null
         val sessionId = activePlaybackSessionId ?: return null
         if (activePlaybackQueueItemId != mediaItem.mediaId) return null
-        val trackId =
-            runCatching {
-                PlaybackMediaUri.trackId(requireNotNull(mediaItem.localConfiguration).uri)
-            }.getOrNull() ?: return null
+        val trackId = mediaItem.resolveTrackId() ?: return null
         return PlaybackCheckpoint(
             playbackSessionId = sessionId,
             queueItemId = mediaItem.mediaId,
@@ -429,11 +424,17 @@ internal class PlaybackPersistenceController(
     private fun currentTrackIds(): List<String>? {
         snapshotTrackIds?.let { return it }
         val ids = List(player.mediaItemCount) { index ->
-            player.getMediaItemAt(index).playbackTrackId() ?: return null
+            player.getMediaItemAt(index).resolveTrackId() ?: return null
         }
         snapshotTrackIds = ids
         return ids
     }
+
+    private fun MediaItem.resolveTrackId(): String? =
+        mediaMetadata.extras
+            ?.getString(PlaybackMediaMetadata.EXTRA_TRACK_ID)
+            ?.takeIf(String::isNotBlank)
+            ?: playbackTrackId()
 
     private fun startPlaybackSessionIfNeeded(): Boolean {
         val queueItemId = player.currentMediaItem?.mediaId ?: return false

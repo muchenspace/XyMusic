@@ -54,7 +54,7 @@ type MediaUploadCompletion struct {
 
 type AdminMediaAPI interface {
 	CreateUpload(context.Context, string, string, MediaCreateUploadInput) (MediaUploadReservation, bool, error)
-	UploadDirect(context.Context, string, io.Reader, int64) error
+	UploadDirect(context.Context, string, string, io.Reader, int64) error
 	CompleteUpload(context.Context, string, string, string, MediaCompleteUploadInput) (MediaUploadCompletion, bool, error)
 	AbandonUpload(context.Context, string, string) error
 }

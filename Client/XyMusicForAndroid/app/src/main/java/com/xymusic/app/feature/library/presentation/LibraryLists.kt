@@ -148,7 +148,7 @@ internal fun Playlists(
         }
         items(
             count = (playlists.size + columns - 1) / columns,
-            key = { row -> "playlist-row-$row" },
+            key = { row -> "playlist-row-" + playlists[row * columns].id },
             contentType = { "playlist-grid-row" },
         ) { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

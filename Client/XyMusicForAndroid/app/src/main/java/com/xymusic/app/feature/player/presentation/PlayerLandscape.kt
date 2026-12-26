@@ -2,7 +2,6 @@ package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
@@ -35,19 +35,30 @@ internal fun LandscapeNowPlayingContent(
     onTogglePlayback: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    availableWidth: Dp,
+    availableHeight: Dp,
     modifier: Modifier = Modifier,
     artworkShadowTint: State<Color> = UnspecifiedColorState,
     leftPaneModifier: Modifier = Modifier,
     onToggleLyricsTranslation: () -> Unit = {},
     onWriteNote: (() -> Unit)? = null,
 ) {
+    val contentWidth = (availableWidth - 56.dp - 28.dp).coerceAtLeast(0.dp)
+    val contentHeight = (availableHeight - 16.dp).coerceAtLeast(0.dp)
+    val leftPaneWidth = contentWidth * (0.9f / 2.0f)
+    val rightPaneWidth = contentWidth * (1.1f / 2.0f)
+    val layoutSpec = playerLayoutSpec(leftPaneWidth, contentHeight)
+    val controlsHeight = layoutSpec.landscapeTransportHeight
+    val sectionSpacing = layoutSpec.landscapeSectionSpacing
+    val availableArtworkHeight = (contentHeight - controlsHeight - sectionSpacing).coerceAtLeast(0.dp)
+    val artworkSize = minOf(leftPaneWidth, availableArtworkHeight, 400.dp)
     Box(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BoxWithConstraints(
+            Box(
                 modifier =
                 Modifier
                     .weight(0.9f)
@@ -56,13 +67,6 @@ internal fun LandscapeNowPlayingContent(
                     .then(leftPaneModifier),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                val layoutSpec = playerLayoutSpec(maxWidth, maxHeight)
-                val controlsHeight = layoutSpec.landscapeTransportHeight
-                val sectionSpacing = layoutSpec.landscapeSectionSpacing
-                val availableArtworkHeight =
-                    (maxHeight - controlsHeight - sectionSpacing)
-                        .coerceAtLeast(0.dp)
-                val artworkSize = minOf(maxWidth, availableArtworkHeight, 400.dp)
                 Column(
                     modifier = Modifier.width(artworkSize),
                     horizontalAlignment = Alignment.Start,
@@ -106,6 +110,8 @@ internal fun LandscapeNowPlayingContent(
                     playbackPosition = playbackPosition,
                     centerActiveLine = true,
                     onToggleLyricsTranslation = onToggleLyricsTranslation,
+                    paneWidth = rightPaneWidth,
+                    paneHeight = contentHeight,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

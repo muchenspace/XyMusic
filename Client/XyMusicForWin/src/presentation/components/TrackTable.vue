@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ArrowDown, ArrowUp, Clock3, GripVertical, Heart, ListPlus, Trash2 } from "@lucide/vue";
 import type { PlaylistEntry, Track } from "../../domain/music";
+import { formatDurationSeconds } from "../../shared/formatTime";
 import { useVirtualRows } from "../composables/useVirtualRows";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -398,6 +399,7 @@ function animateMovedRows(rows: RenderedTrack[], previous: RenderedTrack[]): voi
   if (!moved.length) return;
   const elements = new Map(Array.from(rowGroup.value.querySelectorAll<HTMLElement>("[data-entry-id]"))
     .map((element) => [element.dataset.entryId, element]));
+  const plans: Array<{ id: string; element: HTMLElement; existing?: Animation; shift: number }> = [];
   for (const row of moved) {
     const id = rowKey(row);
     const element = elements.get(id);
@@ -405,25 +407,22 @@ function animateMovedRows(rows: RenderedTrack[], previous: RenderedTrack[]): voi
     const existing = moveAnimations.get(id);
     const transform = existing && existing.playState !== "finished" ? getComputedStyle(element).transform : "";
     const currentY = transform && transform !== "none" ? new DOMMatrixReadOnly(transform).m42 : 0;
-    existing?.cancel();
-    const shift = (previousPositions.get(id)! - row.index) * rowHeight + currentY;
-    const animation = element.animate({ transform: [`translateY(${shift}px)`, "translateY(0)"] }, {
+    plans.push({ id, element, existing, shift: (previousPositions.get(id)! - row.index) * rowHeight + currentY });
+  }
+  for (const plan of plans) {
+    plan.existing?.cancel();
+    const animation = plan.element.animate({ transform: [`translateY(${plan.shift}px)`, "translateY(0)"] }, {
       duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)",
     });
-    moveAnimations.set(id, animation);
+    moveAnimations.set(plan.id, animation);
     animation.onfinish = () => {
-      if (moveAnimations.get(id) === animation) moveAnimations.delete(id);
+      if (moveAnimations.get(plan.id) === animation) moveAnimations.delete(plan.id);
     };
   }
 }
 
 function sameOrder(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((entryId, index) => entryId === right[index]);
-}
-
-function formatTime(seconds: number): string {
-  const safeSeconds = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  return `${Math.floor(safeSeconds / 60)}:${String(Math.floor(safeSeconds % 60)).padStart(2, "0")}`;
 }
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
@@ -479,7 +478,7 @@ function formatDate(value: string): string {
           </span>
           <span class="track-album" role="cell" :title="row.track.album">{{ row.track.album || "未知专辑" }}</span>
           <time role="cell" :datetime="row.track.publishedAt">{{ formatDate(row.track.publishedAt) }}</time>
-          <span role="cell">{{ formatTime(row.track.duration) }}</span>
+          <span role="cell">{{ formatDurationSeconds(row.track.duration) }}</span>
           <span class="track-actions" role="cell">
             <template v-if="row.entry">
               <button type="button" :disabled="busy || reorderDisabled || row.index === 0" :title="reorderDisabled ? '加载完整歌单后可排序' : `上移《${row.track.title}》`" @click.stop="emit('move', row.entry.id, -1)"><ArrowUp :size="16" /></button>

@@ -250,24 +250,49 @@ constructor(
 
     override suspend fun addToQueue(items: List<PlayerQueueItem>): PlayerResult<Unit> {
         localChanges.update { it + 1 }
-        val mediaItems =
+        val prepared =
             withContext(defaultDispatcher) {
                 if (items.isNotEmpty() && isValidPlayerQueue(items, null, 0)) {
-                    items.map(PlayerQueueItem::toMedia3MediaItem)
+                    val mediaItems = items.map(PlayerQueueItem::toMedia3MediaItem)
+                    val candidateIds = items.mapTo(HashSet(items.size)) { it.queueItemId }
+                    mediaItems to candidateIds
                 } else {
                     null
                 }
             } ?: return PlayerResult.Failure(PlayerFailure.InvalidQueue)
+        val (mediaItems, candidateIds) = prepared
         return withController(rebuildQueueAfterCommand = true) { controller ->
             pendingRestoredMediaItemSeek.cancel()
-            val existingQueueItemIds =
-                (0 until controller.mediaItemCount)
-                    .mapTo(mutableSetOf()) { index -> controller.getMediaItemAt(index).mediaId }
-            if (mediaItems.any { it.mediaId in existingQueueItemIds }) {
+            if (hasAnyQueueItemId(controller, candidateIds)) {
                 return@withController invalidQueue()
             }
             controller.addMediaItems(mediaItems)
         }
+    }
+
+    private suspend fun hasAnyQueueItemId(controller: MediaController, candidateIds: Set<String>): Boolean {
+        val timeline = controller.currentTimeline
+        val count = timeline.windowCount
+        if (count == 0) return false
+        if (count <= SYNC_QUEUE_MAP_THRESHOLD) {
+            for (index in 0 until count) {
+                if (controller.getMediaItemAt(index).mediaId in candidateIds) return true
+            }
+            return false
+        }
+        val duplicateInSnapshot = withContext(defaultDispatcher) {
+            val window = Timeline.Window()
+            for (index in 0 until count) {
+                if (timeline.getWindow(index, window).mediaItem.mediaId in candidateIds) return@withContext true
+            }
+            false
+        }
+        if (duplicateInSnapshot || controller.currentTimeline === timeline) return duplicateInSnapshot
+        // Rare concurrent timeline mutation while checking on worker: re-verify against the live queue.
+        for (index in 0 until controller.mediaItemCount) {
+            if (controller.getMediaItemAt(index).mediaId in candidateIds) return true
+        }
+        return false
     }
 
     override suspend fun removeFromQueue(queueItemId: String): PlayerResult<Unit> =

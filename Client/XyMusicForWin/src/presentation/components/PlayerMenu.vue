@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { nextTick, ref, useId } from "vue";
+import { nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 
 defineProps<{ label: string; active?: boolean; backdrop?: PlayerBackdrop }>();
+const emit = defineEmits<{ "update:open": [open: boolean] }>();
 const menuId = useId();
 const open = ref(false);
 const trigger = ref<HTMLButtonElement>();
 const menu = ref<HTMLElement>();
+watch(open, (value) => emit("update:open", value));
+onBeforeUnmount(() => {
+  if (open.value) emit("update:open", false);
+});
 
 function close() {
   open.value = false;

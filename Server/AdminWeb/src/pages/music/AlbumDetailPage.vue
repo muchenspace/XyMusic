@@ -125,6 +125,7 @@ function trackPosition(discNumber: number, trackNumber: number | null): string {
         </div>
         <StatePanel v-if="!query.data.value.tracks.length" state="empty" title="该专辑暂无曲目" />
         <VirtualTable
+          v-else
           :items="query.data.value.tracks"
           :columns="4"
           :row-height="64"
@@ -133,7 +134,7 @@ function trackPosition(discNumber: number, trackNumber: number | null): string {
           :row-key="albumTrackKey"
         >
           <template #header>
-<tr><th class="w-20">音轨</th><th>曲目</th><th>时长 / 格式</th><th>音频状态</th></tr>
+<tr><th class="w-20">音轨</th><th>曲目</th><th class="w-28">时长 / 格式</th><th class="w-40">音频状态</th></tr>
           </template>
           <template #default="{ item: track }">
 <tr>

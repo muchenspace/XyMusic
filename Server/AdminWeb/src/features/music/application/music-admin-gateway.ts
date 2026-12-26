@@ -64,12 +64,6 @@ export interface MusicAdminGateway {
   batchArchiveTracks(items: TrackMutationTarget[]): Promise<BatchArchiveTracksResult>;
   createPermanentDeleteTracksJob(items: TrackMutationTarget[]): Promise<PermanentDeleteTracksJob>;
   getPermanentDeleteTracksJob(jobId: string, signal?: AbortSignal): Promise<PermanentDeleteTracksJob>;
-  deleteTrackPermanently(trackId: string, expectedVersion: number): Promise<{
-    deleted: boolean;
-    deletedFiles: number;
-    quarantinedFiles: number;
-    scheduledObjects: number;
-  }>;
   writeTrackMetadata(trackId: string, expectedVersion: number, reason?: string): Promise<void>;
   batchUpdateTrackMetadata(command: BatchUpdateTrackMetadataCommand): Promise<BatchUpdateTrackMetadataResult>;
   listAlbums(query: MusicListQuery, signal?: AbortSignal): Promise<MusicPage<AlbumSummary>>;

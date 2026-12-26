@@ -1,3 +1,4 @@
+import { API_BASE } from "@/api/http-core";
 import { apiRequest } from "@/api/transport";
 import { HttpResponseError } from "@/api/response-errors";
 import { NoScrapingNeededError } from "../application/no-scraping-needed";
@@ -49,7 +50,6 @@ export class HttpTagScrapingGateway implements TagScrapingGateway {
   cancelArtistArtworkBatch(id: string) { return apiRequest<ArtistArtworkBatch>(`${ROOT}/artists/batches/${id}/cancel`, { method: "POST" }); }
   retryArtistArtworkBatch(id: string) { return apiRequest<ArtistArtworkBatch>(`${ROOT}/artists/batches/${id}/retry`, { method: "POST" }); }
   artworkUrl(remoteUrl: string) {
-    const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
-    return `${base}${ROOT}/artwork?url=${encodeURIComponent(remoteUrl)}`;
+    return `${API_BASE}${ROOT}/artwork?url=${encodeURIComponent(remoteUrl)}`;
   }
 }

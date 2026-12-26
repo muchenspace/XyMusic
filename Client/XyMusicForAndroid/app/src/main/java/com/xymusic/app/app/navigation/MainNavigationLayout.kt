@@ -6,10 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -18,6 +20,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,7 @@ internal fun MainNavigationLayout(
     miniPlayer: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     backdrop: MainNavigationBackdrop? = null,
+    onImeVisibilityChanged: (Boolean) -> Unit = {},
     content: @Composable (MainNavigationChromeInsets) -> Unit,
 ) {
     val chromeMotion = rememberMainNavigationChromeMotion(config, chromeState)
@@ -99,7 +103,7 @@ internal fun MainNavigationLayout(
             )
         }
         // The bar belongs to the player and must not inherit the library's optional cover tint.
-        MainMiniPlayer(chromeMotion, miniPlayer)
+        MainMiniPlayer(chromeMotion, miniPlayer, onImeVisibilityChanged)
         MainNavigationSnackbar(
             snackbarHostState = snackbarHostState,
             insets = chromeMotion.insets,
@@ -208,9 +212,18 @@ private fun BoxScope.MainNavigationChrome(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BoxScope.MainMiniPlayer(motion: MainNavigationChromeMotion, miniPlayer: @Composable (Modifier) -> Unit) {
-    if (!motion.showMiniPlayer) return
+private fun BoxScope.MainMiniPlayer(
+    motion: MainNavigationChromeMotion,
+    miniPlayer: @Composable (Modifier) -> Unit,
+    onImeVisibilityChanged: (Boolean) -> Unit,
+) {
+    // Isolate IME reads to the mini-player slot so MainNavHost and PlayerTransitionOverlay
+    // never recompose when the keyboard opens or closes.
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) { onImeVisibilityChanged(imeVisible) }
+    if (!motion.showMiniPlayer || imeVisible) return
     Box(
         modifier =
         Modifier
@@ -243,6 +256,7 @@ private fun BoxScope.MainNavigationSnackbar(snackbarHostState: SnackbarHostState
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MainNavigationRouteLayout(
     layout: MainNavigationContentLayout,
@@ -251,6 +265,12 @@ internal fun MainNavigationRouteLayout(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val miniPlayerBottom = if (WindowInsets.isImeVisible) 0.dp else chromeInsets.miniPlayerBottomPadding
+    val primaryBottom = if (WindowInsets.isImeVisible) {
+        (chromeInsets.primaryBottomPadding - chromeInsets.miniPlayerBottomPadding).coerceAtLeast(0.dp)
+    } else {
+        chromeInsets.primaryBottomPadding
+    }
     val layoutModifier =
         when (layout) {
             MainNavigationContentLayout.Primary ->
@@ -262,20 +282,20 @@ internal fun MainNavigationRouteLayout(
                     )
                     .padding(
                         start = chromeInsets.primaryStartPadding,
-                        bottom = chromeInsets.primaryBottomPadding,
+                        bottom = primaryBottom,
                     )
 
             MainNavigationContentLayout.Secondary ->
                 Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(bottom = chromeInsets.miniPlayerBottomPadding)
+                    .padding(bottom = miniPlayerBottom)
 
             MainNavigationContentLayout.EdgeToEdge ->
                 if (config.hasPlayerItem) {
                     Modifier
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
-                        ).padding(bottom = chromeInsets.miniPlayerBottomPadding)
+                        ).padding(bottom = miniPlayerBottom)
                 } else {
                     Modifier
                 }

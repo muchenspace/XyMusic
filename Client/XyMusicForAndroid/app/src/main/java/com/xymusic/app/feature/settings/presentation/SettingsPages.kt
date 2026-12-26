@@ -108,12 +108,12 @@ private fun ServerSettingsPage(
             val dns = uiState.settings.dnsSettings
             val summaryText = if (dns.customDnsEnabled) {
                 if (dns.dohEnabled) {
-                    "DoH (${dns.dohUrl})"
+                    stringResource(R.string.dns_settings_summary_doh, dns.dohUrl)
                 } else {
-                    "自定义 DNS (${dns.dnsServer})"
+                    stringResource(R.string.dns_settings_summary_custom, dns.dnsServer)
                 }
             } else {
-                "系统默认"
+                stringResource(R.string.dns_settings_summary_system)
             }
             SettingsActionItem(
                 icon = Icons.Outlined.Dns,

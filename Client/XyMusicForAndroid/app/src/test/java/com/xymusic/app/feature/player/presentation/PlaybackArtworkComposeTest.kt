@@ -127,7 +127,12 @@ class PlaybackArtworkComposeTest {
         try {
             composeRule.setContent {
                 XyMusicTheme(darkTheme = true) {
-                    artwork = rememberPlaybackArtwork(state, mainBackdropEnabled = mainEnabled, playerVisible = expanded)
+                    artwork = rememberPlaybackArtwork(
+                        state,
+                        mainBackdropEnabled = mainEnabled,
+                        playerVisible = expanded,
+                        hasVisibleDynamicSurface = { true },
+                    )
                 }
             }
             val initial = frame()
@@ -312,8 +317,8 @@ class PlaybackArtworkComposeTest {
 
         val looped = frame(AMBIENT_FLOW_CYCLE_SECONDS)
         assertThat(meanChannelChange(start, looped)).isEqualTo(0.0)
-        val m0 = computeAmbientFlowMotion(0f)
-        val mLoop = computeAmbientFlowMotion(AMBIENT_FLOW_CYCLE_SECONDS)
+        val m0 = computeAmbientFlowOrbs(0f)
+        val mLoop = computeAmbientFlowOrbs(AMBIENT_FLOW_CYCLE_SECONDS)
         assertThat(mLoop.orb0X).isWithin(1e-4f).of(m0.orb0X)
         assertThat(mLoop.orb1Y).isWithin(1e-4f).of(m0.orb1Y)
         assertThat(mLoop.orb2Radius).isWithin(1e-4f).of(m0.orb2Radius)
@@ -407,5 +412,27 @@ class AmbientDriftClockTest {
             assertThat(clock.advanceBy(17_000_000L)).isTrue()
             assertThat(clock.elapsedNanos).isEqualTo(1_017_000_000L)
         }
+    }
+
+    @Test
+    fun displayRefreshIntervalAvoidsAlternatingFramesOnHighRefreshPanels() {
+        val interval90 = ambientFlowFrameIntervalNanos(90f)
+        val clock = AmbientDriftClock(interval90)
+        val intervals = mutableListOf<Long>()
+        var last = 0L
+        var lastTick = 0L
+        for (frame in 1..90) {
+            val elapsed = frame * 1_000_000_000L / 90
+            if (clock.advanceBy(elapsed - last)) {
+                if (lastTick > 0L) intervals += elapsed - lastTick
+                lastTick = elapsed
+            }
+            last = elapsed
+        }
+        assertThat(intervals).isNotEmpty()
+        assertThat(intervals.maxOrNull()!! - intervals.minOrNull()!!).isLessThan(1_000_000L)
+        assertThat(ambientFlowFrameIntervalNanos(60f)).isEqualTo(16_666_667L)
+        assertThat(ambientFlowFrameIntervalNanos(120f)).isEqualTo(16_666_667L)
+        assertThat(ambientFlowFrameIntervalNanos(null)).isEqualTo(16_666_667L)
     }
 }

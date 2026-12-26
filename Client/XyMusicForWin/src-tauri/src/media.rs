@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
+use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 
 const MEDIA_ACTION_EVENT: &str = "desktop://media-action";
@@ -144,9 +146,17 @@ mod platform {
                 .artwork_url
                 .filter(|value| !value.trim().is_empty())
             {
-                if let Ok(uri) = Uri::CreateUri(&url.into()) {
-                    if let Ok(thumbnail) = RandomAccessStreamReference::CreateFromUri(&uri) {
-                        updater.SetThumbnail(&thumbnail).map_err(win_error)?;
+                match Uri::CreateUri(&url.as_str().into()) {
+                    Ok(uri) => match RandomAccessStreamReference::CreateFromUri(&uri) {
+                        Ok(thumbnail) => {
+                            updater.SetThumbnail(&thumbnail).map_err(win_error)?;
+                        }
+                        Err(error) => {
+                            log::warn!("failed to create SMTC thumbnail from URI '{url}': {error}");
+                        }
+                    },
+                    Err(error) => {
+                        log::warn!("failed to parse SMTC artwork URI '{url}': {error}");
                     }
                 }
             }
@@ -241,45 +251,80 @@ mod platform {
     }
 }
 
-pub struct MediaSessionState(Mutex<Option<platform::WindowsMediaSession>>);
+enum MediaCommand {
+    UpdateMetadata(DesktopMediaMetadata),
+    UpdatePlayback(DesktopPlaybackState),
+    Clear,
+}
+
+/// Serializes all WinRT SMTC calls onto one dedicated worker thread so IPC and
+/// UI threads never block on system media updates while preserving COM affinity
+/// and strict command ordering.
+pub struct MediaSessionState(Mutex<Option<Sender<MediaCommand>>>);
 
 impl MediaSessionState {
     pub fn initialize(app: &AppHandle) -> Result<Self, String> {
-        Ok(Self(Mutex::new(Some(platform::WindowsMediaSession::new(
-            app,
-        )?))))
+        let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+        let (tx, rx) = mpsc::channel::<MediaCommand>();
+        let worker_app = app.clone();
+        thread::Builder::new()
+            .name("xymusic-smtc".into())
+            .spawn(move || {
+                let session = match platform::WindowsMediaSession::new(&worker_app) {
+                    Ok(session) => {
+                        let _ = init_tx.send(Ok(()));
+                        session
+                    }
+                    Err(error) => {
+                        let _ = init_tx.send(Err(error));
+                        return;
+                    }
+                };
+                while let Ok(command) = rx.recv() {
+                    let result = match command {
+                        MediaCommand::UpdateMetadata(metadata) => session.update_metadata(metadata),
+                        MediaCommand::UpdatePlayback(state) => session.update_playback(state),
+                        MediaCommand::Clear => session.clear(),
+                    };
+                    if let Err(error) = result {
+                        log::warn!("SMTC update failed: {error}");
+                    }
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        init_rx
+            .recv()
+            .map_err(|_| "media session worker exited during initialization".to_string())??;
+        Ok(Self(Mutex::new(Some(tx))))
     }
 
-    fn with_session<T>(
-        &self,
-        operation: impl FnOnce(&platform::WindowsMediaSession) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let session = self
+    fn enqueue(&self, command: MediaCommand) -> Result<(), String> {
+        let sender = self
             .0
             .lock()
             .map_err(|_| "media-session state lock is poisoned")?;
-        operation(
-            session
-                .as_ref()
-                .ok_or_else(|| "media session is unavailable".to_string())?,
-        )
+        sender
+            .as_ref()
+            .ok_or_else(|| "media session is unavailable".to_string())?
+            .send(command)
+            .map_err(|_| "media session worker is unavailable".to_string())
     }
 }
 
 #[tauri::command]
 pub fn update_media_metadata(app: AppHandle, metadata: DesktopMediaMetadata) -> Result<(), String> {
     app.state::<MediaSessionState>()
-        .with_session(|session| session.update_metadata(metadata))
+        .enqueue(MediaCommand::UpdateMetadata(metadata))
 }
 
 #[tauri::command]
 pub fn update_media_playback(app: AppHandle, state: DesktopPlaybackState) -> Result<(), String> {
     app.state::<MediaSessionState>()
-        .with_session(|session| session.update_playback(state))
+        .enqueue(MediaCommand::UpdatePlayback(state))
 }
 
 #[tauri::command]
 pub fn clear_media_session(app: AppHandle) -> Result<(), String> {
     app.state::<MediaSessionState>()
-        .with_session(platform::WindowsMediaSession::clear)
+        .enqueue(MediaCommand::Clear)
 }

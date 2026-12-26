@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.ErrorState
@@ -67,6 +68,8 @@ internal fun PlaylistLandscapeScreen(
     reorderState: PlaylistReorderState,
     menuExpanded: Boolean,
     compactLandscape: Boolean,
+    containerWidth: Dp,
+    containerHeight: Dp,
     actions: PlaylistLandscapeActions,
     modifier: Modifier = Modifier,
 ) {
@@ -111,6 +114,8 @@ internal fun PlaylistLandscapeScreen(
                         onEdit = actions.onEdit,
                         playAllEnabled =
                         uiState.entriesComplete && detail.entries.isNotEmpty() && !uiState.isMutating,
+                        containerWidth = containerWidth * 0.42f,
+                        containerHeight = containerHeight,
                         modifier =
                         Modifier
                             .weight(0.42f)

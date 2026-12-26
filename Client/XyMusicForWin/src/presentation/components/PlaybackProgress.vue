@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { formatDurationSeconds } from "../../shared/formatTime";
 import { usePlayerStore } from "../stores/playerStore";
 
 const props = withDefaults(defineProps<{
@@ -21,8 +22,8 @@ const displayedProgress = computed<number>((previous) => visible.value
   ? draftProgress.value ?? clampProgress(player.progress)
   : previous ?? 0);
 const wholeSeconds = computed(() => Math.floor(duration.value * displayedProgress.value / 100));
-const elapsedLabel = computed(() => formatTime(wholeSeconds.value));
-const durationLabel = computed(() => formatTime(duration.value));
+const elapsedLabel = computed(() => formatDurationSeconds(wholeSeconds.value));
+const durationLabel = computed(() => formatDurationSeconds(duration.value));
 const input = ref<HTMLInputElement | null>(null);
 const fill = ref<HTMLElement | null>(null);
 const thumb = ref<HTMLElement | null>(null);
@@ -120,11 +121,6 @@ onBeforeUnmount(() => {
   stopMotion();
 });
 
-function formatTime(seconds: number): string {
-  const value = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  return `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
-}
-
 function previewProgress(event: Event): void {
   draftProgress.value = clampProgress(Number((event.target as HTMLInputElement).value));
 }
@@ -196,7 +192,7 @@ function clampProgress(value: number): number {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 1px var(--line-strong);
-  transition: transform var(--motion-fast) var(--ease-emphasized), opacity var(--motion-fast), box-shadow var(--motion-fast);
+  transition: transform var(--motion-fast) var(--ease-emphasized), opacity var(--motion-fast);
 }
 @media (hover: hover) {
   input:not(:hover, :focus-visible, :active) ~ .seek-thumb::before { opacity: 0; }

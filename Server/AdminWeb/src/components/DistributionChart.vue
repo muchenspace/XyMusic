@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, reactive, ref } from "vue";
 
 const props = defineProps<{
   values: Partial<Record<string, number | undefined>>;
@@ -10,7 +10,12 @@ const radius = 42;
 const circumference = 2 * Math.PI * radius;
 const chart = ref<HTMLElement>();
 const activeKey = ref<string>();
-const tooltip = reactive({ left: 72, top: 10 });
+const tooltip = reactive({ x: 72, y: 12 });
+let cachedBounds: DOMRect | undefined;
+let hoverListenersActive = false;
+let moveRafId: number | undefined;
+let pendingPointer: { x: number; y: number } | undefined;
+
 const statusColors: Record<string, string> = {
   PROCESSING: "#3b82f6",
   READY: "#10b981",
@@ -45,17 +50,78 @@ const segments = computed(() => {
   });
 });
 const activeSegment = computed(() => segments.value.find((segment) => segment.key === activeKey.value));
-function showSegment(key: string, event?: Event): void {
-  activeKey.value = key;
-  const bounds = chart.value?.getBoundingClientRect();
-  if (!bounds || !(event instanceof MouseEvent)) {
-    tooltip.left = 72;
-    tooltip.top = 12;
+
+function refreshBounds(): void {
+  cachedBounds = chart.value?.getBoundingClientRect();
+}
+
+function attachHoverListeners(): void {
+  if (hoverListenersActive) return;
+  hoverListenersActive = true;
+  window.addEventListener("resize", refreshBounds, { passive: true });
+  window.addEventListener("scroll", refreshBounds, { passive: true, capture: true });
+}
+
+function detachHoverListeners(): void {
+  if (!hoverListenersActive) return;
+  hoverListenersActive = false;
+  window.removeEventListener("resize", refreshBounds);
+  window.removeEventListener("scroll", refreshBounds, true);
+}
+
+function cancelMoveFrame(): void {
+  if (moveRafId === undefined) return;
+  window.cancelAnimationFrame(moveRafId);
+  moveRafId = undefined;
+}
+
+function applyTooltipPosition(clientX: number, clientY: number): void {
+  const bounds = cachedBounds;
+  if (!bounds) {
+    tooltip.x = 72;
+    tooltip.y = 12;
     return;
   }
-  tooltip.left = Math.max(66, Math.min(bounds.width - 66, event.clientX - bounds.left));
-  tooltip.top = Math.max(8, event.clientY - bounds.top - 8);
+  tooltip.x = Math.max(66, Math.min(bounds.width - 66, clientX - bounds.left));
+  tooltip.y = Math.max(8, clientY - bounds.top - 8);
 }
+
+function enterSegment(key: string, event?: Event): void {
+  activeKey.value = key;
+  refreshBounds();
+  attachHoverListeners();
+  if (event instanceof MouseEvent) {
+    applyTooltipPosition(event.clientX, event.clientY);
+  } else {
+    tooltip.x = 72;
+    tooltip.y = 12;
+  }
+}
+
+function moveSegment(key: string, event: MouseEvent): void {
+  if (activeKey.value !== key) activeKey.value = key;
+  pendingPointer = { x: event.clientX, y: event.clientY };
+  if (moveRafId !== undefined) return;
+  moveRafId = window.requestAnimationFrame(() => {
+    moveRafId = undefined;
+    if (!pendingPointer) return;
+    applyTooltipPosition(pendingPointer.x, pendingPointer.y);
+    pendingPointer = undefined;
+  });
+}
+
+function hideSegment(): void {
+  activeKey.value = undefined;
+  cachedBounds = undefined;
+  pendingPointer = undefined;
+  cancelMoveFrame();
+  detachHoverListeners();
+}
+
+onBeforeUnmount(() => {
+  cancelMoveFrame();
+  detachHoverListeners();
+});
 </script>
 
 <template>
@@ -67,7 +133,10 @@ function showSegment(key: string, event?: Event): void {
           v-for="segment in segments"
           :key="segment.key"
           class="distribution-segment"
-          :class="{ 'distribution-segment--empty': segment.value <= 0 }"
+          :class="{
+            'distribution-segment--empty': segment.value <= 0,
+            'distribution-segment--dimmed': Boolean(activeKey) && activeKey !== segment.key && segment.value > 0,
+          }"
           cx="50"
           cy="50"
           :r="radius"
@@ -81,11 +150,11 @@ function showSegment(key: string, event?: Event): void {
           :aria-hidden="segment.value <= 0 ? 'true' : undefined"
           role="button"
           :aria-label="`${segment.label}：${segment.value} 首，占 ${segment.percentage.toFixed(1)}%`"
-          @mouseenter="showSegment(segment.key, $event)"
-          @mousemove="showSegment(segment.key, $event)"
-          @mouseleave="activeKey = undefined"
-          @focus="showSegment(segment.key)"
-          @blur="activeKey = undefined"
+          @mouseenter="enterSegment(segment.key, $event)"
+          @mousemove="moveSegment(segment.key, $event)"
+          @mouseleave="hideSegment"
+          @focus="enterSegment(segment.key)"
+          @blur="hideSegment"
         />
       </svg>
       <div class="pointer-events-none absolute inset-[20%] grid place-items-center rounded-full bg-[var(--surface-solid)] text-center">
@@ -95,7 +164,12 @@ function showSegment(key: string, event?: Event): void {
         </div>
       </div>
       <Transition name="chart-tooltip">
-        <div v-if="activeSegment" class="pointer-events-none absolute z-10 w-36 -translate-x-1/2 -translate-y-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-solid)] px-3 py-2 text-left" :style="{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }" role="tooltip">
+        <div
+          v-if="activeSegment"
+          class="pointer-events-none absolute left-0 top-0 z-10 w-36 rounded-md border border-[var(--border-strong)] bg-[var(--surface-solid)] px-3 py-2 text-left will-change-transform"
+          :style="{ transform: `translate3d(calc(${tooltip.x}px - 50%), calc(${tooltip.y}px - 100%), 0)` }"
+          role="tooltip"
+        >
           <div class="flex items-center gap-2"><span class="h-2 w-2 rounded-full" :style="{ backgroundColor: activeSegment.color }" /><span class="text-xs font-semibold">{{ activeSegment.label }}</span></div>
           <div class="mt-1 flex items-baseline justify-between gap-3"><strong>{{ activeSegment.value.toLocaleString() }} 首</strong><span class="text-xs text-[var(--muted)]">{{ activeSegment.percentage.toFixed(1) }}%</span></div>
         </div>
@@ -112,12 +186,10 @@ function showSegment(key: string, event?: Event): void {
   transition:
     stroke-dasharray var(--motion-data) var(--motion-ease-out),
     stroke-dashoffset var(--motion-data) var(--motion-ease-out),
-    filter var(--motion-fast) ease,
     opacity var(--motion-fast) ease;
 }
 .distribution-segment--empty { pointer-events: none; opacity: 0; }
-.distribution-segment:hover,
-.distribution-segment:focus-visible { filter: brightness(1.08); }
+.distribution-segment--dimmed { opacity: 0.4; }
 .chart-tooltip-enter-active,
 .chart-tooltip-leave-active { transition: opacity var(--motion-fast) ease, scale var(--motion-fast) var(--motion-ease-out); transform-origin: bottom center; }
 .chart-tooltip-enter-from,

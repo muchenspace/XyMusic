@@ -13,15 +13,15 @@ import (
 )
 
 func (routes *Routes) searchArtists(c *gin.Context) error {
+	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+		return err
+	}
 	var input admintagscraping.ArtistSearchInput
 	shape, err := decodeContractJSON(c, &input, "source", "query")
 	if err != nil {
 		return err
 	}
 	if err := validateArtistSearchInput(input, shape); err != nil {
-		return err
-	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	result, err := routes.scraping.SearchArtists(c.Request.Context(), input)
@@ -33,6 +33,10 @@ func (routes *Routes) searchArtists(c *gin.Context) error {
 }
 
 func (routes *Routes) applyArtistArtwork(c *gin.Context) error {
+	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	if err != nil {
+		return err
+	}
 	artistID, err := contractUUID(c.Param("id"))
 	if err != nil {
 		return err
@@ -45,8 +49,9 @@ func (routes *Routes) applyArtistArtwork(c *gin.Context) error {
 	if err := validateArtistArtworkApplyInput(input, shape); err != nil {
 		return err
 	}
-	return routes.mutate(
+	return routes.mutateWithActor(
 		c,
+		actor,
 		"admin.tag-scraping.artist-artwork.apply:"+artistID,
 		input,
 		http.StatusOK,

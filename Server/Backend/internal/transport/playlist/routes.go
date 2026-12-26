@@ -1,14 +1,10 @@
 package playlisthttp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -17,6 +13,7 @@ import (
 	"xymusic/server/internal/modules/playlist"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/textlength"
 )
 
@@ -273,7 +270,7 @@ func (routes *Routes) executeMutation(
 	operation func() (any, error),
 ) error {
 	key := c.GetHeader("Idempotency-Key")
-	if !idempotencyKeyPattern.MatchString(key) {
+	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
 	result, err := routes.idempotency.Execute(c.Request.Context(), playlist.IdempotencyInput{
@@ -377,13 +374,8 @@ func parseJavaScriptInteger(raw string) (int, error) {
 	return int(value), nil
 }
 
-var (
-	canonicalUUID         = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)
-)
-
 func bindUUID(value, _ string) (string, error) {
-	if !canonicalUUID.MatchString(value) {
+	if !identifiers.IsUUID(value) {
 		return "", routePlaylistValidationError()
 	}
 	return value, nil
@@ -444,25 +436,5 @@ func routePlaylistValidationError() error {
 }
 
 func decodePlaylistJSON(c *gin.Context, destination any) error {
-	if c == nil || c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody {
-		return routePlaylistValidationError()
-	}
-	raw, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		var maximumBytesError *http.MaxBytesError
-		if errors.As(err, &maximumBytesError) {
-			return apperror.PayloadTooLarge("请求内容超过 2 MiB，请缩小后重试")
-		}
-		return apperror.Validation("请求内容无法解析")
-	}
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return routePlaylistValidationError()
-	}
-	if !json.Valid(raw) {
-		return apperror.Validation("请求内容无法解析")
-	}
-	if err := json.Unmarshal(raw, destination); err != nil {
-		return routePlaylistValidationError()
-	}
-	return nil
+	return httpserver.DecodeJSON(c, destination)
 }

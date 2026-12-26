@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   DesktopLyricsClock,
   DesktopLyricsSnapshot,
+  DesktopLyricsStyle,
 } from "../src/application/ports/DesktopLyrics";
 import { DESKTOP_LYRICS_PROTOCOL_VERSION } from "../src/application/ports/DesktopLyrics";
 import type {
@@ -13,11 +14,13 @@ import type {
   DesktopLyricsControllerState,
   DesktopLyricsPlaybackRequest,
   DesktopLyricsSnapshotInput,
+  DesktopLyricsStyleInput,
 } from "../src/application/ports/DesktopLyricsController";
 import type { ApplicationServices } from "../src/application/services";
 import type { Track } from "../src/domain/music";
 import { useDesktopLyricsBridge } from "../src/presentation/composables/useDesktopLyricsBridge";
 import { applicationServicesKey } from "../src/presentation/services";
+import { useDesktopLyricsStore } from "../src/presentation/stores/desktopLyricsStore";
 import { useLyricsStore } from "../src/presentation/stores/lyricsStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferencePersistence";
@@ -120,6 +123,31 @@ describe("desktop lyrics bridge", () => {
     }
   });
 
+  it("sends lightweight style patches without resending the full lyrics snapshot", async () => {
+    const controller = new FakeDesktopLyricsController(visibleState());
+    const playbackSession = new FakePlaybackSession({
+      state: { queue: [track("one")], currentIndex: 0, duration: 180 },
+    });
+    const { wrapper, pinia } = mountBridge(controller, playbackSession);
+    try {
+      await settle();
+      controller.requestSnapshot.mockClear();
+      controller.sendSnapshot.mockClear();
+      controller.sendStyle.mockClear();
+
+      controller.emitState({ ...visibleState(), fontScale: 1.2 });
+      await nextTick();
+
+      expect(useDesktopLyricsStore(pinia).fontScale).toBe(1.2);
+      expect(controller.scheduleStyle).toHaveBeenCalledOnce();
+      expect(controller.sendStyle).toHaveBeenCalledWith(expect.objectContaining({ fontScale: 1.2 }));
+      expect(controller.requestSnapshot).not.toHaveBeenCalled();
+      expect(controller.sendSnapshot).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("sends a small explicit seek immediately with its discontinuity generation", async () => {
     const controller = new FakeDesktopLyricsController(visibleState());
     const playbackSession = new FakePlaybackSession({
@@ -201,6 +229,7 @@ class FakeDesktopLyricsController implements DesktopLyricsController {
   readonly setTextColor = vi.fn();
   readonly setHighlightColor = vi.fn();
   readonly sendSnapshot: ReturnType<typeof vi.fn>;
+  readonly sendStyle: ReturnType<typeof vi.fn>;
   readonly sendClock: ReturnType<typeof vi.fn>;
   readonly requestSnapshot = vi.fn((create: () => DesktopLyricsSnapshotInput) => {
     this.sendSnapshot({
@@ -210,7 +239,14 @@ class FakeDesktopLyricsController implements DesktopLyricsController {
       ...create(),
     });
   });
-  readonly scheduleSnapshot = vi.fn((create: () => DesktopLyricsSnapshotInput) => { this.requestSnapshot(create); });
+  readonly scheduleStyle = vi.fn((create: () => DesktopLyricsStyleInput) => {
+    this.sendStyle({
+      version: DESKTOP_LYRICS_PROTOCOL_VERSION,
+      transportEpoch: TEST_TRANSPORT_EPOCH,
+      revision: ++this.transportRevision,
+      ...create(),
+    });
+  });
   readonly offerClock = vi.fn((create: () => DesktopLyricsClockInput | null) => {
     const input = create();
     if (!input) return;
@@ -231,6 +267,7 @@ class FakeDesktopLyricsController implements DesktopLyricsController {
   ) {
     this.stateValue = state;
     this.sendSnapshot = vi.fn(async (_snapshot: DesktopLyricsSnapshot) => undefined);
+    this.sendStyle = vi.fn(async (_style: DesktopLyricsStyle) => undefined);
     this.sendClock = vi.fn(async (_clock: DesktopLyricsClock) => undefined);
     if (overrides.sendSnapshot) this.sendSnapshot = overrides.sendSnapshot as ReturnType<typeof vi.fn>;
     if (overrides.sendClock) this.sendClock = overrides.sendClock as ReturnType<typeof vi.fn>;
@@ -244,6 +281,11 @@ class FakeDesktopLyricsController implements DesktopLyricsController {
     this.stateListeners.add(listener);
     listener(this.stateValue);
     return () => this.stateListeners.delete(listener);
+  }
+
+  emitState(state: DesktopLyricsControllerState): void {
+    this.stateValue = state;
+    for (const listener of this.stateListeners) listener(state);
   }
 
   subscribePlaybackRequests(listener: (request: DesktopLyricsPlaybackRequest) => void): () => void {

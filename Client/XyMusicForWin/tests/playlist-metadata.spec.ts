@@ -19,7 +19,6 @@ describe("personal playlist metadata", () => {
   it("creates and edits playlists using only the name and description", async () => {
     const dialog = mount(PlaylistDialog, {
       props: { open: true, busy: false, error: "" },
-      global: { stubs: { GlassSurface: true } },
     });
     try {
       expect(dialog.findAll("form label span").map(label => label.text())).toEqual(["名称", "描述"]);

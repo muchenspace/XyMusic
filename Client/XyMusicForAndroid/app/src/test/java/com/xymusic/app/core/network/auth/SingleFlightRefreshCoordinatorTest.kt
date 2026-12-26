@@ -1,6 +1,7 @@
 package com.xymusic.app.core.network.auth
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.security.AccessToken
 import com.xymusic.app.core.security.RefreshToken
 import com.xymusic.app.core.security.SessionTokens
@@ -239,21 +240,32 @@ class SingleFlightRefreshCoordinatorTest {
                     sessionInvalidator = SessionInvalidator { },
                     sessionMutationCoordinator = SessionMutationCoordinator(),
                 )
+            val runtime = ServerRuntimeCoordinator()
+            val serverRepository = InMemoryServerConfigRepository.from(server.url("/"))
+            val identityProvider = SessionIdentityProvider {
+                vault.read()?.let { tokens ->
+                    ActiveSessionIdentity(tokens.userId, tokens.sessionId, runtime.captureGeneration())
+                }
+            }
+            val binder = SessionRequestContextBinder(vault, identityProvider, runtime, serverRepository)
             val client =
                 OkHttpClient
                     .Builder()
                     .addInterceptor(
                         BearerTokenInterceptor(
-                            vault,
-                            InMemoryServerConfigRepository.from(server.url("/")),
+                            tokenVault = vault,
+                            serverConfigRepository = serverRepository,
+                            serverRuntimeCoordinator = runtime,
+                            sessionIdentityProvider = identityProvider,
                         ),
                     ).authenticator(RefreshingAuthenticator(coordinator))
                     .build()
+            val callFactory = SessionRequestContextCallFactory(client, binder)
 
             val statusCodes =
                 List(2) {
                     async(Dispatchers.IO) {
-                        client
+                        callFactory
                             .newCall(Request.Builder().url(server.url("/library")).build())
                             .execute()
                             .use { it.code }

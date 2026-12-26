@@ -17,6 +17,7 @@ const props = withDefaults(defineProps<{
   loading: "lazy",
 });
 
+const imgEl = ref<HTMLImageElement | null>(null);
 const failed = ref(false);
 const loaded = ref(false);
 const imageUrl = computed(() => {
@@ -36,10 +37,15 @@ const icon = computed(() => {
   return Disc3;
 });
 
-watch(() => props.src, () => {
+watch([() => props.src, imageUrl], () => {
   failed.value = false;
   loaded.value = false;
 });
+
+watch([imgEl, imageUrl], () => {
+  const img = imgEl.value;
+  if (img && img.complete && img.naturalWidth > 0) loaded.value = true;
+}, { flush: "post", immediate: true });
 
 function fail(): void {
   loaded.value = false;
@@ -51,6 +57,7 @@ function fail(): void {
   <span class="artwork-image" :class="`artwork-image--${kind}`">
     <img
       v-if="src && !failed"
+      ref="imgEl"
       :src="imageUrl"
       :srcset="srcset"
       :sizes="sizes"

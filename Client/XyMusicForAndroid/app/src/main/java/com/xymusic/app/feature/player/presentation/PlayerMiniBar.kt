@@ -127,12 +127,12 @@ private fun Modifier.miniBarSurface(
         label = "miniBarBackdropVeil",
     )
     return glassSurface(GlassKind.Floating, shape, Color.Transparent)
+        .graphicsLayer()
         .drawBehind {
             drawBackdrop()
             val alpha = veilAlpha.value
             if (alpha > 0f) drawRect(base.copy(alpha = alpha))
         }
-        .graphicsLayer()
 }
 
 @Composable

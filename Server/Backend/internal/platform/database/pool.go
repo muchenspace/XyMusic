@@ -20,11 +20,19 @@ func Open(ctx context.Context, cfg config.Database) (*Pool, error) {
 		return nil, fmt.Errorf("parse database configuration: %w", err)
 	}
 	poolConfig.MaxConns = cfg.MaxConnections
+	poolConfig.MaxConnLifetime = 30 * time.Minute
 	poolConfig.MaxConnIdleTime = 2 * time.Minute
 	poolConfig.MaxConnLifetimeJitter = 2 * time.Minute
+	poolConfig.HealthCheckPeriod = 30 * time.Second
 	poolConfig.ConnConfig.ConnectTimeout = 10 * time.Second
 	if _, configured := poolConfig.ConnConfig.RuntimeParams["jit"]; !configured {
 		poolConfig.ConnConfig.RuntimeParams["jit"] = "off"
+	}
+	if _, configured := poolConfig.ConnConfig.RuntimeParams["statement_timeout"]; !configured {
+		poolConfig.ConnConfig.RuntimeParams["statement_timeout"] = "60000"
+	}
+	if _, configured := poolConfig.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"]; !configured {
+		poolConfig.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "60000"
 	}
 
 	connection, err := pgxpool.NewWithConfig(ctx, poolConfig)

@@ -25,6 +25,7 @@ type HandlerOptions struct {
 	Setup               setuphttp.API
 	RegisterAdminRoutes httpserver.RouteRegistrar
 	CORS                httpserver.CORSConfig
+	AdminCORS           *httpserver.CORSConfig
 	RequestLimits       httpserver.RequestLimits
 	AllowedHosts        []string
 	TrustedProxies      []string
@@ -47,6 +48,7 @@ func NewHandler(options HandlerOptions) (*gin.Engine, error) {
 	}
 	return httpserver.New(httpserver.Options{
 		CORS:             options.CORS,
+		AdminCORS:        options.AdminCORS,
 		RequestLimits:    options.RequestLimits,
 		AllowedHosts:     append([]string(nil), options.AllowedHosts...),
 		Readiness:        options.Manager,

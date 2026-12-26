@@ -121,6 +121,30 @@ describe("artwork palette service", () => {
     expect(service.peek("https://music.test/cover.jpg", "k1")).toBeNull();
   });
 
+  it("caches resolved null extractions in a bounded negative cache cleared by clear()", async () => {
+    const extract = vi.fn(async () => null);
+    const service = new ArtworkPaletteService(createCancellation, { extract }, 2);
+
+    expect(await service.load("https://music.test/missing-a.jpg", "miss-a")).toEqual({ kind: "resolved", palette: null });
+    expect(await service.load("https://music.test/missing-a.jpg", "miss-a")).toEqual({ kind: "resolved", palette: null });
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    await service.prefetch("https://music.test/missing-a.jpg", "miss-a");
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    await service.load("https://music.test/missing-b.jpg", "miss-b");
+    await service.load("https://music.test/missing-c.jpg", "miss-c");
+    expect(extract).toHaveBeenCalledTimes(3);
+
+    // miss-a was evicted when miss-c filled the bounded cache.
+    await service.load("https://music.test/missing-a.jpg", "miss-a");
+    expect(extract).toHaveBeenCalledTimes(4);
+
+    service.clear();
+    await service.load("https://music.test/missing-a.jpg", "miss-a");
+    expect(extract).toHaveBeenCalledTimes(5);
+  });
+
   it("prefetches palettes into cache without cancelling an active load and aborts prefetch on clear", async () => {
     const signals: AbortSignal[] = [];
     const resolvers: Array<(palette: ArtworkPalette | null) => void> = [];

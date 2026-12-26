@@ -142,7 +142,7 @@ WITH idle_candidates AS (
       SELECT 1 FROM refresh_tokens token
       WHERE token.session_id = auth_sessions.id
         AND token.revoked_at IS NULL
-        AND token.expires_at > $1::timestamptz
+        AND token.expires_at > $2::timestamptz
     )
   ORDER BY last_seen_at, id
   LIMIT 500
@@ -232,7 +232,8 @@ RETURNING target.id`
 const trackDeleteBatchesStatement = `
 WITH candidates AS (
   SELECT id FROM track_delete_batches
-  WHERE status = 'COMPLETED' AND completed_at <= $1::timestamptz
+  WHERE status IN ('COMPLETED', 'FAILED', 'CANCELLED')
+    AND completed_at IS NOT NULL AND completed_at <= $1::timestamptz
   ORDER BY completed_at, id
   LIMIT 500
 )

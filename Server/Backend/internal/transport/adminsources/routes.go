@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"xymusic/server/internal/modules/adminsources"
 	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/sse"
 	"xymusic/server/internal/shared/textlength"
@@ -376,7 +376,7 @@ func mutate[T any](
 		return err
 	}
 	key := c.GetHeader("Idempotency-Key")
-	if !idempotencyKeyPattern.MatchString(key) {
+	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
 	result, err := routes.idempotency.Execute(c.Request.Context(), adminsources.IdempotencyInput{
@@ -602,7 +602,7 @@ func scanRouteIDs(c *gin.Context) (string, string, error) {
 }
 
 func routeUUID(value string) (string, error) {
-	if !uuidPattern.MatchString(value) {
+	if !identifiers.IsUUID(value) {
 		return "", routeContractError()
 	}
 	return value, nil
@@ -640,8 +640,3 @@ func javascriptLength(value string) int { return textlength.UTF16(value) }
 func routeContractError() error {
 	return apperror.Validation("\u8bf7\u6c42\u53c2\u6570\u4e0d\u7b26\u5408\u63a5\u53e3\u8981\u6c42")
 }
-
-var (
-	uuidPattern           = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{8,128}$`)
-)

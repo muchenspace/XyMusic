@@ -2,7 +2,6 @@ import type {
   DirectoryListing,
   LibrarySource,
   LibrarySourceInput,
-  SourceProcessingSummary,
   SourceScan,
   SourceScanPage,
   SourcePage,
@@ -21,7 +20,6 @@ export interface SourceAdminGateway {
   delete(sourceId: string, expectedVersion: number): Promise<void>;
   browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing>;
   startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan>;
-  processing(sourceId: string, signal?: AbortSignal): Promise<SourceProcessingSummary>;
   listScans(sourceId: string, query: SourcePageQuery, signal?: AbortSignal): Promise<SourceScanPage>;
   cancelScan(sourceId: string, scanId: string): Promise<void>;
   watchScan(

@@ -114,6 +114,9 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, directory string) er
 		defer cancel()
 		_ = tx.Rollback(cleanup)
 	}()
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = 0"); err != nil {
+		return fmt.Errorf("disable statement timeout for migrations: %w", err)
+	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('xymusic.schema-migrations', 0))"); err != nil {
 		return fmt.Errorf("lock database initialization: %w", err)
 	}

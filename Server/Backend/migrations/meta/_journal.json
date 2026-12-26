@@ -15,6 +15,13 @@
       "when": 1798113600000,
       "tag": "0001_music_memories",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798200000000,
+      "tag": "0002_indexes_and_fk_tuning",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import type { DesktopLyricsWindowPlacement } from "../../application/ports/DesktopLyricsWindowPlacement";
 import {
   captureDesktopLyricsPlacement,
@@ -15,7 +16,7 @@ export class TauriDesktopLyricsWindowPlacement implements DesktopLyricsWindowPla
   constructor(private readonly storage: PlacementStorage | undefined = browserStorage()) {}
 
   async restore(): Promise<void> {
-    if (!isTauriRuntime()) return;
+    if (!isTauri()) return;
     const stored = this.readPlacement();
     if (!stored) return;
     try {
@@ -40,7 +41,7 @@ export class TauriDesktopLyricsWindowPlacement implements DesktopLyricsWindowPla
   }
 
   async observe(): Promise<() => void> {
-    if (!isTauriRuntime()) return noop;
+    if (!isTauri()) return noop;
     const unlisteners: Array<() => void> = [];
     let timer: number | undefined;
     let disposed = false;
@@ -144,10 +145,6 @@ function browserStorage(): PlacementStorage | undefined {
   } catch {
     return undefined;
   }
-}
-
-function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 function unlistenSafely(unlisten: () => void): void {

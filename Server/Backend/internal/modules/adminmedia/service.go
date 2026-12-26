@@ -160,6 +160,7 @@ func (s *Service) CreateUpload(
 
 func (s *Service) UploadDirect(
 	ctx context.Context,
+	actorID string,
 	uploadID string,
 	body io.Reader,
 	contentLength int64,
@@ -168,6 +169,9 @@ func (s *Service) UploadDirect(
 	if err != nil {
 		return err
 	}
+	if upload.UploaderID != actorID {
+		return apperror.Forbidden("Forbidden")
+	}
 	if upload.Status != UploadStatusCreated {
 		return apperror.Conflict(
 			apperror.CodeInvalidStateTransition,
@@ -175,7 +179,8 @@ func (s *Service) UploadDirect(
 			nil,
 		)
 	}
-	if !upload.ExpiresAt.IsZero() && !s.clock.Now().UTC().Before(upload.ExpiresAt) {
+	now := s.clock.Now().UTC()
+	if !upload.ExpiresAt.IsZero() && !now.Before(upload.ExpiresAt) {
 		return apperror.Conflict(
 			apperror.CodeInvalidStateTransition,
 			"Upload has expired",
@@ -190,7 +195,8 @@ func (s *Service) UploadDirect(
 		)
 	}
 
-	tempPath, err := s.localMedia.ResolveAssetPath(upload.StoragePath)
+	attemptRelPath := filepath.ToSlash(filepath.Join("temp", fmt.Sprintf("upload_%s_%s.partial", uploadID, uuid.NewString())))
+	attemptAbsPath, err := s.localMedia.ResolveAssetPath(attemptRelPath)
 	if err != nil {
 		return err
 	}
@@ -200,9 +206,29 @@ func (s *Service) UploadDirect(
 		body,
 		upload.ExpectedSize,
 		upload.ExpectedChecksumSHA256,
-		tempPath,
+		attemptAbsPath,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+
+	previousPath, updated, err := s.repository.AttachUploadContent(ctx, actorID, uploadID, attemptRelPath, s.clock.Now().UTC())
+	if err != nil {
+		_ = s.localMedia.DeleteAsset(attemptRelPath)
+		return err
+	}
+	if !updated {
+		_ = s.localMedia.DeleteAsset(attemptRelPath)
+		return apperror.Conflict(
+			apperror.CodeInvalidStateTransition,
+			"Upload can no longer receive data",
+			nil,
+		)
+	}
+	if previousPath != "" && previousPath != attemptRelPath {
+		_ = s.localMedia.DeleteAsset(previousPath)
+	}
+	return nil
 }
 
 func (s *Service) CompleteUpload(

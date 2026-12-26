@@ -28,7 +28,7 @@ func (runtime *Runtime) CloseContext(ctx context.Context) error {
 		closeErr = errors.Join(closeErr, runtime.AdminArtistArtworkBatches.Close(ctx))
 	}
 	if runtime.events != nil {
-		runtime.events.Close()
+		closeErr = errors.Join(closeErr, runtime.events.CloseContext(ctx))
 	}
 	if runtime.Metrics != nil {
 		runtime.Metrics.Close()

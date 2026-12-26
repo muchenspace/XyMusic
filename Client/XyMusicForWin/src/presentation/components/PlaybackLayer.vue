@@ -32,6 +32,7 @@ const handoffBackdrop = ref<HTMLElement | null>(null);
 const origin = ref<HTMLElement | null>(null);
 const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
+const popupOpen = ref(false);
 let handoffCover: DOMRectReadOnly | undefined;
 let returnFocus: HTMLElement | null = null;
 
@@ -109,7 +110,7 @@ function trapFocus(event: KeyboardEvent) {
     v-if="player.currentTrack"
     ref="layer"
     class="playback-layer"
-    :class="{ expanded: player.lyricsOpen, 'handoff-opening': handoffOpening }"
+    :class="{ expanded: player.lyricsOpen, 'handoff-opening': handoffOpening, 'has-popup': popupOpen }"
     :role="player.lyricsOpen ? 'dialog' : undefined"
     :aria-modal="player.lyricsOpen || undefined"
     :aria-label="player.lyricsOpen ? '歌词全屏视图' : undefined"
@@ -125,7 +126,7 @@ function trapFocus(event: KeyboardEvent) {
       @prepared="effectsPrepared = true"
     />
     <div class="player-dock">
-      <PlayerBar :backdrop="backdrop" :full-backdrop="fullBackdrop" @favorite="$emit('favorite', $event)">
+      <PlayerBar :backdrop="backdrop" :full-backdrop="fullBackdrop" @favorite="$emit('favorite', $event)" @update:popup-open="popupOpen = $event">
         <template #artwork>
           <div ref="origin" class="player-art-origin">
             <button
@@ -139,7 +140,7 @@ function trapFocus(event: KeyboardEvent) {
               <ArtworkImage
                 :src="player.currentTrack.coverUrl"
                 :alt="`${player.currentTrack.title}封面`"
-                :sizes="player.lyricsOpen ? 'clamp(240px, min(31.25vw, calc(100vh - 300px)), 400px)' : '52px'"
+                sizes="clamp(240px, min(31.25vw, calc(100vh - 300px)), 400px)"
                 kind="track"
                 loading="eager"
               />

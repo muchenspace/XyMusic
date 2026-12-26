@@ -204,7 +204,7 @@ async function retry(): Promise<void> {
         <p class="mt-1 text-[10px] text-[var(--muted)]">共选择 {{ submittedCount }} 位，{{ job.total }} 位进入头像刮削任务</p>
       </div>
       <div class="mt-4 max-h-80 overflow-y-auto rounded-[8px] border border-[var(--border)]">
-        <div v-for="item in job.items" :key="item.id" class="flex items-center justify-between gap-3 border-b border-[var(--border)] p-3 text-sm last:border-0">
+        <div v-for="item in job.items" :key="item.id" v-memo="[item.position, item.status, item.source, item.message]" class="flex items-center justify-between gap-3 border-b border-[var(--border)] p-3 text-sm last:border-0">
           <span class="min-w-0">
             <span class="block truncate font-semibold">{{ artistName(item.artistId) }}</span>
             <span class="mt-0.5 block text-xs text-[var(--muted)]">{{ item.source ?? (item.status === 'PENDING' || item.status === 'RUNNING' ? '等待来源' : '未使用来源') }}</span>

@@ -462,7 +462,7 @@ describe("album backdrop integration", () => {
       await app.get('button[aria-label="播放队列"]').trigger("click");
       await vi.dynamicImportSettled();
       expect(app.get(".queue-backdrop").classes()).not.toContain("has-album-backdrop");
-      expect(app.get(".queue-backdrop .queue-panel .glass-surface").exists()).toBe(true);
+      expect(app.find(".queue-backdrop .queue-panel .glass-surface").exists()).toBe(false);
       theme.setPlayerBackdropMode("static");
       await nextTick();
       expect(shell.classes()).toContain("has-album-backdrop");
