@@ -13,6 +13,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -23,8 +24,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
-import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
+import com.xymusic.app.domain.artwork.ArtworkPalette
+import com.xymusic.app.domain.artwork.ArtworkPaletteResult
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.ui.theme.AmbientBackdropPath
 import com.xymusic.app.ui.theme.AmbientBackdropStops
@@ -37,69 +39,90 @@ import kotlinx.coroutines.flow.collectLatest
 
 /** One artwork request per current cover, shared by the mini bar, navigation and expanded player. */
 internal class PlaybackArtwork(
-    val palette: ArtworkAmbientPalette?,
+    val palette: ArtworkPalette?,
     val mainBackdrop: (DrawScope.() -> Unit)?,
     val playerBackdrop: (DrawScope.() -> Unit)?,
+    val miniBarBackdrop: (DrawScope.() -> Unit)?,
 )
 
 @Composable
 internal fun rememberPlaybackArtwork(
     uiState: PlayerUiState,
+    palettes: ArtworkPaletteUseCases,
     mainBackdropEnabled: Boolean,
     playerVisible: Boolean,
-    hasVisibleDynamicSurface: () -> Boolean,
+    isMiniBarVisible: () -> Boolean,
 ): PlaybackArtwork {
     val current = uiState.player.currentItem
-    val palette = rememberArtworkAmbientPalette(current?.artworkUrl, current?.artworkCacheKey)
-        .takeUnless { current?.artworkUrl.isNullOrBlank() }
-    val showPlayer = current != null && uiState.backdropMode != PlayerBackdropMode.THEME
-    val showMain = mainBackdropEnabled && palette != null && uiState.backdropMode != PlayerBackdropMode.THEME
-    if (!showMain && !showPlayer) return remember(palette) { PlaybackArtwork(palette, null, null) }
+    val palette = rememberArtworkPalette(palettes, current?.artworkUrl, current?.artworkCacheKey)
+    if (palette == null || uiState.backdropMode == PlayerBackdropMode.THEME) {
+        return remember(palette) { PlaybackArtwork(palette, null, null, null) }
+    }
+    val showBar = uiState.playerBarBackdropEnabled
 
     val dynamic = uiState.backdropMode == PlayerBackdropMode.DYNAMIC
     val motion = if (dynamic) BackdropMotion.Dynamic else BackdropMotion.Static
-    val surfaceVisible = remember(showMain, playerVisible, hasVisibleDynamicSurface) {
-        { showMain || playerVisible || hasVisibleDynamicSurface() }
+    val surfaceVisible = remember(mainBackdropEnabled, playerVisible, showBar, isMiniBarVisible) {
+        { mainBackdropEnabled || playerVisible || (showBar && isMiniBarVisible()) }
     }
     val scene = rememberBackdropScene(
-        ambientPalette = palette ?: PlayerFallbackAmbientPalette,
+        ambientPalette = palette,
         backdropPath = uiState.backdropPath,
         active = dynamic,
         hasVisibleSurface = surfaceVisible,
     )
-    val main = if (showMain) scene.rememberDraw(motion) else null
-    val player = if (showPlayer) scene.rememberDraw(motion) else null
-    return remember(palette, main, player) { PlaybackArtwork(palette, main, player) }
+    val main = if (mainBackdropEnabled) scene.rememberDraw(motion) else null
+    val player = scene.rememberDraw(motion)
+    return remember(palette, main, player, showBar) {
+        PlaybackArtwork(palette, main, player, miniBarBackdrop = player.takeIf { showBar })
+    }
 }
 
 @Composable
-private fun rememberBackdropColors(ambientPalette: ArtworkAmbientPalette): State<AmbientBackdropStops> {
-    val themeColors = MaterialTheme.xyColors
-    val animatedPrimary = animateColorAsState(
-        targetValue = ambientPalette.primary,
-        animationSpec = PlayerAmbientColorAnimationSpec,
-        label = "playerAmbientPrimary",
-    )
-    val animatedSecondary = animateColorAsState(
-        targetValue = ambientPalette.secondary,
-        animationSpec = PlayerAmbientColorAnimationSpec,
-        label = "playerAmbientSecondary",
-    )
-    val animatedHighlight = animateColorAsState(
-        targetValue = ambientPalette.highlight,
-        animationSpec = PlayerAmbientColorAnimationSpec,
-        label = "playerAmbientHighlight",
-    )
-    // Recalculate color stops only when the animated palette or theme changes.
-    return remember(themeColors, animatedPrimary, animatedSecondary, animatedHighlight) {
+internal fun rememberArtworkPalette(
+    palettes: ArtworkPaletteUseCases,
+    artworkUrl: String?,
+    cacheKey: String?,
+): ArtworkPalette? {
+    if (artworkUrl.isNullOrBlank()) return null
+    // The previous scene remains mounted only during the transition to another valid source.
+    val result by produceState<ArtworkPaletteResult>(ArtworkPaletteResult.Empty, palettes, artworkUrl, cacheKey) {
+        value = palettes.load(artworkUrl, cacheKey)
+    }
+    return when (val current = result) {
+        is ArtworkPaletteResult.Ready -> current.palette
+        is ArtworkPaletteResult.Failed, ArtworkPaletteResult.Empty, ArtworkPaletteResult.Cancelled -> null
+    }
+}
+
+@Composable
+private fun rememberBackdropColors(ambientPalette: ArtworkPalette): State<AmbientBackdropStops> {
+    val theme = MaterialTheme.xyColors
+    // Convert to display colors once per target. Only the finished stops are animated.
+    val target = remember(theme.isLight, ambientPalette) { resolvePlayerBackdropColors(theme, ambientPalette) }
+    val start = animateColorAsState(target.start, PlayerAmbientColorAnimationSpec, label = "start")
+    val center = animateColorAsState(target.center, PlayerAmbientColorAnimationSpec, label = "center")
+    val highlight = animateColorAsState(target.highlight, PlayerAmbientColorAnimationSpec, label = "highlight")
+    val end = animateColorAsState(target.end, PlayerAmbientColorAnimationSpec, label = "end")
+    val glow = animateColorAsState(target.glow, PlayerAmbientColorAnimationSpec, label = "glow")
+    val primary = animateColorAsState(target.movingPrimary, PlayerAmbientColorAnimationSpec, label = "primary")
+    val secondary = animateColorAsState(target.movingAccent, PlayerAmbientColorAnimationSpec, label = "secondary")
+    val accent = animateColorAsState(target.movingHighlight, PlayerAmbientColorAnimationSpec, label = "accent")
+    val secondaryGain = animateFloatAsState(target.secondaryGain, PlayerAmbientGainSpec, label = "secondaryGain")
+    val accentGain = animateFloatAsState(target.accentGain, PlayerAmbientGainSpec, label = "accentGain")
+    return remember(target) {
         derivedStateOf {
-            resolvePlayerBackdropColors(
-                themeColors = themeColors,
-                ambientPalette = ArtworkAmbientPalette(
-                    primary = animatedPrimary.value,
-                    secondary = animatedSecondary.value,
-                    highlight = animatedHighlight.value,
-                ),
+            AmbientBackdropStops(
+                start = start.value,
+                center = center.value,
+                highlight = highlight.value,
+                end = end.value,
+                glow = glow.value,
+                movingPrimary = primary.value,
+                movingAccent = secondary.value,
+                movingHighlight = accent.value,
+                secondaryGain = secondaryGain.value,
+                accentGain = accentGain.value,
             )
         }
     }
@@ -122,9 +145,7 @@ private fun rememberBackdropAngle(angleDeg: Float): State<Float> {
 }
 
 // Wraps on the exact 60s aurora shader cycle while preserving sub-frame remainders across refresh rates.
-internal class AmbientDriftClock(
-    private var frameIntervalNanos: Long = AMBIENT_FLOW_FRAME_INTERVAL_NANOS,
-) {
+internal class AmbientDriftClock(private var frameIntervalNanos: Long = AMBIENT_FLOW_FRAME_INTERVAL_NANOS) {
     var elapsedNanos = 0L
         private set
 
@@ -183,7 +204,7 @@ private fun rememberAmbientDriftTime(active: Boolean, hasVisibleSurface: () -> B
 
 @Composable
 internal fun rememberBackdropScene(
-    ambientPalette: ArtworkAmbientPalette,
+    ambientPalette: ArtworkPalette,
     backdropPath: AmbientBackdropPath,
     active: Boolean,
     hasVisibleSurface: () -> Boolean = { true },
@@ -256,6 +277,8 @@ internal class BackdropScene(
                     state.timeSeconds = elapsed.longValue / 1_000_000_000f
                     state.baseStartColor = stops.start
                     state.baseEndColor = stops.center
+                    state.secondaryGain = stops.secondaryGain
+                    state.accentGain = stops.accentGain
                     state.primaryColor = stops.movingPrimary
                     state.accentColor = stops.movingAccent
                     state.highlightColor = stops.movingHighlight
@@ -272,10 +295,7 @@ internal class BackdropScene(
         }
     }
 
-    private fun AmbientBackdropDrawState.placeStaticLights(
-        layout: AmbientBackdropPath,
-        stops: AmbientBackdropStops,
-    ) {
+    private fun AmbientBackdropDrawState.placeStaticLights(layout: AmbientBackdropPath, stops: AmbientBackdropStops) {
         val radius = min(width, height) * 1.02f
         orb1X = width * layout.orb1XFraction
         orb1Y = height * layout.orb1YFraction
@@ -283,7 +303,7 @@ internal class BackdropScene(
         orb2Y = height * layout.orb2YFraction
         orb1Radius = Size(radius, radius)
         orb2Radius = orb1Radius * 0.94f
-        primaryColor = stops.start
+        primaryColor = stops.glow
         highlightColor = stops.highlight
         orbAlpha = this@BackdropScene.orbAlpha
     }
@@ -303,8 +323,7 @@ private val PlayerAmbientPathAnimationSpec = tween<Float>(
     easing = XyMotion.EaseOutQuart,
 )
 
-internal val PlayerFallbackAmbientPalette = ArtworkAmbientPalette(
-    primary = Color(0xFF684032),
-    secondary = Color(0xFF344B50),
-    highlight = Color(0xFF563950),
+private val PlayerAmbientGainSpec = tween<Float>(
+    durationMillis = XyMotion.Emphasized,
+    easing = XyMotion.EaseOutQuart,
 )

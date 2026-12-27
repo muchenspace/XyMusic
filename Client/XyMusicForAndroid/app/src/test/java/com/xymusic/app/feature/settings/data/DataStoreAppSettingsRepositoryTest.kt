@@ -40,6 +40,7 @@ class DataStoreAppSettingsRepositoryTest {
 
         assertThat(settings.theme).isEqualTo(ThemePreference.LIGHT)
         assertThat(settings.mainBackdropEnabled).isFalse()
+        assertThat(settings.playerBarBackdropEnabled).isFalse()
         assertThat(settings.playerBackdropMode).isEqualTo(PlayerBackdropMode.DYNAMIC)
         assertThat(settings.lyricsFontScalePercent).isEqualTo(110)
     }
@@ -59,6 +60,21 @@ class DataStoreAppSettingsRepositoryTest {
         store.mutate { it.copy(playerBackdropMode = PlayerBackdropMode.THEME) }
         store.reset()
         assertThat(store.settings.first()).isEqualTo(AppSettings())
+    }
+
+    @Test
+    fun barOptInPersistsIndependentlyOfMainAndPlayerModes() = runTest {
+        val store = repository().also { it.reset() }
+        store.mutate { it.copy(playerBarBackdropEnabled = true) }
+        for (mode in PlayerBackdropMode.entries) {
+            store.mutate { it.copy(playerBackdropMode = mode) }
+            val restored = repository().settings.first()
+            assertThat(restored.playerBarBackdropEnabled).isTrue()
+            assertThat(restored.mainBackdropEnabled).isFalse()
+            assertThat(restored.playerBackdropMode).isEqualTo(mode)
+        }
+        store.mutate { it.copy(playerBarBackdropEnabled = false, mainBackdropEnabled = true) }
+        assertThat(repository().settings.first()).isEqualTo(AppSettings(mainBackdropEnabled = true))
     }
 
     @Test
@@ -102,6 +118,7 @@ class DataStoreAppSettingsRepositoryTest {
             AppSettings(
                 theme = ThemePreference.DARK,
                 mainBackdropEnabled = true,
+                playerBarBackdropEnabled = true,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 4_096,
                 secondaryLyricsMode = SecondaryLyricsMode.ROMANIZATION,
@@ -121,6 +138,7 @@ class DataStoreAppSettingsRepositoryTest {
             AppSettings(
                 theme = ThemePreference.DARK,
                 mainBackdropEnabled = true,
+                playerBarBackdropEnabled = true,
                 mobileDataPolicy = MobileDataPolicy.WIFI_ONLY,
                 cacheLimitMiB = 2_048,
                 secondaryLyricsMode = SecondaryLyricsMode.OFF,

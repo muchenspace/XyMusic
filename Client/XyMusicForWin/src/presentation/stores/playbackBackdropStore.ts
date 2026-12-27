@@ -1,14 +1,14 @@
-import { computed, onScopeDispose, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { defineStore } from "pinia";
 import {
   createPlaybackBackdropLayout,
   resolvePlaybackBackdropTheme,
   resolvePlaybackSurfaceTint,
-  type ArtworkPalette,
   type PlaybackBackdropColors,
   type PlaybackBackdropLayout,
   type PlaybackThemeScheme,
-} from "../../domain/artworkPalette";
+} from "../utils/playbackBackdropTheme";
+import type { ArtworkPalette } from "../../domain/artworkPalette";
 import { useApplicationServices } from "../services";
 import { usePlayerStore } from "./playerStore";
 
@@ -21,7 +21,7 @@ export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
   const artworkPalette = services.artworkPalette;
   const player = usePlayerStore();
 
-  const palette = ref<ArtworkPalette | null>(null);
+  const palette = shallowRef<ArtworkPalette | null>(null);
   const layout = ref<PlaybackBackdropLayout>(createPlaybackBackdropLayout());
   let generation = 0;
   let hasInflightLoad = false;
@@ -51,7 +51,7 @@ export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
       }
 
       const cached = artworkPalette.peek(normalizedUrl, coverCacheKey);
-      if (cached) {
+      if (cached !== undefined) {
         generation += 1;
         if (hasInflightLoad) artworkPalette.cancel();
         hasInflightLoad = false;
@@ -64,9 +64,10 @@ export const usePlaybackBackdropStore = defineStore("playback-backdrop", () => {
       hasInflightLoad = true;
       void artworkPalette.load(normalizedUrl, coverCacheKey).then((outcome) => {
         if (requestGeneration === generation) hasInflightLoad = false;
-        if (requestGeneration !== generation || outcome.kind === "stale") return;
+        if (requestGeneration !== generation || outcome.kind === "cancelled") return;
         layout.value = nextLayout;
-        palette.value = outcome.palette;
+        palette.value = outcome.kind === "resolved" ? outcome.palette : null;
+        if (outcome.kind === "failed") services.diagnostics.warn("artwork", "Cover palette extraction failed");
       });
     },
     { immediate: true },

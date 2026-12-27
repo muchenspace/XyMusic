@@ -28,6 +28,7 @@ describe("window controls", () => {
             },
             uiPreferences: {
               readTheme: () => "dark", readWindowBackdropEnabled: () => false,
+              readPlayerBarBackdropEnabled: () => false,
               readPlayerBackdropMode: () => "dynamic", writeTheme: vi.fn(),
             },
           } as unknown as ApplicationServices,
@@ -66,6 +67,7 @@ describe("window controls", () => {
             uiPreferences: {
               readTheme: () => "dark",
               readWindowBackdropEnabled: () => false,
+              readPlayerBarBackdropEnabled: () => false,
               readPlayerBackdropMode: () => "dynamic",
               writeTheme: vi.fn(),
             },

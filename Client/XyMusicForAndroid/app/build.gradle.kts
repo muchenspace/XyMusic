@@ -154,7 +154,6 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    implementation(libs.androidx.palette)
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":benchmark"))
 

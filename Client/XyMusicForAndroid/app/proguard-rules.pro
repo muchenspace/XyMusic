@@ -36,6 +36,3 @@
 -dontwarn okio.**
 -dontwarn javax.annotation.**
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
-
-# Palette
--keep class androidx.palette.graphics.** { *; }

@@ -214,6 +214,8 @@
     <string name="settings_main_backdrop">主界面跟随封面取色</string>
     <string name="settings_main_backdrop_summary">开启后随背景模式与播放页同源取色渐变</string>
     <string name="settings_player_backdrop">播放页背景</string>
+    <string name="settings_player_bar_backdrop">主界面播放栏渐变</string>
+    <string name="settings_player_bar_backdrop_summary">开启后跟随播放页背景模式，关闭时使用主题色</string>
     <string name="settings_player_backdrop_theme">不渐变</string>
     <string name="settings_player_backdrop_static">静态渐变</string>
     <string name="settings_player_backdrop_dynamic">动态渐变</string>

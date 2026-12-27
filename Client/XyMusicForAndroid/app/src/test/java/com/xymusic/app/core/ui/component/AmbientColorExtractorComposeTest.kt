@@ -5,14 +5,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.domain.artwork.ArtworkPalette
+import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
+import com.xymusic.app.domain.artwork.ArtworkSwatch
+import com.xymusic.app.domain.artwork.Rgb
+import com.xymusic.app.feature.player.presentation.rememberArtworkPalette
 import com.xymusic.app.testing.ComposeTestApplication
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.After
-import org.junit.Before
+import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,42 +29,24 @@ class AmbientColorExtractorComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    @Before
-    fun setUp() {
-        clearArtworkAmbientPaletteCacheForTest()
-    }
-
-    @After
-    fun tearDown() {
-        clearArtworkAmbientPaletteCacheForTest()
-    }
-
     @Test
     fun cachedPaletteFollowsArtworkIdentityChanges() {
         val firstKey = "artwork:first:v1"
         val secondKey = "artwork:second:v1"
-        val firstPalette =
-            ArtworkAmbientPalette(
-                primary = Color(0xFF112233),
-                secondary = Color(0xFF223344),
-                highlight = Color(0xFF334455),
-            )
-        val secondPalette =
-            ArtworkAmbientPalette(
-                primary = Color(0xFF665544),
-                secondary = Color(0xFF776655),
-                highlight = Color(0xFF887766),
-            )
-        cacheArtworkAmbientPaletteForTest(firstKey, firstPalette)
-        cacheArtworkAmbientPaletteForTest(secondKey, secondPalette)
-
+        val firstPalette = ArtworkPalette(ArtworkSwatch(Rgb(0x112233), 1.0))
+        val secondPalette = ArtworkPalette(ArtworkSwatch(Rgb(0x665544), 1.0))
+        val palettes = ArtworkPaletteUseCases(
+            ArtworkPaletteExtractor { _, key -> if (key == firstKey) firstPalette else secondPalette },
+            Dispatchers.Main.immediate,
+        )
         lateinit var selectArtwork: (String) -> Unit
-        val observedPalette = AtomicReference<ArtworkAmbientPalette?>()
+        val observedPalette = AtomicReference<ArtworkPalette?>()
         composeRule.setContent {
             var artworkKey by remember { mutableStateOf(firstKey) }
             selectArtwork = { artworkKey = it }
             observedPalette.set(
-                rememberArtworkAmbientPalette(
+                rememberArtworkPalette(
+                    palettes = palettes,
                     artworkUrl = "https://media.example.test/$artworkKey.jpg",
                     cacheKey = artworkKey,
                 ),

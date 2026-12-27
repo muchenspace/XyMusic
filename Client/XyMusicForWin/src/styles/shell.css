@@ -368,12 +368,6 @@
   border-radius: inherit;
   background: var(--player-glass);
 }
-.player-glass .album-backdrop-layers {
-  opacity: 0.24;
-  transition: opacity var(--playback-duration) var(--playback-ease);
-}
-.expanded .player-glass .album-backdrop-layers,
-.is-full-backdrop .player-glass .album-backdrop-layers { opacity: 1; }
 
 .transport-buttons, .player-extras { display: flex; align-items: center; gap: var(--transport-gap); }
 .player-bar button {

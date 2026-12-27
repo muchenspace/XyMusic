@@ -1,139 +1,78 @@
-import type { ArtworkPaletteExtractor } from "../../application/ports/ArtworkPaletteExtractor";
-import { extractArtworkPaletteFromPixels, type ArtworkPalette } from "../../domain/artworkPalette";
+import type { ArtworkCancellation, ArtworkPaletteExtractor } from "../../application/ports/ArtworkPaletteExtractor";
+import { artworkPalette, type ArtworkPalette } from "../../domain/artworkPalette";
 import { artworkVariantUrl } from "../../shared/artworkVariant";
+import type { PaletteCommand, PaletteReply } from "./artworkPalette.worker";
 
-const SAMPLE_DIMENSION = 64;
+interface PendingExtraction {
+  resolve(palette: ArtworkPalette | null): void;
+  reject(error: unknown): void;
+  unsubscribe(): void;
+}
 
+/** One lazy worker per app. Only a URL and the final weighted swatches cross threads. */
 export class BrowserArtworkPaletteExtractor implements ArtworkPaletteExtractor {
-  async extract(url: string, signal?: AbortSignal): Promise<ArtworkPalette | null> {
-    if (!url || signal?.aborted || typeof fetch !== "function") return null;
+  private worker: Worker | null = null;
+  private sequence = 0;
+  private readonly pending = new Map<number, PendingExtraction>();
 
-    const response = await fetchArtworkResponse(artworkVariantUrl(url, 128), signal);
-    if (!response || !response.ok || signal?.aborted) return null;
-
-    let blob: Blob;
-    try {
-      blob = await response.blob();
-    } catch {
-      return null;
-    }
-    if (signal?.aborted || blob.size === 0) return null;
-
-    const sampled = await sampleBlobPixels(blob, signal);
-    if (!sampled || signal?.aborted) return null;
-
-    return extractArtworkPaletteFromPixels(sampled.data, sampled.width, sampled.height);
-  }
-}
-
-async function fetchArtworkResponse(url: string, signal?: AbortSignal): Promise<Response | null> {
-  try {
-    return await fetch(url, { mode: "cors", signal });
-  } catch {
-    if (signal?.aborted) return null;
-  }
-
-  // Self-heal once when a prior no-CORS <img> load poisoned the HTTP disk cache
-  // on a server or proxy that omitted `Vary: Origin`.
-  try {
-    return await fetch(url, { mode: "cors", cache: "reload", signal });
-  } catch {
-    return null;
-  }
-}
-
-async function sampleBlobPixels(blob: Blob, signal?: AbortSignal): Promise<ImageData | null> {
-  if (typeof createImageBitmap === "function") {
-    try {
-      const bitmap = await createImageBitmap(blob, {
-        resizeWidth: SAMPLE_DIMENSION,
-        resizeHeight: SAMPLE_DIMENSION,
-        resizeQuality: "medium",
+  async extract(url: string, cancellation: ArtworkCancellation): Promise<ArtworkPalette | null> {
+    if (cancellation.aborted) throw new DOMException("Artwork cancelled", "AbortError");
+    const source = new URL(artworkVariantUrl(url, 128), document.baseURI).href;
+    const worker = this.worker ?? this.createWorker();
+    const id = ++this.sequence;
+    return new Promise((resolve, reject) => {
+      const unsubscribe = cancellation.onAbort(() => {
+        if (!this.take(id)) return;
+        reject(new DOMException("Artwork cancelled", "AbortError"));
+        worker.postMessage({ id, kind: "cancel" } satisfies PaletteCommand);
       });
+      this.pending.set(id, { resolve, reject, unsubscribe });
       try {
-        if (signal?.aborted) return null;
-        return drawToImageData(bitmap, bitmap.width || SAMPLE_DIMENSION, bitmap.height || SAMPLE_DIMENSION);
-      } finally {
-        bitmap.close();
+        worker.postMessage({ id, kind: "read", url: source } satisfies PaletteCommand);
+      } catch (cause) {
+        this.take(id)?.reject(cause);
       }
-    } catch {
-      if (signal?.aborted) return null;
-    }
+    });
   }
 
-  return sampleViaHtmlImage(blob, signal);
-}
-
-async function sampleViaHtmlImage(blob: Blob, signal?: AbortSignal): Promise<ImageData | null> {
-  if (typeof Image === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
-    return null;
+  dispose(): void {
+    this.stop(new DOMException("Artwork worker disposed", "AbortError"));
   }
 
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const image = await loadHtmlImage(objectUrl, signal);
-    if (!image || signal?.aborted) return null;
-    const width = Math.min(SAMPLE_DIMENSION, Math.max(1, image.naturalWidth || SAMPLE_DIMENSION));
-    const height = Math.min(SAMPLE_DIMENSION, Math.max(1, image.naturalHeight || SAMPLE_DIMENSION));
-    return drawToImageData(image, width, height);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-function loadHtmlImage(src: string, signal?: AbortSignal): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve(null);
-      return;
-    }
-    const image = new Image();
-    const finish = (value: HTMLImageElement | null) => {
-      signal?.removeEventListener("abort", handleAbort);
-      image.onload = null;
-      image.onerror = null;
-      resolve(value);
+  private createWorker(): Worker {
+    const worker = new Worker(new URL("./artworkPalette.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = ({ data }: MessageEvent<PaletteReply>) => {
+      const pending = this.take(data.id);
+      if (!pending) return;
+      if (data.kind === "error") {
+        pending.reject(new Error(data.message));
+        return;
+      }
+      try {
+        pending.resolve(data.palette ? artworkPalette(data.palette) : null);
+      } catch (cause) {
+        pending.reject(cause);
+      }
     };
-    const handleAbort = () => finish(null);
-    signal?.addEventListener("abort", handleAbort, { once: true });
-    image.decoding = "async";
-    image.onload = () => finish(image);
-    image.onerror = () => finish(null);
-    image.src = src;
-  });
-}
-
-function drawToImageData(
-  source: CanvasImageSource,
-  width: number,
-  height: number,
-): ImageData | null {
-  const safeWidth = Math.max(1, Math.min(SAMPLE_DIMENSION, Math.round(width)));
-  const safeHeight = Math.max(1, Math.min(SAMPLE_DIMENSION, Math.round(height)));
-
-  if (typeof OffscreenCanvas !== "undefined") {
-    try {
-      const canvas = new OffscreenCanvas(safeWidth, safeHeight);
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (context) {
-        context.drawImage(source, 0, 0, safeWidth, safeHeight);
-        return context.getImageData(0, 0, safeWidth, safeHeight);
-      }
-    } catch {
-      // Fall through to HTMLCanvasElement when OffscreenCanvas 2D is unavailable.
-    }
+    worker.onerror = event => this.stop(new Error(event.message));
+    worker.onmessageerror = () => this.stop(new Error("Cannot deserialize artwork palette"));
+    this.worker = worker;
+    return worker;
   }
 
-  if (typeof document === "undefined") return null;
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = safeWidth;
-    canvas.height = safeHeight;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return null;
-    context.drawImage(source, 0, 0, safeWidth, safeHeight);
-    return context.getImageData(0, 0, safeWidth, safeHeight);
-  } catch {
-    return null;
+  private take(id: number): PendingExtraction | undefined {
+    const job = this.pending.get(id);
+    this.pending.delete(id);
+    job?.unsubscribe();
+    return job;
+  }
+
+  private stop(cause: Error): void {
+    if (this.worker) {
+      this.worker.onmessage = this.worker.onerror = this.worker.onmessageerror = null;
+      this.worker.terminate();
+      this.worker = null;
+    }
+    for (const id of this.pending.keys()) this.take(id)?.reject(cause);
   }
 }

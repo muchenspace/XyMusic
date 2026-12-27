@@ -78,7 +78,6 @@ internal fun PlayerMiniBarRoute(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    fullBackdrop: Boolean = false,
 ) {
     if (uiState.player.currentItem == null) return
     PlayerMiniBar(
@@ -89,7 +88,6 @@ internal fun PlayerMiniBarRoute(
         onTogglePlayback = onTogglePlayback,
         onNext = onNext,
         compact = compact,
-        fullBackdrop = fullBackdrop,
         modifier = modifier,
     )
 }

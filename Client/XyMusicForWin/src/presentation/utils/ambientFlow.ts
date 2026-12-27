@@ -1,5 +1,5 @@
-import type { PlaybackBackdropColors, RgbColor } from "./artworkPalette";
-import { hexToRgb } from "./artworkPalette";
+import { linearChannelToSrgbByte, lmsRootToLinear, rgbToLmsRoot, type LmsRoot, type RgbColor } from "../../domain/perceptualColor";
+import { hexToRgb, type PlaybackBackdropColors } from "./playbackBackdropTheme";
 
 export const AMBIENT_FLOW_CYCLE_SECONDS = 60;
 export const AMBIENT_FLOW_CROSSFADE_MS = 520;
@@ -25,18 +25,14 @@ export interface FlowCropRect {
   readonly sh: number;
 }
 
-export interface LinearColor {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-}
-
-export interface AmbientFlowPaletteLinear {
-  readonly baseStart: LinearColor;
-  readonly baseEnd: LinearColor;
-  readonly primary: LinearColor;
-  readonly accent: LinearColor;
-  readonly highlight: LinearColor;
+export interface AmbientFlowPalette {
+  readonly baseStart: LmsRoot;
+  readonly baseEnd: LmsRoot;
+  readonly primary: LmsRoot;
+  readonly accent: LmsRoot;
+  readonly highlight: LmsRoot;
+  readonly secondaryGain: number;
+  readonly accentGain: number;
 }
 
 export function wrapAmbientFlowSeconds(seconds: number): number {
@@ -82,32 +78,22 @@ export function computeFlowCoverCrop(
   return { sx, sy: 0, sw, sh: size };
 }
 
-export function srgbChannelToLinearFast(value: number): number {
-  const c = Math.max(0, Math.min(1, value));
-  return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+function decodeTone(hex: string): LmsRoot {
+  const rgb = hexToRgb(hex);
+  if (!rgb) throw new RangeError("Invalid backdrop color");
+  return rgbToLmsRoot(rgb);
 }
 
-export function linearChannelToSrgbExact(value: number): number {
-  const c = Math.max(0, Math.min(1, value));
-  return c <= 0.0031308 ? 12.92 * c : 1.055 * (c ** (1 / 2.4)) - 0.055;
-}
-
-export function toLinearColor(hex: string): LinearColor {
-  const rgb = hexToRgb(hex) ?? { r: 0, g: 0, b: 0 };
+export function resolveAmbientFlowPalette(colors: PlaybackBackdropColors): AmbientFlowPalette {
   return {
-    r: srgbChannelToLinearFast(rgb.r / 255),
-    g: srgbChannelToLinearFast(rgb.g / 255),
-    b: srgbChannelToLinearFast(rgb.b / 255),
-  };
-}
-
-export function resolveAmbientFlowPaletteLinear(colors: PlaybackBackdropColors): AmbientFlowPaletteLinear {
-  return {
-    baseStart: toLinearColor(colors.start),
-    baseEnd: toLinearColor(colors.center),
-    primary: toLinearColor(colors.flowPrimary),
-    accent: toLinearColor(colors.flowAccent),
-    highlight: toLinearColor(colors.flowHighlight),
+    baseStart: decodeTone(colors.start),
+    baseEnd: decodeTone(colors.center),
+    primary: decodeTone(colors.flowPrimary),
+    accent: decodeTone(colors.flowAccent),
+    highlight: decodeTone(colors.flowHighlight),
+    // The top layer covers part of the secondary layer. Normalize over the remaining area.
+    secondaryGain: 2 * colors.secondaryWeight / (1 - colors.accentWeight),
+    accentGain: 3 * colors.accentWeight,
   };
 }
 
@@ -116,12 +102,12 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function mixLinear(a: LinearColor, b: LinearColor, amount: number): LinearColor {
+function mixTone(a: LmsRoot, b: LmsRoot, amount: number): LmsRoot {
   const t = Math.max(0, Math.min(1, amount));
   return {
-    r: a.r + (b.r - a.r) * t,
-    g: a.g + (b.g - a.g) * t,
-    b: a.b + (b.b - a.b) * t,
+    l: a.l + (b.l - a.l) * t,
+    m: a.m + (b.m - a.m) * t,
+    s: a.s + (b.s - a.s) * t,
   };
 }
 
@@ -130,7 +116,7 @@ function mixLinear(a: LinearColor, b: LinearColor, amount: number): LinearColor 
  * unit tests to verify vibrant full-frame color flow, brisk motion, contrast, and exact loops.
  */
 export function sampleAmbientFlowRgb(
-  colors: AmbientFlowPaletteLinear,
+  colors: AmbientFlowPalette,
   normX: number,
   normY: number,
   width: number,
@@ -159,46 +145,29 @@ export function sampleAmbientFlowRgb(
   const flowC = 0.5 + 0.5 * Math.sin(2.35 * wx - 2.05 * wy + t1 + 1.2);
   const baseMix = 0.5 + 0.5 * Math.sin(1.3 * qx + 1.1 * qy + t4);
 
-  let col = mixLinear(colors.baseStart, colors.baseEnd, baseMix);
-  col = mixLinear(col, colors.primary, smoothstep(0.08, 0.92, flowA));
-  col = mixLinear(col, colors.accent, smoothstep(0.18, 0.88, flowB) * 0.92);
-
   const ribbon = 0.5 + 0.5 * Math.sin(2.1 * wy + 1.4 * wx - t4 + 0.8 * Math.sin(2.6 * vx + t2));
-  const sheen = (ribbon ** 2) * (0.6 + 0.4 * flowC);
-  col = mixLinear(col, colors.highlight, sheen * 0.88);
-
-  const baseLum = 0.2126 * colors.baseStart.r + 0.7152 * colors.baseStart.g + 0.0722 * colors.baseStart.b;
-  const crestColor: LinearColor = baseLum >= 0.35
-    ? {
-      r: colors.highlight.r + (1 - colors.highlight.r) * 0.34,
-      g: colors.highlight.g + (1 - colors.highlight.g) * 0.34,
-      b: colors.highlight.b + (1 - colors.highlight.b) * 0.34,
-    }
-    : {
-      r: Math.min(1, colors.highlight.r * 1.12),
-      g: Math.min(1, colors.highlight.g * 1.12),
-      b: Math.min(1, colors.highlight.b * 1.12),
-    };
-  const crest = (0.5 + 0.5 * Math.cos(2.6 * wx - 1.9 * wy + t1 - 0.7)) ** 2.6;
-  col = mixLinear(col, crestColor, crest * 0.46);
-
-  return {
-    r: Math.round(linearChannelToSrgbExact(col.r) * 255),
-    g: Math.round(linearChannelToSrgbExact(col.g) * 255),
-    b: Math.round(linearChannelToSrgbExact(col.b) * 255),
-  };
+  const crest = 0.5 + 0.5 * Math.cos(2.6 * wx - 1.9 * wy + t1 - 0.7);
+  const base = mixTone(colors.baseStart, colors.baseEnd, baseMix);
+  let col = mixTone(base, colors.primary, smoothstep(0.12, 0.88, flowA * 0.75 + ribbon * 0.25));
+  col = mixTone(col, colors.accent, smoothstep(0.18, 0.88, flowB) * colors.secondaryGain);
+  col = mixTone(col, colors.highlight, smoothstep(0.16, 0.84, ribbon * 0.7 + flowC * 0.3) * colors.accentGain);
+  const gain = 0.9 + 0.1 * crest * crest;
+  const [r, g, b] = lmsRootToLinear(col);
+  return { r: linearChannelToSrgbByte(r * gain), g: linearChannelToSrgbByte(g * gain), b: linearChannelToSrgbByte(b * gain) };
 }
 
 export function interpolateFlowPalette(
-  from: AmbientFlowPaletteLinear,
-  to: AmbientFlowPaletteLinear,
+  from: AmbientFlowPalette,
+  to: AmbientFlowPalette,
   amount: number,
-): AmbientFlowPaletteLinear {
+): AmbientFlowPalette {
   return {
-    baseStart: mixLinear(from.baseStart, to.baseStart, amount),
-    baseEnd: mixLinear(from.baseEnd, to.baseEnd, amount),
-    primary: mixLinear(from.primary, to.primary, amount),
-    accent: mixLinear(from.accent, to.accent, amount),
-    highlight: mixLinear(from.highlight, to.highlight, amount),
+    baseStart: mixTone(from.baseStart, to.baseStart, amount),
+    baseEnd: mixTone(from.baseEnd, to.baseEnd, amount),
+    primary: mixTone(from.primary, to.primary, amount),
+    accent: mixTone(from.accent, to.accent, amount),
+    highlight: mixTone(from.highlight, to.highlight, amount),
+    secondaryGain: from.secondaryGain + (to.secondaryGain - from.secondaryGain) * amount,
+    accentGain: from.accentGain + (to.accentGain - from.accentGain) * amount,
   };
 }

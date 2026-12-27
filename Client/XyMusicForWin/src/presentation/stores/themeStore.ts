@@ -13,6 +13,7 @@ export const useThemeStore = defineStore("theme", () => {
   const theme = ref<Theme>("dark");
   const preference = ref<ThemePreference>(uiPreferences.readTheme());
   const windowBackdropEnabled = ref(uiPreferences.readWindowBackdropEnabled());
+  const playerBarBackdropEnabled = ref(uiPreferences.readPlayerBarBackdropEnabled());
   const playerBackdropMode = ref(uiPreferences.readPlayerBackdropMode());
   let initialized = false;
   let mediaQuery: MediaQueryList | null = null;
@@ -62,6 +63,12 @@ export const useThemeStore = defineStore("theme", () => {
     uiPreferences.writeWindowBackdropEnabled(enabled);
   }
 
+  function setPlayerBarBackdropEnabled(enabled: boolean): void {
+    if (playerBarBackdropEnabled.value === enabled) return;
+    playerBarBackdropEnabled.value = enabled;
+    uiPreferences.writePlayerBarBackdropEnabled(enabled);
+  }
+
   function setPlayerBackdropMode(mode: PlayerBackdropMode): void {
     if (playerBackdropMode.value === mode) return;
     playerBackdropMode.value = mode;
@@ -82,8 +89,8 @@ export const useThemeStore = defineStore("theme", () => {
   onScopeDispose(() => mediaQuery?.removeEventListener("change", syncSystemTheme));
 
   return {
-    theme, preference, windowBackdropEnabled, playerBackdropMode,
-    initialize, toggle, setPreference, setWindowBackdropEnabled, setPlayerBackdropMode,
+    theme, preference, windowBackdropEnabled, playerBarBackdropEnabled, playerBackdropMode,
+    initialize, toggle, setPreference, setWindowBackdropEnabled, setPlayerBarBackdropEnabled, setPlayerBackdropMode,
   };
 });
 

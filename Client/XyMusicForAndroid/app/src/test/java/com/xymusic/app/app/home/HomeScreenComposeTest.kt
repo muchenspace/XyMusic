@@ -5,7 +5,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -37,10 +36,12 @@ import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogPlayback
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.core.ui.media.LocalCatalogPlayback
+import com.xymusic.app.domain.artwork.ArtworkPalette
+import com.xymusic.app.domain.artwork.ArtworkSwatch
+import com.xymusic.app.domain.artwork.Rgb
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.MainBackdropTheme
-import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import org.junit.Rule
 import org.junit.Test
@@ -319,7 +320,7 @@ class HomeScreenComposeTest {
     fun showingTheBackdropOnFirstPlaybackKeepsTheDiscoverListInPlace() = checkTrackChangeScrollPosition(true)
 
     private fun checkTrackChangeScrollPosition(backdropEnabled: Boolean) {
-        val palette = SelectedAmbientColors(Color.Blue, Color.Cyan, Color.White)
+        val palette = ArtworkPalette(ArtworkSwatch(Rgb(0x0000ff), 1.0))
         var activeTrackId by mutableStateOf<String?>(null)
         composeRule.setContent {
             XyMusicTheme {

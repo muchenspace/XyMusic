@@ -3,7 +3,6 @@ package com.xymusic.app.feature.playlist.presentation
 import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -25,9 +24,11 @@ import com.xymusic.app.R
 import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.domain.artwork.ArtworkPalette
+import com.xymusic.app.domain.artwork.ArtworkSwatch
+import com.xymusic.app.domain.artwork.Rgb
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.MainBackdropTheme
-import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import org.junit.Rule
 import org.junit.Test
@@ -273,7 +274,7 @@ class PlaylistScreenComposeTest {
         onDelete: () -> Unit = {},
         onReorder: (List<String>) -> Unit = {},
     ) {
-        val palette = SelectedAmbientColors(Color.Blue, Color.Cyan, Color.White)
+        val palette = ArtworkPalette(ArtworkSwatch(Rgb(0x0000ff), 1.0))
         setContent {
             XyMusicTheme(darkTheme = false) {
                 MainBackdropTheme(palette = palette.takeIf { backdropEnabled }) {

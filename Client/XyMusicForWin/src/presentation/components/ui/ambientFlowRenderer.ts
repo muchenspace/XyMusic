@@ -1,15 +1,15 @@
 import {
+  AMBIENT_FLOW_CROSSFADE_MS,
   computeAmbientFlowPhases,
   computeFlowCoverCrop,
   interpolateFlowPalette,
-  resolveAmbientFlowPaletteLinear,
-  type AmbientFlowPaletteLinear,
-} from "../../../domain/ambientFlow";
-import type { PlaybackBackdropColors } from "../../../domain/artworkPalette";
+  resolveAmbientFlowPalette,
+  type AmbientFlowPalette,
+} from "../../utils/ambientFlow";
+import type { PlaybackBackdropColors } from "../../utils/playbackBackdropTheme";
 
 export const AMBIENT_FLOW_TEXTURE_SIZE = 320;
 const MAX_TARGET_CANVAS_EDGE = 384;
-const TRANSITION_DURATION_MS = 520;
 
 const VERTEX_SHADER_SOURCE = `
 attribute vec2 aPosition;
@@ -28,6 +28,7 @@ uniform vec3 uBaseEnd;
 uniform vec3 uPrimary;
 uniform vec3 uAccent;
 uniform vec3 uHighlight;
+uniform vec2 uGains;
 
 vec3 linearToSrgb(vec3 c) {
   vec3 clamped = clamp(c, 0.0, 1.0);
@@ -63,19 +64,18 @@ void main() {
   float flowC = 0.5 + 0.5 * sin(2.35 * w.x - 2.05 * w.y + uPhases.x + 1.2);
   float baseMix = 0.5 + 0.5 * sin(1.3 * q.x + 1.1 * q.y + uPhases.w);
 
-  vec3 lin = mix(uBaseStart, uBaseEnd, baseMix);
-  lin = mix(lin, uPrimary, smoothstep(0.08, 0.92, flowA));
-  lin = mix(lin, uAccent, smoothstep(0.18, 0.88, flowB) * 0.92);
-
   float ribbon = 0.5 + 0.5 * sin(2.1 * w.y + 1.4 * w.x - uPhases.w + 0.8 * sin(2.6 * v.x + uPhases.y));
-  float sheen = (ribbon * ribbon) * (0.6 + 0.4 * flowC);
-  lin = mix(lin, uHighlight, sheen * 0.88);
-
-  float baseLum = dot(uBaseStart, vec3(0.2126, 0.7152, 0.0722));
-  float isLight = step(0.35, baseLum);
-  vec3 crestColor = mix(min(uHighlight * 1.12, vec3(1.0)), mix(uHighlight, vec3(1.0), 0.34), isLight);
-  float crest = pow(max(0.5 + 0.5 * cos(2.6 * w.x - 1.9 * w.y + uPhases.x - 0.7), 0.0001), 2.6);
-  lin = mix(lin, crestColor, crest * 0.46);
+  float crest = 0.5 + 0.5 * cos(2.6 * w.x - 1.9 * w.y + uPhases.x - 0.7);
+  vec3 lin = mix(uBaseStart, uBaseEnd, baseMix);
+  lin = mix(lin, uPrimary, smoothstep(0.12, 0.88, flowA * 0.75 + ribbon * 0.25));
+  lin = mix(lin, uAccent, smoothstep(0.18, 0.88, flowB) * uGains.x);
+  lin = mix(lin, uHighlight, smoothstep(0.16, 0.84, ribbon * 0.7 + flowC * 0.3) * uGains.y);
+  vec3 lms = lin * lin * lin;
+  lin = vec3(
+    dot(lms, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
+    dot(lms, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
+    dot(lms, vec3(-0.0041960863, -0.7034186147, 1.7076147010))
+  ) * (0.9 + 0.1 * crest * crest);
 
   vec3 srgb = linearToSrgb(lin) + hashDither(gl_FragCoord.xy) / 255.0;
   gl_FragColor = vec4(clamp(srgb, 0.0, 1.0), 1.0);
@@ -105,6 +105,7 @@ interface UniformLocations {
   primary: WebGLUniformLocation | null;
   accent: WebGLUniformLocation | null;
   highlight: WebGLUniformLocation | null;
+  gains: WebGLUniformLocation | null;
 }
 
 /**
@@ -126,13 +127,14 @@ export class AmbientFlowRenderer {
   private onLost: ((event: Event) => void) | null = null;
   private onRestored: (() => void) | null = null;
 
-  private activePalette: AmbientFlowPaletteLinear | null = null;
-  private fromPalette: AmbientFlowPaletteLinear | null = null;
-  private toPalette: AmbientFlowPaletteLinear | null = null;
+  private boundPalette: AmbientFlowPalette | null = null;
+  private activePalette: AmbientFlowPalette | null = null;
+  private fromPalette: AmbientFlowPalette | null = null;
+  private toPalette: AmbientFlowPalette | null = null;
   private currentAngleRad = 0;
   private fromAngleRad = 0;
   private toAngleRad = 0;
-  private transitionElapsedMs = TRANSITION_DURATION_MS;
+  private transitionElapsedMs = AMBIENT_FLOW_CROSSFADE_MS;
   private lastColorsRef: PlaybackBackdropColors | null = null;
   private lastAngleDeg = Number.NaN;
   private lastElapsedSeconds = 0;
@@ -184,14 +186,14 @@ export class AmbientFlowRenderer {
       this.activePalette = null;
       this.fromPalette = null;
       this.toPalette = null;
-      this.transitionElapsedMs = TRANSITION_DURATION_MS;
+      this.transitionElapsedMs = AMBIENT_FLOW_CROSSFADE_MS;
       return;
     }
     if (colors === this.lastColorsRef && angleDeg === this.lastAngleDeg) return;
     this.lastColorsRef = colors;
     this.lastAngleDeg = angleDeg;
 
-    const nextPalette = resolveAmbientFlowPaletteLinear(colors);
+    const nextPalette = resolveAmbientFlowPalette(colors);
     const nextAngleRad = (angleDeg * Math.PI) / 180;
     if (!this.activePalette) {
       this.activePalette = nextPalette;
@@ -200,7 +202,7 @@ export class AmbientFlowRenderer {
       this.currentAngleRad = nextAngleRad;
       this.fromAngleRad = nextAngleRad;
       this.toAngleRad = nextAngleRad;
-      this.transitionElapsedMs = TRANSITION_DURATION_MS;
+      this.transitionElapsedMs = AMBIENT_FLOW_CROSSFADE_MS;
       return;
     }
     this.fromPalette = this.activePalette;
@@ -245,7 +247,7 @@ export class AmbientFlowRenderer {
     this.lastElapsedSeconds = elapsedSeconds;
     const gl = this.gl!;
     const uniforms = this.uniforms!;
-    const palette = this.stepTransition(deltaMs);
+    const palette = this.stepTransition(deltaMs, this.toPalette);
     const flow = computeAmbientFlowPhases(elapsedSeconds);
 
     gl.useProgram(this.program);
@@ -254,11 +256,15 @@ export class AmbientFlowRenderer {
     gl.uniform1f(uniforms.size, AMBIENT_FLOW_TEXTURE_SIZE);
     gl.uniform4f(uniforms.phases, flow.t1, flow.t2, flow.t3, flow.t4);
     gl.uniform1f(uniforms.angle, this.currentAngleRad);
-    gl.uniform3f(uniforms.baseStart, palette.baseStart.r, palette.baseStart.g, palette.baseStart.b);
-    gl.uniform3f(uniforms.baseEnd, palette.baseEnd.r, palette.baseEnd.g, palette.baseEnd.b);
-    gl.uniform3f(uniforms.primary, palette.primary.r, palette.primary.g, palette.primary.b);
-    gl.uniform3f(uniforms.accent, palette.accent.r, palette.accent.g, palette.accent.b);
-    gl.uniform3f(uniforms.highlight, palette.highlight.r, palette.highlight.g, palette.highlight.b);
+    if (this.boundPalette !== palette) {
+      gl.uniform3f(uniforms.baseStart, palette.baseStart.l, palette.baseStart.m, palette.baseStart.s);
+      gl.uniform3f(uniforms.baseEnd, palette.baseEnd.l, palette.baseEnd.m, palette.baseEnd.s);
+      gl.uniform3f(uniforms.primary, palette.primary.l, palette.primary.m, palette.primary.s);
+      gl.uniform3f(uniforms.accent, palette.accent.l, palette.accent.m, palette.accent.s);
+      gl.uniform3f(uniforms.highlight, palette.highlight.l, palette.highlight.m, palette.highlight.s);
+      gl.uniform2f(uniforms.gains, palette.secondaryGain, palette.accentGain);
+      this.boundPalette = palette;
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     this.hasRendered = true;
@@ -282,17 +288,17 @@ export class AmbientFlowRenderer {
     this.gl = null;
   }
 
-  private stepTransition(deltaMs: number): AmbientFlowPaletteLinear {
-    if (!this.fromPalette || !this.toPalette) return this.toPalette!;
-    if (this.transitionElapsedMs >= TRANSITION_DURATION_MS) {
-      this.activePalette = this.toPalette;
+  private stepTransition(deltaMs: number, target: AmbientFlowPalette): AmbientFlowPalette {
+    if (!this.fromPalette) return target;
+    if (this.transitionElapsedMs >= AMBIENT_FLOW_CROSSFADE_MS) {
+      this.activePalette = target;
       this.currentAngleRad = this.toAngleRad;
-      return this.toPalette;
+      return target;
     }
-    this.transitionElapsedMs = Math.min(TRANSITION_DURATION_MS, this.transitionElapsedMs + Math.max(0, deltaMs));
-    const progress = this.transitionElapsedMs / TRANSITION_DURATION_MS;
+    this.transitionElapsedMs = Math.min(AMBIENT_FLOW_CROSSFADE_MS, this.transitionElapsedMs + Math.max(0, deltaMs));
+    const progress = this.transitionElapsedMs / AMBIENT_FLOW_CROSSFADE_MS;
     const eased = 1 - (1 - progress) ** 3;
-    const blended = interpolateFlowPalette(this.fromPalette, this.toPalette, eased);
+    const blended = interpolateFlowPalette(this.fromPalette, target, eased);
     this.activePalette = blended;
     this.currentAngleRad = this.fromAngleRad + shortestAngleDeltaRad(this.fromAngleRad, this.toAngleRad) * eased;
     return blended;
@@ -384,6 +390,7 @@ export class AmbientFlowRenderer {
         primary: gl.getUniformLocation(program, "uPrimary"),
         accent: gl.getUniformLocation(program, "uAccent"),
         highlight: gl.getUniformLocation(program, "uHighlight"),
+        gains: gl.getUniformLocation(program, "uGains"),
       };
       return true;
     } catch {
@@ -405,6 +412,7 @@ export class AmbientFlowRenderer {
     }
     this.buffer = null;
     this.program = null;
+    this.boundPalette = null;
     this.uniforms = null;
   }
 }

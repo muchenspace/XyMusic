@@ -8,7 +8,7 @@ import com.xymusic.app.core.network.ApiHttpClient
 import com.xymusic.app.core.network.AuthHttpClient
 import com.xymusic.app.core.network.MediaHttpClient
 import com.xymusic.app.core.session.SessionInvalidator
-import com.xymusic.app.core.ui.component.clearArtworkAmbientPaletteCache
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.server.ServerDataCleaner
 import com.xymusic.app.domain.session.AppSessionProvider
 import com.xymusic.app.domain.session.AppSessionState
@@ -38,6 +38,7 @@ constructor(
     private val offlineMediaCache: OfflineMediaCache,
     private val searchOverviewStore: SearchOverviewStore,
     private val profileMemoryCache: ProfileMemoryCache,
+    private val artworkPalettes: ArtworkPaletteUseCases,
     @ApiHttpClient private val apiHttpClient: OkHttpClient,
     @AuthHttpClient private val authHttpClient: OkHttpClient,
     @MediaHttpClient private val mediaHttpClient: OkHttpClient,
@@ -78,7 +79,7 @@ constructor(
         attempt { playbackGrantRepository.clear() }
         attempt { searchOverviewStore.clearMemory() }
         attempt { profileMemoryCache.clear() }
-        attempt { clearArtworkAmbientPaletteCache() }
+        attempt { artworkPalettes.clear() }
         attempt {
             val imageLoader = SingletonImageLoader.get(context)
             imageLoader.memoryCache?.clear()

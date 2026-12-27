@@ -2,8 +2,6 @@ package com.xymusic.app.core.ui.component
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
-import androidx.compose.ui.graphics.Color
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.Cache
 import androidx.room.Room
@@ -15,9 +13,16 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.app.session.ServerCacheCleaner
+import com.xymusic.app.core.data.media.CoilArtworkPaletteExtractor
 import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.SessionInvalidator
+import com.xymusic.app.domain.artwork.ArtworkPalette
+import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
+import com.xymusic.app.domain.artwork.ArtworkPaletteResult
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
+import com.xymusic.app.domain.artwork.ArtworkSwatch
+import com.xymusic.app.domain.artwork.Rgb
 import com.xymusic.app.domain.session.AppSessionProvider
 import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.player.data.media.OfflineMediaCache
@@ -42,157 +47,94 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
-import org.junit.After
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import android.graphics.Color as AndroidColor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @UnstableApi
 class AmbientColorExtractorTest {
     private val context: Application = ApplicationProvider.getApplicationContext()
 
-    @Before
-    fun setUp() {
-        clearArtworkAmbientPaletteCache()
-    }
-
-    @After
-    fun tearDown() {
-        clearArtworkAmbientPaletteCache()
+    @Test
+    fun softwareDecodeUsesIndependentMemoryEntryAndCropsOffScreenSides() = runTest {
+        lateinit var captured: ImageRequest
+        val bitmap = Bitmap.createBitmap(128, 48, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.RED)
+            for (y in 0 until 48) {
+                for (x in 40 until 88) setPixel(x, y, AndroidColor.BLUE)
+            }
+        }
+        val extractor = CoilArtworkPaletteExtractor(context) { request ->
+            captured = request
+            SuccessResult(image = bitmap.asImage(), request = request, dataSource = DataSource.NETWORK)
+        }
+        val result = requireNotNull(extractor.extract("https://media.example.test/cover.jpg", "asset"))
+        assertThat(captured.allowHardware).isFalse()
+        assertThat(captured.memoryCacheKey).isEqualTo("asset:ambient-128")
+        assertThat(captured.diskCacheKey).isEqualTo("asset")
+        assertThat(result.dominant.color.packed).isEqualTo(0x0000ff)
+        assertThat(result.dominant.weight).isEqualTo(1.0)
+        assertThat(bitmap.isRecycled).isFalse()
     }
 
     @Test
-    fun extractArtworkAmbientColorDisablesHardwareBitmapsAndCachesPalette() = runTest {
-        val cacheKey = "artwork:track-1:v1"
-        lateinit var capturedRequest: ImageRequest
-        val softwareBitmap =
-            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
-                eraseColor(AndroidColor.rgb(0x22, 0x66, 0xAA))
+    fun whiteFrameIsRemovedBeforeSelectingTheSubject() = runTest {
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.WHITE)
+            for (y in 16 until 48) {
+                for (x in 16 until 48) setPixel(x, y, AndroidColor.rgb(0xe0, 0x3a, 0x4a))
             }
-
-        val palette =
-            extractArtworkAmbientColor(
-                artworkUrl = "https://media.example.test/cover.jpg",
-                cacheKey = cacheKey,
-                artworkIdentity = cacheKey,
-                context = context,
-                resources = context.resources,
-                executeImageRequest = { request ->
-                    capturedRequest = request
-                    SuccessResult(
-                        image = softwareBitmap.asImage(),
-                        request = request,
-                        dataSource = DataSource.NETWORK,
-                    )
-                },
-            )
-
-        assertThat(capturedRequest.allowHardware).isFalse()
-        assertThat(capturedRequest.memoryCacheKey).isEqualTo("$cacheKey:ambient-128")
-        assertThat(capturedRequest.diskCacheKey).isEqualTo(cacheKey)
-        assertThat(palette).isNotNull()
-        assertThat(cachedArtworkAmbientPaletteForTest(cacheKey)).isEqualTo(palette)
-    }
-
-    @Test
-    fun extractArtworkAmbientColorFindsChromaticSubjectInsideWhiteBorderedCover() = runTest {
-        val cacheKey = "artwork:track-white-border:v1"
-        val bitmap =
-            Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
-                eraseColor(AndroidColor.rgb(0xF6, 0xF6, 0xF6))
-                for (y in 16 until 48) {
-                    for (x in 16 until 48) {
-                        setPixel(x, y, AndroidColor.rgb(0xE0, 0x3A, 0x4A))
-                    }
-                }
-            }
-
-        val palette =
-            requireNotNull(
-                extractArtworkAmbientColor(
-                    artworkUrl = "https://media.example.test/white-border.jpg",
-                    cacheKey = cacheKey,
-                    artworkIdentity = cacheKey,
-                    context = context,
-                    resources = context.resources,
-                    executeImageRequest = { request ->
-                        SuccessResult(
-                            image = bitmap.asImage(),
-                            request = request,
-                            dataSource = DataSource.NETWORK,
-                        )
-                    },
-                ),
-            )
-
-        assertThat(palette.primary.red - palette.primary.blue).isAtLeast(0.35f)
+        }
+        val extractor = CoilArtworkPaletteExtractor(context) { request ->
+            SuccessResult(image = bitmap.asImage(), request = request, dataSource = DataSource.NETWORK)
+        }
+        val result = requireNotNull(extractor.extract("https://media.example.test/border.jpg", "frame"))
+        assertThat(result.dominant.color.packed).isEqualTo(0xe03a4a)
     }
 
     @Test
     fun concurrentInFlightMissesShareOneImageRequest() = runTest {
-        val cacheKey = "artwork:shared-flight:v1"
         val requests = AtomicInteger()
-        val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        val bitmap =
-            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
-                eraseColor(AndroidColor.rgb(0x44, 0x77, 0xBB))
-            }
-        val execute: suspend (ImageRequest) -> SuccessResult = { request ->
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(AndroidColor.RED) }
+        val extractor = CoilArtworkPaletteExtractor(context) { request ->
             requests.incrementAndGet()
-            started.complete(Unit)
             release.await()
-            SuccessResult(
-                image = bitmap.asImage(),
-                request = request,
-                dataSource = DataSource.NETWORK,
-            )
+            SuccessResult(image = bitmap.asImage(), request = request, dataSource = DataSource.NETWORK)
         }
-        val first = async {
-            extractArtworkAmbientColor(
-                artworkUrl = "https://media.example.test/shared.jpg",
-                cacheKey = cacheKey,
-                artworkIdentity = cacheKey,
-                context = context,
-                resources = context.resources,
-                executeImageRequest = execute,
-            )
-        }
-        started.await()
-        val second = async {
-            extractArtworkAmbientColor(
-                artworkUrl = "https://media.example.test/shared.jpg",
-                cacheKey = cacheKey,
-                artworkIdentity = cacheKey,
-                context = context,
-                resources = context.resources,
-                executeImageRequest = execute,
-            )
-        }
+        val palettes = ArtworkPaletteUseCases(extractor, StandardTestDispatcher(testScheduler))
+        val first = async { palettes.load("https://media.example.test/first", "shared") }
+        val second = async { palettes.load("https://media.example.test/second", "shared") }
+        testScheduler.runCurrent()
         release.complete(Unit)
         val results = awaitAll(first, second)
         assertThat(requests.get()).isEqualTo(1)
-        assertThat(results[0]).isNotNull()
+        assertThat(results[0]).isInstanceOf(ArtworkPaletteResult.Ready::class.java)
         assertThat(results[1]).isEqualTo(results[0])
     }
 
     @Test
     fun serverCacheCleanerEvictsAmbientPaletteCache() = runTest {
         val cacheKey = "artwork:server-old:v1"
-        val cachedPalette =
-            ArtworkAmbientPalette(
-                primary = Color(0xFF112233),
-                secondary = Color(0xFF223344),
-                highlight = Color(0xFF334455),
-            )
-        cacheArtworkAmbientPaletteForTest(cacheKey, cachedPalette)
-        assertThat(cachedArtworkAmbientPaletteForTest(cacheKey)).isEqualTo(cachedPalette)
+        var loads = 0
+        val palettes = ArtworkPaletteUseCases(
+            ArtworkPaletteExtractor { _, _ ->
+                loads++
+                ArtworkPalette(ArtworkSwatch(Rgb(0x112233), 1.0))
+            },
+            StandardTestDispatcher(testScheduler),
+        )
+        repeat(2) { palettes.load("image", cacheKey) }
+        assertThat(loads).isEqualTo(1)
 
         val database =
             Room
@@ -231,6 +173,7 @@ class AmbientColorExtractorTest {
                         override suspend fun replace(query: SearchQuery, overview: SearchOverviewRemote) = Unit
                     },
                     profileMemoryCache = ProfileMemoryCache(ServerRuntimeCoordinator()),
+                    artworkPalettes = palettes,
                     apiHttpClient = httpClient,
                     authHttpClient = httpClient,
                     mediaHttpClient = httpClient,
@@ -238,7 +181,8 @@ class AmbientColorExtractorTest {
 
             cleaner.clearAllServerData()
 
-            assertThat(cachedArtworkAmbientPaletteForTest(cacheKey)).isNull()
+            palettes.load("image", cacheKey)
+            assertThat(loads).isEqualTo(2)
         } finally {
             database.close()
         }

@@ -38,6 +38,8 @@ export interface UserInterfacePreferences {
   writeTheme(value: ThemePreference): void;
   readWindowBackdropEnabled(): boolean;
   writeWindowBackdropEnabled(enabled: boolean): void;
+  readPlayerBarBackdropEnabled(): boolean;
+  writePlayerBarBackdropEnabled(enabled: boolean): void;
   readPlayerBackdropMode(): PlayerBackdropMode;
   writePlayerBackdropMode(mode: PlayerBackdropMode): void;
   readLyrics(): LyricsPreferencesSnapshot;

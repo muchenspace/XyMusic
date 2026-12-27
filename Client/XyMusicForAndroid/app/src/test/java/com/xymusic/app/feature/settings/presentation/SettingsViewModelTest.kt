@@ -184,6 +184,24 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun playerBarPreferenceDoesNotChangeTheCurrentBackdropModeOrMainSwitch() = runTest {
+        val initial = AppSettings(mainBackdropEnabled = true, playerBackdropMode = PlayerBackdropMode.THEME)
+        val settings = FakeAppSettingsRepository(initial)
+        val viewModel = viewModel(FakeProfileRepository(), normalizer(), appSettingsRepository = settings)
+        viewModel.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            viewModel.setPlayerBarBackdropEnabled(true)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.settings).isEqualTo(initial.copy(playerBarBackdropEnabled = true))
+            viewModel.setPlayerBarBackdropEnabled(false)
+            advanceUntilIdle()
+            assertThat(viewModel.uiState.value.settings).isEqualTo(initial)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun backdropPickerWaitsForTheSettingsFlowAndIgnoresRepeatedTaps() = runTest {
         val initial = AppSettings(mainBackdropEnabled = true, lyricsFontScalePercent = 115)
         val settings = FakeAppSettingsRepository(initial)

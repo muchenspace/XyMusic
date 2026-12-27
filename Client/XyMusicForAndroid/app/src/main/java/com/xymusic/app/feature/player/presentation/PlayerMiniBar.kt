@@ -1,7 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -42,12 +41,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
 import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XyMarqueeText
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.domain.artwork.ArtworkPalette
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.ui.theme.XyMotion
@@ -66,7 +65,6 @@ fun PlayerMiniBar(
     modifier: Modifier = Modifier,
     playbackPosition: State<Float>? = null,
     compact: Boolean = false,
-    fullBackdrop: Boolean = false,
 ) {
     val current = uiState.player.currentItem ?: return
     val displayedPlaybackPosition =
@@ -107,36 +105,24 @@ fun PlayerMiniBar(
             Modifier
                 .fillMaxSize()
                 .pressScale(capsuleInteraction, pressedScale = 0.985f)
-                .miniBarSurface(drawBackdrop, compact, fullBackdrop),
+                .miniBarSurface(drawBackdrop, compact),
         )
     }
 }
 
 @Composable
-private fun Modifier.miniBarSurface(
-    drawBackdrop: (DrawScope.() -> Unit)?,
-    compact: Boolean,
-    fullBackdrop: Boolean,
-): Modifier {
+private fun Modifier.miniBarSurface(drawBackdrop: (DrawScope.() -> Unit)?, compact: Boolean): Modifier {
     val shape = if (compact) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
-    val base = MaterialTheme.xyColors.floatingSurface
-    if (drawBackdrop == null) return glassSurface(GlassKind.Floating, shape, base.copy(alpha = 1f))
-    val veilAlpha = animateFloatAsState(
-        targetValue = if (fullBackdrop) 0f else MINI_BAR_SUBTLE_VEIL_ALPHA,
-        animationSpec = MiniBarBackdropVeilAnimationSpec,
-        label = "miniBarBackdropVeil",
-    )
+    if (drawBackdrop == null) {
+        return glassSurface(GlassKind.Floating, shape, MaterialTheme.xyColors.floatingSurface.copy(alpha = 1f))
+    }
     return glassSurface(GlassKind.Floating, shape, Color.Transparent)
         .graphicsLayer()
-        .drawBehind {
-            drawBackdrop()
-            val alpha = veilAlpha.value
-            if (alpha > 0f) drawRect(base.copy(alpha = alpha))
-        }
+        .drawBehind(drawBackdrop)
 }
 
 @Composable
-internal fun Modifier.playbackCapsuleGlass(palette: ArtworkAmbientPalette?): Modifier {
+internal fun Modifier.playbackCapsuleGlass(palette: ArtworkPalette?): Modifier {
     val theme = MaterialTheme.xyColors
     val surface = animateColorAsState(
         targetValue = lerp(theme.floatingSurface, resolveMiniBarCapsuleSurface(theme, palette), 0.2f),
@@ -332,15 +318,6 @@ private fun playerMiniBarMetrics(compact: Boolean): PlayerMiniBarMetrics = if (c
         nextIconSize = 24.dp,
     )
 }
-
-// Match Windows subtle dock opacity (0.24): 76% theme base with a gentle 24% cover-derived gradient.
-private const val MINI_BAR_SUBTLE_VEIL_ALPHA = 0.76f
-
-private val MiniBarBackdropVeilAnimationSpec =
-    tween<Float>(
-        durationMillis = XyMotion.Emphasized,
-        easing = XyMotion.EaseOutQuart,
-    )
 
 private val MiniBarColorAnimationSpec =
     tween<Color>(

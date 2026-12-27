@@ -52,6 +52,7 @@ export function createApplicationServices(): ApplicationServices {
   const playback = new HttpPlaybackRepository(api);
   const playbackUseCases = new PlaybackUseCases(playback);
   const diagnostics = new TauriDiagnostics();
+  const artworkPalette = new ArtworkPaletteService(createCancellation, new BrowserArtworkPaletteExtractor());
   const localPlayback = new LocalPlaybackStateRepository();
   const playbackState = new PlaybackStateUseCases(localPlayback);
   const sessionIds = new BrowserSessionIdGenerator();
@@ -104,7 +105,7 @@ export function createApplicationServices(): ApplicationServices {
     homeFeed: new HomeFeedService(createCancellation, catalogUseCases, scheduler),
     libraryBrowser: new LibraryBrowserService(createCancellation, playlistUseCases),
     lyricsCache: new LyricsCacheService(createCancellation, catalog),
-    artworkPalette: new ArtworkPaletteService(createCancellation, new BrowserArtworkPaletteExtractor()),
+    artworkPalette,
     queueLoading: new QueueLoadingUseCases(createCancellation, playbackSession, catalogUseCases, playlistUseCases),
     favorites: new FavoriteUseCases(libraryUseCases),
   };

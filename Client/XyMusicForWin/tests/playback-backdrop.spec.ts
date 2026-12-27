@@ -9,22 +9,18 @@ import {
   type UserInterfacePreferences,
 } from "../src/application/ports/UserInterfacePreferences";
 import type { ApplicationServices } from "../src/application/services";
+import type { ArtworkCancellation } from "../src/application/ports/ArtworkPaletteExtractor";
 import { ArtworkPaletteService } from "../src/application/services/ArtworkPaletteService";
 import { LyricsCacheService } from "../src/application/services/LyricsCacheService";
 import {
   AMBIENT_FLOW_CYCLE_SECONDS,
   computeFlowCoverCrop,
-  resolveAmbientFlowPaletteLinear,
+  resolveAmbientFlowPalette,
   sampleAmbientFlowRgb,
-} from "../src/domain/ambientFlow";
-import {
-  contrastRatio,
-  hexToRgb,
-  relativeLuminance,
-  resolvePlaybackBackdropTheme,
-  resolvePlaybackSurfaceTint,
-  type ArtworkPalette,
-} from "../src/domain/artworkPalette";
+} from "../src/presentation/utils/ambientFlow";
+import type { ArtworkPalette } from "../src/domain/artworkPalette";
+import { contrastRatio, relativeLuminance } from "../src/domain/perceptualColor";
+import { hexToRgb, resolvePlaybackBackdropTheme, resolvePlaybackSurfaceTint } from "../src/presentation/utils/playbackBackdropTheme";
 import type { Track } from "../src/domain/music";
 import LyricsView from "../src/presentation/components/LyricsView.vue";
 import MiniPlayer from "../src/presentation/components/MiniPlayer.vue";
@@ -37,26 +33,26 @@ import { useThemeStore } from "../src/presentation/stores/themeStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 import { createTestLyricsPreferencePersistence } from "./support/lyricsPreferencePersistence";
 
-const SLATE_PALETTE: ArtworkPalette = {
-  primary: { r: 64, g: 84, b: 92 },
-  secondary: { r: 42, g: 58, b: 64 },
-  highlight: { r: 122, g: 148, b: 156 },
-};
+const SLATE_PALETTE: ArtworkPalette = [
+      { color: { r: 64, g: 84, b: 92 }, weight: 0.4 },
+      { color: { r: 42, g: 58, b: 64 }, weight: 0.32 },
+      { color: { r: 122, g: 148, b: 156 }, weight: 0.28 },
+    ];
 
-const CRIMSON_PALETTE: ArtworkPalette = {
-  primary: { r: 196, g: 46, b: 58 },
-  secondary: { r: 118, g: 28, b: 42 },
-  highlight: { r: 236, g: 112, b: 92 },
-};
+const CRIMSON_PALETTE: ArtworkPalette = [
+      { color: { r: 196, g: 46, b: 58 }, weight: 0.4 },
+      { color: { r: 118, g: 28, b: 42 }, weight: 0.32 },
+      { color: { r: 236, g: 112, b: 92 }, weight: 0.28 },
+    ];
 
 describe("album backdrop integration", () => {
   it.each(["light", "dark"] as const)("moves vivid %s light orbs visibly every second, keeps strong color span, and loops seamlessly", (scheme) => {
-    const cover: ArtworkPalette = {
-      primary: { r: 26, g: 60, b: 196 },
-      secondary: { r: 255, g: 102, b: 178 },
-      highlight: { r: 108, g: 224, b: 140 },
-    };
-    const linear = resolveAmbientFlowPaletteLinear(resolvePlaybackBackdropTheme(cover, scheme));
+    const cover: ArtworkPalette = [
+      { color: { r: 26, g: 60, b: 196 }, weight: 0.4 },
+      { color: { r: 255, g: 102, b: 178 }, weight: 0.32 },
+      { color: { r: 108, g: 224, b: 140 }, weight: 0.28 },
+    ];
+    const linear = resolveAmbientFlowPalette(resolvePlaybackBackdropTheme(cover, scheme));
     const ink = hexToRgb(scheme === "light" ? "#0f172a" : "#f3f3f1")!;
     const grid = 18;
     const render = (seconds: number) => {
@@ -152,7 +148,7 @@ describe("album backdrop integration", () => {
           lines: [{ time: 0, text: "第一句歌词" }],
         })),
       }),
-      artworkPalette: new ArtworkPaletteService(createCancellation, { extract }),
+      artworkPalette: new ArtworkPaletteService(createCancellation, { extract, dispose: vi.fn() }),
       desktopWindowController: {
         state: () => ({ maximized: false, fullscreen: false, miniMode: false }),
         subscribe: () => () => undefined,
@@ -252,24 +248,21 @@ describe("album backdrop integration", () => {
   });
 
   it("shares the playback gradient with the window only when enabled and preserves mini player tint", async () => {
-    const tealPalette: ArtworkPalette = {
-      primary: { r: 38, g: 168, b: 152 },
-      secondary: { r: 24, g: 120, b: 132 },
-      highlight: { r: 108, g: 214, b: 204 },
-    };
-    const monoPalette: ArtworkPalette = {
-      primary: { r: 22, g: 22, b: 24 },
-      secondary: { r: 22, g: 22, b: 24 },
-      highlight: { r: 22, g: 22, b: 24 },
-    };
+    const tealPalette: ArtworkPalette = [
+      { color: { r: 38, g: 168, b: 152 }, weight: 0.4 },
+      { color: { r: 24, g: 120, b: 132 }, weight: 0.32 },
+      { color: { r: 108, g: 214, b: 204 }, weight: 0.28 },
+    ];
+    const monoPalette: ArtworkPalette = [{ color: { r: 22, g: 22, b: 24 }, weight: 1 }];
     const abortedUrls: string[] = [];
-    const extract = vi.fn((url: string, signal?: AbortSignal) => new Promise<ArtworkPalette | null>((resolve) => {
-      signal?.addEventListener("abort", () => {
+    const extract = vi.fn((url: string, signal: ArtworkCancellation) => new Promise<ArtworkPalette | null>((resolve) => {
+      const unsubscribe = signal.onAbort(() => {
         abortedUrls.push(url);
         resolve(null);
-      }, { once: true });
+      });
       queueMicrotask(() => {
-        if (signal?.aborted) return;
+        unsubscribe();
+        if (signal.aborted) return;
         if (url.includes("teal")) resolve(tealPalette);
         else if (url.includes("mono")) resolve(monoPalette);
         else resolve(CRIMSON_PALETTE);
@@ -290,7 +283,7 @@ describe("album backdrop integration", () => {
     });
     const pinia = createPinia();
     const uiPreferences = createUiPreferences();
-    const artworkPalette = new ArtworkPaletteService(createCancellation, { extract });
+    const artworkPalette = new ArtworkPaletteService(createCancellation, { extract, dispose: vi.fn() });
     const services = {
       playbackSession,
       uiPreferences,
@@ -384,7 +377,7 @@ describe("album backdrop integration", () => {
       setup() {
         const settings = useThemeStore();
         const background = usePlaybackBackdrop({ theme: () => "light", mode: () => settings.playerBackdropMode });
-        return () => h(MiniPlayer, { theme: "light", backdrop: background.player.value, fullBackdrop: settings.windowBackdropEnabled });
+        return () => h(MiniPlayer, { theme: "light", backdrop: background.player.value });
       },
     }), {
       global: {
@@ -406,11 +399,16 @@ describe("album backdrop integration", () => {
       };
       expectPlainWindow();
       expect(app.get(".player-bar").attributes("style") ?? "").not.toMatch(/--lyrics-(backdrop|orb)/u);
-      expect(app.get(".player-bar").classes()).not.toContain("is-full-backdrop");
-      expect(miniWrapper.get(".mini-player-content").classes()).not.toContain("is-full-backdrop");
+      expect(app.find(".player-glass .album-backdrop-layers").exists()).toBe(false);
+      expect(app.find("canvas.album-flow").exists()).toBe(false);
+      expect(miniWrapper.get(".mini-player-content .album-flow").exists()).toBe(true);
       const theme = useThemeStore(pinia);
       const barLayer = () => app.get(".player-glass .album-backdrop-layer:last-child");
       const shellLayer = () => app.get(".window-shell > .album-backdrop-layers .album-backdrop-layer:last-child");
+      expect(theme.playerBarBackdropEnabled).toBe(false);
+      theme.setPlayerBarBackdropEnabled(true);
+      await nextTick();
+      expectPlainWindow();
       expect(barLayer().attributes("style")).toContain(
         `--lyrics-backdrop-start: ${resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start}`,
       );
@@ -434,19 +432,28 @@ describe("album backdrop integration", () => {
         `--player-surface-tint: ${resolvePlaybackSurfaceTint(CRIMSON_PALETTE, "light")}`,
       );
 
-      // Enabling the setting shares the exact same dynamic backdrop and lifts player-bar restraint immediately.
+      // Both settings use the same scene but remain independent.
       useNavigationStore(pinia).push({ kind: "library", view: "settings" });
       await nextTick();
       await vi.dynamicImportSettled();
       await app.get("#settings-category-system").trigger("click");
-      const toggle = app.get('input[role="switch"]');
+      const toggle = app.get('#window-backdrop');
+      const barSwitch = app.get('#player-bar-backdrop');
+      await barSwitch.setValue(false);
+      expect(app.find(".player-glass .album-backdrop-layers").exists()).toBe(false);
+      expect(app.find("canvas.album-flow").exists()).toBe(false);
       await toggle.setValue(true);
       expect(shell.classes()).toContain("has-album-backdrop");
       expect(shell.attributes("style")).toContain(resolvePlaybackBackdropTheme(CRIMSON_PALETTE, "light").start);
       expect(shellLayer().attributes("data-drift")).toBe("running");
       expect(shellLayer().get("canvas.album-flow").exists()).toBe(true);
-      expect(app.get(".player-bar").classes()).toContain("is-full-backdrop");
-      expect(miniWrapper.get(".mini-player-content").classes()).toContain("is-full-backdrop");
+      expect(app.find(".player-glass .album-backdrop-layers").exists()).toBe(false);
+      await app.get(".mode-menu > button").trigger("click");
+      expect(app.get(".mode-menu .album-backdrop-layer").attributes("style")).toBe(shellLayer().attributes("style"));
+      await app.get(".mode-menu > button").trigger("click");
+      await barSwitch.setValue(true);
+      expect(barLayer().attributes("style")).toBe(shellLayer().attributes("style"));
+      expect(miniWrapper.get(".mini-player-content .album-flow").exists()).toBe(true);
       expect(extract).toHaveBeenCalledTimes(1);
 
       // When main window backdrop is enabled, the mode switch drives the window, bar, dialogs, and queue together.
@@ -490,8 +497,8 @@ describe("album backdrop integration", () => {
       expect(windowStyle).toContain(resolvePlaybackBackdropTheme(tealPalette, "light").start);
       await toggle.setValue(false);
       expectPlainWindow();
-      expect(app.get(".player-bar").classes()).not.toContain("is-full-backdrop");
-      expect(miniWrapper.get(".mini-player-content").classes()).not.toContain("is-full-backdrop");
+      expect(barLayer().attributes("style")).toBe(windowStyle);
+      expect(miniWrapper.get(".mini-player-content .album-flow").exists()).toBe(true);
       const bar = app.get(".player-bar").element;
       const collapsedLayer = barLayer().element;
       const cover = app.get<HTMLButtonElement>(".player-bar .player-track .player-art").element;
@@ -518,6 +525,9 @@ describe("album backdrop integration", () => {
       expect(pageStyle).toContain("--lyrics-orb-2-x:");
 
       const currentLayer = () => page.get(".album-backdrop-layer:last-child");
+      expect(barLayer().element).toBe(collapsedLayer);
+      await barSwitch.setValue(false);
+      expect(theme.playerBarBackdropEnabled).toBe(false);
       expect(barLayer().element).toBe(collapsedLayer);
       expect(barLayer().attributes("style")).toBe(pageStyle);
       expect(currentLayer().attributes("data-drift")).toBe("running");
@@ -584,7 +594,9 @@ describe("album backdrop integration", () => {
       expect(cover.style.transform).toBe("");
       expect(app.get(".player-bar").element).toBe(bar);
       expectPlainWindow();
+      expect(app.find(".player-glass .album-backdrop-layers").exists()).toBe(false);
       await toggle.setValue(true);
+      expect(app.find(".player-glass .album-backdrop-layers").exists()).toBe(false);
       useNavigationStore(pinia).back();
       await nextTick();
       expect(shell.attributes("style")).toBe(windowStyle);
@@ -676,6 +688,7 @@ function createFakeWebGlContext() {
     useProgram: noop,
     viewport: noop,
     uniform1f: noop,
+    uniform2f: noop,
     uniform3f: noop,
     uniform4f: noop,
     drawArrays: noop,
@@ -703,6 +716,8 @@ function createUiPreferences(): UserInterfacePreferences {
     writeTheme() {},
     readWindowBackdropEnabled: () => false,
     writeWindowBackdropEnabled() {},
+    readPlayerBarBackdropEnabled: () => false,
+    writePlayerBarBackdropEnabled() {},
     readPlayerBackdropMode: () => "dynamic",
     writePlayerBackdropMode() {},
     readLyrics: () => ({

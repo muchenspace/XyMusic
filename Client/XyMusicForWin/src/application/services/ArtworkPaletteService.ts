@@ -3,10 +3,12 @@ import type { ArtworkPaletteExtractor } from "../ports/ArtworkPaletteExtractor";
 import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
 
 export type ArtworkPaletteLoadOutcome =
-  | { readonly kind: "resolved"; readonly palette: ArtworkPalette | null }
-  | { readonly kind: "stale" };
+  | { readonly kind: "resolved"; readonly palette: ArtworkPalette }
+  | { readonly kind: "empty" }
+  | { readonly kind: "failed"; readonly cause: unknown }
+  | { readonly kind: "cancelled" };
 
-export const MAX_ARTWORK_PALETTE_CACHE_ENTRIES = 256;
+const MAX_ARTWORK_PALETTE_CACHE_ENTRIES = 256;
 
 interface PaletteExtraction {
   readonly key: string;
@@ -14,73 +16,64 @@ interface PaletteExtraction {
   readonly result: Promise<ArtworkPaletteLoadOutcome>;
 }
 
-/**
- * Owns the bounded LRU artwork palette cache and single-active-request race so
- * presentation never touches AbortController, image decoding, or cache eviction.
- */
+/** The current track and a handoff preview can overlap. Each owns at most one task. */
 export class ArtworkPaletteService {
-  private readonly cache = new Map<string, ArtworkPalette>();
-  private readonly negativeCache = new Set<string>();
+  private readonly cache = new Map<string, ArtworkPalette | null>();
   private active: PaletteExtraction | null = null;
   private warming: PaletteExtraction | null = null;
+  private disposed = false;
 
   constructor(
     private readonly createCancellation: CancellationFactory,
     private readonly extractor: ArtworkPaletteExtractor,
     private readonly maxEntries = MAX_ARTWORK_PALETTE_CACHE_ENTRIES,
-  ) {}
+  ) {
+    if (!Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > MAX_ARTWORK_PALETTE_CACHE_ENTRIES) {
+      throw new RangeError("Invalid artwork palette cache capacity");
+    }
+  }
 
-  peek(url: string | null | undefined, cacheKey?: string | null): ArtworkPalette | null {
-    const key = resolveArtworkPaletteKey(url, cacheKey);
-    if (!key) return null;
+  peek(url: string, cacheKey?: string | null): ArtworkPalette | null | undefined {
+    const key = cacheKey?.trim() || url.trim();
     const cached = this.cache.get(key);
-    if (!cached) return null;
-    this.cache.delete(key);
-    this.cache.set(key, cached);
+    if (cached !== undefined) {
+      this.cache.delete(key);
+      this.cache.set(key, cached);
+    }
     return cached;
   }
 
-  async load(
-    url: string | null | undefined,
-    cacheKey?: string | null,
-  ): Promise<ArtworkPaletteLoadOutcome> {
-    const normalizedUrl = normalizeNonEmpty(url);
-    const key = resolveArtworkPaletteKey(normalizedUrl, cacheKey);
-    if (!normalizedUrl || !key) {
+  async load(url: string, cacheKey?: string | null): Promise<ArtworkPaletteLoadOutcome> {
+    if (this.disposed) return { kind: "cancelled" };
+    const source = url.trim();
+    if (!source) {
       this.cancel();
-      return { kind: "resolved", palette: null };
+      return { kind: "empty" };
     }
-
-    const cached = this.peek(normalizedUrl, cacheKey);
-    if (cached) {
+    const key = cacheKey?.trim() || source;
+    const cached = this.peek(source, key);
+    if (cached !== undefined) {
       this.cancel();
-      return { kind: "resolved", palette: cached };
+      return cached ? { kind: "resolved", palette: cached } : { kind: "empty" };
     }
-    if (this.touchNegative(key)) {
-      this.cancel();
-      return { kind: "resolved", palette: null };
-    }
-
     if (this.active?.key === key) return this.active.result;
     this.cancel();
-    // A handoff can be accepted before decoding its preview finishes. Transfer
-    // ownership so the next preview cannot cancel the now-playing cover.
     if (this.warming?.key === key) {
       this.active = this.warming;
       this.warming = null;
     } else {
-      this.active = this.start(normalizedUrl, key);
+      this.active = this.start(source, key);
     }
     return this.active.result;
   }
 
-  async prefetch(url: string | null | undefined, cacheKey?: string | null): Promise<void> {
-    const normalizedUrl = normalizeNonEmpty(url);
-    const key = resolveArtworkPaletteKey(normalizedUrl, cacheKey);
-    if (!normalizedUrl || !key || this.cache.has(key) || this.negativeCache.has(key) || this.active?.key === key) return;
+  async prefetch(url: string, cacheKey?: string | null): Promise<void> {
+    const source = url.trim();
+    const key = cacheKey?.trim() || source;
+    if (this.disposed || !source || this.cache.has(key) || this.active?.key === key) return;
     if (this.warming?.key !== key) {
       this.warming?.controller.abort();
-      this.warming = this.start(normalizedUrl, key);
+      this.warming = this.start(source, key);
     }
     await this.warming.result;
   }
@@ -95,7 +88,13 @@ export class ArtworkPaletteService {
     this.warming?.controller.abort();
     this.warming = null;
     this.cache.clear();
-    this.negativeCache.clear();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.clear();
+    this.extractor.dispose();
   }
 
   private start(url: string, key: string): PaletteExtraction {
@@ -110,65 +109,17 @@ export class ArtworkPaletteService {
   }
 
   private async extract(url: string, key: string, controller: CancellationToken): Promise<ArtworkPaletteLoadOutcome> {
-    let palette: ArtworkPalette | null = null;
-    let failedWithError = false;
     try {
-      palette = await this.extractor.extract(url, controller.signal);
-    } catch {
-      // Transient extraction failures stay retryable instead of poisoning the negative cache.
-      failedWithError = true;
-    }
-    if (controller.aborted) return { kind: "stale" };
-    if (palette) {
-      this.negativeCache.delete(key);
-      this.remember(key, palette);
-    } else if (!failedWithError) {
-      this.rememberNegative(key);
-    }
-    return { kind: "resolved", palette };
-  }
-
-  private remember(key: string, palette: ArtworkPalette): void {
-    const limit = Math.max(1, Math.floor(this.maxEntries));
-    this.cache.delete(key);
-    this.cache.set(key, palette);
-    while (this.cache.size > limit) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest === undefined) break;
-      this.cache.delete(oldest);
+      const palette = await this.extractor.extract(url, controller);
+      if (controller.aborted) return { kind: "cancelled" };
+      this.cache.set(key, palette);
+      if (this.cache.size > this.maxEntries) {
+        const oldest = this.cache.keys().next();
+        if (!oldest.done) this.cache.delete(oldest.value);
+      }
+      return palette ? { kind: "resolved", palette } : { kind: "empty" };
+    } catch (cause) {
+      return controller.aborted ? { kind: "cancelled" } : { kind: "failed", cause };
     }
   }
-
-  private touchNegative(key: string): boolean {
-    if (!this.negativeCache.has(key)) return false;
-    this.negativeCache.delete(key);
-    this.negativeCache.add(key);
-    return true;
-  }
-
-  private rememberNegative(key: string): void {
-    const limit = Math.max(1, Math.floor(this.maxEntries));
-    this.negativeCache.delete(key);
-    this.negativeCache.add(key);
-    while (this.negativeCache.size > limit) {
-      const oldest = this.negativeCache.values().next().value;
-      if (oldest === undefined) break;
-      this.negativeCache.delete(oldest);
-    }
-  }
-}
-
-export function resolveArtworkPaletteKey(
-  url: string | null | undefined,
-  cacheKey?: string | null,
-): string | null {
-  const normalizedUrl = normalizeNonEmpty(url);
-  if (!normalizedUrl) return null;
-  return normalizeNonEmpty(cacheKey) ?? normalizedUrl;
-}
-
-function normalizeNonEmpty(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
 }

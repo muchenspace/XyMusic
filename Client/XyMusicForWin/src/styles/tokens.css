@@ -28,6 +28,7 @@
   --floating-shadow: 0 0 0 1px var(--player-border), 0 4px 14px var(--glass-shade);
 
   --bg: #0d0e10;
+  --now-playing-bg: var(--surface);
   --glass-pane: rgb(24 25 28 / 62%);
   --glass-panel: #1f1f21f7;
   --glass-group: #23232690;
@@ -97,6 +98,7 @@
 [data-theme="light"] {
   color-scheme: light;
   --bg: #f8f8f9;
+  --now-playing-bg: var(--bg);
   --glass-pane: rgb(255 255 255 / 50%);
   --glass-panel: #fafafbf7;
   --glass-group: #ffffff94;

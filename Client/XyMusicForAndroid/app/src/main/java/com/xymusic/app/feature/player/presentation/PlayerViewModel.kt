@@ -8,6 +8,7 @@ import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.core.model.media.Lyrics
 import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
 import com.xymusic.app.domain.settings.PlayerBackdropMode
@@ -49,6 +50,7 @@ class PlayerViewModel
 @Inject
 constructor(
     private val playerUseCases: PlayerUseCases,
+    internal val artworkPalettes: ArtworkPaletteUseCases,
     private val lyricsSource: LyricsSource,
     private val playbackQueueUseCases: PlaybackQueueUseCases,
     private val appSettingsUseCases: AppSettingsUseCases,
@@ -136,6 +138,7 @@ constructor(
             .map { settings ->
                 PlayerDisplaySettings(
                     backdropMode = settings.playerBackdropMode,
+                    playerBarBackdropEnabled = settings.playerBarBackdropEnabled,
                     secondaryLyricsMode = settings.secondaryLyricsMode,
                     showPlayerLyricsTranslationButton = settings.showPlayerLyricsTranslationButton,
                     lyricsFontScalePercent = settings.lyricsFontScalePercent,
@@ -347,6 +350,7 @@ private fun buildPlayerUiState(
         lyricsFontScalePercent = displaySettings.lyricsFontScalePercent,
         sleepTimerRemainingMs = player.sleepTimerRemainingMs,
         backdropMode = displaySettings.backdropMode,
+        playerBarBackdropEnabled = displaySettings.playerBarBackdropEnabled,
         backdropPath = backdropPathTracker.resolveForTrack(trackKey),
     )
 }
@@ -373,6 +377,7 @@ private data class SelectedLyricsContent(
 
 private data class PlayerDisplaySettings(
     val backdropMode: PlayerBackdropMode = AppSettings.DEFAULT_PLAYER_BACKDROP_MODE,
+    val playerBarBackdropEnabled: Boolean = false,
     val secondaryLyricsMode: SecondaryLyricsMode = SecondaryLyricsMode.TRANSLATION,
     val showPlayerLyricsTranslationButton: Boolean = true,
     val lyricsFontScalePercent: Int = AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT,

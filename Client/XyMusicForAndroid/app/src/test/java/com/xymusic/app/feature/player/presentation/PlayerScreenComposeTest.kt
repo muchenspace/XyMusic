@@ -40,9 +40,8 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
-import com.xymusic.app.core.ui.component.cacheArtworkAmbientPaletteForTest
-import com.xymusic.app.core.ui.component.clearArtworkAmbientPaletteCacheForTest
+import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
@@ -52,6 +51,7 @@ import com.xymusic.app.ui.theme.DarkXyColors
 import com.xymusic.app.ui.theme.LightXyColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,8 +69,8 @@ class PlayerScreenComposeTest {
 
     @Test
     fun mainBackdropUsesTheCurrentPaletteOnlyWhenEnabledAndClearsWithTheQueue() {
-        val first = ArtworkAmbientPalette(Color.Red, Color.Magenta, Color.Yellow)
-        val second = ArtworkAmbientPalette(Color.Blue, Color.Green, Color.Cyan)
+        val first = testPalette(Color.Red, Color.Magenta, Color.Yellow)
+        val second = testPalette(Color.Blue, Color.Green, Color.Cyan)
         val enabled = mutableStateOf(false)
         fun track(key: String) = queueItem(
             queueItemId = key,
@@ -79,53 +79,51 @@ class PlayerScreenComposeTest {
         )
         val player = mutableStateOf(playerState(listOf(track("red"))))
         lateinit var artwork: PlaybackArtwork
-        cacheArtworkAmbientPaletteForTest("red", first)
-        cacheArtworkAmbientPaletteForTest("blue", second)
-        try {
-            composeRule.setContent {
-                XyMusicTheme {
-                    artwork = rememberPlaybackArtwork(
-                        PlayerUiState(player = player.value),
-                        enabled.value,
-                        playerVisible = false,
-                        hasVisibleDynamicSurface = { true },
-                    )
-                }
+        val palettes = ArtworkPaletteUseCases(
+            ArtworkPaletteExtractor { _, key -> if (key == "red") first else second },
+            Dispatchers.Main.immediate,
+        )
+        composeRule.setContent {
+            XyMusicTheme {
+                artwork = rememberPlaybackArtwork(
+                    PlayerUiState(player = player.value),
+                    palettes,
+                    enabled.value,
+                    playerVisible = false,
+                    isMiniBarVisible = { true },
+                )
             }
-            composeRule.waitForIdle()
-            assertThat(artwork.palette).isEqualTo(first)
-            assertThat(artwork.mainBackdrop).isNull()
-
-            composeRule.runOnIdle { enabled.value = true }
-            composeRule.waitForIdle()
-            assertThat(artwork.mainBackdrop).isNotNull()
-            composeRule.runOnIdle { player.value = playerState(listOf(track("blue"))) }
-            composeRule.waitForIdle()
-            assertThat(artwork.palette).isEqualTo(second)
-            assertThat(artwork.mainBackdrop).isNotNull()
-
-            composeRule.runOnIdle { player.value = playerState() }
-            composeRule.waitForIdle()
-            assertThat(artwork.palette).isNull()
-            assertThat(artwork.mainBackdrop).isNull()
-
-            composeRule.runOnIdle { player.value = playerState(listOf(track("red"))) }
-            composeRule.waitForIdle()
-            assertThat(artwork.mainBackdrop).isNotNull()
-            composeRule.runOnIdle { player.value = PlayerState() }
-            composeRule.waitForIdle()
-            assertThat(artwork.mainBackdrop).isNull()
-        } finally {
-            clearArtworkAmbientPaletteCacheForTest()
         }
+        composeRule.waitForIdle()
+        assertThat(artwork.palette).isEqualTo(first)
+        assertThat(artwork.mainBackdrop).isNull()
+
+        composeRule.runOnIdle { enabled.value = true }
+        composeRule.waitForIdle()
+        assertThat(artwork.mainBackdrop).isNotNull()
+        composeRule.runOnIdle { player.value = playerState(listOf(track("blue"))) }
+        composeRule.waitForIdle()
+        assertThat(artwork.palette).isEqualTo(second)
+        assertThat(artwork.mainBackdrop).isNotNull()
+
+        composeRule.runOnIdle { player.value = playerState() }
+        composeRule.waitForIdle()
+        assertThat(artwork.palette).isNull()
+        assertThat(artwork.mainBackdrop).isNull()
+
+        composeRule.runOnIdle { player.value = playerState(listOf(track("red"))) }
+        composeRule.waitForIdle()
+        assertThat(artwork.mainBackdrop).isNotNull()
+        composeRule.runOnIdle { player.value = PlayerState() }
+        composeRule.waitForIdle()
+        assertThat(artwork.mainBackdrop).isNull()
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun miniBarUsesOpaqueThemeSubtleGradientOrFullSameSourceGradient() {
+    fun miniBarDrawsEitherTheOpaqueThemeOrTheUnmodifiedPlayerGradient() {
         val dark = mutableStateOf(false)
         val showGradient = mutableStateOf(false)
-        val fullBackdrop = mutableStateOf(false)
         val gradient = Brush.horizontalGradient(listOf(Color.Red, Color.Blue))
         val draw: DrawScope.() -> Unit = { drawRect(gradient) }
         lateinit var view: View
@@ -135,7 +133,6 @@ class PlayerScreenComposeTest {
                 PlayerMiniBar(
                     uiState = PlayerUiState(player = playerState()),
                     drawBackdrop = draw.takeIf { showGradient.value },
-                    fullBackdrop = fullBackdrop.value,
                     onOpenPlayer = {},
                     onTogglePlayback = {},
                     onNext = {},
@@ -165,24 +162,25 @@ class PlayerScreenComposeTest {
             composeRule.runOnIdle {
                 dark.value = !theme.isLight
                 showGradient.value = false
-                fullBackdrop.value = false
             }
             val (solidLeft, solidRight) = sample()
             assertThat(solidLeft.toArgb()).isEqualTo(theme.floatingSurface.copy(alpha = 1f).toArgb())
             assertThat(solidRight).isEqualTo(solidLeft)
             composeRule.runOnIdle { showGradient.value = true }
-            val (subtleLeft, subtleRight) = sample()
-            assertThat(subtleLeft.red - subtleRight.red).isWithin(0.04f).of(0.12f)
-            assertThat(subtleRight.blue - subtleLeft.blue).isWithin(0.04f).of(0.12f)
-            composeRule.runOnIdle { fullBackdrop.value = true }
             val (fullLeft, fullRight) = sample()
             val fullRedDelta = fullLeft.red - fullRight.red
             val fullBlueDelta = fullRight.blue - fullLeft.blue
             assertThat(fullRedDelta).isWithin(0.04f).of(0.56f)
             assertThat(fullBlueDelta).isWithin(0.04f).of(0.56f)
-            assertThat(subtleLeft.red - subtleRight.red).isWithin(0.03f).of(fullRedDelta * 0.24f)
-            assertThat(subtleRight.blue - subtleLeft.blue).isWithin(0.03f).of(fullBlueDelta * 0.24f)
+            composeRule.runOnIdle { showGradient.value = false }
+            assertThat(sample()).isEqualTo(solidLeft to solidRight)
         }
+    }
+
+    @Test
+    fun playerOnlyUsesTheRaisedSurfaceForTheDarkSolidBackground() {
+        assertThat(DarkXyColors.nowPlayingBg).isEqualTo(Color(0xff18191c))
+        assertThat(LightXyColors.nowPlayingBg).isEqualTo(Color(0xfff8f8f9))
     }
 
     @Test
@@ -434,7 +432,7 @@ class PlayerScreenComposeTest {
         var editorBackdrop: (DrawScope.() -> Unit)? = null
         composeRule.setPlayerScreen(
             uiState = PlayerUiState(player = playerState()),
-            artwork = PlaybackArtwork(null, null, playerBackdrop),
+            artwork = PlaybackArtwork(null, null, playerBackdrop, null),
             onWriteNote = { writing.value = true },
             noteEditor = { if (writing.value) editorBackdrop = it },
         )
@@ -450,7 +448,7 @@ class PlayerScreenComposeTest {
         val draw: DrawScope.() -> Unit = { drawRect(gradient) }
         composeRule.setPlayerScreen(
             uiState = PlayerUiState(player = playerState()),
-            artwork = PlaybackArtwork(null, null, draw),
+            artwork = PlaybackArtwork(null, null, draw, null),
         )
         val speed = resourceString(R.string.player_playback_speed)
         val timer = resourceString(R.string.player_sleep_timer)
@@ -746,7 +744,7 @@ class PlayerScreenComposeTest {
             XyMusicTheme(darkTheme = false) {
                 if (showPlayer.value) {
                     PlayerScreen(
-                        artwork = PlaybackArtwork(palette = null, mainBackdrop = null, playerBackdrop = null),
+                        artwork = PlaybackArtwork(null, null, null, null),
                         uiState = PlayerUiState(player = playerState()),
                         onBack = {},
                         onTogglePlayback = {},
@@ -979,14 +977,16 @@ class PlayerScreenComposeTest {
         onWriteNote: (() -> Unit)? = null,
         noteEditor: @Composable ((DrawScope.() -> Unit)?) -> Unit = {},
     ) {
+        val palettes = ArtworkPaletteUseCases(ArtworkPaletteExtractor { _, _ -> null }, Dispatchers.Main.immediate)
         setContent {
             XyMusicTheme(darkTheme = false) {
                 PlayerScreen(
                     artwork = artwork ?: rememberPlaybackArtwork(
                         uiState,
+                        palettes,
                         false,
                         playerVisible = true,
-                        hasVisibleDynamicSurface = { true },
+                        isMiniBarVisible = { true },
                     ),
                     uiState = uiState,
                     onWriteNote = onWriteNote,

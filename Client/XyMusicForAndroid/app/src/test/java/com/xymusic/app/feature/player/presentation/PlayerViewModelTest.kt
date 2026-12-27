@@ -11,6 +11,8 @@ import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
+import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
@@ -415,6 +417,11 @@ class PlayerViewModelTest {
         val firstSubscription = backgroundScope.launch { viewModel.structuralUiState.collect() }
         advanceUntilIdle()
         val firstPath = viewModel.structuralUiState.value.backdropPath
+        assertThat(viewModel.structuralUiState.value.playerBarBackdropEnabled).isFalse()
+        settings.mutate { it.copy(playerBarBackdropEnabled = true) }
+        advanceUntilIdle()
+        assertThat(viewModel.structuralUiState.value.playerBarBackdropEnabled).isTrue()
+        assertThat(viewModel.structuralUiState.value.backdropPath).isEqualTo(firstPath)
         PlayerBackdropMode.entries.forEach { mode ->
             settings.mutate { it.copy(playerBackdropMode = mode) }
             advanceUntilIdle()
@@ -661,6 +668,7 @@ class PlayerViewModelTest {
         settingsRepository: FakeAppSettingsRepository = FakeAppSettingsRepository(),
     ) = PlayerViewModel(
         playerUseCases = PlayerUseCases(player),
+        artworkPalettes = ArtworkPaletteUseCases(ArtworkPaletteExtractor { _, _ -> null }, mainDispatcherRule.dispatcher),
         lyricsSource = lyricsSource,
         playbackQueueUseCases = PlaybackQueueUseCases(EmptyPlaybackQueueStore),
         appSettingsUseCases = AppSettingsUseCases(settingsRepository),

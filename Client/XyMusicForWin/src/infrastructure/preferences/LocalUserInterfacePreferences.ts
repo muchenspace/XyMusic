@@ -40,6 +40,14 @@ export class LocalUserInterfacePreferences implements UserInterfacePreferences {
     this.set(WINDOW_BACKDROP_KEY, String(enabled));
   }
 
+  readPlayerBarBackdropEnabled(): boolean {
+    return normalizeBoolean(this.get(PLAYER_BAR_BACKDROP_KEY), false);
+  }
+
+  writePlayerBarBackdropEnabled(enabled: boolean): void {
+    this.set(PLAYER_BAR_BACKDROP_KEY, String(enabled));
+  }
+
   readPlayerBackdropMode(): PlayerBackdropMode {
     const mode = this.get(PLAYER_BACKDROP_KEY);
     return mode === "theme" || mode === "static" || mode === "dynamic" ? mode : DEFAULT_PLAYER_BACKDROP_MODE;
@@ -175,6 +183,7 @@ function normalizeFontScale(value: number): number {
 
 const THEME_KEY = "xy-music-theme";
 const WINDOW_BACKDROP_KEY = "xymusic.appearance.window-backdrop";
+const PLAYER_BAR_BACKDROP_KEY = "xymusic.appearance.player-bar-backdrop";
 const PLAYER_BACKDROP_KEY = "xymusic.appearance.player-backdrop";
 const FONT_SCALE_KEY = "xymusic.desktop.lyrics.font-scale";
 const SECONDARY_MODE_KEY = "xymusic.desktop.lyrics.secondary-mode";

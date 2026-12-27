@@ -175,6 +175,20 @@ class SettingsScreenComposeTest {
     }
 
     @Test
+    fun playerBarSwitchChangesOnlyTheCollapsedBar() {
+        val repository = InMemoryAppSettingsRepository()
+        composeRule.setSettingsContent(settingsRepository = repository)
+        composeRule.onNodeWithText(context.getString(R.string.settings_playback)).performClick()
+        val toggle = composeRule.onNodeWithText(context.getString(R.string.settings_player_bar_backdrop))
+        toggle.performScrollTo().assertIsOff().performClick()
+        toggle.assertIsOn()
+        assertThat(repository.current).isEqualTo(AppSettings(playerBarBackdropEnabled = true))
+        toggle.performClick().assertIsOff()
+        assertThat(repository.current).isEqualTo(AppSettings())
+        assertThat(repository.mutations).isEqualTo(2)
+    }
+
+    @Test
     fun playerBackdropChoosesAllModesWithoutChangingTheMainSwitch() {
         val repository = InMemoryAppSettingsRepository()
         composeRule.setSettingsContent(settingsRepository = repository)

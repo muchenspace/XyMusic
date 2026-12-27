@@ -84,7 +84,7 @@ describe("playback effects warmup", () => {
   it("leaves handoff frames alone and resumes once a cancelled handoff returns to the dock", async () => {
     const { default: PlaybackLayer } = await import("../src/presentation/components/PlaybackLayer.vue");
     const wrapper = mount(PlaybackLayer, {
-      props: { fullscreen: false, handoffOpening: true },
+      props: { fullscreen: false, playerBarBackdropEnabled: false, handoffOpening: true },
       global: { stubs: { PlayerBar: true, LyricsView: true } },
     });
     try {
@@ -105,7 +105,7 @@ describe("playback effects warmup", () => {
     const player = reactive(fixture);
     const wrapper = mount(PlaybackLayer, {
       props: {
-        fullscreen: false, handoffOpening: false,
+        fullscreen: false, playerBarBackdropEnabled: false, handoffOpening: false,
         backdrop: { style: { "--lyrics-backdrop-base": "#123" }, drift: "running" },
       },
       global: { stubs: { PlayerBar: true, LyricsView: true } },
@@ -130,7 +130,7 @@ describe("playback effects warmup", () => {
     const { default: PlaybackLayer } = await import("../src/presentation/components/PlaybackLayer.vue");
     const player = reactive(fixture);
     const mountLayer = () => mount(PlaybackLayer, {
-      props: { fullscreen: false, handoffOpening: false },
+      props: { fullscreen: false, playerBarBackdropEnabled: false, handoffOpening: false },
       global: { stubs: { PlayerBar: true, LyricsView: true } },
     });
     const wrapper = mountLayer();

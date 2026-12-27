@@ -26,6 +26,7 @@ describe("theme store", () => {
     const setTheme = vi.fn(async () => undefined);
     const writeWindowBackdropEnabled = vi.fn();
     const writePlayerBackdropMode = vi.fn();
+    const writePlayerBarBackdropEnabled = vi.fn();
     const pinia = createPinia();
     const app = createApp(defineComponent({
       setup() {
@@ -41,6 +42,8 @@ describe("theme store", () => {
         writeTheme: vi.fn(),
         readWindowBackdropEnabled: () => true,
         writeWindowBackdropEnabled,
+        readPlayerBarBackdropEnabled: () => false,
+        writePlayerBarBackdropEnabled,
         readPlayerBackdropMode: () => "static",
         writePlayerBackdropMode,
       },
@@ -58,9 +61,15 @@ describe("theme store", () => {
     expect(writePlayerBackdropMode).toHaveBeenCalledExactlyOnceWith("theme");
     expect(theme.windowBackdropEnabled).toBe(true);
     expect(writeWindowBackdropEnabled).not.toHaveBeenCalled();
+    expect(theme.playerBarBackdropEnabled).toBe(false);
+    theme.setPlayerBarBackdropEnabled(true);
+    theme.setPlayerBarBackdropEnabled(true);
+    expect(writePlayerBarBackdropEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    expect(theme.playerBackdropMode).toBe("theme");
     theme.setWindowBackdropEnabled(false);
     await nextTick();
     expect(theme.windowBackdropEnabled).toBe(false);
+    expect(theme.playerBarBackdropEnabled).toBe(true);
     expect(writeWindowBackdropEnabled).toHaveBeenCalledExactlyOnceWith(false);
     expect(setTheme).toHaveBeenCalledExactlyOnceWith("light");
 

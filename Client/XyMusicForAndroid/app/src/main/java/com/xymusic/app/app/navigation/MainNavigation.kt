@@ -56,7 +56,6 @@ import com.xymusic.app.feature.player.presentation.PlayerUiState
 import com.xymusic.app.feature.player.presentation.PlayerViewModel
 import com.xymusic.app.feature.player.presentation.rememberPlaybackArtwork
 import com.xymusic.app.feature.player.presentation.rememberPlaybackPositionState
-import com.xymusic.app.ui.theme.SelectedAmbientColors
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -108,20 +107,17 @@ fun MainNavigation(
     val hasPlayerItem = playerUiState.player.currentItem != null
     val imeVisibleState = remember { mutableStateOf(false) }
     val artwork = rememberPlaybackArtwork(
+        palettes = playerViewModel.artworkPalettes,
         uiState = playerUiState,
         mainBackdropEnabled = mainBackdropEnabled,
         playerVisible = playerVisible,
-        hasVisibleDynamicSurface = {
-            playerVisible ||
-                trackActionsUiState.selectedTrackId != null ||
-                (hasPlayerItem && !imeVisibleState.value)
-        },
+        isMiniBarVisible = { hasPlayerItem && !imeVisibleState.value },
     )
     val backdrop = remember(artwork) {
         val palette = artwork.palette
         val draw = artwork.mainBackdrop
         if (palette != null && draw != null) {
-            MainNavigationBackdrop(SelectedAmbientColors(palette.primary, palette.secondary, palette.highlight)) {
+            MainNavigationBackdrop(palette) {
                 if (handoffEntry != null || !playerMotion.coversContent) draw()
             }
         } else {
@@ -142,8 +138,8 @@ fun MainNavigation(
             if (handoffEntry == null && playerMotion.coversContent) 0f else playbackPosition.value
         }
     }
-    val miniBarBackdrop: (DrawScope.() -> Unit)? = remember(artwork.playerBackdrop, playerMotion) {
-        artwork.playerBackdrop?.let { draw ->
+    val miniBarBackdrop: (DrawScope.() -> Unit)? = remember(artwork.miniBarBackdrop, playerMotion) {
+        artwork.miniBarBackdrop?.let { draw ->
             {
                 if (handoffEntry != null || !playerMotion.coversContent) draw()
             }
@@ -321,7 +317,6 @@ fun MainNavigation(
                     onTogglePlayback = playerViewModel::togglePlayback,
                     onNext = playerViewModel::skipToNext,
                     compact = layoutConfig.compactPlayerBar,
-                    fullBackdrop = mainBackdropEnabled,
                     modifier = miniPlayerModifier,
                 )
             },
@@ -371,6 +366,7 @@ fun MainNavigation(
             if (candidate != null) {
                 PlaybackHandoffCapsule(
                     handoff = candidate,
+                    palettes = playerViewModel.artworkPalettes,
                     enabled = candidate.offer === offer && handoffEntry == null,
                     onContinue = ::continueFromCapsule,
                     onDismiss = handoff::dismiss,
@@ -431,7 +427,10 @@ private fun PlayerOverlayContent(
         }
     }
     val onAddCurrentTrackToPlaylist = remember(currentTrackId, onAddToPlaylist) {
-        { currentTrackId?.let(onAddToPlaylist); Unit }
+        {
+            currentTrackId?.let(onAddToPlaylist)
+            Unit
+        }
     }
     PlayerScreen(
         onWriteNote = onWriteNote,

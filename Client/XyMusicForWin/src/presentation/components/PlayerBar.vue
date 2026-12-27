@@ -14,9 +14,7 @@ import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 import PlayerMenu from "./PlayerMenu.vue";
 import PlayerVolume from "./PlayerVolume.vue";
 
-withDefaults(defineProps<{ backdrop?: PlayerBackdrop; fullBackdrop?: boolean }>(), {
-  fullBackdrop: false,
-});
+defineProps<{ backdrop?: PlayerBackdrop; popupBackdrop?: PlayerBackdrop }>();
 const emit = defineEmits<{ favorite: [track: Track]; "update:popup-open": [open: boolean] }>();
 const player = usePlayerStore();
 const journal = useJournalStore();
@@ -42,7 +40,7 @@ async function enterMiniMode(): Promise<void> {
 </script>
 
 <template>
-  <footer v-if="player.currentTrack" class="player-bar" :class="{ 'is-full-backdrop': fullBackdrop, 'has-menu-open': hasMenuOpen }" aria-label="音乐播放器">
+  <footer v-if="player.currentTrack" class="player-bar" :class="{ 'has-menu-open': hasMenuOpen }" aria-label="音乐播放器">
     <div class="player-glass" aria-hidden="true">
       <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
     </div>
@@ -99,7 +97,7 @@ async function enterMiniMode(): Promise<void> {
     </div>
 
     <div class="player-extras">
-      <PlayerMenu class="mode-menu" :backdrop="backdrop" :label="`播放模式，当前${mode.label}`" :active="player.playMode !== 'repeat-all'" @update:open="modeMenuOpen = $event">
+      <PlayerMenu class="mode-menu" :backdrop="popupBackdrop" :label="`播放模式，当前${mode.label}`" :active="player.playMode !== 'repeat-all'" @update:open="modeMenuOpen = $event">
         <template #icon><component :is="mode.icon" :size="19" /></template>
         <button
           v-for="key in PLAY_MODE_ORDER"
@@ -118,8 +116,8 @@ async function enterMiniMode(): Promise<void> {
       <button type="button" class="bar-button" title="播放队列" aria-label="播放队列" :class="{ enabled: player.queueOpen }" :aria-pressed="player.queueOpen" @click="player.toggleQueue">
         <ListMusic :size="21" />
       </button>
-      <PlayerVolume :backdrop="backdrop" @update:open="volumeOpen = $event" />
-      <PlayerMenu class="extras-menu" :backdrop="backdrop" label="更多播放选项" @update:open="extrasMenuOpen = $event">
+      <PlayerVolume :backdrop="popupBackdrop" @update:open="volumeOpen = $event" />
+      <PlayerMenu class="extras-menu" :backdrop="popupBackdrop" label="更多播放选项" @update:open="extrasMenuOpen = $event">
         <template #icon><Ellipsis :size="22" /></template>
         <button type="button" role="menuitem" tabindex="-1" @click="journal.write(player.currentTrack, player.currentTime, 'player')">
           <NotebookPen :size="17" />写音乐手账

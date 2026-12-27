@@ -20,9 +20,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.common.truth.Truth.assertThat
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
-import com.xymusic.app.core.ui.component.cacheArtworkAmbientPaletteForTest
-import com.xymusic.app.core.ui.component.clearArtworkAmbientPaletteCacheForTest
+import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
@@ -31,6 +30,7 @@ import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.DefaultAmbientBackdropPath
 import com.xymusic.app.ui.theme.XyMusicTheme
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,7 +47,7 @@ class PlaybackArtworkComposeTest {
 
     @Test
     fun changingTracksAnimatesTheGradientAndStaticModeStopsTheGlows() {
-        var palette by mutableStateOf(ArtworkAmbientPalette(Color.Red, Color.Magenta, Color.Yellow))
+        var palette by mutableStateOf(testPalette(Color.Red, Color.Magenta, Color.Yellow))
         var path by mutableStateOf(DefaultAmbientBackdropPath)
         var dynamic by mutableStateOf(true)
         lateinit var draw: DrawScope.() -> Unit
@@ -72,7 +72,7 @@ class PlaybackArtworkComposeTest {
         assertThat(moving).isNotEqualTo(initial)
 
         composeRule.runOnIdle {
-            palette = ArtworkAmbientPalette(Color.Blue, Color.Green, Color.Cyan)
+            palette = testPalette(Color.Blue, Color.Green, Color.Cyan)
             path = path.copy(angleDeg = 300f)
         }
         val transition = frameAfter(150)
@@ -123,65 +123,82 @@ class PlaybackArtworkComposeTest {
             return composeRule.runOnIdle { renderPixels(checkNotNull(target())) }
         }
 
-        cacheArtworkAmbientPaletteForTest("cover", ArtworkAmbientPalette(Color.Red, Color.Magenta, Color.Yellow))
-        try {
-            composeRule.setContent {
-                XyMusicTheme(darkTheme = true) {
-                    artwork = rememberPlaybackArtwork(
-                        state,
-                        mainBackdropEnabled = mainEnabled,
-                        playerVisible = expanded,
-                        hasVisibleDynamicSurface = { true },
-                    )
-                }
+        val palette = testPalette(Color.Red, Color.Magenta, Color.Yellow)
+        val palettes = ArtworkPaletteUseCases(ArtworkPaletteExtractor { _, _ -> palette }, Dispatchers.Main.immediate)
+        composeRule.setContent {
+            XyMusicTheme(darkTheme = true) {
+                artwork = rememberPlaybackArtwork(
+                    state,
+                    palettes,
+                    mainBackdropEnabled = mainEnabled,
+                    playerVisible = expanded,
+                    isMiniBarVisible = { true },
+                )
             }
-            val initial = frame()
-            val homeInitial = renderPixels(checkNotNull(artwork.mainBackdrop))
-            assertThat(initial).isEqualTo(homeInitial)
-            assertThat(meanChannelChange(initial, frame())).isGreaterThan(10.0)
-            composeRule.runOnIdle {
-                state = state.copy(player = playing.copy(isPlaying = false, playWhenReady = false))
-            }
-            val paused = frame()
-            assertThat(meanChannelChange(paused, frame())).isGreaterThan(10.0)
-            composeRule.runOnIdle { expanded = false }
-            val collapsed = frame()
-            assertThat(meanChannelChange(collapsed, frame())).isGreaterThan(10.0)
-            val homeMoving = frame { artwork.mainBackdrop }
-            assertThat(meanChannelChange(collapsed, homeMoving)).isGreaterThan(10.0)
-            select(PlayerBackdropMode.STATIC)
-            val still = frame()
-            val homeStill = renderPixels(checkNotNull(artwork.mainBackdrop))
-            assertThat(still).isEqualTo(homeStill)
-            assertThat(frame().contentEquals(still)).isTrue()
-            select(PlayerBackdropMode.THEME)
-            assertThat(artwork.playerBackdrop).isNull()
-            assertThat(artwork.mainBackdrop).isNull()
-            select(PlayerBackdropMode.DYNAMIC)
-            val restarted = frame()
-            assertThat(artwork.mainBackdrop).isNotNull()
-            assertThat(frame().contentEquals(restarted)).isFalse()
-
-            // Disabling main backdrop leaves the home backdrop null across every mode.
-            composeRule.runOnIdle { mainEnabled = false }
-            for (mode in listOf(PlayerBackdropMode.DYNAMIC, PlayerBackdropMode.STATIC, PlayerBackdropMode.THEME)) {
-                select(mode)
-                assertThat(artwork.mainBackdrop).isNull()
-                if (mode == PlayerBackdropMode.THEME) {
-                    assertThat(artwork.playerBackdrop).isNull()
-                } else {
-                    assertThat(artwork.playerBackdrop).isNotNull()
-                }
-            }
-        } finally {
-            clearArtworkAmbientPaletteCacheForTest()
         }
+        val initial = frame()
+        assertThat(artwork.miniBarBackdrop).isNull()
+        val homeInitial = renderPixels(checkNotNull(artwork.mainBackdrop))
+        assertThat(initial).isEqualTo(homeInitial)
+        assertThat(meanChannelChange(initial, frame())).isGreaterThan(10.0)
+        composeRule.runOnIdle {
+            state = state.copy(player = playing.copy(isPlaying = false, playWhenReady = false))
+        }
+        val paused = frame()
+        assertThat(meanChannelChange(paused, frame())).isGreaterThan(10.0)
+        composeRule.runOnIdle { expanded = false }
+        val collapsed = frame()
+        assertThat(meanChannelChange(collapsed, frame())).isGreaterThan(10.0)
+        val homeMoving = frame { artwork.mainBackdrop }
+        assertThat(meanChannelChange(collapsed, homeMoving)).isGreaterThan(10.0)
+        select(PlayerBackdropMode.STATIC)
+        val still = frame()
+        val homeStill = renderPixels(checkNotNull(artwork.mainBackdrop))
+        assertThat(still).isEqualTo(homeStill)
+        assertThat(frame().contentEquals(still)).isTrue()
+        select(PlayerBackdropMode.THEME)
+        assertThat(artwork.playerBackdrop).isNull()
+        assertThat(artwork.mainBackdrop).isNull()
+        select(PlayerBackdropMode.DYNAMIC)
+        val restarted = frame()
+        assertThat(artwork.mainBackdrop).isNotNull()
+        assertThat(frame().contentEquals(restarted)).isFalse()
+
+        for (main in listOf(false, true)) {
+            for (bar in listOf(false, true)) {
+                composeRule.runOnIdle {
+                    mainEnabled = main
+                    state = state.copy(playerBarBackdropEnabled = bar)
+                }
+                for (mode in PlayerBackdropMode.entries) {
+                    select(mode)
+                    val gradients = mode != PlayerBackdropMode.THEME
+                    assertThat(artwork.playerBackdrop != null).isEqualTo(gradients)
+                    assertThat(artwork.mainBackdrop != null).isEqualTo(main && gradients)
+                    assertThat(artwork.miniBarBackdrop != null).isEqualTo(bar && gradients)
+                    if (bar) assertThat(artwork.miniBarBackdrop).isSameInstanceAs(artwork.playerBackdrop)
+                }
+            }
+        }
+        composeRule.runOnIdle {
+            mainEnabled = false
+            state = state.copy(playerBarBackdropEnabled = false)
+        }
+        select(PlayerBackdropMode.DYNAMIC)
+        val stopped = frame()
+        assertThat(frame()).isEqualTo(stopped)
+        // Recompose and dispatch the visibility effect before advancing the paused frame clock.
+        composeRule.runOnIdle { expanded = true }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+        assertThat(frame()).isNotEqualTo(stopped)
+        assertThat(artwork.miniBarBackdrop).isNull()
     }
 
     @Test
     fun flowingColorsChangeFromTheFirstSecondAcrossPortraitAndNarrowPanels() {
         var dark by mutableStateOf(false)
-        var palette by mutableStateOf(ArtworkAmbientPalette(Color(0xFF496879), Color(0xFF1D3551), Color(0xFFBC6655)))
+        var palette by mutableStateOf(testPalette(Color(0xFF496879), Color(0xFF1D3551), Color(0xFFBC6655)))
         lateinit var draw: DrawScope.() -> Unit
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
@@ -211,7 +228,7 @@ class PlaybackArtworkComposeTest {
         composeRule.runOnIdle { dark = true }
         composeRule.mainClock.advanceTimeBy(800)
         verifySeconds(10, 8.0)
-        composeRule.runOnIdle { palette = ArtworkAmbientPalette(Color.Gray, Color.Gray, Color.Gray) }
+        composeRule.runOnIdle { palette = testPalette(Color.Gray, Color.Gray, Color.Gray) }
         composeRule.mainClock.advanceTimeBy(800)
         verifySeconds(10, 3.5)
     }
@@ -240,7 +257,7 @@ class PlaybackArtworkComposeTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides host, LocalWindowInfo provides unfocusedWindow) {
                 XyMusicTheme {
-                    draw = rememberBackdropScene(PlayerFallbackAmbientPalette, DefaultAmbientBackdropPath, true)
+                    draw = rememberBackdropScene(testPalette(Color.Red, Color.Green, Color.Blue), DefaultAmbientBackdropPath, true)
                         .rememberDraw(BackdropMotion.Dynamic)
                 }
             }
@@ -287,13 +304,15 @@ class PlaybackArtworkComposeTest {
         val renderer = ShaderMatrixAmbientBackdropRenderer()
         val colors = resolvePlayerBackdropColors(
             com.xymusic.app.ui.theme.LightXyColors,
-            ArtworkAmbientPalette(Color(0xFF1A3CC4), Color(0xFFFF66B2), Color(0xFF6CE08C)),
+            testPalette(Color(0xFF1A3CC4), Color(0xFFFF66B2), Color(0xFF6CE08C)),
         )
         val state = AmbientBackdropDrawState().apply {
             flowEnabled = true
             angleDeg = 65f
             baseStartColor = colors.start
             baseEndColor = colors.center
+            secondaryGain = colors.secondaryGain
+            accentGain = colors.accentGain
             primaryColor = colors.movingPrimary
             accentColor = colors.movingAccent
             highlightColor = colors.movingHighlight

@@ -18,6 +18,7 @@ const props = {
   theme: "dark" as const,
   themePreference: "system" as const,
   windowBackdropEnabled: false,
+  playerBarBackdropEnabled: false,
   playerBackdropMode: "dynamic" as const,
   lyricsFontScale: 1,
   lyricsTextColor: "#8e98a3",
@@ -54,6 +55,7 @@ describe("settings view", () => {
     }
     expect(wrapper.emitted("update:playerBackdropMode")).toEqual([["theme"], ["static"], ["dynamic"]]);
     expect(wrapper.emitted("update:windowBackdropEnabled")).toBeUndefined();
+    expect(wrapper.emitted("update:playerBarBackdropEnabled")).toBeUndefined();
     wrapper.unmount();
   });
 
@@ -83,7 +85,7 @@ describe("settings view", () => {
   it("allows the main window backdrop to be toggled independently of the theme", async () => {
     const wrapper = mount(SettingsView, { props });
     await wrapper.get("#settings-category-system").trigger("click");
-    const toggle = wrapper.get<HTMLInputElement>('input[role="switch"]');
+    const toggle = wrapper.get<HTMLInputElement>('#window-backdrop[role="switch"]');
     expect(toggle.element.labels?.[0]?.textContent).toContain("主窗口背景跟随专辑封面");
     expect(toggle.element.checked).toBe(false);
 
@@ -93,6 +95,22 @@ describe("settings view", () => {
     await toggle.setValue(false);
     expect(wrapper.emitted("update:windowBackdropEnabled")).toEqual([[true], [false]]);
     expect(wrapper.emitted("update:themePreference")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("persists the bar switch without changing the window or overriding the selected mode", async () => {
+    const wrapper = mount(SettingsView, { props });
+    await wrapper.get("#settings-category-system").trigger("click");
+    const toggle = wrapper.get<HTMLInputElement>('#player-bar-backdrop[role="switch"]');
+    expect(toggle.element.labels?.[0]?.textContent).toContain("主界面播放栏渐变");
+    expect(toggle.element.checked).toBe(false);
+    await toggle.setValue(true);
+    await wrapper.setProps({ playerBarBackdropEnabled: true, playerBackdropMode: "theme" });
+    expect(toggle.element.checked).toBe(true);
+    await toggle.setValue(false);
+    expect(wrapper.emitted("update:playerBarBackdropEnabled")).toEqual([[true], [false]]);
+    expect(wrapper.emitted("update:windowBackdropEnabled")).toBeUndefined();
+    expect(wrapper.emitted("update:playerBackdropMode")).toBeUndefined();
     wrapper.unmount();
   });
 

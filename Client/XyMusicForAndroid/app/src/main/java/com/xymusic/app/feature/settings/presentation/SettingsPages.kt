@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Gradient
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Wifi
@@ -172,6 +173,15 @@ private fun PlaybackSettingsPage(
                 title = stringResource(R.string.settings_player_backdrop),
                 summary = stringResource(uiState.settings.playerBackdropMode.labelRes()),
                 onClick = actions.onEditPlayerBackdrop,
+            )
+        }
+        item(key = "player-bar-backdrop") {
+            SettingsToggleItem(
+                icon = Icons.Outlined.SmartDisplay,
+                title = stringResource(R.string.settings_player_bar_backdrop),
+                summary = stringResource(R.string.settings_player_bar_backdrop_summary),
+                checked = uiState.settings.playerBarBackdropEnabled,
+                onCheckedChange = viewModel::setPlayerBarBackdropEnabled,
             )
         }
         item(key = "lyrics-font-size") {

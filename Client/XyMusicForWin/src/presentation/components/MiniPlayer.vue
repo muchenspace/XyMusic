@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown, Heart, LoaderCircle, Minus, Pause, Play, SkipBack, SkipForward, X } from "@lucide/vue";
 import { computed } from "vue";
-import type { PlaybackThemeScheme } from "../../domain/artworkPalette";
+import type { PlaybackThemeScheme } from "../utils/playbackBackdropTheme";
 import type { Track } from "../../domain/music";
 import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
 import { usePlaybackBackdropStore } from "../stores/playbackBackdropStore";
@@ -12,10 +12,9 @@ import ArtworkImage from "./ui/ArtworkImage.vue";
 import PlaybackProgress from "./PlaybackProgress.vue";
 
 const player = usePlayerStore();
-const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme; backdrop?: PlayerBackdrop; fullBackdrop?: boolean }>(), {
+const props = withDefaults(defineProps<{ fullscreen?: boolean; theme?: PlaybackThemeScheme; backdrop?: PlayerBackdrop }>(), {
   fullscreen: false,
   theme: "dark",
-  fullBackdrop: false,
 });
 defineEmits<{ favorite: [track: Track] }>();
 const windowControls = useDesktopWindowStore();
@@ -43,7 +42,7 @@ function close(): void { void windowControls.close().catch(() => undefined); }
         <button type="button" class="close" title="关闭" aria-label="关闭" @click="close"><X :size="17" /></button>
       </div>
     </header>
-    <div class="mini-player-content" :class="{ 'is-full-backdrop': fullBackdrop }">
+    <div class="mini-player-content">
       <div class="player-glass" aria-hidden="true">
         <AlbumBackdropLayers v-if="backdrop" :backdrop-style="backdrop.style" :drift="backdrop.drift" />
       </div>

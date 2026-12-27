@@ -25,10 +25,29 @@ describe("local user interface preferences", () => {
     expect(new LocalUserInterfacePreferences(storage).readWindowBackdropEnabled()).toBe(false);
   });
 
+  it("keeps the bar opt-in across restarts, independent of window and mode", () => {
+    const storage = new MemoryStorage();
+    const preferences = new LocalUserInterfacePreferences(storage);
+    preferences.writeWindowBackdropEnabled(true);
+    expect(preferences.readPlayerBarBackdropEnabled()).toBe(false);
+    preferences.writePlayerBarBackdropEnabled(true);
+    preferences.writeWindowBackdropEnabled(false);
+    for (const mode of ["theme", "static", "dynamic"] as const) {
+      preferences.writePlayerBackdropMode(mode);
+      const restored = new LocalUserInterfacePreferences(storage);
+      expect(restored.readPlayerBarBackdropEnabled()).toBe(true);
+      expect(restored.readWindowBackdropEnabled()).toBe(false);
+      expect(restored.readPlayerBackdropMode()).toBe(mode);
+    }
+    preferences.writePlayerBarBackdropEnabled(false);
+    expect(new LocalUserInterfacePreferences(storage).readPlayerBarBackdropEnabled()).toBe(false);
+  });
+
   it("normalizes malformed theme and lyrics values", () => {
     const storage = new MemoryStorage({
       "xy-music-theme": "sepia",
       "xymusic.appearance.window-backdrop": "sometimes",
+      "xymusic.appearance.player-bar-backdrop": "sometimes",
       "xymusic.appearance.player-backdrop": "unknown",
       "xymusic.desktop.lyrics.font-scale": "8",
       "xymusic.desktop.lyrics.secondary-mode": "sometimes",
@@ -48,6 +67,7 @@ describe("local user interface preferences", () => {
     expect(preferences.readTheme()).toBe("system");
     expect(preferences.readPlayerBackdropMode()).toBe("dynamic");
     expect(preferences.readWindowBackdropEnabled()).toBe(false);
+    expect(preferences.readPlayerBarBackdropEnabled()).toBe(false);
     expect(preferences.readLyrics()).toEqual({
       fontScale: 1,
       secondaryLyricsMode: "translation",
@@ -108,6 +128,8 @@ describe("local user interface preferences", () => {
     });
 
     preferences.writeWindowBackdropEnabled(true);
+    preferences.writePlayerBarBackdropEnabled(true);
+    expect(preferences.readPlayerBarBackdropEnabled()).toBe(false);
     expect(preferences.readWindowBackdropEnabled()).toBe(false);
     expect(preferences.readTheme()).toBe("system");
     expect(preferences.readLyrics()).toEqual({

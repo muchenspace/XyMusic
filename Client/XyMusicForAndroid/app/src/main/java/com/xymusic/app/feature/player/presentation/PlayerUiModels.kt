@@ -113,6 +113,7 @@ data class PlayerUiState(
     val lyricsFontScalePercent: Int = AppSettings.DEFAULT_LYRICS_FONT_SCALE_PERCENT,
     val sleepTimerRemainingMs: Long? = null,
     val backdropMode: PlayerBackdropMode = AppSettings.DEFAULT_PLAYER_BACKDROP_MODE,
+    val playerBarBackdropEnabled: Boolean = false,
     val backdropPath: AmbientBackdropPath = DefaultAmbientBackdropPath,
 ) {
     val hasSecondaryLyrics: Boolean

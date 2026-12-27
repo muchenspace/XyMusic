@@ -20,6 +20,7 @@ const props = defineProps<{
   theme: "dark" | "light";
   themePreference: ThemePreference;
   windowBackdropEnabled: boolean;
+  playerBarBackdropEnabled: boolean;
   playerBackdropMode: PlayerBackdropMode;
   lyricsFontScale: number;
   lyricsTextColor: string;
@@ -42,6 +43,7 @@ const emit = defineEmits<{
   "update:handoffMode": [value: PlaybackHandoffMode];
   "update:themePreference": [value: ThemePreference];
   "update:windowBackdropEnabled": [value: boolean];
+  "update:playerBarBackdropEnabled": [value: boolean];
   "update:playerBackdropMode": [value: PlayerBackdropMode];
   "update:lyricsFontScale": [value: number];
   "update:lyricsTextColor": [value: string];
@@ -395,7 +397,7 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 
           <template v-else>
             <section class="settings-card">
-              <div class="settings-card-heading"><span class="settings-icon"><Palette :size="19" /></span><div><h3>界面外观</h3><p>设置明暗主题、播放页和主窗口背景</p></div></div>
+              <div class="settings-card-heading"><span class="settings-icon"><Palette :size="19" /></span><div><h3>界面外观</h3><p>设置界面主题、播放页、主窗口和播放栏背景</p></div></div>
               <GlassSelect
                 label="界面主题"
                 :model-value="themePreference"
@@ -413,10 +415,23 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
                 <input
                   type="checkbox"
                   role="switch"
+                  id="window-backdrop"
                   :checked="windowBackdropEnabled"
                   @change="emit('update:windowBackdropEnabled', ($event.target as HTMLInputElement).checked)"
                 />
               </label>
+              <label class="field-group settings-switch">
+                <span>主界面播放栏渐变</span>
+                <input
+                  id="player-bar-backdrop"
+                  type="checkbox"
+                  role="switch"
+                  aria-describedby="player-bar-backdrop-summary"
+                  :checked="playerBarBackdropEnabled"
+                  @change="emit('update:playerBarBackdropEnabled', ($event.target as HTMLInputElement).checked)"
+                />
+              </label>
+              <p id="player-bar-backdrop-summary">开启后跟随播放页背景模式，关闭时使用主题色</p>
             </section>
 
             <form class="settings-card" @submit.prevent="requestServerSwitch">
@@ -436,6 +451,7 @@ function normalizedPort(value: string): string { return validPort(value) ? Strin
 </template>
 
 <style scoped>
+#player-bar-backdrop-summary { margin: -8px 0 0; color: var(--text-muted); font-size: 12px; }
 .settings-card > .segmented-setting { row-gap: 8px; }
 .setting-modes {
   position: relative;

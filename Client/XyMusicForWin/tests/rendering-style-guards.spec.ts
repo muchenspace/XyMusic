@@ -159,17 +159,17 @@ describe("rendering style guards", () => {
     expect(`${viewport}${plain}`).not.toContain("gradient(");
   });
 
-  it("keeps the dock on an opaque theme base, subtle when collapsed alone, and full-strength same-source when expanded or window-matched", () => {
+  it("keeps a solid themed dock and never dims the optional playback gradient", () => {
     expect(tokenStyles.match(/--player-glass:\s*#[0-9a-f]{6};/gu)).toHaveLength(2);
     expect(tokenStyles).not.toMatch(/--glass-(start|end)/u);
     expect(declarationsFor(shellStyles, ".player-glass")).not.toContain("backdrop-filter");
     expect(declarationsFor(shellStyles, ".player-popup")).toContain("background: var(--surface-solid)");
-    const strength = (selector: string) => Number(/opacity: ([.\d]+)/u.exec(declarationsFor(shellStyles, selector))?.[1]);
-    const home = strength(".player-glass .album-backdrop-layers");
-    expect(home).toBeGreaterThan(0);
-    expect(home).toBeLessThanOrEqual(0.3);
-    expect(declarationsFor(shellStyles, ".expanded .player-glass .album-backdrop-layers")).toContain("opacity: 1");
-    expect(declarationsFor(shellStyles, ".is-full-backdrop .player-glass .album-backdrop-layers")).toContain("opacity: 1");
+    expect(declarationsFor(shellStyles, ".player-glass")).toContain("background: var(--player-glass)");
+    expect(shellStyles).not.toMatch(/\.player-glass\s+\.album-backdrop-layers|\.is-full-backdrop/u);
+    expect(declarationsFor(backdropStyles, ".lyrics-view")).toContain("background-color: var(--now-playing-bg)");
+    expect(declarationsFor(tokenStyles, ":root")).toContain("--now-playing-bg: var(--surface)");
+    expect(declarationsFor(tokenStyles, ":root")).toContain("--surface: #18191c");
+    expect(declarationsFor(tokenStyles, '[data-theme="light"]')).toContain("--now-playing-bg: var(--bg)");
   });
 
   it("reveals the optional playback gradient through crossfade layers", () => {

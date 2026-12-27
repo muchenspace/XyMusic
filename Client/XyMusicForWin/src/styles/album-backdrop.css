@@ -3,7 +3,7 @@
   --lyrics-backdrop-base: var(--bg);
   --lyrics-backdrop-start: var(--bg);
   --lyrics-backdrop-center: var(--bg);
-  --lyrics-backdrop-highlight: var(--bg);
+  --lyrics-backdrop-highlight: transparent;
   --lyrics-backdrop-end: var(--bg);
   --lyrics-backdrop-glow: transparent;
   --lyrics-backdrop-angle: 145deg;
@@ -14,7 +14,7 @@
 }
 
 .lyrics-view {
-  background-color: var(--bg);
+  background-color: var(--now-playing-bg);
 }
 
 /* Crossfade complete palettes while the contents of the panel stay in place. */
@@ -37,7 +37,7 @@
 
 .album-backdrop-layer {
   --album-wash: linear-gradient(
-    var(--lyrics-backdrop-angle),
+    var(--lyrics-backdrop-angle) in oklab,
     var(--lyrics-backdrop-start) var(--album-start-at, 0%),
     var(--lyrics-backdrop-center) 46%,
     var(--lyrics-backdrop-end) var(--album-end-at, 100%)
@@ -45,7 +45,7 @@
   background-color: var(--lyrics-backdrop-base);
   background-image:
     radial-gradient(54% 64% at var(--lyrics-orb-1-x) var(--lyrics-orb-1-y), var(--lyrics-backdrop-glow) 0%, transparent 72%),
-    radial-gradient(50% 60% at var(--lyrics-orb-2-x) var(--lyrics-orb-2-y), color-mix(in srgb, var(--lyrics-backdrop-highlight) 78%, transparent) 0%, transparent 70%),
+    radial-gradient(50% 60% at var(--lyrics-orb-2-x) var(--lyrics-orb-2-y), var(--lyrics-backdrop-highlight) 0%, transparent 70%),
     var(--album-wash);
   background-position: 0 0;
   background-repeat: no-repeat;

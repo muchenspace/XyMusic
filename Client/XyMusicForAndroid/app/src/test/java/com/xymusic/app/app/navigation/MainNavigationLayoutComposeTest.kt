@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
@@ -22,12 +23,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.domain.artwork.ArtworkPalette
+import com.xymusic.app.domain.artwork.ArtworkSwatch
+import com.xymusic.app.domain.artwork.Rgb
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.DarkColors
 import com.xymusic.app.ui.theme.DarkXyColors
 import com.xymusic.app.ui.theme.LightColors
 import com.xymusic.app.ui.theme.LightXyColors
-import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMusicTheme
 import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.xyColors
@@ -45,8 +48,10 @@ class MainNavigationLayoutComposeTest {
 
     @Test
     fun backdropUpdatesControlsAndSurfacesWithoutRecreatingTheRoute() {
-        fun artwork(color: Color) =
-            MainNavigationBackdrop(SelectedAmbientColors(color, color, color)) { drawRect(color) }
+        fun artwork(color: Color): MainNavigationBackdrop {
+            val palette = ArtworkPalette(ArtworkSwatch(Rgb(color.toArgb() and 0xffffff), 1.0))
+            return MainNavigationBackdrop(palette) { drawRect(color) }
+        }
 
         var backdrop by mutableStateOf<MainNavigationBackdrop?>(null)
         var dark by mutableStateOf(false)

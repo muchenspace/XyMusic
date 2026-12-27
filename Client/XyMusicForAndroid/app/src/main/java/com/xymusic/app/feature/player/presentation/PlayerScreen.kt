@@ -154,8 +154,9 @@ internal fun PlayerScreen(
             )
         }
         val shadowPalette = artwork.palette.takeIf { drawBackdrop != null }
+        val theme = MaterialTheme.xyColors
         val artworkShadowTint = animateColorAsState(
-            targetValue = resolvePlayerArtworkShadowTint(MaterialTheme.xyColors, shadowPalette),
+            targetValue = remember(theme, shadowPalette) { resolvePlayerArtworkShadowTint(theme, shadowPalette) },
             animationSpec = PlayerAmbientColorAnimationSpec,
             label = "playerArtworkShadowTint",
         )
@@ -165,7 +166,7 @@ internal fun PlayerScreen(
             dismissGestureModifier = dismissGestureModifier,
         ) {
             val background = if (drawBackdrop == null) {
-                Modifier.background(MaterialTheme.colorScheme.background)
+                Modifier.background(theme.nowPlayingBg)
             } else {
                 Modifier.graphicsLayer().drawBehind(drawBackdrop)
             }

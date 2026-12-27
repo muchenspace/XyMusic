@@ -3,7 +3,7 @@ package com.xymusic.app.feature.player.presentation
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
+import com.xymusic.app.domain.artwork.ArtworkPalette
 import com.xymusic.app.ui.theme.AmbientBackdropPath
 import com.xymusic.app.ui.theme.AmbientBackdropStops
 import com.xymusic.app.ui.theme.DefaultAmbientBackdropPath
@@ -83,20 +83,20 @@ internal fun computeAmbientFlowPhases(seconds: Float): AmbientFlowPhases {
 
 /** CPU orb trajectories for the API <33 and software ShaderMatrix fallback renderer only. */
 internal fun computeAmbientFlowOrbs(seconds: Float): AmbientFlowMotion {
-    val (p1, p2, p3, p4) = computeAmbientFlowPhases(seconds)
+    val phases = computeAmbientFlowPhases(seconds)
     return AmbientFlowMotion(
-        orb0X = -0.32f * cos(p1 + 0.3f) - 0.18f * sin(p3),
-        orb0Y = 0.28f * sin(p2) + 0.14f * cos(p4),
-        orb0Radius = 0.56f + 0.08f * sin(p3),
-        orb1X = 0.34f * sin(p2 - 0.7f) + 0.16f * cos(p1),
-        orb1Y = -0.26f * cos(p3 + 0.5f) + 0.16f * sin(p4),
-        orb1Radius = 0.54f + 0.08f * cos(p4),
-        orb2X = 0.30f * cos(p3 + 1.8f) - 0.18f * sin(p1),
-        orb2Y = 0.26f * sin(p4 - 0.9f) - 0.14f * cos(p2),
-        orb2Radius = 0.50f + 0.07f * sin(p1 + 1.0f),
-        orb3X = -0.28f * sin(p4 + 1.2f) + 0.20f * cos(p2),
-        orb3Y = -0.24f * cos(p1 + 2.1f) - 0.12f * sin(p3),
-        orb3Radius = 0.58f + 0.09f * cos(p2 + 0.5f),
+        orb0X = -0.32f * cos(phases.p1 + 0.3f) - 0.18f * sin(phases.p3),
+        orb0Y = 0.28f * sin(phases.p2) + 0.14f * cos(phases.p4),
+        orb0Radius = 0.56f + 0.08f * sin(phases.p3),
+        orb1X = 0.34f * sin(phases.p2 - 0.7f) + 0.16f * cos(phases.p1),
+        orb1Y = -0.26f * cos(phases.p3 + 0.5f) + 0.16f * sin(phases.p4),
+        orb1Radius = 0.54f + 0.08f * cos(phases.p4),
+        orb2X = 0.30f * cos(phases.p3 + 1.8f) - 0.18f * sin(phases.p1),
+        orb2Y = 0.26f * sin(phases.p4 - 0.9f) - 0.14f * cos(phases.p2),
+        orb2Radius = 0.50f + 0.07f * sin(phases.p1 + 1.0f),
+        orb3X = -0.28f * sin(phases.p4 + 1.2f) + 0.20f * cos(phases.p2),
+        orb3Y = -0.24f * cos(phases.p1 + 2.1f) - 0.12f * sin(phases.p3),
+        orb3Radius = 0.58f + 0.09f * cos(phases.p2 + 0.5f),
     )
 }
 
@@ -122,23 +122,11 @@ internal fun shortestBackdropAngleDelta(fromDeg: Float, toDeg: Float): Float {
     return if (diff == -180f) 180f else diff
 }
 
-internal fun resolvePlayerBackdropColors(
-    themeColors: XyColors,
-    ambientPalette: ArtworkAmbientPalette,
-): AmbientBackdropStops = resolveAmbientBackdropStops(
-    themeColors = themeColors,
-    primary = ambientPalette.primary,
-    secondary = ambientPalette.secondary,
-    highlight = ambientPalette.highlight,
-)
+internal fun resolvePlayerBackdropColors(themeColors: XyColors, palette: ArtworkPalette): AmbientBackdropStops =
+    resolveAmbientBackdropStops(themeColors, palette)
 
-internal fun resolvePlayerArtworkShadowTint(themeColors: XyColors, ambientPalette: ArtworkAmbientPalette?): Color =
-    resolveAmbientArtworkShadow(themeColors = themeColors, primary = ambientPalette?.primary)
+internal fun resolvePlayerArtworkShadowTint(themeColors: XyColors, palette: ArtworkPalette?): Color =
+    resolveAmbientArtworkShadow(themeColors, palette)
 
-internal fun resolveMiniBarCapsuleSurface(themeColors: XyColors, ambientPalette: ArtworkAmbientPalette?): Color =
-    resolveFloatingCapsuleSurface(
-        themeColors = themeColors,
-        primary = ambientPalette?.primary,
-        highlight = ambientPalette?.highlight,
-        secondary = ambientPalette?.secondary,
-    )
+internal fun resolveMiniBarCapsuleSurface(themeColors: XyColors, palette: ArtworkPalette?): Color =
+    resolveFloatingCapsuleSurface(themeColors, palette)

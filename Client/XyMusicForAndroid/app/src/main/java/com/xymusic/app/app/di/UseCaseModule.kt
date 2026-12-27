@@ -1,5 +1,8 @@
 package com.xymusic.app.app.di
 
+import com.xymusic.app.core.common.DefaultDispatcher
+import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.server.ServerConfigRepository
 import com.xymusic.app.domain.server.ServerConfigUseCases
 import com.xymusic.app.domain.settings.AppSettingsRepository
@@ -31,6 +34,8 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
 
 /**
  * domain 模块为纯 Kotlin/JVM，不感知 DI 框架；
@@ -39,6 +44,13 @@ import dagger.hilt.components.SingletonComponent
 @Module
 @InstallIn(SingletonComponent::class)
 object UseCaseModule {
+    @Provides
+    @Singleton
+    fun provideArtworkPaletteUseCases(
+        extractor: ArtworkPaletteExtractor,
+        @DefaultDispatcher dispatcher: CoroutineDispatcher,
+    ): ArtworkPaletteUseCases = ArtworkPaletteUseCases(extractor, dispatcher)
+
     @Provides
     fun provideAuthUseCases(repository: AuthRepository): AuthUseCases = AuthUseCases(repository)
 

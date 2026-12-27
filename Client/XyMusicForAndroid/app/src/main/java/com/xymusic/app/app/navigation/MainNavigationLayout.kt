@@ -30,14 +30,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.xymusic.app.domain.artwork.ArtworkPalette
 import com.xymusic.app.feature.player.presentation.CompactPlayerMiniBarHeight
 import com.xymusic.app.feature.player.presentation.PlayerMiniBarHeight
 import com.xymusic.app.ui.theme.MainBackdropTheme
-import com.xymusic.app.ui.theme.SelectedAmbientColors
 import com.xymusic.app.ui.theme.XyMotion
 
 @Immutable
-internal class MainNavigationBackdrop(val palette: SelectedAmbientColors, val draw: DrawScope.() -> Unit)
+internal class MainNavigationBackdrop(val palette: ArtworkPalette, val draw: DrawScope.() -> Unit)
 
 @Immutable
 internal data class MainNavigationLayoutConfig(

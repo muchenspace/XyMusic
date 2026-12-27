@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.pressScale
-import com.xymusic.app.core.ui.component.rememberArtworkAmbientPalette
+import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.feature.player.domain.PlaybackHandoffOffer
 import com.xymusic.app.ui.theme.XyMotion
 
@@ -63,6 +63,7 @@ private val Retreat = CubicBezierEasing(0.4f, 0f, 0.65f, 1f)
 @Composable
 internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
     handoff: PlaybackHandoffTransition,
+    palettes: ArtworkPaletteUseCases,
     enabled: Boolean,
     onContinue: (PlaybackHandoffTransition) -> Unit,
     onDismiss: () -> Unit,
@@ -114,15 +115,15 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         // Stretch the glass independently so artwork and text keep their proportions.
-        CapsuleGlass(
-            offer = offer,
+        Spacer(
             modifier = Modifier.matchParentSize()
                 .graphicsLayer {
                     transformOrigin = TransformOrigin.Center
                     scaleX = 1f - 0.32f * (1f - expansion.value)
                     alpha = handoff.capsuleAlpha
                 }
-                .then(handoff.capsuleAnchor),
+                .then(handoff.capsuleAnchor)
+                .playbackCapsuleGlass(rememberArtworkPalette(palettes, offer.artworkUrl, offer.artworkCacheKey)),
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(end = 2.dp),
@@ -185,12 +186,6 @@ internal fun AnimatedVisibilityScope.PlaybackHandoffCapsule(
             }
         }
     }
-}
-
-@Composable
-private fun CapsuleGlass(offer: PlaybackHandoffOffer, modifier: Modifier) {
-    val palette = rememberArtworkAmbientPalette(offer.artworkUrl, offer.artworkCacheKey)
-    Spacer(modifier = modifier.playbackCapsuleGlass(palette))
 }
 
 @Composable

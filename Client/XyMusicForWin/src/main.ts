@@ -28,6 +28,7 @@ async function bootstrap(): Promise<void> {
     app.onUnmount(() => {
       releaseContextMenuGuard();
       disposePinia(pinia);
+      services.artworkPalette.dispose();
       services.playbackSession.dispose();
       services.desktopLyricsController.dispose();
       services.desktopWindowController.dispose();

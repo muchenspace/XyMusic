@@ -35,6 +35,24 @@ describe("source architecture boundaries", () => {
     expect(violations).toEqual([]);
   });
 
+  it("keeps artwork math, extraction and rendering in their owning layers", () => {
+    const violations: string[] = [];
+    for (const layer of ["domain", "application"]) {
+      for (const file of sourceFiles(path.join(sourceRoot, layer))) {
+        if (!/artworkPalette|perceptualColor/iu.test(file)) continue;
+        const text = readFileSync(file, "utf8");
+        if (/\b(?:Worker|OffscreenCanvas|ImageData|ImageBitmap|AbortSignal|WebGL\w*|PlaybackBackdropColors|PlaybackThemeScheme|HTMLElement)\b|rgba\(|--lyrics-backdrop/u.test(text)) {
+          violations.push(relative(file));
+        }
+      }
+    }
+    const extractor = readFileSync(path.join(sourceRoot, "infrastructure/media/BrowserArtworkPaletteExtractor.ts"), "utf8");
+    expect(extractor).toContain("new Worker(");
+    expect(extractor).not.toMatch(/analyzeArtwork|drawImage|getImageData/u);
+    expect(readFileSync(path.join(sourceRoot, "main.ts"), "utf8")).toContain("services.artworkPalette.dispose()");
+    expect(violations).toEqual([]);
+  });
+
   it("isolates native lyrics state from Tauri, OS and serialization details", () => {
     const core = readFileSync(path.resolve(sourceRoot, "../src-tauri/src/lyrics_state.rs"), "utf8");
     expect(core).not.toMatch(/\b(?:tauri|windows|serde|serde_json|keyring)::|#\[serde\b/u);

@@ -3,6 +3,7 @@ package com.xymusic.app.domain.settings
 data class AppSettings(
     val theme: ThemePreference = ThemePreference.LIGHT,
     val mainBackdropEnabled: Boolean = false,
+    val playerBarBackdropEnabled: Boolean = false,
     val playerBackdropMode: PlayerBackdropMode = DEFAULT_PLAYER_BACKDROP_MODE,
     val mobileDataPolicy: MobileDataPolicy = MobileDataPolicy.ALLOW_STREAMING,
     val cacheLimitMiB: Int = 512,

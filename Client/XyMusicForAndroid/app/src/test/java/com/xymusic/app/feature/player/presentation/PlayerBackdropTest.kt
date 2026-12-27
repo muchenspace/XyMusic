@@ -2,8 +2,12 @@ package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import com.google.common.truth.Truth.assertThat
-import com.xymusic.app.core.ui.component.ArtworkAmbientPalette
+import com.xymusic.app.domain.artwork.ArtworkPalette
+import com.xymusic.app.domain.artwork.ArtworkSwatch
+import com.xymusic.app.domain.artwork.Rgb
+import com.xymusic.app.domain.artwork.analyzeArtwork
 import com.xymusic.app.ui.theme.DarkColors
 import com.xymusic.app.ui.theme.DarkXyColors
 import com.xymusic.app.ui.theme.LightColors
@@ -20,7 +24,7 @@ class PlayerBackdropTest {
     fun dynamicLightsKeepTextReadableAndGrayscaleCoversNeutral() {
         val samples = listOf(Color.Gray, Color.Red, Color.Green, Color.Blue, Color.Yellow, Color.Magenta, Color.Cyan)
         for (sample in samples) {
-            val palette = ArtworkAmbientPalette(sample, sample, sample)
+            val palette = testPalette(sample)
             for (theme in listOf(LightXyColors, DarkXyColors)) {
                 val backdrop = resolvePlayerBackdropColors(theme, palette)
                 val foreground = if (theme.isLight) LightColors.onBackground else DarkColors.onBackground
@@ -39,7 +43,7 @@ class PlayerBackdropTest {
     @Test
     fun lightBackdropStaysLuminousAndHighContrastEvenForDarkArtwork() {
         val darkArtwork =
-            ArtworkAmbientPalette(
+            testPalette(
                 primary = Color(0xFF140D0A),
                 secondary = Color(0xFF0A1018),
                 highlight = Color(0xFF21171D),
@@ -58,13 +62,13 @@ class PlayerBackdropTest {
     @Test
     fun lightBackdropPreservesArtworkChromaticDirectionAcrossHues() {
         val warmArtwork =
-            ArtworkAmbientPalette(
+            testPalette(
                 primary = Color(0xFFD93B5E),
                 secondary = Color(0xFFE07A5F),
                 highlight = Color(0xFFF2CC8F),
             )
         val coolArtwork =
-            ArtworkAmbientPalette(
+            testPalette(
                 primary = Color(0xFF1E6BD6),
                 secondary = Color(0xFF2A9D8F),
                 highlight = Color(0xFF72C8E8),
@@ -82,7 +86,7 @@ class PlayerBackdropTest {
     @Test
     fun darkBackdropStaysDeepAndHighContrastEvenForBrightArtwork() {
         val brightArtwork =
-            ArtworkAmbientPalette(
+            testPalette(
                 primary = Color(0xFFFFEE58),
                 secondary = Color(0xFF80DEEA),
                 highlight = Color(0xFFFFFFFF),
@@ -101,7 +105,7 @@ class PlayerBackdropTest {
     @Test
     fun artworkShadowTintAdaptsToThemeAndFallsBackWhenAbsent() {
         val artwork =
-            ArtworkAmbientPalette(
+            testPalette(
                 primary = Color(0xFF2D6CDF),
                 secondary = Color(0xFF45A29E),
                 highlight = Color(0xFF90CAF9),
@@ -123,13 +127,13 @@ class PlayerBackdropTest {
     @Test
     fun miniBarCapsuleStaysCrispWhiteForDarkOrAchromaticArtworkInLightMode() {
         val blackArtwork =
-            ArtworkAmbientPalette(
+            testPalette(
                 primary = Color(0xFF0A0A0B),
                 secondary = Color(0xFF161618),
                 highlight = Color(0xFF28282B),
             )
         val blueArtwork =
-            ArtworkAmbientPalette(
+            testPalette(
                 primary = Color(0xFF1E6BD6),
                 secondary = Color(0xFF2A9D8F),
                 highlight = Color(0xFF72C8E8),
@@ -145,14 +149,11 @@ class PlayerBackdropTest {
     }
 
     @Test
-    fun miniBarCapsuleUsesSecondaryColorWhenPrimaryAndHighlightAreNeutral() {
-        val whiteBorderedRedArtwork =
-            ArtworkAmbientPalette(
-                primary = Color(0xFFF4F4F5),
-                secondary = Color(0xFFE13452),
-                highlight = Color(0xFFE9E9EB),
-            )
-
+    fun miniBarCapsuleReflectsTheVisibleSubjectInsideAWhiteFrame() {
+        val pixels = IntArray(64 * 64) { i ->
+            if (i / 64 in 16..47 && i % 64 in 16..47) 0xffe13452.toInt() else 0xfff4f4f5.toInt()
+        }
+        val whiteBorderedRedArtwork = requireNotNull(analyzeArtwork(pixels, 64))
         val capsule = resolveMiniBarCapsuleSurface(LightXyColors, whiteBorderedRedArtwork)
 
         assertThat(capsule.red - capsule.blue).isAtLeast(0.04f)
@@ -234,5 +235,14 @@ class PlayerBackdropTest {
         val lighter = maxOf(fg, bg)
         val darker = minOf(fg, bg)
         return (lighter + 0.05f) / (darker + 0.05f)
+    }
+}
+
+internal fun testPalette(primary: Color, secondary: Color? = null, highlight: Color? = null): ArtworkPalette {
+    fun swatch(color: Color, weight: Double) = ArtworkSwatch(Rgb(color.toArgb() and 0xffffff), weight)
+    return if (secondary != null && highlight != null) {
+        ArtworkPalette(swatch(primary, 0.4), swatch(secondary, 0.32), swatch(highlight, 0.28))
+    } else {
+        ArtworkPalette(swatch(primary, 1.0))
     }
 }

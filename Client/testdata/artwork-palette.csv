@@ -1,0 +1,20 @@
+name,edge,layout,regions,expected
+blue,64,bands,1c52e4ff:4096,1c52e4:1
+gold,64,bands,e0c64aff:4096,e0c64a:1
+pastel,64,bands,ebeedfff:4096,ebeedf:1
+binary,10,bands,1c52e4ff:70 e6752eff:30,1c52e4:0.7 e6752e:0.3
+balanced,10,bands,1c52e4ff:55 e6752eff:45,1c52e4:0.55 e6752e:0.45
+quarter,10,bands,1c52e4ff:75 e6752eff:25,1c52e4:0.75 e6752e:0.25
+overQuarter,10,bands,1c52e4ff:74 e6752eff:26,1c52e4:0.74 e6752e:0.26
+smallLogo,10,bands,888888ff:93 e62e3dff:7,888888:0.93 e62e3d:0.07
+redOnGray,10,bands,888888ff:92 e62e3dff:8,888888:0.92 e62e3d:0.08
+three,10,bands,151515ff:52 eeeeeeFF:40 d92638ff:8,151515:0.52 eeeeee:0.4 d92638:0.08
+transparent,8,bands,ff000000:64,empty
+translucent,8,bands,ff000055:32 0000ffff:32,0000ff:0.75 ff0000:0.25
+invisibleRgb,8,bands,ff000000:56 304050ff:8,304050:1
+whiteFrame,64,frame,f6f6f6ff:16 e03a4aff:32,e03a4a:1
+blackFrame,64,frame,101010ff:12 1ea8e0ff:40,1ea8e0:1
+whiteField,64,frame,ffffffff:24 e03a4aff:16,ffffff:0.9375 e03a4a:0.0625
+grayField,64,frame,888888ff:16 2266aaff:32,888888:0.75 2266aa:0.25
+four,10,bands,1c52e4ff:47 ffb300ff:32 e62e3dff:18 122e9bff:3,1c52e4:0.5 ffb300:0.32 e62e3d:0.18
+subtle,10,bands,85d6caff:60 87d5caff:35 ff4400ff:5,85d6ca:0.95 ff4400:0.05

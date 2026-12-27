@@ -8,6 +8,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import com.xymusic.app.domain.artwork.ArtworkPalette
 
 internal val LocalMainBackdropActive = compositionLocalOf { false }
 
@@ -18,7 +19,7 @@ internal fun screenContainerColor(default: Color = MaterialTheme.colorScheme.bac
     if (LocalMainBackdropActive.current) Color.Transparent else default
 
 @Composable
-internal fun MainBackdropTheme(palette: SelectedAmbientColors?, content: @Composable () -> Unit) {
+internal fun MainBackdropTheme(palette: ArtworkPalette?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val xy = MaterialTheme.xyColors
     val isLight = xy.isLight

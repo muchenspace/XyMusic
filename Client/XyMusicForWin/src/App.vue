@@ -254,7 +254,7 @@ function playCurrentCollectionTrack(index: number): void {
 
 <template>
   <MiniPlayer v-if="desktopWindow.miniMode && session.session" :fullscreen="windowFullscreen" :theme="theme.theme"
-    :backdrop="playbackBackdrop.player.value" :full-backdrop="theme.windowBackdropEnabled" @favorite="toggleFavorite" />
+    :backdrop="playbackBackdrop.player.value" @favorite="toggleFavorite" />
   <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdrop, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="lyricsSurfaceOpaque ? undefined : windowBackdrop?.style">
     <AlbumBackdropLayers v-if="!lyricsSurfaceOpaque" :backdrop-style="windowBackdrop?.style" :drift="windowBackdrop?.drift" :instant="handoffOpening" />
     <TopBar
@@ -392,6 +392,7 @@ function playCurrentCollectionTrack(index: number): void {
             :theme="theme.theme"
             :theme-preference="theme.preference"
             :window-backdrop-enabled="theme.windowBackdropEnabled"
+            :player-bar-backdrop-enabled="theme.playerBarBackdropEnabled"
             :player-backdrop-mode="theme.playerBackdropMode"
             :lyrics-font-scale="lyrics.fontScale"
             :lyrics-text-color="lyricsTextColor"
@@ -412,6 +413,7 @@ function playCurrentCollectionTrack(index: number): void {
             @update:handoff-mode="setHandoffMode"
             @update:theme-preference="theme.setPreference"
             @update:window-backdrop-enabled="theme.setWindowBackdropEnabled"
+            @update:player-bar-backdrop-enabled="theme.setPlayerBarBackdropEnabled"
             @update:player-backdrop-mode="theme.setPlayerBackdropMode"
             @update:lyrics-font-scale="lyrics.setFontScale"
             @update:lyrics-text-color="lyrics.setTextColor(theme.theme, $event)"
@@ -477,7 +479,7 @@ function playCurrentCollectionTrack(index: number): void {
             :handoff-opening="handoffOpening"
             :fullscreen="windowFullscreen"
             :backdrop="playbackBackdrop.player.value"
-            :full-backdrop="theme.windowBackdropEnabled"
+            :player-bar-backdrop-enabled="theme.playerBarBackdropEnabled"
             @favorite="toggleFavorite"
             @update:opaque="lyricsSurfaceOpaque = $event"
           />

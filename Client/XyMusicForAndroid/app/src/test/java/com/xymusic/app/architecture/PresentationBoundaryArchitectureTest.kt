@@ -18,6 +18,20 @@ import org.junit.Test
  */
 class PresentationBoundaryArchitectureTest {
     @Test
+    fun artworkPaletteAccessIsRestrictedToInputUseCasesAndPlatformFreeValues() {
+        val forbidden = setOf(
+            "com.xymusic.app.domain.artwork.ArtworkPaletteExtractor",
+            "com.xymusic.app.domain.artwork.analyzeArtwork",
+            "coil3.SingletonImageLoader",
+            "androidx.palette.graphics.Palette",
+        )
+        val violations = (presentationSourceFiles() + appUiLayerSourceFiles()).flatMap { file ->
+            importsOf(file).filter { it in forbidden }.map { "${relativePath(file)}: $it" }
+        }
+        assertNoViolations("Only adapters may load or analyze artwork pixels.", violations)
+    }
+
+    @Test
     fun presentationDoesNotImportInfrastructure() {
         val violations =
             presentationSourceFiles().flatMap { sourceFile ->

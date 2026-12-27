@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, provide, ref, watch, type ComputedRef, type InjectionKey } from "vue";
 import type { PlayerBackdropMode } from "../../application/ports/UserInterfacePreferences";
-import { wrapAmbientFlowSeconds } from "../../domain/ambientFlow";
-import type { PlaybackBackdropColors, PlaybackThemeScheme } from "../../domain/artworkPalette";
+import { wrapAmbientFlowSeconds } from "../utils/ambientFlow";
+import type { PlaybackBackdropColors, PlaybackThemeScheme } from "../utils/playbackBackdropTheme";
 import { AmbientFlowRenderer } from "../components/ui/ambientFlowRenderer";
 import { usePlaybackBackdropStore } from "../stores/playbackBackdropStore";
 

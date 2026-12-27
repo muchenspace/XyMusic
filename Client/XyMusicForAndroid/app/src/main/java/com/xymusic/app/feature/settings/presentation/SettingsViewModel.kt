@@ -171,6 +171,10 @@ constructor(
         copy(cacheLimitMiB = limit.coerceIn(128, 4_096))
     }
 
+    fun setPlayerBarBackdropEnabled(enabled: Boolean) = updateSettings {
+        copy(playerBarBackdropEnabled = enabled)
+    }
+
     fun setMainBackdropEnabled(enabled: Boolean) = updateSettings {
         copy(mainBackdropEnabled = enabled)
     }
