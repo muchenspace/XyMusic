@@ -2,7 +2,6 @@ package com.xymusic.app.feature.settings.presentation
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,8 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
+import com.xymusic.app.core.ui.component.GlassTextField
 import com.xymusic.app.core.ui.component.glassButtonColors
-import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.domain.settings.PlaybackHandoffMode
@@ -65,50 +64,49 @@ internal object SettingsDialogTestTags {
 internal fun EditProfileDialog(profile: UserProfile, onDismiss: () -> Unit, onSave: (String, String?) -> Unit) {
     var displayName by remember(profile.id) { mutableStateOf(profile.displayName) }
     var bio by remember(profile.id) { mutableStateOf(profile.bio.orEmpty()) }
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val compact = isCompactLandscape(maxWidth, maxHeight)
-        val wide = compact || isWideLandscape(maxWidth, maxHeight)
-        GlassDialog(
-            onDismissRequest = onDismiss,
-            title = stringResource(R.string.settings_edit_profile),
-            maxWidth = if (wide) 720.dp else 480.dp,
-            actions = {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
-                Button(
-                    onClick = { onSave(displayName, bio) },
-                    enabled = displayName.isNotBlank(),
-                    modifier = Modifier.testTag(SettingsDialogTestTags.Confirm),
-                    shape = MaterialTheme.shapes.small,
-                    colors = glassButtonColors(),
-                ) {
-                    Text(stringResource(R.string.common_confirm))
-                }
-            },
-        ) {
-            if (wide) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
-                ) {
-                    DisplayNameField(displayName, { displayName = it }, Modifier.weight(1f))
-                    BioField(
-                        value = bio,
-                        onValueChange = { bio = it },
-                        minLines = if (compact) 2 else 3,
-                        maxLines = if (compact) 3 else 5,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            } else {
-                DisplayNameField(displayName, { displayName = it })
+    val window = LocalWindowInfo.current.containerDpSize
+    val compact = isCompactLandscape(window.width, window.height)
+    val wide = isWideLandscape(window.width, window.height)
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.settings_edit_profile),
+        maxWidth = if (wide) 720.dp else 480.dp,
+        actions = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+            Button(
+                onClick = { onSave(displayName, bio) },
+                enabled = displayName.isNotBlank(),
+                modifier = Modifier.testTag(SettingsDialogTestTags.Confirm),
+                shape = MaterialTheme.shapes.small,
+                colors = glassButtonColors(),
+            ) {
+                Text(stringResource(R.string.common_confirm))
+            }
+        },
+    ) {
+        if (wide) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
+            ) {
+                DisplayNameField(displayName, { displayName = it }, Modifier.weight(1f))
                 BioField(
                     value = bio,
                     onValueChange = { bio = it },
-                    minLines = 3,
-                    maxLines = 6,
-                    modifier = Modifier.padding(top = MaterialTheme.spacing.compact),
+                    minLines = if (compact) 2 else 3,
+                    maxLines = if (compact) 3 else 5,
+                    modifier = Modifier.weight(1f),
                 )
             }
+        } else {
+            DisplayNameField(displayName, { displayName = it })
+            BioField(
+                value = bio,
+                onValueChange = { bio = it },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.padding(top = MaterialTheme.spacing.compact),
+            )
         }
     }
 }
@@ -152,7 +150,6 @@ internal fun PlayerBackdropDialog(
     GlassDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.settings_player_backdrop),
-        fillWindow = true,
     ) {
         Column(
             modifier = Modifier.selectableGroup(),
@@ -329,17 +326,11 @@ private fun SecondaryLyricsMode.descriptionRes(): Int = when (this) {
 
 @Composable
 private fun DisplayNameField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    OutlinedTextField(
-        colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.small,
+    GlassTextField(
         value = value,
         onValueChange = { if (it.length <= 64) onValueChange(it) },
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .testTag(SettingsDialogTestTags.DisplayName),
-        label = { Text(stringResource(R.string.settings_display_name)) },
-        singleLine = true,
+        modifier = modifier.testTag(SettingsDialogTestTags.DisplayName),
+        label = stringResource(R.string.settings_display_name),
     )
 }
 
@@ -351,16 +342,11 @@ private fun BioField(
     maxLines: Int,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
-        colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.small,
+    GlassTextField(
         value = value,
         onValueChange = { if (it.length <= 500) onValueChange(it) },
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .testTag(SettingsDialogTestTags.Bio),
-        label = { Text(stringResource(R.string.settings_bio)) },
+        modifier = modifier.testTag(SettingsDialogTestTags.Bio),
+        label = stringResource(R.string.settings_bio),
         minLines = minLines,
         maxLines = maxLines,
     )

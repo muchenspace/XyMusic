@@ -67,7 +67,6 @@ internal fun JournalEditorDialog(
         title = stringResource(if (draft.version == 0) R.string.journal_write else R.string.journal_edit),
         subtitle = draft.title,
         drawBackdrop = drawBackdrop,
-        fillWindow = true,
         actions = {
             TextButton(onClick = { onClose(false) }, enabled = !saving) { Text(stringResource(R.string.common_cancel)) }
             Button(

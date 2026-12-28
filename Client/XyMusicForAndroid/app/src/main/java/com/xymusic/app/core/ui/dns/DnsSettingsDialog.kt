@@ -13,7 +13,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,8 +33,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
+import com.xymusic.app.core.ui.component.GlassTextField
 import com.xymusic.app.core.ui.component.glassButtonColors
-import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.core.ui.component.glassSwitchColors
 import com.xymusic.app.domain.settings.DnsSettings
 import com.xymusic.app.domain.settings.isIpAddress
@@ -312,31 +311,15 @@ private fun DnsValidatedTextFieldSection(
 ) {
     AnimatedVisibility(visible = visible) {
         Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-            OutlinedTextField(
-                colors = glassFieldColors(),
-                shape = MaterialTheme.shapes.small,
+            GlassTextField(
                 value = value,
                 onValueChange = onValueChange,
-                label = { Text(label) },
-                placeholder = { Text(placeholder) },
-                supportingText = {
-                    Text(
-                        text = error ?: supporting,
-                        color =
-                        if (error != null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                },
+                label = label,
+                placeholder = placeholder,
+                supportingText = error ?: supporting,
                 isError = error != null,
-                singleLine = true,
                 keyboardOptions = keyboardOptions,
-                modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .testTag(testTag),
+                modifier = Modifier.testTag(testTag),
             )
         }
     }

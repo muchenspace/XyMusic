@@ -2,10 +2,8 @@ package com.xymusic.app.core.ui.media
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -13,14 +11,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
+import com.xymusic.app.core.ui.component.GlassTextField
 import com.xymusic.app.core.ui.component.glassButtonColors
-import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.ui.theme.spacing
 
 @Composable
@@ -69,22 +66,15 @@ private fun PlaylistEditorForm(
     onDescriptionChange: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)) {
-        OutlinedTextField(
-            colors = glassFieldColors(),
-            shape = MaterialTheme.shapes.small,
+        GlassTextField(
             value = name,
             onValueChange = onNameChange,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.playlist_name)) },
-            singleLine = true,
+            label = stringResource(R.string.playlist_name),
         )
-        OutlinedTextField(
-            colors = glassFieldColors(),
-            shape = MaterialTheme.shapes.small,
+        GlassTextField(
             value = description,
             onValueChange = onDescriptionChange,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.playlist_description)) },
+            label = stringResource(R.string.playlist_description),
             minLines = 2,
             maxLines = 4,
         )

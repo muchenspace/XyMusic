@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -39,8 +39,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.GlassDialog
+import com.xymusic.app.core.ui.component.GlassTextField
 import com.xymusic.app.core.ui.component.glassButtonColors
-import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.core.ui.component.glassSwitchColors
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
@@ -351,59 +351,57 @@ fun ServerEndpointDialog(currentEndpoint: ServerEndpoint, onDismiss: () -> Unit,
         return
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val wideLandscape = isWideLandscape(maxWidth, maxHeight)
-        val compactLandscape = isCompactLandscape(maxWidth, maxHeight)
-        val onHostChanged: (String) -> Unit = {
-            host = it
-            showError = false
-        }
-        val onPortChanged: (String) -> Unit = {
-            port = it.filter(Char::isDigit).take(5)
-            showError = false
-        }
-        val onHttpsChanged: (Boolean) -> Unit = {
-            useHttps = it
-            showError = false
-        }
-        val onConfirm = {
-            handleEndpointSave(
-                host = host,
-                port = port,
-                useHttps = useHttps,
-                onInvalid = { showError = true },
-                onHttp = { pendingHttpEndpoint = it },
-                onHttps = onSave,
-            )
-        }
-        GlassDialog(
-            onDismissRequest = onDismiss,
-            title = stringResource(R.string.server_edit_title),
-            subtitle = stringResource(R.string.server_change_warning),
-            maxWidth = if (wideLandscape || compactLandscape) 680.dp else 480.dp,
-            actions = {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier.testTag(ServerConfigTestTags.Save),
-                    shape = MaterialTheme.shapes.small,
-                    colors = glassButtonColors(),
-                ) {
-                    Text(stringResource(R.string.common_confirm))
-                }
-            },
-        ) {
-            ServerEndpointFields(
-                host = host,
-                port = port,
-                useHttps = useHttps,
-                showError = showError,
-                horizontal = wideLandscape || compactLandscape,
-                onHostChanged = onHostChanged,
-                onPortChanged = onPortChanged,
-                onHttpsChanged = onHttpsChanged,
-            )
-        }
+    val window = LocalWindowInfo.current.containerDpSize
+    val wide = isWideLandscape(window.width, window.height)
+    val onHostChanged: (String) -> Unit = {
+        host = it
+        showError = false
+    }
+    val onPortChanged: (String) -> Unit = {
+        port = it.filter(Char::isDigit).take(5)
+        showError = false
+    }
+    val onHttpsChanged: (Boolean) -> Unit = {
+        useHttps = it
+        showError = false
+    }
+    val onConfirm = {
+        handleEndpointSave(
+            host = host,
+            port = port,
+            useHttps = useHttps,
+            onInvalid = { showError = true },
+            onHttp = { pendingHttpEndpoint = it },
+            onHttps = onSave,
+        )
+    }
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.server_edit_title),
+        subtitle = stringResource(R.string.server_change_warning),
+        maxWidth = if (wide) 680.dp else 480.dp,
+        actions = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.testTag(ServerConfigTestTags.Save),
+                shape = MaterialTheme.shapes.small,
+                colors = glassButtonColors(),
+            ) {
+                Text(stringResource(R.string.common_confirm))
+            }
+        },
+    ) {
+        ServerEndpointFields(
+            host = host,
+            port = port,
+            useHttps = useHttps,
+            showError = showError,
+            horizontal = wide,
+            onHostChanged = onHostChanged,
+            onPortChanged = onPortChanged,
+            onHttpsChanged = onHttpsChanged,
+        )
     }
 }
 
@@ -525,15 +523,12 @@ private fun ServerHostField(
     onHostChanged: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
-        colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.small,
+    GlassTextField(
         value = host,
         onValueChange = onHostChanged,
-        modifier = modifier.fillMaxWidth().testTag(ServerConfigTestTags.Host),
-        label = { Text(stringResource(R.string.server_host_label)) },
-        placeholder = { Text(stringResource(R.string.server_host_placeholder)) },
-        singleLine = true,
+        modifier = modifier.testTag(ServerConfigTestTags.Host),
+        label = stringResource(R.string.server_host_label),
+        placeholder = stringResource(R.string.server_host_placeholder),
         isError = showError,
         keyboardOptions =
         KeyboardOptions(
@@ -550,21 +545,13 @@ private fun ServerPortField(
     onPortChanged: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
-        colors = glassFieldColors(),
-        shape = MaterialTheme.shapes.small,
+    GlassTextField(
         value = port,
         onValueChange = onPortChanged,
-        modifier = modifier.fillMaxWidth().testTag(ServerConfigTestTags.Port),
-        label = { Text(stringResource(R.string.server_port_label)) },
-        singleLine = true,
+        modifier = modifier.testTag(ServerConfigTestTags.Port),
+        label = stringResource(R.string.server_port_label),
         isError = showError,
-        supportingText =
-        if (showError) {
-            { Text(stringResource(R.string.server_invalid_endpoint)) }
-        } else {
-            null
-        },
+        supportingText = if (showError) stringResource(R.string.server_invalid_endpoint) else null,
         keyboardOptions =
         KeyboardOptions(
             keyboardType = KeyboardType.Number,

@@ -93,17 +93,15 @@ internal fun glassButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
 )
 
 @Composable
-internal fun glassFieldColors(): TextFieldColors {
-    val glass = MaterialTheme.xyColors.glass
-    return OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = glass.field,
-        unfocusedContainerColor = glass.field,
-        disabledContainerColor = glass.field,
-        errorContainerColor = glass.field,
+internal fun glassFieldColors(container: Color = MaterialTheme.xyColors.glass.field): TextFieldColors =
+    OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = container,
+        unfocusedContainerColor = container,
+        disabledContainerColor = container,
+        errorContainerColor = container,
         focusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unfocusedBorderColor = Color.Transparent,
     )
-}
 
 @Composable
 internal fun glassSwitchColors(): SwitchColors {

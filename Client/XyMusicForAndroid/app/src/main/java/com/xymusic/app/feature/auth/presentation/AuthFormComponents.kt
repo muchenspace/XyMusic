@@ -2,7 +2,6 @@ package com.xymusic.app.feature.auth.presentation
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -32,21 +30,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -60,8 +54,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.ui.component.GlassTextField
 import com.xymusic.app.core.ui.component.glassButtonColors
-import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.ui.theme.spacing
@@ -318,37 +312,17 @@ internal fun AuthTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     leadingIcon: @Composable (() -> Unit)? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val colorScheme = MaterialTheme.colorScheme
-    BasicTextField(
+    GlassTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .testTag(testTag),
+        label = stringResource(field.labelRes()),
+        modifier = Modifier.testTag(testTag),
         enabled = enabled,
-        textStyle =
-        LocalTextStyle.current.copy(
-            color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-        ),
-        cursorBrush = SolidColor(colorScheme.primary),
+        isError = error != null,
+        supportingText = error?.let { authFieldErrorText(it) },
+        leadingIcon = leadingIcon,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
-        singleLine = true,
-        interactionSource = interactionSource,
-        decorationBox = { innerTextField ->
-            AuthTextFieldDecoration(
-                value = value,
-                enabled = enabled,
-                isError = error != null,
-                interactionSource = interactionSource,
-                label = { Text(stringResource(field.labelRes())) },
-                supportingText = error?.let { { Text(authFieldErrorText(it)) } },
-                leadingIcon = leadingIcon,
-                innerTextField = innerTextField,
-            )
-        },
     )
 }
 
@@ -365,110 +339,27 @@ internal fun PasswordField(
     leadingIcon: @Composable (() -> Unit)? = null,
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val colorScheme = MaterialTheme.colorScheme
-    val visualTransformation =
-        if (passwordVisible) {
-            VisualTransformation.None
-        } else {
-            PasswordVisualTransformation()
-        }
-    BasicTextField(
+    GlassTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .testTag(testTag),
+        label = stringResource(field.labelRes()),
+        modifier = Modifier.testTag(testTag),
         enabled = enabled,
-        textStyle =
-        LocalTextStyle.current.copy(
-            color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-        ),
-        cursorBrush = SolidColor(colorScheme.primary),
-        keyboardOptions =
-        KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            imeAction = imeAction,
-        ),
+        isError = error != null,
+        supportingText = error?.let { authFieldErrorText(it) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        singleLine = true,
-        visualTransformation = visualTransformation,
-        interactionSource = interactionSource,
-        decorationBox = { innerTextField ->
-            AuthTextFieldDecoration(
-                value = value,
-                enabled = enabled,
-                isError = error != null,
-                interactionSource = interactionSource,
-                visualTransformation = visualTransformation,
-                label = { Text(stringResource(field.labelRes())) },
-                supportingText = error?.let { { Text(authFieldErrorText(it)) } },
-                leadingIcon = leadingIcon,
-                trailingIcon = {
-                    IconButton(
-                        onClick = { passwordVisible = !passwordVisible },
-                        enabled = enabled,
-                    ) {
-                        Icon(
-                            imageVector =
-                            if (passwordVisible) {
-                                Icons.Default.VisibilityOff
-                            } else {
-                                Icons.Default.Visibility
-                            },
-                            contentDescription =
-                            stringResource(
-                                if (passwordVisible) {
-                                    R.string.auth_hide_password
-                                } else {
-                                    R.string.auth_show_password
-                                },
-                            ),
-                        )
-                    }
-                },
-                innerTextField = innerTextField,
-            )
-        },
-    )
-}
-
-@Composable
-private fun AuthTextFieldDecoration(
-    value: String,
-    enabled: Boolean,
-    isError: Boolean,
-    interactionSource: MutableInteractionSource,
-    innerTextField: @Composable () -> Unit,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    label: @Composable (() -> Unit)? = null,
-    supportingText: @Composable (() -> Unit)? = null,
-    leadingIcon: @Composable (() -> Unit)? = null,
-    trailingIcon: @Composable (() -> Unit)? = null,
-) {
-    val colors = glassFieldColors()
-    OutlinedTextFieldDefaults.DecorationBox(
-        value = value,
-        innerTextField = innerTextField,
-        enabled = enabled,
-        singleLine = true,
-        visualTransformation = visualTransformation,
-        interactionSource = interactionSource,
-        isError = isError,
-        label = label,
-        supportingText = supportingText,
+        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
         leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        colors = colors,
-        container = {
-            OutlinedTextFieldDefaults.Container(
-                enabled = enabled,
-                isError = isError,
-                interactionSource = interactionSource,
-                colors = colors,
-                shape = MaterialTheme.shapes.small,
-            )
+        trailingIcon = {
+            IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = enabled) {
+                Icon(
+                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = stringResource(
+                        if (passwordVisible) R.string.auth_hide_password else R.string.auth_show_password,
+                    ),
+                )
+            }
         },
     )
 }
