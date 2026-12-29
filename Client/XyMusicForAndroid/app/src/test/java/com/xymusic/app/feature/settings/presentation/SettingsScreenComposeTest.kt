@@ -276,21 +276,26 @@ class SettingsScreenComposeTest {
         composeRule.setSettingsContent(settingsRepository = repository)
         val playback = context.getString(R.string.settings_playback)
         val title = context.getString(R.string.settings_lyrics_font_size)
-        composeRule.onNodeWithText(playback).performClick()
-        composeRule.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+
+        fun openPlaybackAndCheckLyricsFontSize(expectedPercent: Int) {
+            composeRule.onNodeWithText(playback).performClick()
+            composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
+            composeRule.onNodeWithText(title).assertIsDisplayed()
+            val expectedValue = context.getString(R.string.settings_lyrics_font_size_value, expectedPercent)
+            composeRule.onNodeWithText(expectedValue).assertIsDisplayed()
+        }
+
+        openPlaybackAndCheckLyricsFontSize(110)
         val slider = composeRule.onNodeWithContentDescription(title)
         val range = slider.performScrollTo().fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
         assertThat(range).isEqualTo(ProgressBarRangeInfo(110f, 80f..140f, 11))
-        composeRule.onNodeWithText(context.getString(R.string.settings_lyrics_font_size_value, 110)).assertIsDisplayed()
 
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(125f) }
         composeRule.waitForIdle()
         assertThat(repository.current).isEqualTo(AppSettings(lyricsFontScalePercent = 125))
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.common_back)).performClick()
-        composeRule.onNodeWithText(playback).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.settings_lyrics_font_size_value, 125))
-            .performScrollTo().assertIsDisplayed()
+        openPlaybackAndCheckLyricsFontSize(125)
     }
 
     @Test
