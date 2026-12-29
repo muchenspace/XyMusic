@@ -57,7 +57,7 @@ function selectDate(event: Event) {
 <template>
   <div class="memories" :aria-busy="busy">
     <PageHeader :title="isJournal ? '音乐手账' : '音乐回忆'"
-      :description="isJournal ? '仅自己可见 · 点歌名回到记录的那一刻' : '累计次数包含已有历史，听歌时长和日历从新版记录开始。'">
+      :description="isJournal ? '仅自己可见 · 点歌名回到记录的那一刻' : '每次实听满 1 秒计入回忆，同一首歌合并显示。累计次数包含已有历史。'">
       <template #actions>
         <button class="icon-button" aria-label="刷新" title="刷新" :disabled="busy" @click="load()"><RefreshCw :size="17" /></button>
         <button v-if="isJournal && player.currentTrack" class="primary-button" @click="journal.write(player.currentTrack, player.currentTime)">
@@ -149,11 +149,11 @@ function selectDate(event: Event) {
       <section v-for="group in timelines" :key="group.title" v-memo="[group.items]" class="sheet timeline">
         <h2>{{ group.title }}</h2>
         <p v-if="!group.items.length">这一天还没有可回放的记录</p>
-        <div v-for="(entry, index) in group.items" :key="index" class="line">
+        <div v-for="entry in group.items" :key="entry.track.id" class="line">
           <button class="song" @click="replay(entry.track)">
             <ArtworkImage kind="track" :src="entry.track.coverUrl" />
-            <span class="meta"><b>{{ entry.track.title }}</b><small>{{ entry.track.artist }} · {{ entry.at && formatTime(entry.at) }}</small></span>
-            <small>{{ durationLabel(entry.listenedMs) }}</small>
+            <span class="meta"><b>{{ entry.track.title }}</b><small>{{ entry.track.artist }} · 最近播放 {{ entry.at && formatTime(entry.at) }}</small></span>
+            <small class="moment">{{ entry.plays.toLocaleString() }} 次 · 共 {{ durationLabel(entry.listenedMs, true) }}</small>
           </button>
           <button class="icon-button" aria-label="为这首歌写手账" @click="journal.write(entry.track)"><NotebookPen :size="17" /></button>
         </div>

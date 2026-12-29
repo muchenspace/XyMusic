@@ -52,6 +52,7 @@ interface CapturedPlaybackSession {
 export class PlaybackSession implements PlaybackSessionPort {
   private readonly listeners = new Set<(state: PlaybackSessionState) => void>();
   private readonly checkpointListeners = new Set<(checkpoint: PlaybackCheckpoint) => void>();
+  private readonly historyWrites = new Set<Promise<void>>();
   private readonly removeAudioUpdate: () => void;
   private readonly removeAudioEnded: () => void;
   private readonly removeAudioError: () => void;
@@ -482,19 +483,17 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (this.disposed) return;
     const selection = removeTrackAtIndex(this.stateValue.queue, this.stateValue.currentIndex, index);
     if (!selection) return;
-    if (!selection.tracks.length) this.invalidatePause();
+    if (!selection.tracks.length) {
+      this.clearQueue();
+      return;
+    }
     if (this.transitioning) this.loadRequest += 1;
     this.updateState({
       queue: Object.freeze(selection.tracks),
       queueVersion: this.advanceQueueRevision(),
       currentIndex: selection.currentIndex,
-      ...(!selection.tracks.length ? { source: null } : {}),
     });
     this.schedulePersistState();
-    if (!selection.tracks.length) {
-      this.stopPlayback(null);
-      return;
-    }
     this.publishCheckpoint(this.stateValue.currentTime);
     this.refreshPrefetch();
   }
@@ -518,28 +517,20 @@ export class PlaybackSession implements PlaybackSessionPort {
   }
 
   clearQueue(): void {
-    if (this.disposed) return;
-    this.invalidatePause();
-    this.updateState({
-      queue: EMPTY_QUEUE,
-      queueVersion: this.advanceQueueRevision(),
-      source: null,
-      currentIndex: -1,
-    });
-    this.stopPlayback(null);
+    this.stopCurrentPlayback("PAUSED", true);
   }
 
   stopPlayback(terminalEvent: PlaybackTerminalEvent | null = "PAUSED"): void {
+    this.stopCurrentPlayback(terminalEvent, false);
+  }
+
+  private stopCurrentPlayback(terminalEvent: PlaybackTerminalEvent | null, clearQueue: boolean): void {
     if (this.disposed) return;
     this.invalidatePause();
     const previousSession = this.capturePlaybackSession();
-    this.loadRequest += 1;
-    this.loadController?.abort();
-    this.loadController = null;
-    this.clearPrefetch();
+    this.cancelPlaybackRequests();
     this.finishPlaybackSession(previousSession, terminalEvent);
     const positionChanged = playbackPositionMilliseconds(this.stateValue.currentTime) !== 0;
-    this.pendingQueueAdvance = null;
     this.clearPendingResume();
     this.clearPendingSeek();
     this.audio.stop();
@@ -547,6 +538,13 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.lastNativePosition = -1;
     this.lastNativeStatus = "stopped";
     this.updateState({
+      ...(clearQueue ? {
+        queue: EMPTY_QUEUE,
+        queueVersion: this.advanceQueueRevision(),
+        source: null,
+        currentIndex: -1,
+        duration: 0,
+      } : {}),
       isPlaying: false,
       loading: false,
       progress: 0,
@@ -555,19 +553,20 @@ export class PlaybackSession implements PlaybackSessionPort {
         ? { positionDiscontinuityVersion: this.nextPositionDiscontinuityVersion() }
         : {}),
     });
-    this.desktopPlayback.setPlayback("stopped", 0, this.stateValue.duration);
+    if (clearQueue) {
+      this.desktopPlayback.clear();
+      this.schedulePersistState();
+    } else {
+      this.desktopPlayback.setPlayback("stopped", 0, this.stateValue.duration);
+    }
     this.flushPersistState();
   }
 
   reset(): void {
     if (this.disposed) return;
     this.pauseId = undefined;
-    this.resumeAttemptActive = false;
     this.finishPlaybackSession(this.capturePlaybackSession(), "PAUSED");
-    this.loadRequest += 1;
-    this.loadController?.abort();
-    this.loadController = null;
-    this.clearPrefetch();
+    this.cancelPlaybackRequests();
     this.audio.stop();
     this.clearPendingResume();
     this.clearPendingSeek();
@@ -664,14 +663,12 @@ export class PlaybackSession implements PlaybackSessionPort {
 
   dispose(): void {
     if (this.disposed) return;
-    this.flush();
+    void this.flush();
     this.disposed = true;
     this.removePageHide();
     this.removeAudioUpdate();
     this.removeAudioEnded();
     this.removeAudioError();
-    this.loadController?.abort();
-    this.clearPrefetch();
     this.audio.stop();
     this.desktopPlayback.dispose();
     this.playbackPersistence.dispose();
@@ -710,12 +707,17 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (!this.stateValue.isPlaying) void this.toggle();
   }
 
-  private cancelActivePlaybackForRestore(): void {
+  private cancelPlaybackRequests(): void {
     this.resumeAttemptActive = false;
+    this.pendingQueueAdvance = null;
     this.loadRequest += 1;
     this.loadController?.abort();
     this.loadController = null;
     this.clearPrefetch();
+  }
+
+  private cancelActivePlaybackForRestore(): void {
+    this.cancelPlaybackRequests();
     this.updateState({ loading: true });
     this.finishPlaybackSession(this.capturePlaybackSession(), "PAUSED");
     this.audio.stop();
@@ -757,7 +759,8 @@ export class PlaybackSession implements PlaybackSessionPort {
       progress: snapshot.duration > 0 ? snapshot.currentTime / snapshot.duration * 100 : 0,
       isPlaying: !snapshot.paused,
     });
-    if (!snapshot.paused && this.playbackSessionStarted && snapshot.currentTime - this.lastCheckpoint >= 15 && currentTrack) {
+    if (!snapshot.paused && this.playbackSessionStarted && currentTrack
+      && snapshot.currentTime - this.lastCheckpoint >= HISTORY_CHECKPOINT_INTERVAL_SECONDS) {
       this.lastCheckpoint = snapshot.currentTime;
       void this.recordPlayback(currentTrack, this.playbackSessionId, snapshot.currentTime, "PROGRESS");
     }
@@ -1069,7 +1072,17 @@ export class PlaybackSession implements PlaybackSessionPort {
       this.publishCheckpoint(position, state);
     }
     const listenedMs = Math.max(0, this.audio.listeningTimeMs() - this.listeningBaselineMs);
-    await this.playback.record(track.id, sessionId, position * 1000, event, listenedMs).catch(() => undefined);
+    const write = this.playback.record(track.id, sessionId, position * 1000, event, listenedMs);
+    this.historyWrites.add(write);
+    try {
+      await write;
+    } catch (cause) {
+      if (!isAbortError(cause)) {
+        this.diagnostics.warn("playback-history", `${event}: ${this.presentFailure(cause, "playback")}`);
+      }
+    } finally {
+      this.historyWrites.delete(write);
+    }
   }
 
   private invalidatePause(): void {
@@ -1283,9 +1296,14 @@ export class PlaybackSession implements PlaybackSessionPort {
     );
   }
 
-  private flush(): void {
+  private async flush(): Promise<void> {
+    this.cancelPlaybackRequests();
+    if (this.playbackSessionStarted || !this.audio.snapshot().paused) this.audio.pause();
+    this.finishPlaybackSession(this.capturePlaybackSession(), "PAUSED");
+    this.updateState({ loading: false, isPlaying: false });
     this.flushPlayerPreferences();
     this.flushPersistState();
+    await Promise.allSettled(this.historyWrites);
   }
 
   private createPlaybackSnapshot() {
@@ -1401,4 +1419,5 @@ function clampPlaybackPosition(position: number, duration: number): number {
 const EMPTY_QUEUE: PlaybackQueue = Object.freeze([]);
 const RETRY_DELAYS = [300, 900];
 const NATIVE_POSITION_INTERVAL_SECONDS = 3;
+const HISTORY_CHECKPOINT_INTERVAL_SECONDS = 15;
 const PERSIST_POSITION_INTERVAL_SECONDS = 15;

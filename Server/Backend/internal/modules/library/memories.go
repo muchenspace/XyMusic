@@ -142,6 +142,10 @@ func (s *Service) DeleteNote(ctx context.Context, userID, id string, version int
 	return noteError(s.repository.DeleteNote(ctx, userID, id, version))
 }
 
+// A start alone records playback intent. Memories require one full second of
+// listening in that session, independent of the playback position.
+const MinimumMemoryListenedMS = int64(time.Second / time.Millisecond)
+
 type MemoryWindow struct {
 	UserID, Zone     string
 	Day, Month, Year time.Time

@@ -113,7 +113,7 @@ internal fun ListeningCalendar(
             }
             items(
                 report.onThisDay,
-                key = { "past:${it.track.id}:${it.at.orEmpty()}" },
+                key = { "past:${it.track.id}" },
                 contentType = { "track" },
             ) { MemoryRow(it, onPlay, onWrite) }
             item(key = "timeline-title", contentType = "section-title") { SectionTitle(R.string.memory_timeline) }
@@ -122,7 +122,7 @@ internal fun ListeningCalendar(
             }
             items(
                 report.timeline,
-                key = { "timeline:${it.track.id}:${it.at.orEmpty()}" },
+                key = { "timeline:${it.track.id}" },
                 contentType = { "track" },
             ) { MemoryRow(it, onPlay, onWrite) }
         }
@@ -241,8 +241,18 @@ private fun dayLabel(date: LocalDate, day: ListeningDay?) =
     stringResource(R.string.memory_day_summary, date.toString(), day?.plays ?: 0L, durationLabel(day?.listenedMs ?: 0L))
 
 @Composable
-private fun durationLabel(ms: Long): String = when {
+private fun durationLabel(ms: Long, includeSeconds: Boolean = false): String = when {
+    ms in 1L..999L -> stringResource(R.string.memory_subsecond)
     ms < 60_000 -> stringResource(R.string.memory_seconds, ms / 1_000)
+    includeSeconds && ms / 1_000 % 60 != 0L -> {
+        val seconds = ms / 1_000 % 60
+        val minutes = ms / 60_000 % 60
+        if (ms < 3_600_000) {
+            stringResource(R.string.memory_minutes_seconds, minutes, seconds)
+        } else {
+            stringResource(R.string.memory_hours_seconds, ms / 3_600_000, minutes, seconds)
+        }
+    }
     ms < 3_600_000 -> stringResource(R.string.memory_minutes, ms / 60_000)
     else -> stringResource(R.string.memory_hours, ms / 3_600_000, ms / 60_000 % 60)
 }
@@ -279,16 +289,31 @@ private fun MemoryRow(row: MemoryTrack, onPlay: (Track, Long?) -> Unit, onWrite:
             MediaArtwork(track.artwork?.url, track.artwork?.cacheKey, null, Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val detail = remember(row) {
-                    row.at?.let(::localMemoryTime) ?: track.artists.joinToString(" / ") { it.name }
-                }
-                val metric = if (row.at == null) {
-                    stringResource(R.string.memory_times, row.plays)
+                val at = row.at
+                if (at == null) {
+                    val artists = remember(track.artists) { track.artists.joinToString(" / ") { it.name } }
+                    val plays = stringResource(R.string.memory_times, row.plays)
+                    Text(
+                        "$artists · $plays",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 } else {
-                    durationLabel(row.listenedMs)
+                    Text(
+                        stringResource(R.string.memory_latest, remember(at) { localMemoryTime(at) }),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        stringResource(
+                            R.string.memory_song_total,
+                            row.plays,
+                            durationLabel(row.listenedMs, includeSeconds = true),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-                val info = "$detail · $metric"
-                Text(info, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         IconButton(onClick = { onWrite(JournalDraft(track.id, track.title, null)) }) {

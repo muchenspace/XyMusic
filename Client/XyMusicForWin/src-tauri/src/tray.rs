@@ -1,5 +1,8 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
 use tauri::{
-    App, AppHandle, Manager,
+    App, AppHandle, Emitter, Listener, Manager,
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -8,6 +11,7 @@ const MAIN_WINDOW: &str = "main";
 const TRAY_ID: &str = "xymusic-tray";
 const SHOW_MENU_ID: &str = "tray-show";
 const EXIT_MENU_ID: &str = "tray-exit";
+const EXIT_FLUSH_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TrayMenuAction {
@@ -24,6 +28,7 @@ fn menu_action(id: &str) -> Option<TrayMenuAction> {
 }
 
 pub fn install(app: &App) -> tauri::Result<()> {
+    let exiting = AtomicBool::new(false);
     let menu = MenuBuilder::new(app)
         .text(SHOW_MENU_ID, "打开 XyMusic")
         .separator()
@@ -33,11 +38,11 @@ pub fn install(app: &App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip("XyMusic")
-        .on_menu_event(|app, event| match menu_action(event.id().as_ref()) {
+        .on_menu_event(move |app, event| match menu_action(event.id().as_ref()) {
             Some(TrayMenuAction::Show) => {
                 let _ = show_main_window(app);
             }
-            Some(TrayMenuAction::Exit) => app.exit(0),
+            Some(TrayMenuAction::Exit) => request_exit(app, &exiting),
             None => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -57,6 +62,38 @@ pub fn install(app: &App) -> tauri::Result<()> {
     }
     builder.build(app)?;
     Ok(())
+}
+
+fn request_exit(app: &AppHandle, exiting: &AtomicBool) {
+    if exiting.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let (ready, pending) = mpsc::channel();
+    let listener = app.once("desktop://exit-ready", move |_| {
+        // The receiver is already gone if the main webview missed the deadline.
+        let _ = ready.send(());
+    });
+    if let Err(error) = app.emit_to(MAIN_WINDOW, "desktop://before-exit", ()) {
+        log::warn!("Could not request playback flush: {error}");
+        app.unlisten(listener);
+        app.exit(0);
+        return;
+    }
+
+    // The event loop must stay responsive to the webview's completion signal.
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        wait_for_flush(pending, EXIT_FLUSH_TIMEOUT, || app.unlisten(listener));
+        app.exit(0);
+    });
+}
+
+fn wait_for_flush(pending: mpsc::Receiver<()>, timeout: Duration, cancel_listener: impl FnOnce()) {
+    // A successful `once` listener removes itself.
+    if let Err(error) = pending.recv_timeout(timeout) {
+        cancel_listener();
+        log::warn!("Playback flush did not finish before exit: {error}");
+    }
 }
 
 pub fn show_main_window(app: &AppHandle) -> Result<(), String> {
@@ -82,5 +119,16 @@ mod tests {
         assert_eq!(menu_action(SHOW_MENU_ID), Some(TrayMenuAction::Show));
         assert_eq!(menu_action(EXIT_MENU_ID), Some(TrayMenuAction::Exit));
         assert_eq!(menu_action("unknown"), None);
+    }
+
+    #[test]
+    fn exit_wait_only_cancels_a_listener_that_missed_the_deadline() {
+        let (ready, pending) = mpsc::channel();
+        ready.send(()).unwrap();
+        wait_for_flush(pending, EXIT_FLUSH_TIMEOUT, || panic!("already removed"));
+        let (_unresponsive, pending) = mpsc::channel();
+        let mut removed = false;
+        wait_for_flush(pending, Duration::from_millis(5), || removed = true);
+        assert!(removed);
     }
 }

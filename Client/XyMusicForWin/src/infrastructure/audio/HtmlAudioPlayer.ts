@@ -39,10 +39,18 @@ export class HtmlAudioPlayer implements AudioPlayer {
     if (!this.audio.paused && !this.audio.seeking) this.playingSince ??= performance.now();
   };
 
+  private readonly resumeAfterSeek = () => {
+    // A seek within buffered audio can finish without a new "playing" event.
+    if (this.audio.readyState >= HAVE_FUTURE_DATA && !this.audio.ended && !this.audio.error) {
+      this.resumeListening();
+    }
+  };
+
   private readonly suspendListening = () => {
     this.listened = this.listeningTimeMs();
     this.playingSince = null;
   };
+
   private lastEmittedSnapshot: AudioSnapshot | null = null;
   private preparedUrl = "";
   private configuredVolume = 1;
@@ -118,6 +126,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
     this.clearPreloaded();
     this.cancelPendingLoad();
     const id = ++this.loadSequence;
+    this.suspendListening();
     this.audio.pause();
     this.stopUpdateLoop();
     this.audio.volume = this.configuredVolume;
@@ -302,6 +311,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
     if (!Number.isFinite(seconds)) return;
     this.releaseTransitionAudio();
     this.audio.currentTime = Math.max(0, seconds);
+    if (this.audio.seeking) this.suspendListening();
     this.emitImmediateUpdate();
   }
 
@@ -384,6 +394,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
 
   private bindActiveAudio(audio: HTMLAudioElement): void {
     audio.addEventListener("playing", this.resumeListening);
+    audio.addEventListener("seeked", this.resumeAfterSeek);
     for (const event of ["pause", "waiting", "seeking", "ended", "error", "emptied"]) {
       audio.addEventListener(event, this.suspendListening);
     }
@@ -399,6 +410,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
   private unbindActiveAudio(audio: HTMLAudioElement): void {
     this.suspendListening();
     audio.removeEventListener("playing", this.resumeListening);
+    audio.removeEventListener("seeked", this.resumeAfterSeek);
     for (const event of ["pause", "waiting", "seeking", "ended", "error", "emptied"]) {
       audio.removeEventListener(event, this.suspendListening);
     }

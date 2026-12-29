@@ -327,6 +327,15 @@ describe("desktop library and playback API contract", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("keeps terminal playback writes alive and never rounds a short listen up to one second", async () => {
+    const api = new RecordingApi([undefined, undefined]);
+    const repository = new HttpPlaybackRepository(api.client);
+    await repository.recordPlayback("song", "first", 50_000, "PAUSED", 999.9);
+    await repository.recordPlayback("song", "second", 51_000, "COMPLETED", 1000);
+    expect(api.calls.every(call => call.init.keepalive)).toBe(true);
+    expect(api.calls.map(call => parseBody(call).listenedMs)).toEqual([999, 1000]);
+  });
 });
 
 describe("desktop playlist API contract", () => {

@@ -72,24 +72,30 @@ func (r *Repository) DeleteNote(ctx context.Context, user, id string, version in
 	return err
 }
 
-// Compute all three rankings in a single snapshot. Union of listening ranges
-// counts simultaneous playback on multiple devices only once in the total.
-const rankingsSQL = `
-WITH periods AS (
-  SELECT * FROM (VALUES (0,tstzrange(NULL,NULL)),(1,tstzrange($2,$3)),(2,tstzrange($4,$5))) AS p(period,span)
-), sessions AS MATERIALIZED (
-  SELECT p.period,s.track_id,s.started_at <@ p.span AS started,
-         s.played * tstzmultirange(p.span) AS played
-  FROM listening_sessions s CROSS JOIN periods p
-  WHERE s.user_id=$1 AND (s.started_at <@ p.span OR s.played && p.span)
+// Qualify each session before grouping songs, clipping ranges or limiting rows.
+// A late checkpoint can make an existing session eligible without rewriting history.
+const memorySessionsSQL = `
+WITH sessions AS NOT MATERIALIZED (
+  SELECT track_id,started_at,last_event_at,listened_ms,played,listened_ms >= $2 AS qualified
+  FROM listening_sessions WHERE user_id=$1 AND started_at IS NOT NULL
+)`
+
+// Lifetime history also includes plays from before session tracking began.
+// Subtract only known short starts. Merge simultaneous listening across devices.
+const rankingsSQL = memorySessionsSQL + `, periods AS (
+  SELECT * FROM (VALUES (0,tstzrange(NULL,NULL)),(1,tstzrange($3,$4)),(2,tstzrange($5,$6))) AS p(period,span)
 ), totals AS (
-  SELECT period,track_id,count(*) FILTER(WHERE started) AS plays,range_agg(played) AS played
-  FROM sessions GROUP BY period,track_id
+  SELECT p.period,s.track_id,count(*) FILTER(WHERE s.qualified AND s.started_at <@ p.span) AS plays,
+         count(*) FILTER(WHERE NOT s.qualified) AS skipped,
+         range_agg(s.played * tstzmultirange(p.span)) FILTER(WHERE s.qualified) AS played
+  FROM sessions s CROSS JOIN periods p
+  WHERE p.period=0 OR (s.qualified AND (s.started_at <@ p.span OR s.played && p.span))
+  GROUP BY p.period,s.track_id
 ), songs AS MATERIALIZED (
-  SELECT 0 AS period, h.track_id,h.play_count AS plays,coalesce(t.played,'{}'::tstzmultirange) AS played
+  SELECT 0 AS period,h.track_id,h.play_count-coalesce(t.skipped,0) AS plays,coalesce(t.played,'{}'::tstzmultirange) AS played
   FROM play_history h LEFT JOIN totals t ON t.track_id=h.track_id AND t.period=0
-  WHERE h.user_id=$1 AND (h.play_count>0 OR t.played<>'{}')
-  UNION ALL SELECT * FROM totals WHERE period<>0
+  WHERE h.user_id=$1 AND h.play_count>coalesce(t.skipped,0)
+  UNION ALL SELECT period,track_id,plays,played FROM totals WHERE period<>0
 ), ranked AS (
   SELECT period,kind,name,plays,ms, row_number() OVER(PARTITION BY period,kind ORDER BY plays DESC,ms DESC,name) AS rank
   FROM (
@@ -112,30 +118,31 @@ SELECT period,'total',n::text,plays::bigint,
 FROM (SELECT period, count(*) AS n,sum(plays) AS plays,range_agg(played) AS all_ranges FROM songs GROUP BY period) summary
 ORDER BY 1,2,6`
 
-const listeningDaysSQL = `
-WITH pieces AS (
-  SELECT (started_at AT TIME ZONE $4)::date AS day,1 AS plays,NULL::tstzrange AS piece
-  FROM listening_sessions WHERE user_id=$1 AND started_at >= $2 AND started_at<$3
+const listeningDaysSQL = memorySessionsSQL + `, pieces AS (
+  SELECT (started_at AT TIME ZONE $5)::date AS day,1 AS plays,NULL::tstzrange AS piece
+  FROM sessions WHERE qualified AND started_at >= $3 AND started_at<$4
   UNION ALL
-  SELECT date::date,0,span * tstzrange(date AT TIME ZONE $4,(date+interval '1 day') AT TIME ZONE $4)
-  FROM listening_sessions s CROSS JOIN LATERAL unnest(s.played * tstzmultirange(tstzrange($2,$3))) span
-  CROSS JOIN LATERAL generate_series(date_trunc('day',lower(span) AT TIME ZONE $4),
-    date_trunc('day',(upper(span)-interval '1 microsecond') AT TIME ZONE $4),interval '1 day') date
-  WHERE s.user_id=$1 AND s.last_event_at >= $2
+  SELECT date::date,0,span * tstzrange(date AT TIME ZONE $5,(date+interval '1 day') AT TIME ZONE $5)
+  FROM sessions s CROSS JOIN LATERAL unnest(s.played * tstzmultirange(tstzrange($3,$4))) span
+  CROSS JOIN LATERAL generate_series(date_trunc('day',lower(span) AT TIME ZONE $5),
+    date_trunc('day',(upper(span)-interval '1 microsecond') AT TIME ZONE $5),interval '1 day') date
+  WHERE s.qualified AND s.last_event_at >= $3 AND s.played && tstzrange($3,$4)
 ), days AS (SELECT day,sum(plays) AS plays,range_agg(piece) AS ranges FROM pieces GROUP BY day)
 SELECT to_char(day,'YYYY-MM-DD'),plays,
   coalesce((SELECT round(sum(extract(epoch FROM upper(x)-lower(x)))*1000)::bigint FROM unnest(ranges) x),0)
 FROM days ORDER BY day`
 
-const timelineSQL = `
-WITH sessions AS (
-  SELECT track_id, started_at, listened_ms, started_at < $2 AS prior,
-         row_number() OVER (PARTITION BY (started_at < $2) ORDER BY started_at DESC,session_id) AS ord
-  FROM listening_sessions
-  WHERE user_id=$1 AND started_at < $3 AND (started_at >= $2
-    OR to_char(started_at AT TIME ZONE $4,'MM-DD')=$5)
+const timelineSQL = memorySessionsSQL + `, songs AS (
+  SELECT track_id,started_at < $3 AS prior,max(started_at) AS latest,
+         count(*) AS plays,sum(listened_ms)::bigint AS listened_ms
+  FROM sessions
+  WHERE qualified AND started_at < $4 AND (started_at >= $3
+    OR to_char(started_at AT TIME ZONE $5,'MM-DD')=$6)
+  GROUP BY track_id,started_at < $3
+), ranked AS (
+  SELECT *,row_number() OVER (PARTITION BY prior ORDER BY latest DESC,track_id) AS ord FROM songs
 )
-SELECT track_id,started_at,listened_ms,prior FROM sessions
+SELECT track_id,latest,plays,listened_ms,prior FROM ranked
 WHERE ord<=CASE WHEN prior THEN 20 ELSE 100 END ORDER BY prior,ord`
 
 func (r *Repository) Memories(ctx context.Context, w library.MemoryWindow) (library.ListeningReport, error) {
@@ -146,7 +153,8 @@ func (r *Repository) Memories(ctx context.Context, w library.MemoryWindow) (libr
 		s.Albums = []library.Ranking{}
 	}
 	batch := &pgx.Batch{}
-	batch.Queue(rankingsSQL, w.UserID, w.Year, w.Year.AddDate(1, 0, 0), w.Month, w.Month.AddDate(0, 1, 0)).Query(func(rows pgx.Rows) error {
+	const minimum = library.MinimumMemoryListenedMS
+	batch.Queue(rankingsSQL, w.UserID, minimum, w.Year, w.Year.AddDate(1, 0, 0), w.Month, w.Month.AddDate(0, 1, 0)).Query(func(rows pgx.Rows) error {
 		for rows.Next() {
 			var period, rank int
 			var kind, name string
@@ -174,7 +182,7 @@ func (r *Repository) Memories(ctx context.Context, w library.MemoryWindow) (libr
 		}
 		return rows.Err()
 	})
-	batch.Queue(listeningDaysSQL, w.UserID, w.Year, w.Year.AddDate(1, 0, 0), w.Zone).Query(func(rows pgx.Rows) error {
+	batch.Queue(listeningDaysSQL, w.UserID, minimum, w.Year, w.Year.AddDate(1, 0, 0), w.Zone).Query(func(rows pgx.Rows) error {
 		for rows.Next() {
 			var d library.ListeningDay
 			if err := rows.Scan(&d.Date, &d.Plays, &d.ListenedMS); err != nil {
@@ -184,14 +192,13 @@ func (r *Repository) Memories(ctx context.Context, w library.MemoryWindow) (libr
 		}
 		return rows.Err()
 	})
-	batch.Queue(timelineSQL, w.UserID, w.Day, w.Day.AddDate(0, 0, 1), w.Zone, w.Day.Format("01-02")).Query(func(rows pgx.Rows) error {
+	batch.Queue(timelineSQL, w.UserID, minimum, w.Day, w.Day.AddDate(0, 0, 1), w.Zone, w.Day.Format("01-02")).Query(func(rows pgx.Rows) error {
 		for rows.Next() {
 			var row library.MemoryTrack
 			var prior bool
-			if err := rows.Scan(&row.TrackID, &row.At, &row.ListenedMS, &prior); err != nil {
+			if err := rows.Scan(&row.TrackID, &row.At, &row.Plays, &row.ListenedMS, &prior); err != nil {
 				return err
 			}
-			row.Plays = 1
 			if prior {
 				out.OnThisDay = append(out.OnThisDay, row)
 			} else {

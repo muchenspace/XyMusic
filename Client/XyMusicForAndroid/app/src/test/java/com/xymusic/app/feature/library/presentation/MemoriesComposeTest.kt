@@ -6,19 +6,25 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.feature.library.domain.JournalEntry
 import com.xymusic.app.feature.library.domain.ListeningDay
+import com.xymusic.app.feature.library.domain.ListeningReport
+import com.xymusic.app.feature.library.domain.ListeningSummary
+import com.xymusic.app.feature.library.domain.MemoryTrack
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
 import java.time.LocalDate
@@ -96,6 +102,40 @@ class MemoriesComposeTest {
         rule.onNodeWithText("2024-02-29 · 2 次 · 2 分钟").assertIsDisplayed()
         rule.onNodeWithText("28").performClick()
         assertThat(date).isEqualTo(leap.minusDays(1))
+    }
+
+    @Test
+    fun groupedSongShowsLatestPlayCountAndTotalAndCanBeReplayed() {
+        val track = Track("song", "冬日", emptyList(), null, null, 240_000, null, 1, 0)
+        val at = "2026-12-28T10:58:24Z"
+        val song = MemoryTrack(track, 3, 520_000, at)
+        val summary = ListeningSummary(3, 1, 520_000, emptyList(), emptyList(), emptyList())
+        val report = ListeningReport(
+            summary,
+            summary,
+            summary,
+            emptyList(),
+            listOf(song),
+            listOf(song.copy(plays = 1, listenedMs = 1000, at = "2025-12-28T10:58:24Z")),
+        )
+        var played: Track? = null
+        rule.setContent {
+            XyMusicTheme {
+                ListeningCalendar(
+                    state = MemoriesState(date = LocalDate.of(2026, 12, 28), report = report),
+                    onDate = {},
+                    onPlay = { selected, _ -> played = selected },
+                    onWrite = {},
+                )
+            }
+        }
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("1 次 · 共 1 秒"))
+        rule.onNodeWithText("1 次 · 共 1 秒").assertIsDisplayed()
+        list.performScrollToNode(hasText("3 次 · 共 8 分 40 秒"))
+        rule.onNodeWithText("最近播放 ${localMemoryTime(at)}").assertIsDisplayed()
+        rule.onNodeWithText("3 次 · 共 8 分 40 秒").assertIsDisplayed().performClick()
+        assertThat(played).isEqualTo(track)
     }
 
     @Test

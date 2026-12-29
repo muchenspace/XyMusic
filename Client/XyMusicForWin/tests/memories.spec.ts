@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, disposePinia } from "pinia";
 import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
@@ -8,8 +8,10 @@ import { calendarMonth, durationLabel, timestamp } from "../src/presentation/uti
 import { MemoriesUseCases } from "../src/application/use-cases/MemoriesUseCases";
 import type { Track } from "../src/domain/music";
 import JournalDialog from "../src/presentation/components/JournalDialog.vue";
+import MemoriesView from "../src/presentation/views/MemoriesView.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useJournalStore } from "../src/presentation/stores/journalStore";
+import { FakePlaybackSession } from "./support/FakePlaybackSession";
 
 function setup(request = vi.fn()) {
   const player = { state: vi.fn(), play: vi.fn(), seekTo: vi.fn(), toggle: vi.fn() };
@@ -24,6 +26,10 @@ describe("private listening memories", () => {
     expect(days[0]).toMatchObject({ column: 4, date: "2024-02-01" });
     expect(days[28]?.date).toBe("2024-02-29");
     expect(durationLabel(3_720_000)).toEqual("1 小时 2 分");
+    expect(durationLabel(0)).toBe("0 秒");
+    expect(durationLabel(500)).toBe("不足 1 秒");
+    expect(durationLabel(1000, true)).toBe("1 秒");
+    expect(durationLabel(3_722_400, true)).toBe("1 小时 2 分 2 秒");
     expect(timestamp(72_100)).toEqual("1:12");
   });
 
@@ -55,19 +61,52 @@ describe("private listening memories", () => {
     expect(player.play).not.toHaveBeenCalled();
   });
 
-  it("maps each song once per report and keeps individual listening events", async () => {
+  it("shares each song across report sections without sharing their listening totals", async () => {
     const song = { id: "song", title: "冬日", artists: [], durationMs: 1000 };
     const entry = { track: song, plays: 2, listenedMs: 2000 };
     const summary = { tracks: [entry], albums: [], artists: [] };
     const { memories } = setup(vi.fn().mockResolvedValue({
-      days: [], month: summary, year: summary, allTime: summary, onThisDay: [],
-      timeline: [entry, { ...entry, track: { ...song }, listenedMs: 500 }],
+      days: [], month: summary, year: summary, allTime: summary, onThisDay: [entry],
+      timeline: [{ ...entry, track: { ...song }, plays: 1, listenedMs: 1000 }],
     }));
     const get = () => memories.report("2026-12-01", "UTC", new AbortController().signal);
     const report = await get();
-    expect(report.timeline[1].track).toBe(report.month.tracks[0].track);
-    expect(report.timeline[1].listenedMs).toBe(500);
-    expect((await get()).timeline[1].track).not.toBe(report.timeline[1].track);
+    expect(report.timeline[0].track).toBe(report.month.tracks[0].track);
+    expect(report.timeline[0].track).toBe(report.onThisDay[0].track);
+    expect(report.timeline[0]).toMatchObject({ plays: 1, listenedMs: 1000 });
+    expect(report.onThisDay[0]).toMatchObject({ plays: 2, listenedMs: 2000 });
+    expect((await get()).timeline[0].track).not.toBe(report.timeline[0].track);
+  });
+
+  it("shows one replayable row with the latest time, count and total for each timeline", async () => {
+    const track = { id: "song", title: "冬日", artists: [], durationMs: 240_000 };
+    const entry = { track, plays: 3, listenedMs: 520_000, at: "2026-12-28T10:58:24Z" };
+    const summary = { tracks: [], albums: [], artists: [], plays: 3, trackCount: 1, listenedMs: 520_000 };
+    const { memories, player } = setup(vi.fn().mockResolvedValue({
+      days: [], month: summary, year: summary, allTime: summary, timeline: [entry],
+      onThisDay: [{ ...entry, plays: 1, listenedMs: 1000, at: "2025-12-28T10:58:24Z" }],
+    }));
+    player.state.mockReturnValue({ queue: [], currentIndex: -1 });
+    const pinia = createPinia();
+    const view = mount(MemoriesView, {
+      props: { view: "memories" },
+      global: { plugins: [pinia], provide: { [applicationServicesKey as symbol]: {
+        memories, playbackSession: new FakePlaybackSession(),
+      } } },
+    });
+    try {
+      await flushPromises();
+      const rows = view.findAll(".timeline .song");
+      expect(rows).toHaveLength(2);
+      expect(rows[0].text()).toContain("1 次 · 共 1 秒");
+      expect(rows[1].text()).toContain("最近播放");
+      expect(rows[1].text()).toContain("3 次 · 共 8 分 40 秒");
+      await rows[1].trigger("click");
+      expect(player.play).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "song" }));
+    } finally {
+      view.unmount();
+      disposePinia(pinia);
+    }
   });
 
   it("opens both editors without a request or a glass filter and saves just the current draft", async () => {

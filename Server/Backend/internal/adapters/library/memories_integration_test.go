@@ -105,13 +105,111 @@ func TestMusicMemoriesPostgres(t *testing.T) {
 	write(a, library.PlaybackEventProgress, day.Add(8*time.Second), 18000)
 	write(a, library.PlaybackEventStarted, day.Add(20*time.Minute), 20000)
 	write(a, library.PlaybackEventCompleted, day.Add(20*time.Minute+time.Second), 21000)
-	write(uuid.NewString(), library.PlaybackEventStarted, day.AddDate(-1, 0, 0), 0)
-	report, err := repo.Memories(ctx, library.MemoryWindow{UserID: owner, Zone: zone.String(), Day: day, Month: day, Year: day})
+	prior := uuid.NewString()
+	priorDay := day.AddDate(-1, 0, 0)
+	write(prior, library.PlaybackEventStarted, priorDay, 0)
+	read := func() library.ListeningReport {
+		t.Helper()
+		report, err := repo.Memories(ctx, library.MemoryWindow{
+			UserID: owner, Zone: zone.String(), Day: day, Month: day, Year: day,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	report := read()
+	if report.AllTime.Plays != 2 || report.AllTime.ListenedMS != 21000 || report.Month.Plays != 1 || report.Year.ListenedMS != 11000 ||
+		len(report.Days) != 1 || report.Days[0].ListenedMS != 11000 || len(report.OnThisDay) != 0 || len(report.Timeline) != 1 {
+		t.Fatalf("incorrect listening report: %#v", report)
+	}
+
+	start := day.Add(time.Hour)
+	write(prior, library.PlaybackEventPaused, priorDay.Add(time.Second), 1000)
+	write(uuid.NewString(), library.PlaybackEventStarted, day.AddDate(-2, 0, 0).Add(2*time.Second), 2000)
+	replay := uuid.NewString()
+	write(replay, library.PlaybackEventStarted, start, 0)
+	write(replay, library.PlaybackEventPaused, start.Add(999*time.Millisecond), 999)
+	write(uuid.NewString(), library.PlaybackEventStarted, start.Add(10*time.Second), 0)
+	report = read()
+	if report.AllTime.Plays != 4 || report.AllTime.ListenedMS != 24000 ||
+		report.Month.Plays != 1 || report.Month.ListenedMS != 11000 ||
+		len(report.Days) != 1 || report.Days[0].Plays != 1 || report.Days[0].ListenedMS != 11000 {
+		t.Fatalf("short sessions inflated totals: %#v", report)
+	}
+	checkSong := func(rows []library.MemoryTrack, latest time.Time, plays, ms int64) {
+		t.Helper()
+		if len(rows) != 1 || rows[0].TrackID != track || rows[0].At == nil || !rows[0].At.Equal(latest) ||
+			rows[0].Plays != plays || rows[0].ListenedMS != ms {
+			t.Fatalf("wanted one song at %v with %d plays and %dms, got %#v", latest, plays, ms, rows)
+		}
+	}
+	checkSong(report.OnThisDay, priorDay, 2, 3000)
+	checkSong(report.Timeline, day, 1, 5000)
+
+	// A late checkpoint can qualify the original session, but a retry cannot count it again.
+	write(replay, library.PlaybackEventProgress, start.Add(time.Second), 1000)
+	write(replay, library.PlaybackEventProgress, start.Add(time.Second), 1000)
+	write(replay, library.PlaybackEventPaused, start.Add(500*time.Millisecond), 500)
+	report = read()
+	checkSong(report.Timeline, start, 2, 6000)
+	if report.Month.Plays != 2 || report.Year.Plays != 2 || report.AllTime.Plays != 5 ||
+		report.Month.ListenedMS != 12000 || report.AllTime.ListenedMS != 25000 ||
+		len(report.Days) != 1 || report.Days[0].Plays != 2 || report.Days[0].ListenedMS != 12000 ||
+		len(report.Month.Tracks) != 1 || report.Month.Tracks[0].Plays != 2 {
+		t.Fatalf("inconsistent qualified plays: %#v", report)
+	}
+
+	testMemorySongLimits(t, ctx, pool, repo, other, track, day)
+}
+
+func testMemorySongLimits(t *testing.T, ctx context.Context, pool *pgxpool.Pool, repo *Repository, user, track string, day time.Time) {
+	t.Helper()
+	otherTrack, skipped := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{otherTrack, skipped} {
+		if _, err := pool.Exec(ctx, `INSERT INTO tracks(id,title,normalized_title,duration_ms,status,published_at)
+			VALUES ($1,'Memory','memory',240000,'READY',now())`, id); err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Exec(ctx, "DELETE FROM tracks WHERE id=$1", id)
+	}
+	// The lifetime history predates listening sessions for this song.
+	if _, err := pool.Exec(ctx, `INSERT INTO play_history(user_id,track_id,play_count,last_playback_session_id,last_played_at)
+		VALUES ($1,$2,7,gen_random_uuid(),$3)`, user, otherTrack, day.AddDate(-3, 0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	play := func(id string, at time.Time, ms int64) {
+		t.Helper()
+		if _, err := repo.UpsertPlayback(ctx, library.PlaybackWrite{
+			UserID: user, TrackID: id, PlaybackSessionID: uuid.NewString(), Event: library.PlaybackEventStarted,
+			OccurredAt: at, UpdatedAt: at, ListenedMS: ms,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	play(otherTrack, day.Add(time.Second), 1000)
+	for i := 2; i <= 102; i++ {
+		play(track, day.Add(time.Duration(i)*time.Second), 1000)
+	}
+	play(skipped, day.Add(2*time.Hour), 999)
+	play(skipped, day.Add(3*time.Hour), 0)
+	play(otherTrack, day.Add(4*time.Hour), 999)
+	report, err := repo.Memories(ctx, library.MemoryWindow{UserID: user, Zone: day.Location().String(), Day: day, Month: day, Year: day})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.AllTime.Plays != 3 || report.AllTime.ListenedMS != 21000 || report.Month.Plays != 1 || report.Year.ListenedMS != 11000 ||
-		len(report.Days) != 1 || report.Days[0].ListenedMS != 11000 || len(report.OnThisDay) != 1 || len(report.Timeline) != 1 {
-		t.Fatalf("incorrect listening report: %#v", report)
+	if len(report.Timeline) != 2 || report.Timeline[0].TrackID != track || report.Timeline[0].Plays != 101 ||
+		report.Timeline[0].ListenedMS != 101000 || report.Timeline[1].TrackID != otherTrack ||
+		report.Timeline[1].Plays != 1 || report.Timeline[1].ListenedMS != 1000 {
+		t.Fatalf("replays crowded out another song with the same title: %#v", report.Timeline)
+	}
+	for _, summary := range []library.ListeningSummary{report.Month, report.Year, report.AllTime} {
+		if summary.TrackCount != 2 || len(summary.Tracks) != 2 || summary.ListenedMS != 102000 {
+			t.Fatalf("skips changed rankings: %#v", summary)
+		}
+	}
+	if report.Month.Plays != 102 || report.Year.Plays != 102 || report.AllTime.Plays != 109 ||
+		report.AllTime.Tracks[1].Plays != 8 || len(report.Days) != 1 || report.Days[0].Plays != 102 {
+		t.Fatalf("lifetime count or daily count changed incorrectly: %#v", report)
 	}
 }

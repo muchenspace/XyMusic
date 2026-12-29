@@ -71,10 +71,11 @@ export class HttpPlaybackRepository implements PlaybackRepository, PlaybackSnaps
   async recordPlayback(trackId: string, sessionId: string, positionMs: number, event: PlaybackEvent, listenedMs: number): Promise<void> {
     await this.api.request(`api/v1/library/history/${encodeURIComponent(trackId)}`, {
       method: "PUT",
+      keepalive: event === "PAUSED" || event === "COMPLETED",
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({
         playbackSessionId: sessionId,
-        listenedMs: Math.max(0, Math.round(listenedMs)),
+        listenedMs: Math.max(0, Math.floor(listenedMs)),
         positionMs: Math.max(0, Math.round(positionMs)),
         occurredAt: this.api.serverTimeIsoString(),
         event,

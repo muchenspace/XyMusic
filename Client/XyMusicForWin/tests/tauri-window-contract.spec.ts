@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import { BrowserPageLifecycle } from "../src/infrastructure/scheduling/BrowserPageLifecycle";
+
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(), emitTo: vi.fn() }));
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 
@@ -23,7 +29,42 @@ describe("Tauri window integration", () => {
     expect(appSource).toContain("window.hide()");
     expect(traySource).toContain('.text(SHOW_MENU_ID, "打开 XyMusic")');
     expect(traySource).toContain('.text(EXIT_MENU_ID, "退出")');
-    expect(traySource).toContain("Some(TrayMenuAction::Exit) => app.exit(0)");
+    expect(traySource).toContain("Some(TrayMenuAction::Exit) => request_exit(app, &exiting)");
+    expect(traySource).toContain('app.once("desktop://exit-ready"');
+    expect(traySource).toContain('app.emit_to(MAIN_WINDOW, "desktop://before-exit"');
+    expect(traySource).toMatch(/spawn_blocking[\s\S]+wait_for_flush\(pending, EXIT_FLUSH_TIMEOUT,[\s\S]+app\.exit\(0\)/);
+  });
+
+  it("acknowledges a tray exit only after all page handlers finish, then releases the listener", async () => {
+    const remove = vi.fn();
+    vi.mocked(listen).mockResolvedValueOnce(remove);
+    vi.mocked(emitTo).mockResolvedValueOnce(undefined);
+    const report = vi.fn();
+    vi.stubGlobal("reportError", report);
+    const lifecycle = new BrowserPageLifecycle();
+    const first = vi.fn();
+    const stopFirst = lifecycle.onPageHide(first);
+    let resolve!: () => void;
+    const pending = new Promise<void>(done => { resolve = done; });
+    const stopSecond = lifecycle.onPageHide(() => pending);
+    try {
+      expect(listen).toHaveBeenCalledExactlyOnceWith("desktop://before-exit", expect.any(Function), { target: "main" });
+      const [event, onExit] = vi.mocked(listen).mock.calls[0]!;
+      onExit({ event, payload: null, id: 1 });
+      await flushPromises();
+      expect(first).toHaveBeenCalledOnce();
+      expect(emitTo).not.toHaveBeenCalled();
+      resolve();
+      await flushPromises();
+      expect(emitTo).toHaveBeenCalledExactlyOnceWith({ kind: "App" }, "desktop://exit-ready");
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      stopFirst();
+      stopSecond();
+      await flushPromises();
+      vi.unstubAllGlobals();
+    }
+    expect(remove).toHaveBeenCalledOnce();
   });
 
   it("routes main-window mode changes through guarded native commands", () => {

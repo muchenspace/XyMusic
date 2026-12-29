@@ -38,6 +38,37 @@ describe("HTML audio preloading", () => {
     expect(player.listeningTimeMs()).toBe(3000);
   });
 
+  it("resumes a buffered seek even without another playing event, and never counts waiting or paused time", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    const elements = stubAudio();
+    const player = new HtmlAudioPlayer();
+    const audio = elements[0]!;
+    audio.readyState = 4;
+    await player.play();
+    audio.dispatchEvent(new Event("playing"));
+    vi.advanceTimersByTime(350);
+    audio.seeking = true;
+    player.seek(80);
+    audio.dispatchEvent(new Event("seeking"));
+    vi.advanceTimersByTime(230);
+    audio.seeking = false;
+    audio.dispatchEvent(new Event("seeked"));
+    vi.advanceTimersByTime(12000);
+    expect(player.listeningTimeMs()).toBe(12350);
+    audio.dispatchEvent(new Event("seeking"));
+    audio.readyState = 2;
+    audio.dispatchEvent(new Event("seeked"));
+    vi.advanceTimersByTime(5000);
+    expect(player.listeningTimeMs()).toBe(12350);
+    audio.readyState = 4;
+    audio.dispatchEvent(new Event("playing"));
+    vi.advanceTimersByTime(650);
+    player.pause();
+    audio.dispatchEvent(new Event("seeked"));
+    vi.advanceTimersByTime(2000);
+    expect(player.listeningTimeMs()).toBe(13000);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -254,6 +285,7 @@ class FakeAudioElement extends EventTarget {
   currentTime = 0;
   duration = 180;
   paused = true;
+  seeking = false;
   volume = 1;
   readyState = 0;
   error: MediaError | null = null;

@@ -12,7 +12,8 @@ import type { PersistedPlaybackState } from "../src/domain/playbackState";
 import { derivePlayMode } from "../src/application/playbackMode";
 import type { CatalogUseCases } from "../src/application/use-cases/CatalogUseCases";
 import type { PlaylistUseCases } from "../src/application/use-cases/PlaylistUseCases";
-import type { PlaybackUseCases } from "../src/application/use-cases/PlaybackUseCases";
+import { PlaybackUseCases } from "../src/application/use-cases/PlaybackUseCases";
+import type { PlaybackRepository } from "../src/application/ports/PlaybackRepository";
 import { QueueLoadingUseCases } from "../src/application/use-cases/QueueLoadingUseCases";
 import type { PlaybackGrantCache } from "../src/application/services/PlaybackGrantCache";
 import type { PlaybackDesktopIntegration } from "../src/application/services/PlaybackDesktopIntegration";
@@ -22,6 +23,104 @@ import { PlaybackSession } from "../src/application/services/PlaybackSession";
 import { ApiError } from "../src/infrastructure/http/ApiError";
 
 describe("playback session", () => {
+  it("records the active song before clearing its queue, even before the first periodic update", async () => {
+    const { session, audio, record } = createHarness();
+    await session.play(track("one"));
+    audio.listenedMs = 5200;
+    audio.setPlaybackPosition(5.2);
+    session.clearQueue();
+    session.dispose();
+    expect(record.mock.calls).toEqual([
+      ["one", "session-2", 0, "STARTED", 0],
+      ["one", "session-2", 5200, "PAUSED", 5200],
+    ]);
+  });
+
+  it("waits for pending history and flushes the last sample once on exit", async () => {
+    const { session, audio, record, lifecycle } = createHarness();
+    const pending = deferred<void>();
+    record.mockReturnValueOnce(pending.promise);
+    await session.play(track("one"));
+    audio.listenedMs = 2600;
+    audio.setPlaybackPosition(2.6);
+    const done = vi.fn();
+    const exit = lifecycle.emitPageHide().then(done);
+    await vi.waitFor(() => expect(audio.pause).toHaveBeenCalledOnce());
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    expect(done).not.toHaveBeenCalled();
+    expect(record).toHaveBeenLastCalledWith("one", "session-2", 2600, "PAUSED", 2600);
+    pending.resolve();
+    await exit;
+    session.dispose();
+    expect(done).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a pending load on exit without recording a song that never played", async () => {
+    const { session, audio, record, lifecycle } = createHarness();
+    const loading = deferred<void>();
+    audio.setLoadResult(loading.promise);
+    const start = session.play(track("one"));
+    await waitForLoad(audio);
+    await lifecycle.emitPageHide();
+    loading.resolve();
+    await start;
+    expect(session.state()).toMatchObject({ isPlaying: false, loading: false });
+    expect(audio.play).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+    session.dispose();
+  });
+
+  it("keeps preloaded track durations separate and does not write a second pause on exit", async () => {
+    const audio = new PrefetchAudioPlayer();
+    const { session, record, lifecycle } = createHarness({ audio });
+    await session.playFromIndex([track("one"), track("two")], 0);
+    await vi.waitFor(() => expect(audio.preparedUrl).toContain("two.mp3"));
+    audio.listenedMs = 5500;
+    audio.setPlaybackPosition(5.5);
+    await session.next();
+    expect(audio.activatePreloaded).toHaveBeenCalledOnce();
+    audio.listenedMs = 7100;
+    audio.setPlaybackPosition(1.6);
+    await session.toggle();
+    await lifecycle.emitPageHide();
+    session.dispose();
+    expect(record.mock.calls.map(([id, , , event, ms]) => [id, event, ms])).toEqual([
+      ["one", "STARTED", 0], ["one", "PAUSED", 5500],
+      ["two", "STARTED", 0], ["two", "PAUSED", 1600],
+    ]);
+  });
+
+  it("reports play time independently of seeks, pauses and repeat sessions", async () => {
+    const { session, audio, record } = createHarness();
+    await session.play(track("one"));
+    audio.listenedMs = 500;
+    session.seekTo(120);
+    audio.listenedMs = 1500;
+    await session.toggle();
+    await session.toggle();
+    audio.listenedMs = 3100;
+    await session.playAt(0);
+    audio.listenedMs = 3500;
+    session.dispose();
+    const events = record.mock.calls;
+    expect(events.map(([, , , event, ms]) => [event, ms])).toEqual([
+      ["STARTED", 0], ["PROGRESS", 500], ["PAUSED", 1500], ["STARTED", 1500],
+      ["PAUSED", 3100], ["STARTED", 0], ["PAUSED", 400],
+    ]);
+    expect(new Set(events.slice(0, 5).map(([, id]) => id)).size).toBe(1);
+    expect(events[5][1]).not.toBe(events[0][1]);
+  });
+
+  it("reports failed history writes without interrupting playback", async () => {
+    const { session, record, log } = createHarness();
+    record.mockRejectedValueOnce(new Error("历史记录写入失败"));
+    await session.play(track("one"));
+    expect(log.warn).toHaveBeenCalledWith("playback-history", expect.stringContaining("历史记录写入失败"));
+    expect(session.state().isPlaying).toBe(true);
+    session.dispose();
+  });
+
   it.each([403, 404, 429])("does not repeatedly request a rejected grant (%i)", async (status) => {
     const { session, audio, grants } = createHarness();
     grants.get.mockRejectedValue(new ApiError("不可用", status));
@@ -1168,26 +1267,29 @@ function createHarness(options: {
     dispose: vi.fn(),
   } as unknown as PlaybackDesktopIntegration;
   let identifier = 0;
+  const record = vi.fn<PlaybackRepository["recordPlayback"]>(async () => undefined);
+  const log = { ...diagnostics(), warn: vi.fn() };
   const session = new PlaybackSession(
     createCancellation,
     audio,
-    { record: vi.fn(async () => undefined) } as unknown as PlaybackUseCases,
+    new PlaybackUseCases({ recordPlayback: record, getPlaybackGrant: grants.get }),
     grantCache,
     persistence,
     preferences,
     desktop,
-    diagnostics(),
+    log,
     { notify: vi.fn(async () => undefined) } as unknown as Notifier,
     scheduler(),
     lifecycle,
     { next: () => `session-${++identifier}` } as SessionIdGenerator,
     presentFailure,
   );
-  return { session, audio, lifecycle, preferences, persistence, grants, desktop };
+  return { session, audio, lifecycle, preferences, persistence, grants, desktop, record, log };
 }
 
 class FakeAudioPlayer implements AudioPlayer {
-  listeningTimeMs(): number { return 0; }
+  listenedMs = 0;
+  listeningTimeMs(): number { return this.listenedMs; }
   private snapshotValue: AudioSnapshot = { currentTime: 0, duration: 180, paused: true };
   private loadResult: Promise<void> = Promise.resolve();
   private readonly updateListeners = new Set<(snapshot: AudioSnapshot) => void>();
@@ -1278,17 +1380,17 @@ class PrefetchAudioPlayer extends FakeAudioPlayer {
 }
 
 class FakePageLifecycle implements PageLifecycle {
-  private listener: (() => void) | undefined;
+  private listener: (() => void | Promise<void>) | undefined;
 
-  onPageHide(listener: () => void): () => void {
+  onPageHide(listener: () => void | Promise<void>): () => void {
     this.listener = listener;
     return () => {
       if (this.listener === listener) this.listener = undefined;
     };
   }
 
-  emitPageHide(): void {
-    this.listener?.();
+  async emitPageHide(): Promise<void> {
+    await this.listener?.();
   }
 }
 
