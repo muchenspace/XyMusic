@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -513,14 +512,6 @@ internal fun <T : Any> CatalogPagedList(
                     .padding(horizontal = spacing.contentPadding),
                 contentPadding = PaddingValues(top = spacing.extraSmall, bottom = spacing.medium),
             ) {
-                if (refresh is LoadState.Loading && items.itemCount > 0) {
-                    item(key = "catalog-refresh-loading") {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
                 if (refresh is LoadState.Error && items.itemCount > 0) {
                     item(key = "catalog-cached-banner") {
                         CachedCatalogBanner(onRetry = items::retry)

@@ -26,7 +26,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -160,7 +159,6 @@ fun AlbumDetailScreen(
                         AlbumLandscapeDetail(
                             detail = detail,
                             tracks = pagingItems,
-                            isRefreshing = uiState.isRefreshing,
                             refreshFailed = uiState.refreshFailed,
                             compactLandscape = compactLandscape,
                             viewportHeight = maxHeight,
@@ -190,12 +188,6 @@ fun AlbumDetailScreen(
                             },
                             header = {
                                 Column {
-                                    if (uiState.isRefreshing) {
-                                        LinearProgressIndicator(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
                                     if (uiState.refreshFailed) CachedCatalogBanner()
                                     AlbumDetailHeader(
                                         detail = detail,
@@ -260,7 +252,6 @@ fun ArtistDetailScreen(
                         detail = detail,
                         selectedTab = selectedTab,
                         onTabSelected = { selectedTab = it },
-                        isRefreshing = uiState.isRefreshing,
                         refreshFailed = uiState.refreshFailed,
                         viewportHeight = maxHeight,
                         modifier = Modifier.fillMaxSize(),
@@ -283,7 +274,6 @@ fun ArtistDetailScreen(
                         selectedTab = selectedTab,
                         albums = albums,
                         tracks = tracks,
-                        isRefreshing = uiState.isRefreshing,
                         refreshFailed = uiState.refreshFailed,
                         onTabSelected = { selectedTab = it },
                         onAlbumClick = onAlbumClick,
@@ -302,7 +292,6 @@ private fun ArtistDetailCollection(
     selectedTab: ArtistDetailTab,
     albums: Flow<PagingData<CatalogAlbumUi>>,
     tracks: Flow<PagingData<CatalogTrackUi>>,
-    isRefreshing: Boolean,
     refreshFailed: Boolean,
     onTabSelected: (ArtistDetailTab) -> Unit,
     onAlbumClick: (String) -> Unit,
@@ -331,7 +320,6 @@ private fun ArtistDetailCollection(
                         detail = detail,
                         selectedTab = selectedTab,
                         onTabSelected = onTabSelected,
-                        isRefreshing = isRefreshing,
                         refreshFailed = refreshFailed,
                     )
                 },
@@ -363,7 +351,6 @@ private fun ArtistDetailCollection(
                         detail = detail,
                         selectedTab = selectedTab,
                         onTabSelected = onTabSelected,
-                        isRefreshing = isRefreshing,
                         refreshFailed = refreshFailed,
                     )
                 },
@@ -447,16 +434,12 @@ private fun ArtistDetailHeader(
     detail: CatalogArtistDetailUi,
     selectedTab: ArtistDetailTab,
     onTabSelected: (ArtistDetailTab) -> Unit,
-    isRefreshing: Boolean,
     refreshFailed: Boolean,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
-        if (isRefreshing) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colorScheme.onSurfaceVariant)
-        }
         if (refreshFailed) CachedCatalogBanner()
         Column(
             modifier =

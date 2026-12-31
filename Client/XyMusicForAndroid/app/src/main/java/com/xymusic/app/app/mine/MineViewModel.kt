@@ -27,7 +27,7 @@ sealed interface MineUiEffect {
 class MineViewModel
 @Inject
 constructor(private val playlistUseCases: PlaylistUseCases) : ViewModel() {
-    private val isRefreshing = MutableStateFlow(false)
+    private val isRefreshing = MutableStateFlow(true)
     private val refreshFailed = MutableStateFlow(false)
     private val mutableEffects = MutableSharedFlow<MineUiEffect>(extraBufferCapacity = 1)
     val effects = mutableEffects.asSharedFlow()
@@ -47,7 +47,7 @@ constructor(private val playlistUseCases: PlaylistUseCases) : ViewModel() {
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = LibraryUiState(selectedTab = LibraryTab.Playlists),
+            initialValue = LibraryUiState(selectedTab = LibraryTab.Playlists, isRefreshing = true),
         )
 
     init {
@@ -79,7 +79,6 @@ constructor(private val playlistUseCases: PlaylistUseCases) : ViewModel() {
 
     private fun refreshPlaylists() {
         viewModelScope.launch {
-            isRefreshing.value = true
             try {
                 refreshFailed.value =
                     runCatchingPreservingCancellation {

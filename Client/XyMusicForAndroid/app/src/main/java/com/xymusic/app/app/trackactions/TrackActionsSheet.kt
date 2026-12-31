@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -149,7 +148,6 @@ private fun PortraitTrackActionsContent(uiState: TrackActionsUiState, actions: T
             .padding(bottom = MaterialTheme.spacing.medium)
             .testTag(TrackActionsTestTags.PortraitContent),
     ) {
-        TrackActionsProgress(uiState)
         FavoriteAction(uiState = uiState, onClick = actions.onToggleFavorite)
         DownloadAction(
             uiState = uiState,
@@ -190,11 +188,6 @@ private fun CompactLandscapeTrackActionsContent(
             .testTag(TrackActionsTestTags.CompactList),
         contentPadding = PaddingValues(bottom = 12.dp),
     ) {
-        if (uiState.isMutating || uiState.isDownloading) {
-            item(key = "track-actions-progress", contentType = "progress") {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-        }
         item(key = "track-actions-favorite", contentType = "action") {
             FavoriteAction(uiState = uiState, onClick = actions.onToggleFavorite)
         }
@@ -248,13 +241,6 @@ private fun actionRowColors() = ListItemDefaults.colors(
 private val actionIconModifier = Modifier
     .size(24.dp)
     .padding(1.dp)
-
-@Composable
-private fun TrackActionsProgress(uiState: TrackActionsUiState) {
-    if (uiState.isMutating || uiState.isFavoriteMutating || uiState.isDownloading) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-    }
-}
 
 @Composable
 private fun FavoriteAction(uiState: TrackActionsUiState, onClick: () -> Unit) {

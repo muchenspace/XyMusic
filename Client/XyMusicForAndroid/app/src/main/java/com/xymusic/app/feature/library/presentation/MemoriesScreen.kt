@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -84,7 +83,6 @@ internal fun MemoriesScreen(journal: Boolean, onBack: () -> Unit, viewModel: Mem
                 Icon(Icons.Default.Refresh, stringResource(R.string.catalog_refresh))
             }
         }
-        if (state.loading || state.deleting) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.error?.let { message ->
             TextButton(onClick = reload) {
                 Text(stringResource(message) + " " + stringResource(R.string.common_retry))

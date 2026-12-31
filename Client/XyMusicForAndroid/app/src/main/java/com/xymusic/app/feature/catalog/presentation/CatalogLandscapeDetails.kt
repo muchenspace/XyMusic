@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,7 +61,6 @@ internal object CatalogDetailTestTags {
 internal fun AlbumLandscapeDetail(
     detail: CatalogAlbumDetailUi,
     tracks: LazyPagingItems<CatalogTrackUi>,
-    isRefreshing: Boolean,
     refreshFailed: Boolean,
     compactLandscape: Boolean,
     viewportHeight: Dp,
@@ -72,12 +70,6 @@ internal fun AlbumLandscapeDetail(
     onTrackPlay: ((List<CatalogTrackUi>, CatalogTrackUi) -> Unit)? = null,
 ) {
     Column(modifier = modifier) {
-        if (isRefreshing) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         if (refreshFailed) CachedCatalogBanner()
         Row(modifier = Modifier.fillMaxSize()) {
             AlbumLandscapeInfoPane(
@@ -125,19 +117,12 @@ internal fun ArtistLandscapeDetail(
     detail: CatalogArtistDetailUi,
     selectedTab: ArtistDetailTab,
     onTabSelected: (ArtistDetailTab) -> Unit,
-    isRefreshing: Boolean,
     refreshFailed: Boolean,
     viewportHeight: Dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Column(modifier = modifier) {
-        if (isRefreshing) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         if (refreshFailed) CachedCatalogBanner()
         Row(modifier = Modifier.fillMaxSize()) {
             ArtistLandscapeInfoPane(

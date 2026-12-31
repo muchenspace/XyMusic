@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -170,6 +169,7 @@ internal fun MineContent(
     onJournal: () -> Unit = {},
     onMemories: () -> Unit = {},
 ) {
+    val playlists = libraryUiState.playlists.takeUnless { it.isEmpty() && libraryUiState.isRefreshing }
     Box(modifier = modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             if (isWideLandscape(maxWidth, maxHeight)) {
@@ -177,7 +177,7 @@ internal fun MineContent(
                     onJournal = onJournal,
                     onMemories = onMemories,
                     settingsUiState = settingsUiState,
-                    libraryUiState = libraryUiState,
+                    playlists = playlists,
                     onPlaylistClick = onPlaylistClick,
                     onOpenLibrary = onOpenLibrary,
                     onOpenSettings = onOpenSettings,
@@ -189,7 +189,7 @@ internal fun MineContent(
                     onJournal = onJournal,
                     onMemories = onMemories,
                     settingsUiState = settingsUiState,
-                    libraryUiState = libraryUiState,
+                    playlists = playlists,
                     onPlaylistClick = onPlaylistClick,
                     onOpenLibrary = onOpenLibrary,
                     onOpenSettings = onOpenSettings,
@@ -208,7 +208,7 @@ private fun PortraitMineContent(
     onJournal: () -> Unit,
     onMemories: () -> Unit,
     settingsUiState: SettingsUiState,
-    libraryUiState: LibraryUiState,
+    playlists: List<PlaylistSummary>?,
     onPlaylistClick: (String) -> Unit,
     onOpenLibrary: (LibraryTab) -> Unit,
     onOpenSettings: () -> Unit,
@@ -240,18 +240,11 @@ private fun PortraitMineContent(
             PlaylistHeader(
                 onOpenLibrary = { onOpenLibrary(LibraryTab.Playlists) },
                 onCreatePlaylist = onCreatePlaylist,
-                count = libraryUiState.playlists.size,
+                count = playlists?.size,
             )
         }
-        if (libraryUiState.isRefreshing) {
-            item(key = "refreshing") {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (libraryUiState.playlists.isEmpty()) {
+        if (playlists == null) return@LazyColumn
+        if (playlists.isEmpty()) {
             item(key = "playlist-empty") {
                 EmptyPlaylists(onCreatePlaylist)
             }
@@ -266,7 +259,7 @@ private fun PortraitMineContent(
                     horizontalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     items(
-                        items = libraryUiState.playlists,
+                        items = playlists,
                         key = PlaylistSummary::id,
                         contentType = { "playlist" },
                     ) { playlist ->
@@ -287,7 +280,7 @@ private fun LandscapeMineContent(
     onJournal: () -> Unit,
     onMemories: () -> Unit,
     settingsUiState: SettingsUiState,
-    libraryUiState: LibraryUiState,
+    playlists: List<PlaylistSummary>?,
     onPlaylistClick: (String) -> Unit,
     onOpenLibrary: (LibraryTab) -> Unit,
     onOpenSettings: () -> Unit,
@@ -339,25 +332,18 @@ private fun LandscapeMineContent(
                 PlaylistHeader(
                     onOpenLibrary = { onOpenLibrary(LibraryTab.Playlists) },
                     onCreatePlaylist = onCreatePlaylist,
-                    count = libraryUiState.playlists.size,
+                    count = playlists?.size,
                     compact = true,
                 )
             }
-            if (libraryUiState.isRefreshing) {
-                item(key = "refreshing", span = { GridItemSpan(maxLineSpan) }) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (libraryUiState.playlists.isEmpty()) {
+            if (playlists == null) return@LazyVerticalGrid
+            if (playlists.isEmpty()) {
                 item(key = "playlist-empty", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyPlaylists(onCreatePlaylist)
                 }
             } else {
                 gridItems(
-                    items = libraryUiState.playlists,
+                    items = playlists,
                     key = PlaylistSummary::id,
                     contentType = { "playlist" },
                 ) { playlist ->
@@ -515,7 +501,7 @@ private fun LibraryLinks(onOpenLibrary: (LibraryTab) -> Unit, compact: Boolean =
 private fun PlaylistHeader(
     onOpenLibrary: () -> Unit,
     onCreatePlaylist: () -> Unit,
-    count: Int,
+    count: Int?,
     compact: Boolean = false,
 ) {
     Row(
@@ -535,12 +521,14 @@ private fun PlaylistHeader(
             style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
-        Text(
-            text = count.toString(),
-            modifier = Modifier.padding(start = 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                modifier = Modifier.padding(start = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(modifier = Modifier.weight(1f))
         IconButton(
             onClick = onCreatePlaylist,

@@ -1,7 +1,9 @@
 package com.xymusic.app.app.mine
 
 import android.content.Context
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -59,6 +61,33 @@ class MineScreenComposeTest {
             .onNodeWithText(
                 context.getString(R.string.playlist_track_count, playlist.trackCount),
             ).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h1000dp-port")
+    fun initialRefreshKeepsCreateActionWithoutProgressOrEmptyState() {
+        composeRule.setMineContent(
+            settingsUiState = SettingsUiState(profile = profile()),
+            libraryUiState = LibraryUiState(isRefreshing = true),
+        )
+
+        composeRule.onNodeWithTag(MineTestTags.CreatePlaylist).assertIsDisplayed()
+        composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.playlist_empty_title)).assertDoesNotExist()
+        composeRule.onNodeWithText("0").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h420dp-land")
+    fun landscapeRefreshKeepsCachedPlaylistsWithoutProgress() {
+        val playlist = playlist()
+        composeRule.setMineContent(
+            settingsUiState = SettingsUiState(profile = profile()),
+            libraryUiState = LibraryUiState(playlists = listOf(playlist), isRefreshing = true),
+        )
+
+        composeRule.onNodeWithTag(MineTestTags.playlist(playlist.id)).assertIsDisplayed()
+        composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
     }
 
     @Test

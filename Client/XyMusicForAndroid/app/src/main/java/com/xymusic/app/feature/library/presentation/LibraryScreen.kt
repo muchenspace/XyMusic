@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -225,12 +224,6 @@ fun LibraryScreen(
                             onRefresh = viewModel::refresh,
                             compact = wideLandscape,
                         )
-                        if (uiState.isRefreshing) {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                         when (activeTab) {
                             null ->
                                 LibraryOverview(
