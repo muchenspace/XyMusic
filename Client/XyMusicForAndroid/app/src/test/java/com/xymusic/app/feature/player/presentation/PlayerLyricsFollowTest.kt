@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.ui.graphics.Color
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -77,24 +78,88 @@ class PlayerLyricsFollowTest {
 
     @Test
     fun interruptedTransitionKeepsTheCurrentVisualPosition() {
-        assertThat(
-            lyricTransitionStartPosition(
-                activeLinePosition = 19.35f,
-            ),
-        ).isEqualTo(19.35f)
+        val motion = PlayerLyricMotion(19.35f, 21, 168f, 2f, 250f)
+        assertThat(motion.linePosition(motion.transform(0f))).isEqualTo(19.35f)
+        assertThat(motion.linePosition(motion.transform(1f))).isEqualTo(21f)
     }
 
     @Test
     fun transitionDurationScalesWithDistanceInsteadOfRunningTooFast() {
-        assertThat(
-            lyricTransitionDurationMillis(lineDistance = 1f, scrollDistance = 56f),
-        ).isAtLeast(300)
-        assertThat(
-            lyricTransitionDurationMillis(lineDistance = 1f, scrollDistance = 56f),
-        ).isAtMost(340)
-        assertThat(
-            lyricTransitionDurationMillis(lineDistance = 8f, scrollDistance = 448f),
-        ).isEqualTo(520)
+        val single = PlayerLyricMotion(0f, 1, 56f, 1f, 0f).durationMillis
+        val wrapped = PlayerLyricMotion(0f, 1, 128f, 1f, 0f).durationMillis
+        assertThat(single).isAtLeast(300)
+        assertThat(single).isAtMost(340)
+        assertThat(wrapped).isGreaterThan(single)
+        assertThat(wrapped).isLessThan(520)
+        assertThat(PlayerLyricMotion(0f, 8, 448f, 1f, 0f).durationMillis).isEqualTo(520)
+    }
+
+    @Test
+    fun equalVisualDistancesHaveTheSameTimingAcrossScreenDensities() {
+        for (distanceDp in listOf(56f, 92f, 180f)) {
+            val baseline = PlayerLyricMotion(1f, 2, distanceDp, 1f, 0f)
+            for (density in listOf(2f, 2.75f, 3.5f)) {
+                val motion = PlayerLyricMotion(1f, 2, distanceDp * density, density, 0f)
+                assertThat(motion.durationMillis).isEqualTo(baseline.durationMillis)
+            }
+        }
+    }
+
+    @Test
+    fun retargetingPreservesPhysicalSpeedAcrossDifferentDistancesAndStopsAtCenter() {
+        for (distancePx in listOf(90f, 240f, 450f)) {
+            val motion = PlayerLyricMotion(1.5f, 3, distancePx, 3f, 300f)
+            val dt = 0.001f
+            val speedScale = distancePx * 1_000f / (motion.durationMillis * dt)
+            assertThat(motion.transform(dt) * speedScale).isWithin(4f).of(300f)
+            assertThat((1f - motion.transform(1f - dt)) * speedScale).isWithin(4f).of(0f)
+        }
+    }
+
+    @Test
+    fun highlightAndTravelStayTogetherForShortAndWrappedLyrics() {
+        val short = PlayerLyricMotion(0f, 1, 56f, 1f, 0f)
+        val wrapped = PlayerLyricMotion(0f, 1, 288f, 1f, 0f)
+        assertThat(wrapped.durationMillis).isGreaterThan(short.durationMillis)
+        val transition = LyricEmphasisTransition.settled(0).retarget(0f, 1)
+        for (motion in listOf(short, wrapped)) {
+            for (sample in 0..60) {
+                val phase = motion.transform(sample / 60f)
+                val position = motion.linePosition(transition.progressAt(phase))
+                val emphasis = transition.emphasisAt(phase, 1)
+                val color = lyricLineDisplayColor(Color.White.copy(alpha = 0f), Color.White, emphasis)
+                assertThat(color.alpha).isWithin(1f / 255f).of(position)
+                assertThat(transition.emphasisAt(phase, 0)).isWithin(0.001f).of(1f - position)
+            }
+        }
+    }
+
+    @Test
+    fun fastChangePreservesPartiallyLitLinesThenCompletesTheNewHighlight() {
+        val motion = PlayerLyricMotion(0f, 1, 56f, 1f, 0f)
+        val first = LyricEmphasisTransition.settled(0).retarget(0f, 1)
+        val phase = motion.transform(60f / motion.durationMillis)
+        val next = first.retarget(phase, 2)
+        for (index in 0..2) {
+            assertThat(next.emphasisAt(phase, index)).isEqualTo(first.emphasisAt(phase, index))
+        }
+        val end = next.endPhase
+        assertThat(next.emphasisAt(end, 2)).isEqualTo(1f)
+        assertThat(next.emphasisAt(end, 1)).isEqualTo(0f)
+    }
+
+    @Test
+    fun interruptedRowsNeverOvershootOrReverseAtHighRefreshRates() {
+        for (speed in listOf(-900f, 0f, 240f, 10_000f)) {
+            val motion = PlayerLyricMotion(0f, 1, 100f, 2f, speed)
+            for (hz in listOf(60, 90, 120, 144)) {
+                val frames = motion.durationMillis * hz / 1_000
+                val positions = (0..frames).map { motion.transform(it.toFloat() / frames) }
+                assertThat(positions).isInOrder()
+                assertThat(positions.first()).isEqualTo(0f)
+                assertThat(positions.last()).isEqualTo(1f)
+            }
+        }
     }
 
     @Test

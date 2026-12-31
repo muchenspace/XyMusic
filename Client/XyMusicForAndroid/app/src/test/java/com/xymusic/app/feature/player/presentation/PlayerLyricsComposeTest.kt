@@ -2,6 +2,7 @@ package com.xymusic.app.feature.player.presentation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -10,17 +11,22 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.R
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.player.domain.model.PlayerState
@@ -366,6 +372,191 @@ class PlayerLyricsComposeTest {
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertThat(abs(lineCenter(secondText) - paneCenter)).isLessThan(2f)
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h320dp-land-xxhdpi")
+    fun highDensitySingleLineSettlesWithoutALateCorrection() {
+        val position = showTimedLyrics()
+        val center = paneCenter()
+        val initial = lineCenter("Middle")
+        assertThat(initial - center).isGreaterThan(100f)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { position.floatValue = 1_000f }
+        val samples = List(25) {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            lineCenter("Middle")
+        }
+        for ((before, after) in samples.zipWithNext()) {
+            assertThat(after).isAtMost(before + 1f)
+            assertThat(before - after).isLessThan((initial - center) * 0.1f)
+        }
+        assertThat(samples.last()).isWithin(2f).of(center)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertThat(lineCenter("Middle")).isWithin(1f).of(samples.last())
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h320dp-land-xxhdpi")
+    fun midScrollRetargetKeepsMovingThroughTheFirstFrameOfTheNewLine() {
+        val position = showTimedLyrics()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { position.floatValue = 1_000f }
+        var previous = lineCenter("Middle")
+        fun nextStep(): Float {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            val current = lineCenter("Middle")
+            val step = previous - current
+            previous = current
+            return step
+        }
+        repeat(9) { nextStep() }
+        val before = nextStep()
+        assertThat(before).isGreaterThan(4f)
+        composeRule.runOnIdle { position.floatValue = 1_150f }
+        repeat(3) {
+            assertThat(nextStep()).isWithin(before * 0.5f).of(before)
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertThat(lineCenter("Last")).isWithin(2f).of(paneCenter())
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h320dp-land-xxhdpi")
+    fun lineSpacingAndTextSizeStayStableThroughoutTheScroll() {
+        val position = showTimedLyrics()
+        fun spacing() = lineCenter("Last") - lineCenter("Middle")
+        val original = spacing()
+        val height = lineBounds("Middle").height
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { position.floatValue = 1_000f }
+        repeat(25) {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            assertThat(spacing()).isWithin(1f).of(original)
+            assertThat(lineBounds("Middle").height).isWithin(0.5f).of(height)
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertThat(spacing()).isWithin(2f).of(original)
+        assertThat(lineCenter("Middle")).isWithin(2f).of(paneCenter())
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-port-xxhdpi")
+    fun translationAndWrappedLineTravelTogetherAcrossAChangeOfTarget() {
+        val position = mutableFloatStateOf(0f)
+        val state = PlayerUiState(
+            lyrics = listOf(
+                PlayerLyricLineUi(0, "Start", translation = "First"),
+                PlayerLyricLineUi(1_000, "One\nTwo", translation = "Middle"),
+                PlayerLyricLineUi(1_150, "End", translation = "Last"),
+            ),
+            synchronizedLyrics = true,
+            hasLyricsTranslation = true,
+            activeSecondaryLyricsTrack = ActiveSecondaryLyricsTrack.TRANSLATION,
+        )
+        composeRule.setContent {
+            XyMusicTheme {
+                Box(Modifier.size(354.dp, 620.dp).testTag(LYRICS_PANE_TAG)) {
+                    LyricsContent(
+                        uiState = state,
+                        paneWidth = 354.dp,
+                        paneHeight = 620.dp,
+                        onSeek = {},
+                        centerActiveLine = true,
+                        playbackPosition = position,
+                    )
+                }
+            }
+        }
+        fun centerOf(text: String) = composeRule.onNodeWithText(text, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.center.y
+        val offset = centerOf("Middle") - centerOf("One\nTwo")
+        assertThat(offset).isGreaterThan(0f)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { position.floatValue = 1_000f }
+        var previous = centerOf("Middle")
+        repeat(36) { frame ->
+            if (frame == 10) composeRule.runOnIdle { position.floatValue = 1_150f }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            val current = centerOf("Middle")
+            assertThat(current).isAtMost(previous + 1f)
+            assertThat(current - centerOf("One\nTwo")).isWithin(1f).of(offset)
+            previous = current
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        val lastRow = composeRule.onNodeWithTag(PlayerTestTags.lyricLine(2))
+        assertThat(lastRow.assertIsSelected().fetchSemanticsNode().boundsInRoot.center.y)
+            .isWithin(2f).of(paneCenter())
+    }
+
+    @Test
+    fun tappingAMovingLineSeeksToItsOwnTimestamp() {
+        var requested = -1L
+        val position = showTimedLyrics { requested = it }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { position.floatValue = 1_000f }
+        repeat(11) {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithText("Last").performTouchInput { click() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertThat(requested).isEqualTo(1_150L)
+    }
+
+    @Test
+    fun draggingPausesFollowUntilTheListenerResumesIt() {
+        val position = showTimedLyrics()
+        val resume = ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getString(R.string.player_resume_lyrics_follow)
+        composeRule.onNodeWithTag(PlayerTestTags.LyricsList).performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(resume).assertIsDisplayed()
+        val heldCenter = lineCenter("Middle")
+        composeRule.runOnIdle { position.floatValue = 1_000f }
+        composeRule.waitForIdle()
+        assertThat(lineCenter("Middle")).isWithin(1f).of(heldCenter)
+        composeRule.onNodeWithText(resume).performClick()
+        composeRule.waitForIdle()
+        assertThat(lineCenter("Middle")).isWithin(2f).of(paneCenter())
+    }
+
+    private fun showTimedLyrics(onSeek: (Long) -> Unit = {}): MutableFloatState {
+        val position = mutableFloatStateOf(0f)
+        val state = PlayerUiState(
+            player = PlayerState(positionMs = 0),
+            lyrics = listOf(
+                PlayerLyricLineUi(0, "First"),
+                PlayerLyricLineUi(1_000, "Middle"),
+                PlayerLyricLineUi(1_150, "Last"),
+            ),
+            synchronizedLyrics = true,
+        )
+        composeRule.setContent {
+            XyMusicTheme {
+                Box(Modifier.size(480.dp, 300.dp).testTag(LYRICS_PANE_TAG)) {
+                    LyricsContent(
+                        uiState = state,
+                        paneWidth = 480.dp,
+                        paneHeight = 300.dp,
+                        onSeek = onSeek,
+                        playbackPosition = position,
+                        centerActiveLine = true,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        return position
     }
 
     @Test
