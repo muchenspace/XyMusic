@@ -1,19 +1,28 @@
 package com.xymusic.app.feature.player.presentation
 
 import android.os.SystemClock
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.testing.ComposeTestApplication
+import java.time.Duration
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 class PlayerProgressHighRefreshStateTest {
     @Test
@@ -222,6 +231,56 @@ class PlayerProgressHighRefreshStateTest {
 class PlaybackClockFrequencyComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun menuFocusKeepsTheExpandedClockOnFramesUntilTheHostPauses() {
+        val host = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val focused = mutableStateOf(true)
+        val window = object : WindowInfo {
+            override val isWindowFocused get() = focused.value
+        }
+        val source = MutableStateFlow(
+            PlayerState(
+                isPlaying = true,
+                positionMs = 5_000L,
+                positionAnchorElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            ),
+        )
+        lateinit var position: State<Float>
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread { host.lifecycle.currentState = Lifecycle.State.RESUMED }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides host, LocalWindowInfo provides window) {
+                position = rememberPlaybackPositionState(source, highFrequency = true)
+            }
+        }
+
+        fun nextFrame(): Float {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16))
+            composeRule.mainClock.advanceTimeByFrame()
+            return composeRule.runOnIdle { position.value }
+        }
+
+        nextFrame()
+        composeRule.runOnIdle {
+            focused.value = false
+            Snapshot.sendApplyNotifications()
+        }
+        val menuOpen = nextFrame()
+        val first = nextFrame()
+        assertThat(first).isGreaterThan(menuOpen)
+        assertThat(nextFrame()).isGreaterThan(first)
+
+        composeRule.runOnIdle { host.lifecycle.currentState = Lifecycle.State.STARTED }
+        val paused = nextFrame()
+        assertThat(nextFrame()).isEqualTo(paused)
+        composeRule.runOnIdle { host.lifecycle.currentState = Lifecycle.State.RESUMED }
+        val resumed = nextFrame()
+        assertThat(resumed).isGreaterThan(paused)
+        assertThat(nextFrame()).isGreaterThan(resumed)
+    }
 
     @Test
     fun unanchoredPlaybackUsesTheLatestSampleWithoutWaitingForAMiniBarTick() {
