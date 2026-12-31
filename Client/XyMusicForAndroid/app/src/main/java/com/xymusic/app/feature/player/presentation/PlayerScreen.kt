@@ -207,7 +207,6 @@ internal fun PlayerScreen(
                             LandscapePlayerPage.NowPlaying ->
                                 LandscapeNowPlayingContent(
                                     item = current,
-                                    onWriteNote = onWriteNote,
                                     uiState = uiState,
                                     playbackPosition = displayedPlaybackPosition,
                                     onSeek = onSeek,

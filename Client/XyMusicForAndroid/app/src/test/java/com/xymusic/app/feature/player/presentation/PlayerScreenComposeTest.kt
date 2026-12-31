@@ -586,9 +586,11 @@ class PlayerScreenComposeTest {
             onTogglePlayback = { toggleCount += 1 },
             onPrevious = { previousCount += 1 },
             onNext = { nextCount += 1 },
+            onWriteNote = {},
         )
 
         composeRule.onNodeWithTag(PlayerTestTags.TopBar).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(resourceString(R.string.journal_write)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(resourceString(R.string.common_back)).assertDoesNotExist()
         composeRule.onNodeWithTag(PlayerTestTags.LandscapeArtworkPane).assertIsDisplayed()
         composeRule.onNodeWithTag(PlayerTestTags.LandscapeArtwork).assertIsDisplayed()

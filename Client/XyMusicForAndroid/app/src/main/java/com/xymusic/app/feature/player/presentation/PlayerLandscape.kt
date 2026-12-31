@@ -12,18 +12,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xymusic.app.R
 import com.xymusic.app.core.model.player.PlayerQueueItem
 
 @Composable
@@ -41,7 +37,6 @@ internal fun LandscapeNowPlayingContent(
     artworkShadowTint: State<Color> = UnspecifiedColorState,
     leftPaneModifier: Modifier = Modifier,
     onToggleLyricsTranslation: () -> Unit = {},
-    onWriteNote: (() -> Unit)? = null,
 ) {
     val contentWidth = (availableWidth - 56.dp - 28.dp).coerceAtLeast(0.dp)
     val contentHeight = (availableHeight - 16.dp).coerceAtLeast(0.dp)
@@ -86,14 +81,6 @@ internal fun LandscapeNowPlayingContent(
                         onNext = onNext,
                         layoutSpec = layoutSpec,
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (onWriteNote != null) {
-                    PlayerControlButton(
-                        icon = Icons.AutoMirrored.Outlined.NoteAdd,
-                        description = stringResource(R.string.journal_write),
-                        onClick = onWriteNote,
-                        modifier = Modifier.align(Alignment.TopEnd),
                     )
                 }
             }
