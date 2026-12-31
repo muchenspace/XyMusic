@@ -73,12 +73,13 @@
 @keyframes journal-appear { from { opacity: 0; } to { opacity: 1; } }
 
 .lyrics-surface {
+  --lyrics-content-offset: 18px;
   position: absolute;
   inset: 0;
   opacity: 0;
-  transition: opacity 235ms var(--playback-ease);
+  transition: opacity var(--playback-duration) var(--playback-ease);
 }
-.lyrics-surface.visible { opacity: 1; pointer-events: auto; transition-duration: 290ms; }
+.lyrics-surface.visible { opacity: 1; pointer-events: auto; }
 .lyrics-view {
   position: absolute;
   inset: 0;
@@ -290,18 +291,23 @@
 .lyrics-menu-action { display: grid; min-height: 38px; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); background: transparent; cursor: pointer; text-align: left; font-size: 14px; }
 .lyrics-menu-action:hover { color: var(--text); background: var(--surface-hover); }
 .lyrics-menu-action strong { color: var(--text); font-size: 13px; }
-/* Opacity belongs to the surface. Its children travel independently without
-   multiplying the fade or restarting when loading gives way to lyrics. */
+/* Fade the panel and caption over the backdrop. Replacing the loading
+   indicator inside the panel must not restart its entrance. */
 .lyrics-surface :is(.lyrics-panel, .lyrics-caption) {
-  transition: transform 215ms var(--playback-ease);
+  transition-property: transform, opacity;
+  transition-duration: var(--playback-duration);
+  transition-timing-function: var(--playback-ease);
 }
-.lyrics-surface.visible :is(.lyrics-panel, .lyrics-caption) { transition-duration: 270ms; }
-.lyrics-surface:not(.visible) .lyrics-panel,
-.lyrics-surface.from-capsule .lyrics-panel { transform: translateY(18px); }
-.lyrics-surface:not(.visible) .lyrics-caption { transform: translateY(9px); }
+.lyrics-surface:not(.visible) :is(.lyrics-panel, .lyrics-caption) {
+  opacity: 0;
+  transform: translateY(var(--lyrics-content-offset));
+}
+.lyrics-surface.from-capsule .lyrics-panel { transform: translateY(var(--lyrics-content-offset)); }
 @starting-style {
-  .lyrics-surface.visible .lyrics-panel { transform: translateY(18px); }
-  .lyrics-surface.visible .lyrics-caption { transform: translateY(9px); }
+  .lyrics-surface.visible:not(.from-capsule) :is(.lyrics-panel, .lyrics-caption) {
+    opacity: 0;
+    transform: translateY(var(--lyrics-content-offset));
+  }
 }
 
 .toast-host {

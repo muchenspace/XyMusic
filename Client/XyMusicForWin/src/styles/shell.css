@@ -217,17 +217,13 @@
   --bar-shift: calc(-0.5 * var(--player-inset));
   --art-size: var(--artwork-list);
   --art-gap: 10px;
-  --playback-duration: 260ms;
-  --playback-ease: cubic-bezier(.4, 0, .2, 1);
+  --playback-duration: 400ms;
+  --playback-ease: cubic-bezier(.32, .08, .18, 1);
   position: fixed;
   inset: 0;
   z-index: 210;
   pointer-events: none;
   outline: none;
-}
-.playback-layer.expanded {
-  --playback-duration: 345ms;
-  --playback-ease: cubic-bezier(.28, .08, .16, 1);
 }
 /* The dock remains reversible, but a click through the fading surface must
    never activate a library row before the previous page is visible. */
@@ -275,7 +271,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  transition: opacity 180ms var(--playback-ease);
+  transition: opacity var(--playback-duration) var(--playback-ease);
 }
 .player-art::before, .playback-effects-warmup::before {
   border-radius: var(--radius-sm);
