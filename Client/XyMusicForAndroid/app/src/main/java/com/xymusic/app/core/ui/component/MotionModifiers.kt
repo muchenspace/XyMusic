@@ -10,8 +10,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import com.xymusic.app.ui.theme.XyMotion
+
+internal fun GraphicsLayerScope.revealContent(progress: Float) {
+    val remaining = 1f - progress
+    alpha = progress
+    translationY = 6.dp.toPx() * remaining
+    scaleX = 1f - 0.03f * remaining
+    scaleY = scaleX
+}
+
+@Composable
+internal fun Modifier.dialogEntrance(): Modifier {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, XyMotion.fadeIn()) }
+    return graphicsLayer { revealContent(progress.value) }
+}
 
 /**
  * Applies a tactile spring compression driven by [interactionSource] entirely in the draw layer
@@ -23,7 +40,7 @@ fun Modifier.pressScale(interactionSource: InteractionSource, pressedScale: Floa
     val scale =
         animateFloatAsState(
             targetValue = if (pressed) pressedScale else 1f,
-            animationSpec = XyMotion.PressSpring,
+            animationSpec = if (pressed) XyMotion.PressIn else XyMotion.PressSpring,
             label = "xyPressScale",
         )
     return graphicsLayer {
@@ -41,7 +58,7 @@ internal fun <T : Any> Modifier.stateChangeScale(key: T): Modifier {
     LaunchedEffect(key) {
         if (previous.value == key) return@LaunchedEffect
         previous.value = key
-        scale.animateTo(0.88f, animationSpec = XyMotion.IconCompress)
+        scale.animateTo(0.84f, animationSpec = XyMotion.PressIn)
         scale.animateTo(1f, animationSpec = XyMotion.PressSpring)
     }
     return graphicsLayer {

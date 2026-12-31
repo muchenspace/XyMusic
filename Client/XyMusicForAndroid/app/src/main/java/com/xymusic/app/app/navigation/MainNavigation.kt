@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -47,6 +48,7 @@ import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.domain.server.ServerEndpoint
 import com.xymusic.app.feature.library.presentation.JournalDraft
 import com.xymusic.app.feature.library.presentation.JournalEditorHost
+import com.xymusic.app.feature.player.presentation.LocalPlayerExpansion
 import com.xymusic.app.feature.player.presentation.PlaybackArtwork
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffCapsule
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffTransition
@@ -310,16 +312,18 @@ fun MainNavigation(
                 )
             },
             miniPlayer = { miniPlayerModifier ->
-                PlayerMiniBarRoute(
-                    uiState = playerUiState,
-                    drawBackdrop = miniBarBackdrop,
-                    playbackPosition = miniBarPosition,
-                    onOpenPlayer = onOpenPlayer,
-                    onTogglePlayback = playerViewModel::togglePlayback,
-                    onNext = playerViewModel::skipToNext,
-                    compact = layoutConfig.compactPlayerBar,
-                    modifier = miniPlayerModifier,
-                )
+                CompositionLocalProvider(LocalPlayerExpansion provides playerMotion.expansion) {
+                    PlayerMiniBarRoute(
+                        uiState = playerUiState,
+                        drawBackdrop = miniBarBackdrop,
+                        playbackPosition = miniBarPosition,
+                        onOpenPlayer = onOpenPlayer,
+                        onTogglePlayback = playerViewModel::togglePlayback,
+                        onNext = playerViewModel::skipToNext,
+                        compact = layoutConfig.compactPlayerBar,
+                        modifier = miniPlayerModifier,
+                    )
+                }
             },
         ) { chromeInsets ->
             MainNavHost(

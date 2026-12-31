@@ -82,6 +82,21 @@ class PlayerTransitionOverlayComposeTest {
     }
 
     @Test
+    fun openingSpreadsTravelAcrossTheTransitionInsteadOfJumpingInTheFirstQuarter() {
+        val fixture = setFixture()
+        composeRule.mainClock.autoAdvance = false
+        startOpening(fixture)
+        val height = homeBounds().height
+        composeRule.mainClock.advanceTimeBy(96L)
+        val travel = 1f - overlayTop() / height
+        assertThat(travel).isGreaterThan(0.2f)
+        assertThat(travel).isLessThan(0.6f)
+        composeRule.mainClock.advanceTimeBy(96L)
+        assertThat(1f - overlayTop() / height).isGreaterThan(travel + 0.2f)
+        composeRule.mainClock.autoAdvance = true
+    }
+
+    @Test
     fun openingAnimationUpdatesTheLayerWithoutRecomposingPlayerContentPerFrame() {
         val fixture = setFixture()
 

@@ -73,6 +73,7 @@ internal fun PlaybackControls(
         modifier =
         Modifier
             .fillMaxWidth()
+            .then(LocalPlayerExpansion.current?.controls ?: Modifier)
             .padding(horizontal = horizontalPadding)
             .padding(top = layoutSpec.controlsTopPadding, bottom = layoutSpec.controlsBottomPadding),
     ) {

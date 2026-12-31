@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.core.ui.component.GlassKind
+import com.xymusic.app.core.ui.component.TabIndicator
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.core.ui.component.pressScale
 import com.xymusic.app.feature.player.presentation.PlayerMiniBar
@@ -147,30 +149,29 @@ private fun NavigationStrip(
     vertical: Boolean,
     modifier: Modifier,
 ) {
-    if (vertical) {
-        Column(modifier.selectableGroup()) {
-            PRIMARY_DESTINATIONS.forEach { destination ->
-                NavigationItem(
-                    destination = destination,
-                    selected = currentDestination == destination,
-                    onClick = { onDestinationSelected(destination) },
-                    vertical = true,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-            }
+    val items: @Composable (Modifier) -> Unit = { itemModifier ->
+        PRIMARY_DESTINATIONS.forEach { destination ->
+            NavigationItem(
+                destination = destination,
+                selected = currentDestination == destination,
+                onClick = { onDestinationSelected(destination) },
+                vertical = vertical,
+                modifier = itemModifier,
+            )
         }
-    } else {
-        Row(modifier.selectableGroup()) {
-            PRIMARY_DESTINATIONS.forEach { destination ->
-                NavigationItem(
-                    destination = destination,
-                    selected = currentDestination == destination,
-                    onClick = { onDestinationSelected(destination) },
-                    vertical = false,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-            }
+    }
+    Box(modifier.selectableGroup()) {
+        if (vertical) {
+            Column(Modifier.fillMaxSize()) { items(Modifier.weight(1f).fillMaxWidth()) }
+        } else {
+            Row(Modifier.fillMaxSize()) { items(Modifier.weight(1f).fillMaxHeight()) }
         }
+        TabIndicator(
+            selectedIndex = PRIMARY_DESTINATIONS.indexOf(currentDestination),
+            count = PRIMARY_DESTINATIONS.size,
+            modifier = Modifier.matchParentSize(),
+            vertical = vertical,
+        )
     }
 }
 

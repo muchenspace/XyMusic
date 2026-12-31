@@ -170,6 +170,23 @@ class HomeScreenComposeTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h740dp-port-mdpi")
+    fun firstFeaturedCoverLeadsTheSecondAndBothSettleOnTheSameBaseline() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setHomeContent()
+        val first = composeRule.onNodeWithTag(HomeTestTags.featuredAlbum("album-1"))
+        val second = composeRule.onNodeWithTag(HomeTestTags.featuredAlbum("album-2"))
+        composeRule.mainClock.advanceTimeBy(64L)
+        val firstTop = first.fetchSemanticsNode().boundsInRoot.top
+        val secondTop = second.fetchSemanticsNode().boundsInRoot.top
+        assertThat(firstTop).isLessThan(secondTop)
+        composeRule.mainClock.advanceTimeBy(450L)
+        val settled = first.fetchSemanticsNode().boundsInRoot.top
+        assertThat(settled).isLessThan(firstTop)
+        assertThat(second.fetchSemanticsNode().boundsInRoot.top).isWithin(0.5f).of(settled)
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h480dp-port")
     fun compactSearchFieldAlignsWithTheFeaturedCovers() {
         composeRule.setHomeContent()

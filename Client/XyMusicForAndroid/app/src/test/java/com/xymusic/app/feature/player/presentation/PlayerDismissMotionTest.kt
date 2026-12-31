@@ -6,6 +6,21 @@ import org.junit.Test
 
 class PlayerDismissMotionTest {
     @Test
+    fun releaseCurveContinuesTheFingerSpeedAndNeverOvershoots() {
+        val release = playerDismissEasing(600f, 2_000f, 300)
+        val step = 0.001f
+        val initialSpeed = release.transform(step) * 600f / (step * 0.3f)
+        assertThat(initialSpeed).isWithin(50f).of(2_000f)
+        for (distance in listOf(0f, 1f, 100f, 600f)) {
+            val easing = playerDismissEasing(distance, 8_000f, 150)
+            val samples = (0..100).map { easing.transform(it / 100f) }
+            assertThat(samples).isInOrder()
+            assertThat(samples.first()).isEqualTo(0f)
+            assertThat(samples.last()).isEqualTo(1f)
+        }
+    }
+
+    @Test
     fun dragOffsetAccumulatesImmediatelyAndStaysWithinTheDismissBounds() {
         val afterFirstDelta =
             updatePlayerDismissOffset(

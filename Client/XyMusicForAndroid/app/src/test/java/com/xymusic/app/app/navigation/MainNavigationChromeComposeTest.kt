@@ -1,9 +1,16 @@
 package com.xymusic.app.app.navigation
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotSelected
@@ -21,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -52,6 +60,50 @@ class MainNavigationChromeComposeTest {
         composeRule.waitForIdle()
         assertThat(home.assertIsNotSelected().fetchSemanticsNode().boundsInRoot).isEqualTo(homeBounds)
         assertThat(mine.assertIsSelected().fetchSemanticsNode().boundsInRoot).isEqualTo(mineBounds)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectionTravelsBetweenTheTwoStationaryTabs() {
+        val destination = mutableStateOf(MainDestination.Home)
+        lateinit var view: View
+        var indicatorColor = 0
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            XyMusicTheme {
+                view = LocalView.current
+                indicatorColor = MaterialTheme.colorScheme.onSurface.toArgb()
+                MainNavigationBar(destination.value) { destination.value = it }
+            }
+        }
+        val home = composeRule.onNodeWithTag(MainNavigationTestTags.Home).fetchSemanticsNode().boundsInRoot
+        val mine = composeRule.onNodeWithTag(MainNavigationTestTags.Mine).fetchSemanticsNode().boundsInRoot
+        fun indicatorCenter() = composeRule.runOnIdle {
+            val pixels = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            try {
+                view.draw(Canvas(pixels))
+                val row = home.bottom.toInt() - 2
+                val ink = (0 until pixels.width).filter { pixels.getPixel(it, row) == indicatorColor }
+                assertThat(ink).isNotEmpty()
+                ink.average().toFloat()
+            } finally {
+                pixels.recycle()
+            }
+        }
+
+        assertThat(indicatorCenter()).isWithin(1f).of(home.center.x)
+        composeRule.runOnIdle {
+            destination.value = MainDestination.Mine
+            Snapshot.sendApplyNotifications()
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag(MainNavigationTestTags.Mine).assertIsSelected()
+        composeRule.mainClock.advanceTimeBy(96L)
+        val between = indicatorCenter()
+        assertThat(between).isGreaterThan(home.center.x)
+        assertThat(between).isLessThan(mine.center.x)
+        composeRule.mainClock.advanceTimeBy(360L)
+        assertThat(indicatorCenter()).isWithin(1f).of(mine.center.x)
     }
 
     @Test

@@ -30,9 +30,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.feature.player.presentation.LocalHandoffTransition
+import com.xymusic.app.feature.player.presentation.LocalPlayerExpansion
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffTransition
 import com.xymusic.app.feature.player.presentation.PlayerDismissTarget
+import com.xymusic.app.feature.player.presentation.PlayerExpansionMotion
 import com.xymusic.app.feature.player.presentation.playerDismissDurationMillis
+import com.xymusic.app.feature.player.presentation.playerDismissEasing
 import com.xymusic.app.feature.player.presentation.resolvePlayerDismissTarget
 import com.xymusic.app.feature.player.presentation.updatePlayerDismissOffset
 import com.xymusic.app.ui.theme.XyMotion
@@ -73,44 +76,43 @@ internal data class PlayerOverlayMetrics(
 )
 
 /**
- * Keeps the player above the navigation shell while a single layer offset drives opening,
- * closing, and drag dismissal. Frame-rate values stay inside [translationY] so they never
- * invalidate the player composition.
+ * One normalized offset keeps the sheet, artwork and mini player together through
+ * drags, interrupted transitions and changes to the viewport height.
  */
 @Stable
 internal class PlayerOverlayMotion(initialVisible: Boolean) {
-    private val offsetY = Animatable(0f)
+    private val offset = Animatable(if (initialVisible) 0f else 1f)
     private var phase by mutableStateOf(
         if (initialVisible) PlayerOverlayPhase.Visible else PlayerOverlayPhase.Hidden,
     )
-    private var dragOffsetY by mutableFloatStateOf(0f)
+    private var dragOffset by mutableFloatStateOf(0f)
     private var isDragging by mutableStateOf(false)
     private var dismissRequested by mutableStateOf(false)
+    val expansion = PlayerExpansionMotion { 1f - currentOffset() }
 
     val shouldCompose: Boolean
         get() = phase != PlayerOverlayPhase.Hidden
 
     // Read in the draw phase so a covered background stops observing the animation clock.
     val coversContent: Boolean
-        get() = phase == PlayerOverlayPhase.Visible && !isDragging && offsetY.value == 0f
+        get() = phase == PlayerOverlayPhase.Visible && !isDragging && offset.value == 0f
 
     val dragEnabled: Boolean
         get() = !dismissRequested && phase != PlayerOverlayPhase.Exiting
 
     val startDragImmediately: Boolean
-        get() = offsetY.isRunning
+        get() = offset.isRunning
 
     suspend fun updateVisibility(visible: Boolean, metrics: PlayerOverlayMetrics, fromCapsule: Boolean = false) {
         when {
             visible && fromCapsule -> {
                 // The capsule owns the reveal. The player must already be at its
                 // resting position when its cover reports the destination.
-                offsetY.snapTo(0f)
+                offset.snapTo(0f)
                 dismissRequested = false
                 phase = PlayerOverlayPhase.Visible
             }
-            visible && phase == PlayerOverlayPhase.Hidden -> enterFromHidden(metrics)
-            visible && phase == PlayerOverlayPhase.Exiting -> returnToVisible()
+            visible && (phase == PlayerOverlayPhase.Hidden || phase == PlayerOverlayPhase.Exiting) -> enter()
             !visible && phase != PlayerOverlayPhase.Hidden && phase != PlayerOverlayPhase.Exiting -> {
                 exitToHidden(metrics)
             }
@@ -126,37 +128,31 @@ internal class PlayerOverlayMotion(initialVisible: Boolean) {
         if (dismissRequested || phase == PlayerOverlayPhase.Exiting) return
 
         val startingOffset = currentOffset()
-        val dismissDuration =
-            playerDismissDurationMillis(
-                offsetPx = startingOffset,
-                maxOffsetPx = metrics.dismissTargetOffset,
-                releaseVelocityPxPerSecond = releaseVelocity,
-            )
         dismissRequested = true
         phase = PlayerOverlayPhase.Exiting
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             // Cancels an in-flight entry before the parent updates visibility.
-            offsetY.snapTo(startingOffset)
+            offset.snapTo(startingOffset)
             isDragging = false
             onDismissRequest()
-            animateExit(metrics.dismissTargetOffset, dismissDuration)
+            animateExit(metrics, releaseVelocity)
         }
     }
 
     fun dragBy(dragDelta: Float, metrics: PlayerOverlayMetrics) {
         if (!dragEnabled || !isDragging) return
-        dragOffsetY =
+        dragOffset =
             updatePlayerDismissOffset(
-                currentOffsetPx = dragOffsetY,
+                currentOffsetPx = dragOffset * metrics.dismissTargetOffset,
                 dragDeltaPx = dragDelta,
                 maxOffsetPx = metrics.dismissTargetOffset,
-            )
+            ) / metrics.dismissTargetOffset
     }
 
-    fun startDrag(scope: CoroutineScope, metrics: PlayerOverlayMetrics) {
-        dragOffsetY = offsetY.value.coerceIn(0f, metrics.dismissTargetOffset)
+    fun startDrag(scope: CoroutineScope) {
+        dragOffset = currentOffset()
         isDragging = true
-        scope.launch { offsetY.stop() }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.stop() }
     }
 
     fun stopDrag(
@@ -168,7 +164,7 @@ internal class PlayerOverlayMotion(initialVisible: Boolean) {
         if (!dragEnabled) return
         when (
             resolvePlayerDismissTarget(
-                offsetPx = dragOffsetY,
+                offsetPx = dragOffset * metrics.dismissTargetOffset,
                 releaseVelocityPxPerSecond = releaseVelocity,
                 distanceThresholdPx = metrics.dismissThreshold,
                 velocityThresholdPxPerSecond = metrics.dismissVelocityThreshold,
@@ -182,82 +178,49 @@ internal class PlayerOverlayMotion(initialVisible: Boolean) {
                     onDismissRequest = onDismissRequest,
                 )
 
-            PlayerDismissTarget.Restore -> restore(scope, releaseVelocity)
+            PlayerDismissTarget.Restore -> restore(scope, releaseVelocity / metrics.dismissTargetOffset)
         }
     }
 
-    fun translationY(dismissTargetOffset: Float): Float = when {
-        isDragging -> dragOffsetY
-        phase == PlayerOverlayPhase.Hidden -> dismissTargetOffset
-        else -> offsetY.value
-    }
-
-    private suspend fun enterFromHidden(metrics: PlayerOverlayMetrics) {
+    private suspend fun enter() {
         dismissRequested = false
         phase = PlayerOverlayPhase.Entering
-        offsetY.snapTo(metrics.dismissTargetOffset)
-        offsetY.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(
-                durationMillis = XyMotion.Emphasized,
-                easing = XyMotion.EmphasizedDecel,
-            ),
-        )
-        phase = PlayerOverlayPhase.Visible
-    }
-
-    private suspend fun returnToVisible() {
-        dismissRequested = false
-        phase = PlayerOverlayPhase.Entering
-        offsetY.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(
-                durationMillis = XyMotion.Standard,
-                easing = XyMotion.EmphasizedDecel,
-            ),
-        )
+        offset.animateTo(0f, tween(XyMotion.Emphasized, easing = XyMotion.PlayerExpansion))
         phase = PlayerOverlayPhase.Visible
     }
 
     private suspend fun exitToHidden(metrics: PlayerOverlayMetrics) {
         val startingOffset = currentOffset()
-        val dismissDuration =
-            playerDismissDurationMillis(
-                offsetPx = startingOffset,
-                maxOffsetPx = metrics.dismissTargetOffset,
-            )
         isDragging = false
         phase = PlayerOverlayPhase.Exiting
-        offsetY.snapTo(startingOffset)
-        animateExit(metrics.dismissTargetOffset, dismissDuration)
+        offset.snapTo(startingOffset)
+        animateExit(metrics, 0f)
     }
 
-    private suspend fun animateExit(dismissTargetOffset: Float, durationMillis: Int) {
-        offsetY.animateTo(
-            targetValue = dismissTargetOffset,
-            animationSpec = tween(
-                durationMillis = durationMillis,
-                easing = XyMotion.EmphasizedEasing,
-            ),
-        )
+    private suspend fun animateExit(metrics: PlayerOverlayMetrics, velocity: Float) {
+        val height = metrics.dismissTargetOffset
+        val duration = playerDismissDurationMillis(offset.value * height, height, velocity)
+        val easing = playerDismissEasing((1f - offset.value) * height, velocity, duration)
+        offset.animateTo(1f, tween(duration, easing = easing))
         phase = PlayerOverlayPhase.Hidden
         dismissRequested = false
     }
 
     private fun restore(scope: CoroutineScope, releaseVelocity: Float) {
-        val startingOffset = dragOffsetY
-        scope.launch {
-            offsetY.snapTo(startingOffset)
+        val startingOffset = dragOffset
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            offset.snapTo(startingOffset)
             isDragging = false
-            offsetY.animateTo(
+            offset.animateTo(
                 targetValue = 0f,
                 animationSpec = XyMotion.SheetDismissSpring,
                 initialVelocity = releaseVelocity,
             )
+            phase = PlayerOverlayPhase.Visible
         }
     }
 
-    private fun currentOffset(): Float = if (isDragging) dragOffsetY else offsetY.value
+    private fun currentOffset(): Float = if (isDragging) dragOffset else offset.value.coerceIn(0f, 1f)
 }
 
 @Composable
@@ -277,7 +240,9 @@ internal fun PlayerTransitionOverlay(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val expansion = motion.expansion.takeIf { handoff == null }
+    val flight = expansion?.surface() ?: Modifier
+    BoxWithConstraints(modifier = modifier.fillMaxSize().then(flight)) {
         val dismissTargetOffset = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val metrics = remember(dismissTargetOffset, density) {
             PlayerOverlayMetrics(
@@ -287,7 +252,7 @@ internal fun PlayerTransitionOverlay(
             )
         }
 
-        LaunchedEffect(visible, dismissTargetOffset, handoff) {
+        LaunchedEffect(visible, handoff) {
             motion.updateVisibility(visible = visible, metrics = metrics, fromCapsule = handoff != null)
         }
 
@@ -303,7 +268,7 @@ internal fun PlayerTransitionOverlay(
                 orientation = Orientation.Vertical,
                 enabled = handoff == null && motion.dragEnabled,
                 startDragImmediately = motion.startDragImmediately,
-                onDragStarted = { motion.startDrag(scope, metrics) },
+                onDragStarted = { motion.startDrag(scope) },
                 onDragStopped = { releaseVelocity ->
                     motion.stopDrag(
                         scope = scope,
@@ -318,7 +283,7 @@ internal fun PlayerTransitionOverlay(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = if (handoff == null) motion.translationY(metrics.dismissTargetOffset) else 0f
+                    translationY = if (expansion != null) (1f - expansion.progress) * size.height else 0f
                 }
                 .then(reveal)
                 .testTag(PlayerTransitionTestTags.Surface),
@@ -329,7 +294,10 @@ internal fun PlayerTransitionOverlay(
                 BackHandler(enabled = handoff?.capturedScale != null, onBack = onDismissRequest)
                 return@Box
             }
-            CompositionLocalProvider(LocalHandoffTransition provides handoff) {
+            CompositionLocalProvider(
+                LocalHandoffTransition provides handoff,
+                LocalPlayerExpansion provides expansion,
+            ) {
                 // The transition records a reference to this live layer.
                 // Its children can update without rebuilding the reveal.
                 val page = if (handoff != null) Modifier.graphicsLayer() else Modifier

@@ -31,6 +31,8 @@ internal fun LandscapeTransportControls(
         onNext = onNext,
         layoutSpec = layoutSpec,
         landscape = true,
-        modifier = modifier.height(layoutSpec.landscapeTransportHeight).testTag(PlayerTestTags.LandscapeTransport),
+        modifier = modifier.height(layoutSpec.landscapeTransportHeight)
+            .then(LocalPlayerExpansion.current?.controls ?: Modifier)
+            .testTag(PlayerTestTags.LandscapeTransport),
     )
 }

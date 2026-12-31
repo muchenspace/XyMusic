@@ -130,7 +130,7 @@ private fun ArtworkDetails(
     stackActions: Boolean = false,
     compact: Boolean = false,
 ) {
-    val detailsMotion = LocalHandoffTransition.current?.details ?: Modifier
+    val detailsMotion = LocalHandoffTransition.current?.details ?: LocalPlayerExpansion.current?.details ?: Modifier
     val actions: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PlayerPlaybackModeButton(
@@ -168,7 +168,7 @@ private fun ArtworkDetails(
 private fun PlayerTrackDetails(item: PlayerQueueItem, compact: Boolean, modifier: Modifier = Modifier) {
     val artist = item.artistLine.ifBlank { stringResource(R.string.catalog_unknown_artist) }
     val album = item.albumTitle?.takeIf { it.isNotBlank() && it != artist && it != item.title }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier.trackChangeMotion(item.queueItemId), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         XyMarqueeText(
             text = item.title,
             color = PlayerPrimaryContent,
@@ -196,7 +196,8 @@ internal fun PlayerArtwork(
     shadowTint: State<Color> = UnspecifiedColorState,
 ) {
     val handoff = LocalHandoffTransition.current
-    val handoffTarget = handoff?.takeIf { it.offer.trackId == item.trackId }?.playerCover ?: Modifier
+    val coverMotion = handoff?.takeIf { it.offer.trackId == item.trackId }?.playerCover
+        ?: LocalPlayerExpansion.current?.fullCover() ?: Modifier
     val artworkShape = MaterialTheme.shapes.medium
     val artworkScale =
         animateFloatAsState(
@@ -210,7 +211,7 @@ internal fun PlayerArtwork(
         label = "playerArtworkElevation",
     )
     Box(
-        modifier = modifier.aspectRatio(1f).then(handoffTarget),
+        modifier = modifier.aspectRatio(1f).then(coverMotion).trackChangeMotion(item.queueItemId),
         contentAlignment = Alignment.Center,
     ) {
         MediaArtwork(

@@ -1,5 +1,7 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import com.xymusic.app.ui.theme.XyMotion
 import kotlin.math.roundToInt
 
@@ -54,6 +56,14 @@ internal fun playerDismissDurationMillis(
             XyMotion.Standard
         }
     return minOf(distanceDuration, velocityDuration).coerceIn(XyMotion.Fast, XyMotion.Standard)
+}
+
+// Match the release speed at the start of the Bézier (slope = y1 / x1).
+internal fun playerDismissEasing(remainingPx: Float, velocityPxPerSecond: Float, durationMs: Int): Easing {
+    if (remainingPx <= 0f || velocityPxPerSecond <= 0f) return XyMotion.PlayerExpansion
+    val slope = velocityPxPerSecond * durationMs / (MILLIS_PER_SECOND * remainingPx)
+    val controlX = 0.32f
+    return CubicBezierEasing(controlX, (controlX * slope).coerceAtMost(1f), 0.32f, 1f)
 }
 
 private const val MILLIS_PER_SECOND = 1_000f

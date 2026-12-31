@@ -1,5 +1,8 @@
 package com.xymusic.app.app.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -46,10 +50,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,6 +74,7 @@ import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.TopStatusBarScrim
 import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.core.ui.component.revealContent
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isMediumOrExpandedWidth
 import com.xymusic.app.core.ui.layout.isWideLandscape
@@ -77,6 +84,7 @@ import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiEffect
 import com.xymusic.app.feature.catalog.presentation.CatalogRandomUiState
 import com.xymusic.app.feature.catalog.presentation.CatalogViewModel
+import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 
@@ -301,6 +309,31 @@ private fun DiscoverContent(
     }
 }
 
+private const val FEATURED_REVEAL_LIMIT = 5
+private const val FEATURED_STAGGER_MS = 22
+
+// Keep one clock above the lazy layouts. Recycling a card never restarts its entrance.
+@Composable
+private fun rememberAlbumEntrance(ready: Boolean): State<Float> {
+    val clock = remember { Animatable(0f) }
+    if (ready) {
+        LaunchedEffect(clock) {
+            val duration = XyMotion.Standard + (FEATURED_REVEAL_LIMIT - 1) * FEATURED_STAGGER_MS
+            val remaining = duration - clock.value.toInt()
+            if (remaining > 0) clock.animateTo(duration.toFloat(), tween(remaining, easing = LinearEasing))
+        }
+    }
+    return clock.asState()
+}
+
+private fun Modifier.albumEntrance(clock: State<Float>, index: Int): Modifier {
+    if (index >= FEATURED_REVEAL_LIMIT) return this
+    return graphicsLayer {
+        val fraction = ((clock.value - index * FEATURED_STAGGER_MS) / XyMotion.Standard).coerceIn(0f, 1f)
+        revealContent(XyMotion.NavigationEasing.transform(fraction))
+    }
+}
+
 @Composable
 private fun PortraitDiscoverContent(
     featuredAlbums: List<CatalogAlbumUi>,
@@ -318,6 +351,7 @@ private fun PortraitDiscoverContent(
     val horizontalPadding = if (isTablet) 24.dp else MaterialTheme.spacing.contentPadding
     val albumGap = if (isTablet) 16.dp else 14.dp
     val albumColumns = (viewportWidth / 180.dp).toInt().coerceAtLeast(2)
+    val entrance = rememberAlbumEntrance(featuredAlbums.isNotEmpty())
     val albumWidth = (viewportWidth - horizontalPadding * 2 - albumGap * (albumColumns - 1)) / albumColumns
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val trackPairs =
@@ -363,17 +397,18 @@ private fun PortraitDiscoverContent(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(albumGap),
                     ) {
-                        items(
+                        itemsIndexed(
                             items = featuredAlbums,
-                            key = CatalogAlbumUi::id,
-                            contentType = { "featured-album" },
-                        ) { album ->
+                            key = { _, album -> album.id },
+                            contentType = { _, _ -> "featured-album" },
+                        ) { index, album ->
                             HomeEditorialAlbumCard(
                                 album = album,
                                 onClick = { actions.onAlbumClick(album.id) },
                                 onPlayClick = { actions.onAlbumPlay(album.id) },
                                 playButtonTag = HomeTestTags.featuredAlbumPlay(album.id),
-                                modifier = Modifier.testTag(HomeTestTags.featuredAlbum(album.id)),
+                                modifier = Modifier.albumEntrance(entrance, index)
+                                    .testTag(HomeTestTags.featuredAlbum(album.id)),
                                 width = albumWidth,
                             )
                         }
@@ -531,6 +566,7 @@ private fun LandscapeDiscoverContent(
 ) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val panePadding = if (compact) 8.dp else 12.dp
+    val entrance = rememberAlbumEntrance(featuredAlbums.isNotEmpty())
     val albumPairs =
         remember(featuredAlbums, compact) {
             if (compact) emptyList() else featuredAlbums.chunked(2)
@@ -578,35 +614,36 @@ private fun LandscapeDiscoverContent(
                                 contentPadding = PaddingValues(horizontal = panePadding, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(
+                                itemsIndexed(
                                     items = featuredAlbums,
-                                    key = CatalogAlbumUi::id,
-                                    contentType = { "featured-album" },
-                                ) { album ->
+                                    key = { _, album -> album.id },
+                                    contentType = { _, _ -> "featured-album" },
+                                ) { index, album ->
                                     HomeEditorialAlbumCard(
                                         album = album,
                                         onClick = { actions.onAlbumClick(album.id) },
                                         onPlayClick = { actions.onAlbumPlay(album.id) },
                                         playButtonTag = HomeTestTags.featuredAlbumPlay(album.id),
-                                        modifier = Modifier.testTag(HomeTestTags.featuredAlbum(album.id)),
+                                        modifier = Modifier.albumEntrance(entrance, index)
+                                            .testTag(HomeTestTags.featuredAlbum(album.id)),
                                         width = 136.dp,
                                     )
                                 }
                             }
                         }
                     } else {
-                        items(
+                        itemsIndexed(
                             items = albumPairs,
-                            key = { pair -> "featured-pair-" + pair.first().id },
-                            contentType = { "featured-album-pair" },
-                        ) { pair ->
+                            key = { _, pair -> "featured-pair-" + pair.first().id },
+                            contentType = { _, _ -> "featured-album-pair" },
+                        ) { row, pair ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = panePadding, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                pair.forEach { album ->
+                                pair.forEachIndexed { column, album ->
                                     HomeEditorialAlbumCard(
                                         album = album,
                                         onClick = { actions.onAlbumClick(album.id) },
@@ -614,6 +651,7 @@ private fun LandscapeDiscoverContent(
                                         playButtonTag = HomeTestTags.featuredAlbumPlay(album.id),
                                         modifier = Modifier
                                             .weight(1f)
+                                            .albumEntrance(entrance, row * 2 + column)
                                             .testTag(HomeTestTags.featuredAlbum(album.id)),
                                         width = Dp.Unspecified,
                                     )

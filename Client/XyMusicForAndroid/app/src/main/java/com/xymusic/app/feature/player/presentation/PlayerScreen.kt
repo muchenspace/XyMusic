@@ -170,7 +170,11 @@ internal fun PlayerScreen(
             } else {
                 Modifier.graphicsLayer().drawBehind(drawBackdrop)
             }
-            Box(modifier = Modifier.fillMaxSize().then(background))
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .then(LocalPlayerExpansion.current?.backdrop ?: Modifier)
+                    .then(background),
+            )
             if (isLandscape) {
                 if (current == null) {
                     EmptyPlayer(
@@ -284,21 +288,23 @@ internal fun PlayerScreen(
                                 contentSpec.playButtonSize +
                                 contentSpec.controlsBottomPadding
                         val pagerHeight = (contentSpec.height - estimatedControlsHeight).coerceAtLeast(0.dp)
-                        PlayerTopBar(
-                            item = current,
-                            onWriteNote = onWriteNote,
-                            drawBackdrop = drawBackdrop,
-                            showTrackInfo = showTrackInfo,
-                            isFavorite = isFavorite,
-                            onDismiss = onBack,
-                            onToggleFavorite = onToggleFavorite,
-                            onAddToPlaylist = onAddToPlaylist,
-                            playbackSpeed = uiState.player.playbackSpeed,
-                            sleepTimerRemainingMs = uiState.sleepTimerRemainingMs,
-                            onShowSpeed = { showSpeedDialog = true },
-                            onShowSleepTimer = { showSleepTimerDialog = true },
-                            layoutSpec = windowSpec,
-                        )
+                        Box(LocalPlayerExpansion.current?.details ?: Modifier) {
+                            PlayerTopBar(
+                                item = current,
+                                onWriteNote = onWriteNote,
+                                drawBackdrop = drawBackdrop,
+                                showTrackInfo = showTrackInfo,
+                                isFavorite = isFavorite,
+                                onDismiss = onBack,
+                                onToggleFavorite = onToggleFavorite,
+                                onAddToPlaylist = onAddToPlaylist,
+                                playbackSpeed = uiState.player.playbackSpeed,
+                                sleepTimerRemainingMs = uiState.sleepTimerRemainingMs,
+                                onShowSpeed = { showSpeedDialog = true },
+                                onShowSleepTimer = { showSleepTimerDialog = true },
+                                layoutSpec = windowSpec,
+                            )
+                        }
                         HorizontalPager(
                             state = portraitPagerState,
                             modifier =

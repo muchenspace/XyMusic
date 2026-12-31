@@ -102,6 +102,7 @@ internal fun LandscapeNowPlayingContent(
                 Modifier
                     .weight(1.1f)
                     .fillMaxHeight()
+                    .then(LocalPlayerExpansion.current?.details ?: Modifier)
                     .testTag(PlayerTestTags.LandscapeLyricsPane),
             ) {
                 LyricsContent(

@@ -26,7 +26,7 @@ object XyMotion {
     val EaseOutBack: Easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
     val EaseOutExp: Easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
     val EmphasizedEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val EmphasizedDecel: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    val PlayerExpansion: Easing = CubicBezierEasing(0.32f, 0.08f, 0.18f, 1f)
     val NavigationEasing: Easing = CubicBezierEasing(0.22f, 0.78f, 0.2f, 1f)
 
     val InteractiveSpring =
@@ -45,6 +45,8 @@ object XyMotion {
         spring<Float>(
             dampingRatio = 0.88f,
             stiffness = Spring.StiffnessMediumLow,
+            // The sheet offset is a fraction of the viewport, not a pixel count.
+            visibilityThreshold = 0.0001f,
         )
 
     val PillNavSpring =
@@ -53,7 +55,7 @@ object XyMotion {
             stiffness = Spring.StiffnessMedium,
         )
 
-    val IconCompress = tween<Float>(durationMillis = 65, easing = EaseOutQuart)
+    val PressIn = tween<Float>(durationMillis = 75, easing = EaseOutQuart)
 
     val PressSpring =
         spring<Float>(

@@ -126,7 +126,9 @@ private fun GlassDialogWindow(onDismissRequest: () -> Unit, modifier: Modifier, 
                     detectTapGestures { onDismissRequest() }
                 },
             )
-            Box(Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)) { content() }
+            Box(Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp).dialogEntrance()) {
+                content()
+            }
         }
     }
 }

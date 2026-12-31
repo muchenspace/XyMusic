@@ -104,6 +104,7 @@ fun PlayerMiniBar(
             modifier =
             Modifier
                 .fillMaxSize()
+                .then(LocalPlayerExpansion.current?.miniBar ?: Modifier)
                 .pressScale(capsuleInteraction, pressedScale = 0.985f)
                 .miniBarSurface(drawBackdrop, compact),
         )
@@ -156,7 +157,9 @@ private fun PlayerMiniBarContent(
             contentDescription = null,
             fallbackImageRes = R.drawable.xymusic_compact,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.size(metrics.artworkSize),
+            modifier = Modifier.size(metrics.artworkSize)
+                .then(LocalPlayerExpansion.current?.miniCover() ?: Modifier)
+                .trackChangeMotion(item.queueItemId),
             imageModifier = Modifier.testTag(PlayerTestTags.ArtworkImage),
             fallbackModifier = Modifier.testTag(PlayerTestTags.ArtworkPlaceholder),
         )
