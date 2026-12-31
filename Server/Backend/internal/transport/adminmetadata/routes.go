@@ -13,13 +13,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/adminmetadata"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/pagination"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/shared/requestdto"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
@@ -30,16 +31,16 @@ type API interface {
 	ListWritebacks(context.Context, adminmetadata.WritebackListInput) (adminmetadata.WritebackJobPageDTO, error)
 	WritebackJob(context.Context, string) (adminmetadata.WritebackJobDTO, error)
 	RetryWriteback(context.Context, string, string, adminmetadata.VersionReasonInput) (adminmetadata.WritebackJobDTO, error)
-	CancelWriteback(context.Context, string, adminmetadata.VersionInput) (adminmetadata.WritebackJobDTO, error)
+	CancelWriteback(context.Context, string, requestdto.VersionInput) (adminmetadata.WritebackJobDTO, error)
 }
 
 type Routes struct {
 	service     API
-	identity    adminauth.Identity
-	idempotency adminmetadata.Idempotency
+	identity    adminsession.Authenticator
+	idempotency idempotencyport.Executor
 }
 
-func NewRoutes(service API, identity adminauth.Identity, idempotency adminmetadata.Idempotency) (*Routes, error) {
+func NewRoutes(service API, identity adminsession.Authenticator, idempotency idempotencyport.Executor) (*Routes, error) {
 	if service == nil {
 		return nil, errors.New("admin metadata API service is required")
 	}
@@ -69,7 +70,7 @@ func (routes *Routes) metadata(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.Metadata(c.Request.Context(), trackID)
@@ -132,7 +133,7 @@ func (routes *Routes) listWritebacks(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.ListWritebacks(c.Request.Context(), input)
@@ -148,7 +149,7 @@ func (routes *Routes) writebackJob(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.WritebackJob(c.Request.Context(), jobID)
@@ -188,7 +189,7 @@ func (routes *Routes) cancelWriteback(c *gin.Context) error {
 	return mutateJSON(routes, c, "admin.track.metadata.writeback.cancel:"+jobID, request, http.StatusAccepted,
 		func(string) (adminmetadata.WritebackJobDTO, error) {
 			return routes.service.CancelWriteback(
-				c.Request.Context(), jobID, adminmetadata.VersionInput(request),
+				c.Request.Context(), jobID, requestdto.VersionInput(request),
 			)
 		})
 }
@@ -201,7 +202,7 @@ func mutateJSON[T any, P any](
 	status int,
 	operation func(string) (T, error),
 ) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -209,18 +210,18 @@ func mutateJSON[T any, P any](
 	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
-	result, err := routes.idempotency.Execute(c.Request.Context(), adminmetadata.IdempotencyInput{
+	result, err := routes.idempotency.Execute(c.Request.Context(), idempotencyport.Input{
 		ActorID: actor.UserID, Scope: scope, Key: key, Payload: payload,
-	}, func() (adminmetadata.IdempotencyResponse, error) {
+	}, func() (idempotencyport.Response, error) {
 		body, err := operation(actor.UserID)
 		if err != nil {
-			return adminmetadata.IdempotencyResponse{}, err
+			return idempotencyport.Response{}, err
 		}
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return adminmetadata.IdempotencyResponse{}, errors.New("encode admin metadata response: " + err.Error())
+			return idempotencyport.Response{}, errors.New("encode admin metadata response: " + err.Error())
 		}
-		return adminmetadata.IdempotencyResponse{Status: status, Body: encoded}, nil
+		return idempotencyport.Response{Status: status, Body: encoded}, nil
 	})
 	if err != nil {
 		return err
@@ -294,7 +295,7 @@ func decodeBatchMutation(body io.Reader) (batchMutationRequest, error) {
 		if err != nil {
 			return batchMutationRequest{}, err
 		}
-		items = append(items, adminmetadata.BatchMutationItem{TrackID: trackID, ExpectedVersion: expectedVersion})
+		items = append(items, adminmetadata.BatchMutationItem{TrackID: strings.ToLower(trackID), ExpectedVersion: expectedVersion})
 	}
 	patchObject, err := requiredObjectField(object, "patch")
 	if err != nil {
@@ -449,7 +450,7 @@ func routeUUID(value string) (string, error) {
 	if !identifiers.IsUUID(value) {
 		return "", adminmetadata.InvalidContract()
 	}
-	return value, nil
+	return strings.ToLower(value), nil
 }
 
 var routeUUIDPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

@@ -4,10 +4,9 @@ import (
 	"regexp"
 	"strings"
 
-	"golang.org/x/text/unicode/norm"
-
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/identifiers"
+	"xymusic/server/internal/shared/identitycontract"
 	"xymusic/server/internal/shared/textlength"
 )
 
@@ -17,13 +16,9 @@ var (
 	bearerTokenPattern          = regexp.MustCompile(`(?i)^Bearer\s+(.+)$`)
 )
 
-func NormalizeUsername(value string) string {
-	return strings.ToLower(norm.NFKC.String(TrimSpace(value)))
-}
-
-func IsDevicePlatform(value DevicePlatform) bool {
+func IsDevicePlatform(value identitycontract.DevicePlatform) bool {
 	switch value {
-	case DevicePlatformAndroid, DevicePlatformWindows, DevicePlatformWeb:
+	case identitycontract.DevicePlatformAndroid, identitycontract.DevicePlatformWindows, identitycontract.DevicePlatformWeb:
 		return true
 	default:
 		return false
@@ -48,7 +43,7 @@ func ValidateRegistration(username, password string) error {
 	return validatePassword(password, 8)
 }
 
-func ValidateLogin(input LoginInput) error {
+func ValidateLogin(input identitycontract.LoginInput) error {
 	usernameLength := textlength.UTF16(input.Username)
 	if usernameLength < 3 || usernameLength > 32 {
 		return apperror.Validation("username must contain 3 to 32 characters")
@@ -70,7 +65,7 @@ func validatePassword(password string, minimum int) error {
 	return nil
 }
 
-func validateDevice(device DeviceInfoInput) error {
+func validateDevice(device identitycontract.DeviceInfoInput) error {
 	if !installationIDPattern.MatchString(device.InstallationID) {
 		return apperror.Validation("device.installationId must be a UUID")
 	}
@@ -99,14 +94,14 @@ func ValidateRefreshInput(refreshToken, idempotencyKey string) error {
 	return nil
 }
 
-func requireActiveUser(status UserStatus) error {
-	if status == UserStatusSuspended {
+func requireActiveUser(status identitycontract.UserStatus) error {
+	if status == identitycontract.UserStatusSuspended {
 		return apperror.AccountState(
 			apperror.CodeAccountSuspended,
 			"Account is suspended",
 		)
 	}
-	if status != UserStatusActive {
+	if status != identitycontract.UserStatusActive {
 		return sessionRevoked("Account is unavailable")
 	}
 	return nil

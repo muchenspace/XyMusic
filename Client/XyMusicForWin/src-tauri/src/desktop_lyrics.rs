@@ -1,8 +1,10 @@
 use crate::lyrics_state::{
-    DesktopLyricsManagerState, DesktopLyricsState, FullscreenBehavior, NativeApplyPlan, WindowSnapshot,
+    DesktopLyricsManagerState, DesktopLyricsState, FullscreenBehavior, NativeApplyPlan,
+    WindowChange, WindowSnapshot,
 };
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
 const MAIN_WINDOW: &str = "main";
@@ -49,8 +51,16 @@ impl From<WindowSnapshot> for DesktopLyricsWindowState {
 #[derive(Default)]
 pub struct DesktopLyricsManager {
     state: Mutex<DesktopLyricsManagerState>,
-    last_fullscreen: Mutex<Option<bool>>,
+    refresh_queued: AtomicBool,
     visibility: tauri::async_runtime::Mutex<()>,
+}
+
+impl DesktopLyricsManager {
+    fn state(&self) -> Result<MutexGuard<'_, DesktopLyricsManagerState>, String> {
+        self.state
+            .lock()
+            .map_err(|_| "desktop lyrics state lock is poisoned".into())
+    }
 }
 
 fn apply(app: &AppHandle, plan: NativeApplyPlan) -> Result<(), String> {
@@ -68,7 +78,9 @@ fn apply(app: &AppHandle, plan: NativeApplyPlan) -> Result<(), String> {
                 window.show().map_err(|error| error.to_string())?;
                 if restore_main_focus {
                     if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
-                        let _ = main.set_focus();
+                        if let Err(error) = main.set_focus() {
+                            log::warn!("Could not restore main window focus: {error}");
+                        }
                     }
                 }
             } else {
@@ -91,10 +103,7 @@ fn update(
 ) -> Result<DesktopLyricsWindowState, String> {
     let manager = app.state::<DesktopLyricsManager>();
     let response = {
-        let mut manager_state = manager
-            .state
-            .lock()
-            .map_err(|_| "desktop lyrics state lock is poisoned")?;
+        let mut manager_state = manager.state()?;
         let (snapshot, start) = manager_state.request(change);
         if !start {
             return Ok(snapshot.into());
@@ -103,17 +112,10 @@ fn update(
     };
 
     loop {
-        let next = manager
-            .state
-            .lock()
-            .map_err(|_| "desktop lyrics state lock is poisoned")?
-            .next_plan();
+        let next = manager.state()?.next_plan();
         let Some((desired, plan)) = next else { break };
         let result = apply(app, plan);
-        let mut manager_state = manager
-            .state
-            .lock()
-            .map_err(|_| "desktop lyrics state lock is poisoned")?;
+        let mut manager_state = manager.state()?;
         if let Err(error) = result {
             manager_state.apply_failed();
             return Err(error);
@@ -123,58 +125,31 @@ fn update(
     Ok(response)
 }
 
-pub fn synchronize_fullscreen(app: &AppHandle) -> Result<DesktopLyricsWindowState, String> {
-    let manager = app.state::<DesktopLyricsManager>();
-    {
-        let current = manager
-            .state
-            .lock()
-            .map_err(|_| "desktop lyrics state lock is poisoned")?;
-        if let Some(snapshot) = current.synchronized_snapshot() {
-            return Ok(snapshot.into());
-        }
-    }
-    let fullscreen = app
-        .get_webview_window(MAIN_WINDOW)
-        .and_then(|window| window.is_fullscreen().ok())
-        .unwrap_or(false);
-    *manager
-        .last_fullscreen
-        .lock()
-        .map_err(|_| "desktop lyrics fullscreen cache lock is poisoned")? = Some(fullscreen);
-    update(app, |state| state.sync_fullscreen(fullscreen))
+fn main_fullscreen(app: &AppHandle) -> Result<bool, String> {
+    app.get_webview_window(MAIN_WINDOW)
+        .ok_or_else(|| "main window is unavailable".to_string())?
+        .is_fullscreen()
+        .map_err(|error| error.to_string())
 }
 
 pub fn sync_fullscreen_if_changed(app: &AppHandle) -> Result<(), String> {
-    let fullscreen = app
-        .get_webview_window(MAIN_WINDOW)
-        .and_then(|window| window.is_fullscreen().ok())
-        .unwrap_or(false);
     let manager = app.state::<DesktopLyricsManager>();
+    if manager.state()?.desired().fullscreen_behavior == FullscreenBehavior::Show
+        || manager.refresh_queued.swap(true, Ordering::AcqRel)
     {
-        let mut last = manager
-            .last_fullscreen
-            .lock()
-            .map_err(|_| "desktop lyrics fullscreen cache lock is poisoned")?;
-        if *last == Some(fullscreen) {
-            return Ok(());
-        }
-        *last = Some(fullscreen);
-    }
-    let needs_lazy_create = app.get_webview_window(LYRICS_WINDOW).is_none()
-        && manager
-            .state
-            .lock()
-            .map_err(|_| "desktop lyrics state lock is poisoned")?
-            .needs_window_for_fullscreen(fullscreen);
-    if needs_lazy_create {
-        let handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let _ = ensure_window_for_fullscreen(&handle, fullscreen).await;
-        });
         return Ok(());
     }
-    let _ = update(app, |state| state.sync_fullscreen(fullscreen))?;
+    // A resize may arrive while another command is creating the webview. Read
+    // fullscreen only after that command finishes, never from a captured event.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let manager = app.state::<DesktopLyricsManager>();
+        let _visibility = manager.visibility.lock().await;
+        manager.refresh_queued.store(false, Ordering::Release);
+        if let Err(error) = reconcile(&app, WindowChange::Refresh, main_fullscreen) {
+            log::warn!("Could not synchronize desktop lyrics: {error}");
+        }
+    });
     Ok(())
 }
 
@@ -191,68 +166,60 @@ fn build_lyrics_window(app: &AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     // Lock and fullscreen preferences may have changed before the first show.
     app.state::<DesktopLyricsManager>()
-        .state
-        .lock()
-        .map_err(|_| "desktop lyrics state lock is poisoned")?
+        .state()?
         .invalidate_applied();
     Ok(())
 }
 
-async fn ensure_window_for_fullscreen(
+// All changes to visibility pass through the same gate. Window construction may
+// pump OS messages, so never hold the synchronous state lock during native calls.
+fn reconcile(
     app: &AppHandle,
-    fullscreen: bool,
+    change: WindowChange,
+    read_fullscreen: impl Fn(&AppHandle) -> Result<bool, String>,
+) -> Result<DesktopLyricsWindowState, String> {
+    let manager = app.state::<DesktopLyricsManager>();
+    let mut desired = {
+        let current = manager.state()?;
+        if change == WindowChange::Refresh {
+            if let Some(snapshot) = current.synchronized_snapshot() {
+                return Ok(snapshot.into());
+            }
+        }
+        current.desired().with_change(change)
+    };
+    let observe = |state: &mut DesktopLyricsState| -> Result<(), String> {
+        if state.fullscreen_behavior == FullscreenBehavior::Hide {
+            state.sync_fullscreen(read_fullscreen(app)?);
+        }
+        Ok(())
+    };
+    observe(&mut desired)?;
+    if desired.visible() && app.get_webview_window(LYRICS_WINDOW).is_none() {
+        build_lyrics_window(app)?;
+        observe(&mut desired)?;
+    }
+    update(app, |state| {
+        // Lock commands are independent and may have arrived while building.
+        desired.locked = state.locked;
+        *state = desired;
+    })
+}
+
+async fn change_visibility(
+    app: &AppHandle,
+    change: WindowChange,
 ) -> Result<DesktopLyricsWindowState, String> {
     let manager = app.state::<DesktopLyricsManager>();
     let _visibility = manager.visibility.lock().await;
-    let should_create = manager
-        .state
-        .lock()
-        .map_err(|_| "desktop lyrics state lock is poisoned")?
-        .needs_window_for_fullscreen(fullscreen);
-    if should_create && app.get_webview_window(LYRICS_WINDOW).is_none() {
-        build_lyrics_window(app)?;
-    }
-    update(app, |state| state.sync_fullscreen(fullscreen))
+    reconcile(app, change, main_fullscreen)
 }
 
 #[tauri::command]
-pub fn get_desktop_lyrics_window_state(app: AppHandle) -> Result<DesktopLyricsWindowState, String> {
-    synchronize_fullscreen(&app)
-}
-
-// WebView2 creation must run outside synchronous window event handlers.
-// Never hold the state lock while building: native events can re-enter update().
-async fn change_visibility(
-    app: &AppHandle,
-    requested: Option<bool>,
+pub async fn get_desktop_lyrics_window_state(
+    app: AppHandle,
 ) -> Result<DesktopLyricsWindowState, String> {
-    let manager = app.state::<DesktopLyricsManager>();
-    let _visibility = manager.visibility.lock().await;
-    let visible = match requested {
-        Some(value) => value,
-        None => !manager
-            .state
-            .lock()
-            .map_err(|_| "desktop lyrics state lock is poisoned")?
-            .requested_visible(),
-    };
-    let fullscreen = app
-        .get_webview_window(MAIN_WINDOW)
-        .and_then(|window| window.is_fullscreen().ok())
-        .unwrap_or(false);
-    let should_create = manager
-        .state
-        .lock()
-        .map_err(|_| "desktop lyrics state lock is poisoned")?
-        .should_create_window(visible, fullscreen);
-    if should_create && app.get_webview_window(LYRICS_WINDOW).is_none() {
-        build_lyrics_window(app)?;
-    }
-    update(app, |state| state.requested_visible = visible)
-}
-
-pub fn hide_desktop_lyrics(app: &AppHandle) -> Result<DesktopLyricsWindowState, String> {
-    update(app, |state| state.requested_visible = false)
+    change_visibility(&app, WindowChange::Refresh).await
 }
 
 #[tauri::command]
@@ -260,14 +227,14 @@ pub async fn set_desktop_lyrics_visible(
     app: AppHandle,
     visible: bool,
 ) -> Result<DesktopLyricsWindowState, String> {
-    change_visibility(&app, Some(visible)).await
+    change_visibility(&app, WindowChange::SetVisible(visible)).await
 }
 
 #[tauri::command]
 pub async fn toggle_desktop_lyrics_visible(
     app: AppHandle,
 ) -> Result<DesktopLyricsWindowState, String> {
-    change_visibility(&app, None).await
+    change_visibility(&app, WindowChange::ToggleVisible).await
 }
 
 #[tauri::command]
@@ -284,24 +251,7 @@ pub async fn set_desktop_lyrics_fullscreen_behavior(
     behavior: String,
 ) -> Result<DesktopLyricsWindowState, String> {
     let behavior = FullscreenBehavior::try_from(behavior.as_str())?;
-    let manager = app.state::<DesktopLyricsManager>();
-    let _visibility = manager.visibility.lock().await;
-    let fullscreen = app
-        .get_webview_window(MAIN_WINDOW)
-        .and_then(|window| window.is_fullscreen().ok())
-        .unwrap_or(false);
-    let should_create = manager
-        .state
-        .lock()
-        .map_err(|_| "desktop lyrics state lock is poisoned")?
-        .needs_window_for_behavior(behavior, fullscreen);
-    if should_create && app.get_webview_window(LYRICS_WINDOW).is_none() {
-        build_lyrics_window(&app)?;
-    }
-    update(&app, |state| {
-        state.fullscreen_behavior = behavior;
-        state.sync_fullscreen(fullscreen);
-    })
+    change_visibility(&app, WindowChange::SetBehavior(behavior)).await
 }
 
 #[cfg(test)]
@@ -333,34 +283,36 @@ mod tests {
     #[test]
     #[ignore = "Requires Windows WebView2 and a desktop event loop"]
     fn lazy_overlay_uses_one_hidden_webview_and_restores_lock() {
-        use super::{DesktopLyricsManager, LYRICS_WINDOW, change_visibility, update};
+        use super::{
+            DesktopLyricsManager, LYRICS_WINDOW, WindowChange, change_visibility, reconcile, update,
+        };
         use tauri::Manager;
 
         async fn exercise(app: &tauri::AppHandle) -> Result<bool, String> {
             update(app, |state| {
                 state.locked = true;
                 state.fullscreen_behavior = FullscreenBehavior::Hide;
-                state.hidden_by_fullscreen = true;
+                state.sync_fullscreen(true);
             })?;
-            change_visibility(app, Some(false)).await?;
+            reconcile(app, WindowChange::SetVisible(false), |_| Ok(true))?;
             if app.get_webview_window(LYRICS_WINDOW).is_some() {
                 return Ok(false);
             }
-            let hidden_state = change_visibility(app, Some(true)).await?;
+            let hidden_state = reconcile(app, WindowChange::SetVisible(true), |_| Ok(true))?;
             if hidden_state.visible
                 || !hidden_state.requested_visible
                 || app.get_webview_window(LYRICS_WINDOW).is_some()
             {
                 return Ok(false);
             }
-            update(app, |state| state.hidden_by_fullscreen = false)?;
-            let state = change_visibility(app, Some(true)).await?;
+            let state = reconcile(app, WindowChange::Refresh, |_| Ok(false))?;
             let Some(window) = app.get_webview_window(LYRICS_WINDOW) else {
                 return Ok(false);
             };
             let first = window.hwnd().map_err(|error| error.to_string())?.0 as usize;
-            change_visibility(app, Some(false)).await?;
-            change_visibility(app, None).await?;
+            change_visibility(app, WindowChange::SetBehavior(FullscreenBehavior::Show)).await?;
+            change_visibility(app, WindowChange::SetVisible(false)).await?;
+            change_visibility(app, WindowChange::ToggleVisible).await?;
             let Some(reused) = app.get_webview_window(LYRICS_WINDOW) else {
                 return Ok(false);
             };

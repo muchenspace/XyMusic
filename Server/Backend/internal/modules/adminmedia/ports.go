@@ -5,14 +5,8 @@ import (
 	"io"
 	"time"
 
-	"xymusic/server/internal/modules/adminauth"
-	"xymusic/server/internal/shared/artworkcompletion"
 	"xymusic/server/internal/shared/idempotencyport"
 )
-
-type Identity = adminauth.Identity
-
-type CompletionFence = artworkcompletion.Fence
 
 type AssetStore interface {
 	ResolveAssetPath(string) (string, error)
@@ -37,17 +31,15 @@ type MediaInspector interface {
 	Inspect(context.Context, UploadReservation) (InspectedMedia, error)
 }
 
-type IdempotencyInput = idempotencyport.Input
-
 type Idempotency interface {
 	ExecuteReservation(
 		context.Context,
-		IdempotencyInput,
+		idempotencyport.Input,
 		func() (UploadReservationDTO, error),
 	) (UploadReservationDTO, bool, error)
 	ExecuteCompletion(
 		context.Context,
-		IdempotencyInput,
+		idempotencyport.Input,
 		func() (UploadCompletionDTO, error),
 	) (UploadCompletionDTO, bool, error)
 }

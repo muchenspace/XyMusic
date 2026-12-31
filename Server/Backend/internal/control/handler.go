@@ -7,9 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/platform/workerstatus"
 	"xymusic/server/internal/shared/workerinfo"
+	"xymusic/server/internal/transport/httpserver"
 	"xymusic/server/internal/transport/setup"
 )
 
@@ -76,8 +76,7 @@ type controlReadiness struct {
 }
 
 func (readiness controlReadiness) Report(ctx context.Context) (int, any) {
-	runtime := readiness.manager.Status()
-	active, configured := readiness.manager.ActiveConfig()
+	active, runtime, configured := readiness.manager.ActiveConfig()
 	runtimeReady := runtime.Phase == RuntimePhaseReady && configured
 	if runtimeReady && readiness.manager.Check(ctx) != nil {
 		runtimeReady = false

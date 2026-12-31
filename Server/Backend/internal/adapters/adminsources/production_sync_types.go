@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/mediafile"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
 	metatags "xymusic/server/internal/shared/metadata"
@@ -26,7 +27,7 @@ type localSourceRecord struct {
 }
 
 func (source localSourceRecord) matchesDiscoveredFile(file DiscoveredFile, info os.FileInfo) bool {
-	return source.SourcePath == file.RelativePath && source.NormalizedPath == adminsources.SourcePathKey(file.RelativePath) &&
+	return source.SourcePath == file.RelativePath && source.NormalizedPath == libraryfs.SourcePathKey(file.RelativePath) &&
 		source.SizeBytes == info.Size() && source.ModifiedAt.UnixMilli() == info.ModTime().UnixMilli()
 }
 

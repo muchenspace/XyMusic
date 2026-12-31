@@ -11,7 +11,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/platform/httpserver"
+	"xymusic/server/internal/platform/webassets"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestAssetsServeFilesAndSPAFallback(t *testing.T) {
@@ -23,10 +24,11 @@ func TestAssetsServeFilesAndSPAFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "app.js"), []byte("console.log('ok')"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	assets, err := New(root)
+	files, err := webassets.New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	assets := Assets{Files: files}
 	engine, err := httpserver.New(httpserver.Options{RegisterRoutes: assets.Register})
 	if err != nil {
 		t.Fatal(err)
@@ -50,10 +52,11 @@ func TestAssetsServeFilesAndSPAFallback(t *testing.T) {
 
 func TestAssetsRejectTraversal(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	assets, err := New(t.TempDir())
+	files, err := webassets.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	assets := Assets{Files: files}
 	engine, err := httpserver.New(httpserver.Options{RegisterRoutes: assets.Register})
 	if err != nil {
 		t.Fatal(err)
@@ -77,10 +80,11 @@ func TestPrecompressedAdminAssets(t *testing.T) {
 	if err := os.Chtimes(script, now, now); err != nil {
 		t.Fatal(err)
 	}
-	assets, err := New(root)
+	files, err := webassets.New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	assets := Assets{Files: files}
 	engine, err := httpserver.New(httpserver.Options{RegisterRoutes: assets.Register})
 	if err != nil {
 		t.Fatal(err)
@@ -123,10 +127,11 @@ func TestPrecompressedAdminAssets(t *testing.T) {
 
 func TestAdminRedirectSupportsGetAndHead(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	assets, err := New(t.TempDir())
+	files, err := webassets.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	assets := Assets{Files: files}
 	engine, err := httpserver.New(httpserver.Options{RegisterRoutes: assets.Register})
 	if err != nil {
 		t.Fatal(err)

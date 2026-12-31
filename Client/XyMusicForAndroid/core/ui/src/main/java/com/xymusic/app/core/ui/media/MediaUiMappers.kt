@@ -12,7 +12,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import java.util.UUID
 
 fun Artwork.toUi(): CatalogArtworkUi = CatalogArtworkUi(
     url = url,
@@ -40,7 +39,19 @@ fun Track.toUi(): CatalogTrackUi = CatalogTrackUi(
     trackNumber = trackNumber,
 )
 
-fun CatalogTrackUi.toPlayerQueueItem(): PlayerQueueItem = toPlayerQueueItem(UUID.randomUUID().toString())
+data class PlaybackQueueSelection(val items: List<PlayerQueueItem>, val startId: String)
+
+fun List<CatalogTrackUi>.toPlaybackQueue(selected: CatalogTrackUi, nextId: () -> String): PlaybackQueueSelection? {
+    var selectedId: String? = null
+    var firstMatch: String? = null
+    val items = map { track ->
+        val item = track.toPlayerQueueItem(nextId())
+        if (track === selected && selectedId == null) selectedId = item.queueItemId
+        if (track.id == selected.id && firstMatch == null) firstMatch = item.queueItemId
+        item
+    }
+    return PlaybackQueueSelection(items, selectedId ?: firstMatch ?: return null)
+}
 
 fun CatalogTrackUi.toPlayerQueueItem(queueItemId: String): PlayerQueueItem = PlayerQueueItem(
     queueItemId = queueItemId,

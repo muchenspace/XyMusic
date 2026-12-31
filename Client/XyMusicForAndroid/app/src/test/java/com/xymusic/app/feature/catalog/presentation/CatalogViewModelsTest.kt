@@ -254,6 +254,7 @@ class CatalogViewModelsTest {
         AlbumDetailViewModel(
             savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.AlbumId to albumId)),
             pages = repository,
+            defaultDispatcher = mainDispatcherRule.dispatcher,
             useCases = CatalogUseCases(repository),
         )
 
@@ -275,11 +276,13 @@ class CatalogViewModelsTest {
                 AlbumDetailViewModel(
                     savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.AlbumId to id)),
                     pages = repository,
+                    defaultDispatcher = mainDispatcherRule.dispatcher,
                     useCases = useCases,
                 ).uiState,
                 ArtistDetailViewModel(
                     savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.ArtistId to id)),
                     pages = repository,
+                    defaultDispatcher = mainDispatcherRule.dispatcher,
                     useCases = useCases,
                 ).uiState,
             )
@@ -306,12 +309,14 @@ class CatalogViewModelsTest {
             AlbumDetailViewModel(
                 savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.AlbumId to albumId)),
                 pages = repository,
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 useCases = useCases,
             )
         val artistViewModel =
             ArtistDetailViewModel(
                 savedStateHandle = SavedStateHandle(mapOf(CatalogRouteArgs.ArtistId to artistId)),
                 pages = repository,
+                defaultDispatcher = mainDispatcherRule.dispatcher,
                 useCases = useCases,
             )
         advanceUntilIdle()

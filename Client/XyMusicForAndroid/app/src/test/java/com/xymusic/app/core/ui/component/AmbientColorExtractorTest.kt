@@ -2,6 +2,7 @@ package com.xymusic.app.core.ui.component
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.Cache
 import androidx.room.Room
@@ -15,6 +16,7 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.app.session.ServerCacheCleaner
 import com.xymusic.app.core.data.media.CoilArtworkPaletteExtractor
 import com.xymusic.app.core.database.XyMusicDatabase
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.SessionInvalidator
 import com.xymusic.app.domain.artwork.ArtworkPalette
@@ -28,10 +30,8 @@ import com.xymusic.app.domain.session.AppSessionState
 import com.xymusic.app.feature.player.data.media.OfflineMediaCache
 import com.xymusic.app.feature.player.domain.PlaybackGrant
 import com.xymusic.app.feature.player.domain.PlaybackGrantRepository
-import com.xymusic.app.feature.player.domain.PlayerEvent
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.feature.search.data.SearchOverviewStore
@@ -55,7 +55,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import android.graphics.Color as AndroidColor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -209,7 +208,6 @@ class AmbientColorExtractorTest {
 
     private class NoOpPlayerRepository : PlayerRepository {
         override val state: StateFlow<PlayerState> = MutableStateFlow(PlayerState())
-        override val events: Flow<PlayerEvent> = emptyFlow()
 
         override suspend fun connect(): PlayerResult<Unit> = PlayerResult.Success(Unit)
 

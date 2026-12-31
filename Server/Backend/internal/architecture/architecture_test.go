@@ -172,6 +172,9 @@ var importDirectionRules = []importRule{
 			"database/sql",
 			"net/http",
 			"os",
+			"io/fs",
+			"path/filepath",
+			"runtime",
 			"xymusic/server/internal/platform",
 			"xymusic/server/internal/adapters",
 			"xymusic/server/internal/transport",
@@ -287,12 +290,28 @@ func TestCoreDependencies(t *testing.T) {
 					t.Errorf("%s imports %s", file.rel, dependency)
 				}
 			case "modules":
-				if target != "modules" && target != "shared" && target != "config" {
+				if target != "shared" && target != "config" {
 					t.Errorf("%s imports %s", file.rel, dependency)
 				}
+			case "adapters":
+				if target == "adapters" && !file.isTest {
+					t.Errorf("%s imports sibling adapter %s", file.rel, dependency)
+				}
 			case "transport":
-				if target == "platform" && dependency != local+"platform/httpserver" {
+				if target == "platform" || target == "adapters" || target == "app" || target == "control" {
 					t.Errorf("%s imports %s instead of an application port", file.rel, dependency)
+				}
+				// Route handlers may share only transport infrastructure.
+				owner := strings.Split(strings.TrimPrefix(file.rel, "internal/transport/"), "/")[0]
+				if target == "transport" {
+					switch strings.TrimPrefix(dependency, local+"transport/") {
+					case "httpserver", "adminauth/session", "sse":
+					default:
+						t.Errorf("%s imports sibling endpoint %s", file.rel, dependency)
+					}
+				}
+				if target == "modules" && strings.TrimPrefix(dependency, local+"modules/") != owner {
+					t.Errorf("%s imports another module's use cases: %s", file.rel, dependency)
 				}
 			}
 		}
@@ -350,13 +369,6 @@ var moduleServiceConstructors = map[string]bool{
 // reference rule. Keys are slash-separated paths relative to the backend root;
 // values must explain why the reference is legitimate.
 var moduleServiceReferenceWhitelist = map[string]string{}
-
-// cmdModuleImportWhitelist lists module packages that cmd may import without
-// constructing services. cmd/xymusic only needs the setup runtime source
-// constants; all assembly stays in internal/app and internal/control.
-var cmdModuleImportWhitelist = map[string]string{
-	"xymusic/server/internal/modules/setup": "cmd/xymusic references setup.RuntimeSource* constants only; it never constructs the setup service",
-}
 
 // inspectServiceReferences visits every selector expression whose qualifier
 // resolves to an imported module package (for example catalog.NewService or
@@ -440,18 +452,9 @@ func TestCmdDoesNotConstructModuleServices(t *testing.T) {
 		if file.area != "cmd" || file.isTest {
 			continue
 		}
-		// cmd may only import module packages for constants and types that are
-		// explicitly whitelisted; service construction always stays in
-		// internal/app or internal/control.
 		for _, imported := range file.imports {
-			if !strings.HasPrefix(imported, "xymusic/server/internal/modules/") {
-				continue
-			}
-			if _, allowed := cmdModuleImportWhitelist[imported]; !allowed {
-				t.Errorf(
-					"%s: imports %q; cmd must assemble through internal/app and internal/control (add an explicit whitelist entry with a reason if the import is required)",
-					file.rel, imported,
-				)
+			if strings.HasPrefix(imported, "xymusic/server/internal/modules/") {
+				t.Errorf("%s: imports %q; cmd must assemble through internal/app and internal/control", file.rel, imported)
 			}
 		}
 		inspectServiceReferences(file, func(sel *ast.SelectorExpr, modulePkg string) {
@@ -543,21 +546,64 @@ func TestWhitelistEntriesAreStillNeeded(t *testing.T) {
 			t.Errorf("service-reference whitelist names %q but it no longer references a module service; remove the exemption", rel)
 		}
 	}
-	for imported, reason := range cmdModuleImportWhitelist {
-		found := false
-		for _, file := range files {
-			if file.area != "cmd" {
-				continue
+	// Entry points have no module exemptions. TestCmdDoesNotConstructModuleServices
+	// checks both command code and import aliases.
+}
+
+func TestCoreUsesInjectedHostServicesAndCanonicalTypes(t *testing.T) {
+	for _, src := range loadSources(t) {
+		if src.isTest || (src.area != "modules" && src.area != "config" && src.area != "shared") {
+			continue
+		}
+		aliases := map[string]string{}
+		for _, spec := range src.file.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for _, candidate := range file.imports {
-				if candidate == imported {
-					found = true
+			name := filepath.Base(path)
+			if spec.Name != nil {
+				name = spec.Name.Name
+			}
+			if name == "." || name == "_" {
+				t.Errorf("%s: unnamed dependency %s", src.rel, path)
+			}
+			aliases[name] = path
+		}
+		ast.Inspect(src.file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.TypeSpec:
+				if n.Assign.IsValid() {
+					t.Errorf("%s aliases %s instead of using the owning contract", src.rel, n.Name.Name)
+				}
+			case *ast.SelectorExpr:
+				pkg, ok := n.X.(*ast.Ident)
+				if !ok || pkg.Obj != nil {
+					return true
+				}
+				symbol := aliases[pkg.Name] + "." + n.Sel.Name
+				switch symbol {
+				case "time.Now", "time.Since", "time.Until", "time.Sleep", "time.LoadLocation", "time.NewTimer", "time.NewTicker", "time.After", "time.AfterFunc", "time.Tick", "github.com/google/uuid.NewString", "github.com/google/uuid.New",
+					"net.Dial", "net.Listen", "net.LookupIP", "net.LookupHost":
+					t.Errorf("%s binds %s inside the core", src.rel, symbol)
 				}
 			}
+			return true
+		})
+	}
+}
+
+func TestAdaptersUseCanonicalPortTypes(t *testing.T) {
+	for _, src := range loadSources(t) {
+		if src.isTest || (src.area != "adapters" && src.area != "platform" && src.area != "transport") {
+			continue
 		}
-		if !found {
-			t.Errorf("cmd module-import whitelist names %q but no cmd file imports it (reason: %s)", imported, reason)
-		}
+		ast.Inspect(src.file, func(node ast.Node) bool {
+			if declaration, ok := node.(*ast.TypeSpec); ok && declaration.Assign.IsValid() {
+				t.Errorf("%s aliases %s instead of using the owning contract", src.rel, declaration.Name.Name)
+			}
+			return true
+		})
 	}
 }
 

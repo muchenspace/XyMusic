@@ -6,7 +6,7 @@ const effectsPrepared = ref(false);
 </script>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, watch } from "vue";
+import { onBeforeUnmount, watch } from "vue";
 import type { Track } from "../../domain/music";
 import type { HandoffTarget } from "../composables/useHandoffTransition";
 import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
@@ -22,7 +22,10 @@ const props = defineProps<{
   playerBarBackdropEnabled: boolean;
   handoffOpening: boolean;
 }>();
-const emit = defineEmits<{ favorite: [track: Track]; "update:opaque": [opaque: boolean] }>();
+const emit = defineEmits<{
+  favorite: [track: Track];
+  "update:opaque": [opaque: boolean];
+}>();
 
 const player = usePlayerStore();
 const layer = ref<HTMLElement | null>(null);
@@ -32,7 +35,6 @@ const destination = ref<HTMLElement | null>(null);
 const coverTransform = ref("");
 const popupOpen = ref(false);
 let handoffCover: DOMRectReadOnly | undefined;
-let returnFocus: HTMLElement | null = null;
 
 function updateOpaque(opaque: boolean): void {
   // An early reveal with a palette has already painted the real effects.
@@ -76,18 +78,9 @@ watch([layer, origin, destination, () => player.lyricsOpen, () => props.handoffO
   cleanup(() => observer.disconnect());
 }, { flush: "post" });
 
-watch(() => player.lyricsOpen, async (open) => {
-  if (open) {
-    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    await nextTick();
-    if (player.lyricsOpen) layer.value?.focus({ preventScroll: true });
-  } else {
-    const previous = returnFocus;
-    returnFocus = null;
-    await nextTick();
-    if (!player.lyricsOpen && !player.queueOpen && previous?.isConnected) previous.focus({ preventScroll: true });
-  }
-});
+watch([layer, () => player.lyricsOpen], ([element, open]) => {
+  if (open && !player.queueOpen) element?.focus({ preventScroll: true });
+}, { flush: "post" });
 
 function trapFocus(event: KeyboardEvent) {
   if (!player.lyricsOpen || !layer.value) return;

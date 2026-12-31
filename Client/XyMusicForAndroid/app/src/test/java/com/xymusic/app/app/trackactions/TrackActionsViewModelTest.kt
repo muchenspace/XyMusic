@@ -16,6 +16,7 @@ import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.AddPlaylistTrackCommand
 import com.xymusic.app.feature.playlist.domain.model.CreatePlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetail
+import com.xymusic.app.feature.playlist.domain.model.PlaylistDetailPage
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSort
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
 import com.xymusic.app.feature.playlist.domain.model.RemovePlaylistTrackCommand
@@ -159,6 +160,9 @@ private class FakePlaylistRepository : PlaylistRepository {
     override fun observePlaylist(playlistId: String): Flow<PlaylistDetail?> = flowOf(null)
 
     override suspend fun refreshPlaylists(sort: PlaylistSort): PlaylistResult<Unit> = PlaylistResult.Success(Unit)
+
+    override suspend fun loadPlaylistPage(playlistId: String, cursor: String?): PlaylistResult<PlaylistDetailPage> =
+        error("Unexpected detail request for $playlistId at $cursor")
 
     override suspend fun refreshPlaylist(playlistId: String): PlaylistResult<Unit> = PlaylistResult.Success(Unit)
 

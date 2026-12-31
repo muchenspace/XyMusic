@@ -18,6 +18,7 @@ import com.xymusic.app.R
 import com.xymusic.app.core.model.media.AlbumReference
 import com.xymusic.app.core.model.media.ArtistReference
 import com.xymusic.app.core.model.media.Track
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.feature.library.adapter.paging.LibraryPages
 import com.xymusic.app.feature.library.domain.LibraryRepository
 import com.xymusic.app.feature.library.domain.LibraryResult
@@ -32,7 +33,6 @@ import com.xymusic.app.feature.player.domain.OfflineTrackUseCases
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.PlayerUseCases
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.feature.playlist.domain.PlaylistRepository
@@ -41,6 +41,7 @@ import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.AddPlaylistTrackCommand
 import com.xymusic.app.feature.playlist.domain.model.CreatePlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetail
+import com.xymusic.app.feature.playlist.domain.model.PlaylistDetailPage
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSort
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
 import com.xymusic.app.feature.playlist.domain.model.RemovePlaylistTrackCommand
@@ -203,7 +204,7 @@ class LibraryScreenComposeTest {
                 libraryUseCases = LibraryUseCases(libraryRepository),
                 pages = libraryRepository,
                 playlistUseCases = PlaylistUseCases(playlistRepository),
-                playerUseCases = PlayerUseCases(RecordingPlayerRepository()),
+                playerUseCases = PlayerUseCases(RecordingPlayerRepository()) { java.util.UUID.randomUUID().toString() },
                 offlineTrackUseCases = OfflineTrackUseCases(EmptyOfflineTrackRepository),
                 defaultDispatcher = Dispatchers.Unconfined,
             )
@@ -305,7 +306,7 @@ class LibraryScreenComposeTest {
                 libraryUseCases = LibraryUseCases(libraryRepository),
                 pages = libraryRepository,
                 playlistUseCases = PlaylistUseCases(FakePlaylistRepository(playlists)),
-                playerUseCases = PlayerUseCases(playerRepository),
+                playerUseCases = PlayerUseCases(playerRepository) { java.util.UUID.randomUUID().toString() },
                 offlineTrackUseCases = OfflineTrackUseCases(EmptyOfflineTrackRepository),
                 defaultDispatcher = Dispatchers.Unconfined,
             )
@@ -389,6 +390,9 @@ private class FakePlaylistRepository(playlists: List<PlaylistSummary>) : Playlis
         refreshes += 1
         return PlaylistResult.Success(Unit)
     }
+
+    override suspend fun loadPlaylistPage(playlistId: String, cursor: String?): PlaylistResult<PlaylistDetailPage> =
+        error("Unexpected detail request for $playlistId at $cursor")
 
     override suspend fun refreshPlaylist(playlistId: String): PlaylistResult<Unit> = PlaylistResult.Success(Unit)
 

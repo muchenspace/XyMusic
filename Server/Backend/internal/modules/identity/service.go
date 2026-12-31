@@ -8,10 +8,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
-
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/clock"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/timeformat"
 )
 
@@ -60,7 +59,7 @@ type RefreshIdempotencyInput struct {
 	RequestHash string
 }
 
-type RefreshOperation func(ctx context.Context) (AuthSessionDTO, error)
+type RefreshOperation func(ctx context.Context) (identitycontract.AuthSessionDTO, error)
 
 // RefreshIdempotency is injected so the identity module does not duplicate the
 // shared, encrypted PostgreSQL idempotency implementation.
@@ -69,7 +68,7 @@ type RefreshIdempotency interface {
 		ctx context.Context,
 		input RefreshIdempotencyInput,
 		operation RefreshOperation,
-	) (session AuthSessionDTO, replayed bool, err error)
+	) (session identitycontract.AuthSessionDTO, replayed bool, err error)
 }
 
 type ServiceDependencies struct {
@@ -122,11 +121,8 @@ func NewService(
 	if dependencies.Secrets == nil {
 		return nil, errors.New("identity secret hasher is required")
 	}
-	if dependencies.Clock == nil {
-		dependencies.Clock = SystemClock{}
-	}
-	if dependencies.IDGenerator == nil {
-		dependencies.IDGenerator = uuid.NewString
+	if dependencies.Clock == nil || dependencies.IDGenerator == nil {
+		return nil, errors.New("identity clock and identifier generator are required")
 	}
 	if dependencies.OpaqueToken == nil {
 		return nil, errors.New("identity opaque-token generator is required")
@@ -163,7 +159,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Registrati
 	if err := ValidateRegistration(username, input.Password); err != nil {
 		return RegistrationDTO{}, err
 	}
-	normalizedUsername := NormalizeUsername(username)
+	normalizedUsername := identitycontract.NormalizeUsername(username)
 	exists, err := s.repository.UsernameExists(ctx, normalizedUsername)
 	if err != nil {
 		return RegistrationDTO{}, err
@@ -193,34 +189,34 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Registrati
 	}, nil
 }
 
-func (s *Service) Login(ctx context.Context, input LoginInput) (AuthSessionDTO, error) {
+func (s *Service) Login(ctx context.Context, input identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
 	// Transport-specific username/password bounds differ between the public
 	// client and the web-admin login. Both routes validate their own schema;
 	// the shared service validates the device contract.
 	if err := validateDevice(input.Device); err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
-	normalizedUsername := NormalizeUsername(input.Username)
+	normalizedUsername := identitycontract.NormalizeUsername(input.Username)
 	user, err := s.repository.FindUserByNormalizedUsername(ctx, normalizedUsername)
 	userFound := true
 	if errors.Is(err, ErrNotFound) {
 		userFound = false
 		user = User{PasswordHash: s.dummyPasswordHash}
 	} else if err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
 	passwordMatches, err := s.passwords.Verify(input.Password, user.PasswordHash)
 	if err != nil {
-		return AuthSessionDTO{}, fmt.Errorf("verify login password: %w", err)
+		return identitycontract.AuthSessionDTO{}, fmt.Errorf("verify login password: %w", err)
 	}
 	if !userFound || !passwordMatches {
-		return AuthSessionDTO{}, apperror.Unauthorized(
+		return identitycontract.AuthSessionDTO{}, apperror.Unauthorized(
 			apperror.CodeInvalidCredentials,
 			"Credentials are invalid",
 		)
 	}
 	if err := requireActiveUser(user.Status); err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
 	return s.createSession(ctx, user, input.Device)
 }
@@ -229,17 +225,17 @@ func (s *Service) Refresh(
 	ctx context.Context,
 	refreshToken string,
 	idempotencyKey string,
-) (RefreshResult, error) {
+) (identitycontract.RefreshResult, error) {
 	if err := ValidateRefreshInput(refreshToken, idempotencyKey); err != nil {
-		return RefreshResult{}, err
+		return identitycontract.RefreshResult{}, err
 	}
 	tokenHash := s.secrets.HashSecret(refreshToken)
 	initial, err := s.repository.FindRefreshRecord(ctx, tokenHash)
 	if errors.Is(err, ErrNotFound) {
-		return RefreshResult{}, sessionRevoked("Refresh token is invalid or revoked")
+		return identitycontract.RefreshResult{}, sessionRevoked("Refresh token is invalid or revoked")
 	}
 	if err != nil {
-		return RefreshResult{}, err
+		return identitycontract.RefreshResult{}, err
 	}
 	session, replayed, err := s.idempotency.ExecuteRefresh(ctx, RefreshIdempotencyInput{
 		ActorID:     initial.User.ID,
@@ -247,29 +243,29 @@ func (s *Service) Refresh(
 		Key:         idempotencyKey,
 		Payload:     map[string]string{"refreshTokenHash": tokenHash},
 		RequestHash: refreshRequestHash(tokenHash),
-	}, func(operationContext context.Context) (AuthSessionDTO, error) {
+	}, func(operationContext context.Context) (identitycontract.AuthSessionDTO, error) {
 		return s.rotateRefreshToken(operationContext, tokenHash)
 	})
 	if err != nil {
-		return RefreshResult{}, err
+		return identitycontract.RefreshResult{}, err
 	}
-	return RefreshResult{Session: session, Replayed: replayed}, nil
+	return identitycontract.RefreshResult{Session: session, Replayed: replayed}, nil
 }
 
-func (s *Service) Authenticate(ctx context.Context, authorization string) (AuthenticatedActor, error) {
+func (s *Service) Authenticate(ctx context.Context, authorization string) (identitycontract.AuthenticatedActor, error) {
 	rawToken, err := BearerToken(authorization)
 	if err != nil {
-		return AuthenticatedActor{}, err
+		return identitycontract.AuthenticatedActor{}, err
 	}
 	principal, err := s.accessTokens.Verify(rawToken)
 	if err != nil {
 		if errors.Is(err, ErrExpiredAccessToken) {
-			return AuthenticatedActor{}, apperror.Unauthorized(
+			return identitycontract.AuthenticatedActor{}, apperror.Unauthorized(
 				apperror.CodeAccessTokenExpired,
 				"Access token has expired",
 			)
 		}
-		return AuthenticatedActor{}, apperror.Unauthorized(
+		return identitycontract.AuthenticatedActor{}, apperror.Unauthorized(
 			apperror.CodeAuthenticationRequired,
 			"Authentication is required",
 		)
@@ -280,21 +276,21 @@ func (s *Service) Authenticate(ctx context.Context, authorization string) (Authe
 		principal.SessionID,
 	)
 	if errors.Is(err, ErrNotFound) {
-		return AuthenticatedActor{}, sessionRevoked("Session has been revoked")
+		return identitycontract.AuthenticatedActor{}, sessionRevoked("Session has been revoked")
 	}
 	if err != nil {
-		return AuthenticatedActor{}, err
+		return identitycontract.AuthenticatedActor{}, err
 	}
 	if session.RevokedAt != nil {
-		return AuthenticatedActor{}, sessionRevoked("Session has been revoked")
+		return identitycontract.AuthenticatedActor{}, sessionRevoked("Session has been revoked")
 	}
 	if err := requireActiveUser(user.Status); err != nil {
-		return AuthenticatedActor{}, err
+		return identitycontract.AuthenticatedActor{}, err
 	}
 	if user.AuthVersion != principal.AuthVersion || string(user.Role) != principal.Role {
-		return AuthenticatedActor{}, sessionRevoked("Session authorization is no longer current")
+		return identitycontract.AuthenticatedActor{}, sessionRevoked("Session authorization is no longer current")
 	}
-	return AuthenticatedActor{
+	return identitycontract.AuthenticatedActor{
 		UserID:         user.ID,
 		SessionID:      session.ID,
 		Role:           user.Role,
@@ -304,28 +300,28 @@ func (s *Service) Authenticate(ctx context.Context, authorization string) (Authe
 	}, nil
 }
 
-func (s *Service) Logout(ctx context.Context, actor AuthenticatedActor) error {
+func (s *Service) Logout(ctx context.Context, actor identitycontract.AuthenticatedActor) error {
 	return s.repository.RevokeSession(ctx, actor.UserID, actor.SessionID, s.clock.Now().UTC())
 }
 
-func (s *Service) LogoutAll(ctx context.Context, actor AuthenticatedActor) error {
+func (s *Service) LogoutAll(ctx context.Context, actor identitycontract.AuthenticatedActor) error {
 	return s.repository.RevokeAllSessions(ctx, actor.UserID, s.clock.Now().UTC())
 }
 
 func (s *Service) GetAuthenticatedUser(
 	ctx context.Context,
-	actor AuthenticatedActor,
-) (CurrentUserDTO, error) {
+	actor identitycontract.AuthenticatedActor,
+) (identitycontract.CurrentUserDTO, error) {
 	return s.CurrentUser(ctx, actor.UserID)
 }
 
-func (s *Service) CurrentUser(ctx context.Context, userID string) (CurrentUserDTO, error) {
+func (s *Service) CurrentUser(ctx context.Context, userID string) (identitycontract.CurrentUserDTO, error) {
 	record, err := s.repository.FindCurrentUser(ctx, userID)
 	if errors.Is(err, ErrNotFound) {
-		return CurrentUserDTO{}, apperror.NotFound("User no longer exists")
+		return identitycontract.CurrentUserDTO{}, apperror.NotFound("User no longer exists")
 	}
 	if err != nil {
-		return CurrentUserDTO{}, err
+		return identitycontract.CurrentUserDTO{}, err
 	}
 	return s.presentCurrentUser(ctx, record)
 }
@@ -333,11 +329,11 @@ func (s *Service) CurrentUser(ctx context.Context, userID string) (CurrentUserDT
 func (s *Service) createSession(
 	ctx context.Context,
 	user User,
-	device DeviceInfoInput,
-) (AuthSessionDTO, error) {
+	device identitycontract.DeviceInfoInput,
+) (identitycontract.AuthSessionDTO, error) {
 	rawRefreshToken, err := s.newOpaqueToken()
 	if err != nil {
-		return AuthSessionDTO{}, fmt.Errorf("create refresh token: %w", err)
+		return identitycontract.AuthSessionDTO{}, fmt.Errorf("create refresh token: %w", err)
 	}
 	now := s.clock.Now().UTC()
 	refreshExpiresAt := now.Add(s.refreshTokenTTL)
@@ -351,18 +347,18 @@ func (s *Service) createSession(
 		RefreshTokenExpiresAt: refreshExpiresAt,
 	})
 	if err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
 	return s.authSessionResponse(ctx, user, session, rawRefreshToken, refreshExpiresAt)
 }
 
-func (s *Service) rotateRefreshToken(ctx context.Context, tokenHash string) (AuthSessionDTO, error) {
+func (s *Service) rotateRefreshToken(ctx context.Context, tokenHash string) (identitycontract.AuthSessionDTO, error) {
 	record, err := s.repository.FindRefreshRecord(ctx, tokenHash)
 	if errors.Is(err, ErrNotFound) {
-		return AuthSessionDTO{}, sessionRevoked("Refresh token is invalid or revoked")
+		return identitycontract.AuthSessionDTO{}, sessionRevoked("Refresh token is invalid or revoked")
 	}
 	if err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
 	now := s.clock.Now().UTC()
 	if record.Token.UsedAt != nil || record.Token.RevokedAt != nil {
@@ -372,19 +368,19 @@ func (s *Service) rotateRefreshToken(ctx context.Context, tokenHash string) (Aut
 			record.Session.ID,
 			now,
 		); err != nil {
-			return AuthSessionDTO{}, err
+			return identitycontract.AuthSessionDTO{}, err
 		}
-		return AuthSessionDTO{}, sessionRevoked("Refresh token reuse revoked the session")
+		return identitycontract.AuthSessionDTO{}, sessionRevoked("Refresh token reuse revoked the session")
 	}
 	if !record.Token.ExpiresAt.After(now) || record.Session.RevokedAt != nil {
-		return AuthSessionDTO{}, sessionRevoked("Refresh token has expired or the session was revoked")
+		return identitycontract.AuthSessionDTO{}, sessionRevoked("Refresh token has expired or the session was revoked")
 	}
 	if err := requireActiveUser(record.User.Status); err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
 	rawRefreshToken, err := s.newOpaqueToken()
 	if err != nil {
-		return AuthSessionDTO{}, fmt.Errorf("create rotated refresh token: %w", err)
+		return identitycontract.AuthSessionDTO{}, fmt.Errorf("create rotated refresh token: %w", err)
 	}
 	refreshExpiresAt := now.Add(s.refreshTokenTTL)
 	err = s.repository.RotateRefreshToken(ctx, RotateRefreshTokenParams{
@@ -403,12 +399,12 @@ func (s *Service) rotateRefreshToken(ctx context.Context, tokenHash string) (Aut
 			record.Session.ID,
 			now,
 		); revokeErr != nil {
-			return AuthSessionDTO{}, revokeErr
+			return identitycontract.AuthSessionDTO{}, revokeErr
 		}
-		return AuthSessionDTO{}, sessionRevoked("Refresh token reuse revoked the session")
+		return identitycontract.AuthSessionDTO{}, sessionRevoked("Refresh token reuse revoked the session")
 	}
 	if err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
 	return s.authSessionResponse(
 		ctx,
@@ -425,7 +421,7 @@ func (s *Service) authSessionResponse(
 	session AuthSession,
 	rawRefreshToken string,
 	refreshExpiresAt time.Time,
-) (AuthSessionDTO, error) {
+) (identitycontract.AuthSessionDTO, error) {
 	accessToken, accessExpiresAt, err := s.accessTokens.Issue(Principal{
 		UserID:      user.ID,
 		SessionID:   session.ID,
@@ -433,20 +429,20 @@ func (s *Service) authSessionResponse(
 		Role:        string(user.Role),
 	})
 	if err != nil {
-		return AuthSessionDTO{}, fmt.Errorf("issue access token: %w", err)
+		return identitycontract.AuthSessionDTO{}, fmt.Errorf("issue access token: %w", err)
 	}
 	currentUser, err := s.CurrentUser(ctx, user.ID)
 	if err != nil {
-		return AuthSessionDTO{}, err
+		return identitycontract.AuthSessionDTO{}, err
 	}
-	return AuthSessionDTO{
+	return identitycontract.AuthSessionDTO{
 		User: currentUser,
-		Session: SessionDTO{
+		Session: identitycontract.SessionDTO{
 			ID:         session.ID,
 			DeviceName: session.DeviceName,
 			CreatedAt:  formatTimestamp(session.CreatedAt),
 		},
-		Tokens: TokensDTO{
+		Tokens: identitycontract.TokensDTO{
 			TokenType:             "Bearer",
 			AccessToken:           accessToken,
 			AccessTokenExpiresAt:  formatTimestamp(accessExpiresAt),
@@ -459,8 +455,8 @@ func (s *Service) authSessionResponse(
 func (s *Service) presentCurrentUser(
 	ctx context.Context,
 	record CurrentUserRecord,
-) (CurrentUserDTO, error) {
-	var avatar *ArtworkDTO
+) (identitycontract.CurrentUserDTO, error) {
+	var avatar *mediadto.ArtworkDTO
 	if record.Avatar != nil {
 		url, cacheKey, err := s.artworkURLs.PresentArtwork(
 			record.Avatar.ID,
@@ -468,9 +464,9 @@ func (s *Service) presentCurrentUser(
 			record.Avatar.UpdatedAt,
 		)
 		if err != nil {
-			return CurrentUserDTO{}, fmt.Errorf("create avatar download URL: %w", err)
+			return identitycontract.CurrentUserDTO{}, fmt.Errorf("create avatar download URL: %w", err)
 		}
-		avatar = &ArtworkDTO{
+		avatar = &mediadto.ArtworkDTO{
 			AssetID:  record.Avatar.ID,
 			URL:      url,
 			CacheKey: cacheKey,
@@ -483,7 +479,7 @@ func (s *Service) presentCurrentUser(
 	if record.ProfileUpdatedAt.After(updatedAt) {
 		updatedAt = record.ProfileUpdatedAt
 	}
-	return CurrentUserDTO{
+	return identitycontract.CurrentUserDTO{
 		ID:          record.User.ID,
 		Username:    record.User.Username,
 		DisplayName: record.DisplayName,
@@ -505,5 +501,3 @@ func refreshRequestHash(tokenHash string) string {
 func formatTimestamp(value time.Time) string {
 	return timeformat.Timestamp(value)
 }
-
-type SystemClock = clock.System

@@ -3,8 +3,8 @@ package admintagscraping
 import (
 	"time"
 
-	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/lyrics"
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 type Source string
@@ -88,40 +88,6 @@ type BatchOptions struct {
 	Reason        string         `json:"reason"`
 }
 
-type MetadataCredit struct {
-	Name string `json:"name"`
-	Role string `json:"role"`
-}
-
-type MetadataLyrics struct {
-	Content      string        `json:"content"`
-	Format       string        `json:"format"`
-	Language     string        `json:"language"`
-	Timing       lyrics.Timing `json:"timing"`
-	OffsetTenths int64         `json:"offsetTenths"`
-	Translation  *string       `json:"translation,omitempty"`
-	Romanization *string       `json:"romanization,omitempty"`
-}
-
-type MetadataSnapshot struct {
-	Title        string           `json:"title"`
-	Credits      []MetadataCredit `json:"credits"`
-	AlbumArtists []string         `json:"albumArtists"`
-	Album        *string          `json:"album"`
-	ReleaseDate  *string          `json:"releaseDate"`
-	TrackNumber  *int             `json:"trackNumber"`
-	TrackTotal   *int             `json:"trackTotal"`
-	DiscNumber   *int             `json:"discNumber"`
-	DiscTotal    *int             `json:"discTotal"`
-	Genres       []string         `json:"genres"`
-	BPM          *float64         `json:"bpm"`
-	ISRC         *string          `json:"isrc"`
-	Comment      *string          `json:"comment"`
-	Copyright    *string          `json:"copyright"`
-	Lyrics       *MetadataLyrics  `json:"lyrics"`
-	HasArtwork   bool             `json:"hasArtwork"`
-}
-
 type MetadataSource struct {
 	ID                   string  `json:"id"`
 	RootID               *string `json:"rootId"`
@@ -134,18 +100,18 @@ type MetadataSource struct {
 }
 
 type TrackMetadata struct {
-	TrackID          string           `json:"trackId"`
-	TrackStatus      string           `json:"trackStatus"`
-	Raw              MetadataSnapshot `json:"raw"`
-	Overrides        map[string]any   `json:"overrides"`
-	Effective        MetadataSnapshot `json:"effective"`
-	OverriddenFields []string         `json:"overriddenFields"`
-	Source           *MetadataSource  `json:"source"`
-	Version          int              `json:"version"`
-	LastScannedAt    *string          `json:"lastScannedAt"`
-	UpdatedBy        *string          `json:"updatedBy"`
-	CreatedAt        string           `json:"createdAt"`
-	UpdatedAt        string           `json:"updatedAt"`
+	TrackID          string                    `json:"trackId"`
+	TrackStatus      string                    `json:"trackStatus"`
+	Raw              metatags.MetadataSnapshot `json:"raw"`
+	Overrides        map[string]any            `json:"overrides"`
+	Effective        metatags.MetadataSnapshot `json:"effective"`
+	OverriddenFields []string                  `json:"overriddenFields"`
+	Source           *MetadataSource           `json:"source"`
+	Version          int                       `json:"version"`
+	LastScannedAt    *string                   `json:"lastScannedAt"`
+	UpdatedBy        *string                   `json:"updatedBy"`
+	CreatedAt        string                    `json:"createdAt"`
+	UpdatedAt        string                    `json:"updatedAt"`
 }
 
 type WritebackJob struct {
@@ -263,9 +229,3 @@ type BatchLeaseControl struct {
 }
 
 type MetadataPatch map[string]any
-
-type IdempotencyInput = idempotencyport.Input
-
-type IdempotencyResponse = idempotencyport.Response
-
-type IdempotencyResult = idempotencyport.Result

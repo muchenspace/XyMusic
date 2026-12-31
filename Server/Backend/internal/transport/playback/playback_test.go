@@ -45,7 +45,7 @@ func TestCreateGrantReturnsDirectStreamURL(t *testing.T) {
 		ChecksumSHA256: "abc123sha",
 	}
 
-	service, err := playback.NewService(&mockResolver{source: source, exists: true}, signer, 15*time.Minute)
+	service, err := playback.NewService(&mockResolver{source: source, exists: true}, signer, 15*time.Minute, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,9 +35,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.XyMarqueeText
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.ui.theme.XyMotion
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
+use std::sync::mpsc::{self, Sender};
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 

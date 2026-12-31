@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type { ChecksumPort } from "@/features/music/application/checksum-port";
 import type { MediaUploadGateway } from "@/features/music/application/media-upload-gateway";
 import type { MediaUploadCompletion, MediaUploadPurpose } from "@/shared/domain/media-upload";
@@ -16,6 +17,12 @@ export class UploadCancelled extends Error {
 }
 
 export type ArtworkUploadPhase = "validating" | "hashing" | "reserving" | "uploading" | "completing";
+
+interface ArtworkUploadOptions {
+  signal?: CancellationSignal;
+  onPhase?: (phase: ArtworkUploadPhase) => void;
+  onProgress?: (percentage: number) => void;
+}
 
 const MAX_ARTWORK_BYTES = 20 * 1024 * 1024;
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -42,17 +49,40 @@ export class ArtworkUploadUseCase<Source extends ArtworkSource> {
     private readonly checksumPort: ChecksumPort<Source>,
   ) {}
 
-  async execute(purpose: MediaUploadPurpose, targetId: string, file: Source, options: { signal?: AbortSignal; onPhase?: (phase: ArtworkUploadPhase) => void; onProgress?: (percentage: number) => void } = {}): Promise<MediaUploadCompletion> {
-    options.onPhase?.("validating");
+  async execute(
+    purpose: MediaUploadPurpose,
+    targetId: string,
+    file: Source,
+    options: ArtworkUploadOptions = {},
+  ): Promise<MediaUploadCompletion> {
+    const { signal, onPhase, onProgress } = options;
+    const ensureActive = () => {
+      if (signal?.aborted) throw new UploadCancelled();
+    };
+    const enter = (phase: ArtworkUploadPhase) => {
+      ensureActive();
+      onPhase?.(phase);
+      ensureActive();
+    };
+
+    enter("validating");
     const resolvedContentType = contentType(file, purpose);
-    options.onPhase?.("hashing");
-    const checksumSha256 = await this.checksumPort.checksum(file, options.signal);
-    if (options.signal?.aborted) throw new UploadCancelled();
-    options.onPhase?.("reserving");
-    const reservation = await this.gateway.reserve({ purpose, targetId, fileName: file.name, contentType: resolvedContentType, sizeBytes: file.size, checksumSha256 });
-    options.onPhase?.("uploading");
-    await this.gateway.upload(reservation.id, file, resolvedContentType, options.onProgress, options.signal);
-    options.onPhase?.("completing");
-    return this.gateway.complete(reservation.id);
+    try {
+      enter("hashing");
+      const checksumSha256 = await this.checksumPort.checksum(file, signal);
+      enter("reserving");
+      const reservation = await this.gateway.reserve({
+        purpose, targetId, fileName: file.name, contentType: resolvedContentType, sizeBytes: file.size, checksumSha256,
+      }, signal);
+      enter("uploading");
+      await this.gateway.upload(reservation.id, file, resolvedContentType, onProgress, signal);
+      enter("completing");
+      const result = await this.gateway.complete(reservation.id, signal);
+      ensureActive();
+      return result;
+    } catch (error) {
+      ensureActive();
+      throw error;
+    }
   }
 }

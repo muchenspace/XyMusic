@@ -2,32 +2,20 @@ package adminsources
 
 import (
 	"context"
-	"io/fs"
 	"time"
 
-	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/libraryroot"
 )
 
-// DirectoryBrowser lists directory entries and reads path metadata for the
-// administrator source browser.
 type DirectoryBrowser interface {
-	Stat(string) (fs.FileInfo, error)
-	ReadDir(string) ([]fs.DirEntry, error)
-}
-
-// RootProbe verifies that a configured music source directory is a readable
-// directory and, for read-write sources, writable.
-type RootProbe interface {
-	Stat(string) (fs.FileInfo, error)
-	Readable(string) error
-	Writable(string) error
+	List(ctx context.Context, path, after string, limit int) ([]DirectoryDTO, int, error)
 }
 
 type Store interface {
 	ListRootViews(context.Context, RootQuery) ([]RootView, int, error)
 	FindRootView(context.Context, string) (RootView, error)
 	FindRoot(context.Context, string) (Root, error)
-	CreateRoot(context.Context, RootMutation) (RootView, error)
+	CreateRoot(context.Context, libraryroot.Spec) (RootView, error)
 	UpdateRoot(context.Context, UpdateRootCommand) (RootView, error)
 	DeleteRoot(context.Context, DeleteRootCommand) error
 	ListFiles(context.Context, string, FileQuery) ([]SourceFile, int, error)
@@ -41,7 +29,7 @@ type Store interface {
 type WorkerStore interface {
 	InitializeScans(context.Context, time.Time) error
 	IsDefaultRootDismissed(context.Context, string) (bool, error)
-	EnsureDefaultRoot(context.Context, RootMutation) (Root, error)
+	EnsureDefaultRoot(context.Context, libraryroot.Spec) (Root, error)
 	StartupRootIDs(context.Context) ([]string, error)
 	EnqueueScan(context.Context, EnqueueScanCommand) (ScanRun, error)
 	EnqueueScheduledScans(context.Context, time.Time) error
@@ -70,16 +58,6 @@ type ScanInput struct {
 }
 
 type WorkerAvailability func(context.Context) (bool, error)
-
-type IdempotencyInput = idempotencyport.Input
-
-type IdempotencyResponse = idempotencyport.Response
-
-type IdempotencyResult = idempotencyport.Result
-
-type Idempotency interface {
-	Execute(context.Context, IdempotencyInput, func() (IdempotencyResponse, error)) (IdempotencyResult, error)
-}
 
 type ScanExecutor interface {
 	Initialize(context.Context) error

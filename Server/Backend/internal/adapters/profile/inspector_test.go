@@ -10,35 +10,36 @@ import (
 
 	"xymusic/server/internal/modules/profile"
 	"xymusic/server/internal/platform/localmedia"
+	"xymusic/server/internal/platform/mediaexec"
 )
 
 type inspectorRunnerStub struct {
 	calls int
 }
 
-func (runner *inspectorRunnerStub) Run(_ context.Context, executable string, arguments []string, _ time.Duration) (CommandResult, error) {
+func (runner *inspectorRunnerStub) Run(_ context.Context, executable string, arguments []string, _ time.Duration) (mediaexec.CommandResult, error) {
 	runner.calls++
 	switch runner.calls {
 	case 1:
 		if executable != "ffprobe" {
-			return CommandResult{}, errors.New("expected ffprobe")
+			return mediaexec.CommandResult{}, errors.New("expected ffprobe")
 		}
-		return CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"png","width":2000,"height":1000}]}`}, nil
+		return mediaexec.CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"png","width":2000,"height":1000}]}`}, nil
 	case 2:
 		if executable != "ffmpeg" {
-			return CommandResult{}, errors.New("expected ffmpeg")
+			return mediaexec.CommandResult{}, errors.New("expected ffmpeg")
 		}
 		if err := os.WriteFile(arguments[len(arguments)-1], []byte("normalized-jpeg"), 0o600); err != nil {
-			return CommandResult{}, err
+			return mediaexec.CommandResult{}, err
 		}
-		return CommandResult{}, nil
+		return mediaexec.CommandResult{}, nil
 	case 3:
 		if executable != "ffprobe" {
-			return CommandResult{}, errors.New("expected ffprobe")
+			return mediaexec.CommandResult{}, errors.New("expected ffprobe")
 		}
-		return CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":1600,"height":800}]}`}, nil
+		return mediaexec.CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":1600,"height":800}]}`}, nil
 	default:
-		return CommandResult{}, errors.New("too many command runner invocations")
+		return mediaexec.CommandResult{}, errors.New("too many command runner invocations")
 	}
 }
 
@@ -60,7 +61,7 @@ func TestFFmpegAvatarInspectorSuccess(t *testing.T) {
 	}
 
 	runner := &inspectorRunnerStub{}
-	inspector, err := newFFmpegAvatarInspector(mediaStore, "ffprobe", "ffmpeg", runner)
+	inspector, err := NewFFmpegAvatarInspector(mediaStore, "ffprobe", "ffmpeg", runner)
 	if err != nil {
 		t.Fatal(err)
 	}

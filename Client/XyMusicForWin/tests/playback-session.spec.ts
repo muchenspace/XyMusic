@@ -377,6 +377,19 @@ describe("playback session", () => {
     harness.session.dispose();
   });
 
+  it("never loads obsolete audio or replaces the active grant after a fast track switch", async () => {
+    const harness = createHarness();
+    const obsolete = deferred<PlaybackGrant>();
+    harness.grants.get.mockReturnValueOnce(obsolete.promise);
+    const first = harness.session.play(track("first"));
+    await harness.session.play(track("second"));
+    obsolete.resolve({ streamUrl: "obsolete", expiresAt: "" });
+    await first;
+    expect(harness.audio.load).toHaveBeenCalledOnce();
+    expect(harness.session.getActiveGrant()?.streamUrl).toBe("https://example.test/second.mp3");
+    harness.session.dispose();
+  });
+
   it("does not hand a superseded grant lookup to the audio preloader", async () => {
     const audio = new PrefetchAudioPlayer();
     const harness = createHarness({ audio });
@@ -621,6 +634,23 @@ describe("playback session", () => {
     expect(harness.session.state()).toMatchObject({ currentTime: 61, isPlaying: true, loading: false });
     expect(harness.session.getActiveGrant()?.streamUrl).toBe("https://example.test/current-fresh.mp3");
     harness.session.dispose();
+  });
+
+  it("plays the selected occurrence when a song appears several times in the same source", async () => {
+    const harness = createHarness();
+    const chosen = track("repeated");
+    const source = [track("repeated"), track("middle"), chosen];
+    await harness.session.play(chosen, source);
+    expect(harness.session.state().currentIndex).toBe(2);
+    const selected = harness.session.state().queue[2]!;
+    await harness.session.playAt(0);
+    await harness.session.play(selected);
+    expect(harness.session.state().currentIndex).toBe(2);
+    harness.session.removeFromQueueAt(0);
+    expect(harness.session.state().currentIndex).toBe(1);
+    expect(harness.session.state().queue[1]).toBe(selected);
+    await harness.session.next();
+    expect(harness.session.state().currentIndex).toBe(0);
   });
 
   it("removes a repeated ID by queue position and keeps the selected occurrence", async () => {
@@ -1283,6 +1313,7 @@ function createHarness(options: {
     lifecycle,
     { next: () => `session-${++identifier}` } as SessionIdGenerator,
     presentFailure,
+    () => 0.5,
   );
   return { session, audio, lifecycle, preferences, persistence, grants, desktop, record, log };
 }

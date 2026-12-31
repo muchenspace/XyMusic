@@ -20,7 +20,8 @@ data class ServerEndpoint private constructor(val protocol: ServerProtocol, val 
     companion object {
         fun parse(host: String, port: String, protocol: ServerProtocol = ServerProtocol.HTTPS): ServerEndpoint? {
             val normalizedHost = host.trim()
-            val parsedPort = port.trim().toIntOrNull() ?: return null
+            val portText = port.trim()
+            val parsedPort = portText.takeIf { text -> text.all { it in '0'..'9' } }?.toIntOrNull() ?: return null
             if (parsedPort !in 1..65_535 || !normalizedHost.isValidServerHost()) return null
             val canonicalHost = canonicalHost(normalizedHost) ?: return null
             return ServerEndpoint(protocol, canonicalHost, parsedPort)
@@ -37,53 +38,24 @@ data class ServerEndpoint private constructor(val protocol: ServerProtocol, val 
                 val candidate = unbracketed.lowercase(Locale.ROOT)
                 return candidate.takeIf { it.isIpv6Literal() }
             }
-            val asciiHost = runCatching { IDN.toASCII(unbracketed) }.getOrNull() ?: return null
+            if (host != unbracketed) return null
+            val asciiHost = try {
+                IDN.toASCII(host)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
             val candidate = asciiHost.lowercase(Locale.ROOT)
             return candidate.takeIf { it.isHostNameOrIpv4() }
         }
 
-        private fun String.isHostNameOrIpv4(): Boolean = isNotEmpty() &&
-            all { it.isAsciiLetterOrDigit() || it == '-' || it == '.' || it == '_' } &&
-            !startsWith('.') &&
-            !contains("..")
+        private fun String.isHostNameOrIpv4(): Boolean {
+            if (all { it in '0'..'9' || it == '.' } && contains('.')) return isIpv4Literal()
+            return isNotEmpty() &&
+                all { it.isAsciiLetterOrDigit() || it == '-' || it == '.' || it == '_' } &&
+                !startsWith('.') &&
+                !contains("..")
+        }
 
         private fun Char.isAsciiLetterOrDigit(): Boolean = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
-
-        private fun String.isIpv6Literal(): Boolean {
-            val compressedParts = split("::")
-            if (compressedParts.size > 2) return false
-            val hasCompression = compressedParts.size == 2
-            val groups =
-                compressedParts.flatMap { part ->
-                    if (part.isEmpty()) emptyList() else part.split(":")
-                }
-            val groupCount = countIpv6Groups(groups) ?: return false
-            return if (hasCompression) groupCount < 8 else groupCount == 8
-        }
-
-        private fun countIpv6Groups(groups: List<String>): Int? {
-            var groupCount = 0
-            groups.forEachIndexed { index, group ->
-                val isLastGroup = index == groups.lastIndex
-                groupCount +=
-                    when {
-                        isLastGroup && group.contains('.') -> if (group.isIpv4Literal()) 2 else return null
-                        group.isNotEmpty() && group.length <= 4 && group.all { it in '0'..'9' || it in 'a'..'f' } -> 1
-                        else -> return null
-                    }
-            }
-            return groupCount
-        }
-
-        private fun String.isIpv4Literal(): Boolean {
-            val octets = split(".")
-            return octets.size == 4 &&
-                octets.all { octet ->
-                    octet.isNotEmpty() &&
-                        octet.length <= 3 &&
-                        octet.all { it in '0'..'9' } &&
-                        octet.toInt() in 0..255
-                }
-        }
     }
 }

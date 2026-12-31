@@ -1,5 +1,5 @@
 import type { AudioSnapshot, AudioPlayer } from "../ports/AudioPlayer";
-import { cancellationReason, type CancellationFactory, type CancellationToken } from "../ports/Cancellation";
+import { cancellationReason, type CancellationSignal, type CancellationFactory, type CancellationToken } from "../ports/Cancellation";
 import type { Diagnostics } from "../ports/Diagnostics";
 import type { Notifier } from "../ports/Notifier";
 import type { PageLifecycle } from "../ports/PageLifecycle";
@@ -27,7 +27,7 @@ import {
   nextTrackIndex,
   previousTrackIndex,
   removeTrackAtIndex,
-  selectTrack,
+  selectedTrackIndex,
 } from "../../domain/playbackQueue";
 import type { FailurePresenter } from "../ports/FailurePresenter";
 import { RequestFailure } from "../errors/RequestFailure";
@@ -103,6 +103,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     pageLifecycle: PageLifecycle,
     private readonly sessionIds: SessionIdGenerator,
     private readonly presentFailure: FailurePresenter,
+    private readonly random: () => number,
   ) {
     const preferences = playbackPreferences.read();
     this.stateValue = Object.freeze({
@@ -271,13 +272,12 @@ export class PlaybackSession implements PlaybackSessionPort {
   async play(track: ReadonlyTrack, tracks?: readonly ReadonlyTrack[]): Promise<void> {
     if (this.disposed) return;
     this.advancePlaybackIntent();
+    const queue = tracks ?? this.stateValue.queue;
+    const index = selectedTrackIndex(track, queue);
     if (tracks) {
-      const selection = selectTrack(track, tracks);
-      await this.startQueue(selection.tracks, selection.currentIndex)?.playback;
+      await this.startQueue(index < 0 ? [track, ...tracks] : tracks, Math.max(0, index))?.playback;
       return;
     }
-    const queue = this.stateValue.queue;
-    const index = queue.findIndex((item) => item.id === track.id);
     if (index >= 0) {
       await this.playSelection(queue, index, "PAUSED", true, this.stateValue.source);
     } else {
@@ -665,6 +665,7 @@ export class PlaybackSession implements PlaybackSessionPort {
     if (this.disposed) return;
     void this.flush();
     this.disposed = true;
+    this.playbackGrants.clear();
     this.removePageHide();
     this.removeAudioUpdate();
     this.removeAudioEnded();
@@ -700,7 +701,7 @@ export class PlaybackSession implements PlaybackSessionPort {
   private nextQueueIndex(event: PlaybackTerminalEvent): number {
     const { queue, currentIndex } = this.stateValue;
     if (event === "COMPLETED" && this.playMode === "repeat-one") return currentIndex;
-    return nextTrackIndex(queue.length, currentIndex, this.playMode === "shuffle");
+    return nextTrackIndex(queue.length, currentIndex, this.playMode === "shuffle", this.random);
   }
 
   private handleDesktopPlay(): void {
@@ -1118,6 +1119,7 @@ export class PlaybackSession implements PlaybackSessionPort {
           controller.signal,
           attempt > 0,
         );
+        if (request !== this.loadRequest || controller.aborted) throw cancellationReason(controller);
         this.activeGrant = grant;
         await this.loadAudioGrant(grant, controller.signal);
         return;
@@ -1150,8 +1152,11 @@ export class PlaybackSession implements PlaybackSessionPort {
         this.prefetchedIndex = index;
         this.prefetchedGrant = grant;
       }
-    } catch {
-      if (this.prefetchController === controller) this.prefetchedIndex = -1;
+    } catch (cause) {
+      if (this.prefetchController !== controller || controller.aborted || isAbortError(cause)) return;
+      this.prefetchedIndex = -1;
+      this.playbackGrants.invalidate(track.id);
+      this.diagnostics.warn("playback", `${track.title}: preload failed`);
     } finally {
       if (this.prefetchController === controller) this.prefetchController = null;
     }
@@ -1232,28 +1237,19 @@ export class PlaybackSession implements PlaybackSessionPort {
     this.audio.clearPreloaded?.();
   }
 
-  private loadAudioGrant(grant: PlaybackGrant, signal: AbortSignal): Promise<void> {
-    const bitrate = validBitrate(grant.bitrate);
-    const metadata = {
-      ...(bitrate ? { bitrate } : {}),
-      ...(validDuration(grant.durationMs) ? { duration: grant.durationMs! / 1000 } : {}),
-    };
-    return Object.keys(metadata).length
+  private loadAudioGrant(grant: PlaybackGrant, signal: CancellationSignal): Promise<void> {
+    const metadata = audioMetadata(grant);
+    return metadata
       ? this.audio.load(grant.streamUrl, signal, metadata)
       : this.audio.load(grant.streamUrl, signal);
   }
 
-  private preloadAudioGrant(grant: PlaybackGrant, signal: AbortSignal): Promise<void> {
-    const preload = this.audio.preload;
-    if (!preload) return Promise.resolve();
-    const bitrate = validBitrate(grant.bitrate);
-    const metadata = {
-      ...(bitrate ? { bitrate } : {}),
-      ...(validDuration(grant.durationMs) ? { duration: grant.durationMs! / 1000 } : {}),
-    };
-    return Object.keys(metadata).length
-      ? preload.call(this.audio, grant.streamUrl, signal, metadata)
-      : preload.call(this.audio, grant.streamUrl, signal);
+  private preloadAudioGrant(grant: PlaybackGrant, signal: CancellationSignal): Promise<void> {
+    if (!this.audio.preload) return Promise.resolve();
+    const metadata = audioMetadata(grant);
+    return metadata
+      ? this.audio.preload(grant.streamUrl, signal, metadata)
+      : this.audio.preload(grant.streamUrl, signal);
   }
 
   private prepareNextIfReady(): void {
@@ -1395,7 +1391,14 @@ function isAbortError(cause: unknown): boolean {
   return typeof cause === "object"
     && cause !== null
     && "name" in cause
-    && (cause as { name?: unknown }).name === "AbortError";
+    && cause.name === "AbortError";
+}
+
+function audioMetadata(grant: PlaybackGrant) {
+  const bitrate = validBitrate(grant.bitrate);
+  const duration = validDuration(grant.durationMs) ? grant.durationMs / 1_000 : undefined;
+  if (!bitrate && !duration) return undefined;
+  return { ...(bitrate ? { bitrate } : {}), ...(duration ? { duration } : {}) };
 }
 
 function validBitrate(value: number | undefined): number {

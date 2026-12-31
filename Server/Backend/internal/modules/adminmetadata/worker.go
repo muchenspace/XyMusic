@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"xymusic/server/internal/shared/clock"
 	metatags "xymusic/server/internal/shared/metadata"
+	"xymusic/server/internal/shared/scheduling"
 )
 
 const (
@@ -36,10 +36,10 @@ type WritebackWorker struct {
 	store     WorkerStore
 	processor WritebackProcessor
 	logger    Logger
-	clock     Clock
+	clock     scheduling.WorkerClock
 }
 
-func NewWritebackWorker(store WorkerStore, processor WritebackProcessor, logger Logger, timer Clock) (*WritebackWorker, error) {
+func NewWritebackWorker(store WorkerStore, processor WritebackProcessor, logger Logger, timer scheduling.WorkerClock) (*WritebackWorker, error) {
 	if store == nil || processor == nil {
 		return nil, errors.New("metadata writeback needs a store and a processor")
 	}
@@ -47,7 +47,7 @@ func NewWritebackWorker(store WorkerStore, processor WritebackProcessor, logger 
 		logger = NoopLogger{}
 	}
 	if timer == nil {
-		timer = clock.System{}
+		return nil, errors.New("metadata worker clock is required")
 	}
 	return &WritebackWorker{store: store, processor: processor, logger: logger, clock: timer}, nil
 }
@@ -70,12 +70,8 @@ func (worker *WritebackWorker) Run(ctx context.Context, workerID string, idleDel
 		if worked {
 			continue
 		}
-		timer := time.NewTimer(idleDelay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if !scheduling.Ready(ctx, worker.clock, idleDelay, nil) {
 			return nil
-		case <-timer.C:
 		}
 	}
 }
@@ -161,20 +157,21 @@ func (worker *WritebackWorker) heartbeat(
 	jobID, workerID, attemptID string,
 	allowCancellation bool,
 ) {
-	heartbeatTicker := time.NewTicker(writebackHeartbeat)
-	cancellationTicker := time.NewTicker(writebackCancellationPoll)
+	heartbeatTicker := worker.clock.Every(writebackHeartbeat)
 	defer heartbeatTicker.Stop()
-	defer cancellationTicker.Stop()
+	var checkCancellation <-chan time.Time
+	if allowCancellation {
+		ticker := worker.clock.Every(writebackCancellationPoll)
+		defer ticker.Stop()
+		checkCancellation = ticker.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-done:
 			return
-		case <-cancellationTicker.C:
-			if !allowCancellation {
-				continue
-			}
+		case <-checkCancellation:
 			requested, err := worker.store.WritebackCancellationRequested(
 				ctx, jobID, workerID, attemptID,
 			)

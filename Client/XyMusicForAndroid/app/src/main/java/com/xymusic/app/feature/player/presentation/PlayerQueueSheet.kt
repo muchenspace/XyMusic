@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.player.presentation
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -57,16 +59,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.panelBackdrop
 import com.xymusic.app.core.ui.layout.isCompactLandscape
 import com.xymusic.app.core.ui.layout.isWideLandscape
 import com.xymusic.app.core.ui.media.TrackPlayback
 import com.xymusic.app.core.ui.media.TrackTitle
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.RepeatMode
+import com.xymusic.app.ui.theme.XyMotion
 import com.xymusic.app.ui.theme.xyColors
 import kotlin.math.abs
+
+@Composable
+private fun rememberQueueScrollState(queue: List<PlayerQueueItem>, currentId: String?) = rememberLazyListState(
+    initialFirstVisibleItemIndex = remember {
+        queue.indexOfFirst { it.queueItemId == currentId }.coerceAtLeast(0)
+    },
+)
 
 @Composable
 internal fun QueueContent(
@@ -135,6 +145,7 @@ internal fun QueueContent(
                 }
             } else {
                 LazyColumn(
+                    state = rememberQueueScrollState(queueItems, currentQueueItemId),
                     modifier = Modifier.fillMaxSize().testTag(PlayerQueueTestTags.List),
                     contentPadding =
                     PaddingValues(
@@ -151,6 +162,11 @@ internal fun QueueContent(
                         contentType = { _, _ -> "player-queue-item" },
                     ) { index, item ->
                         QueueItem(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = null,
+                                placementSpec = tween(XyMotion.Quick, easing = XyMotion.NavigationEasing),
+                                fadeOutSpec = tween(XyMotion.Fast),
+                            ),
                             item = item,
                             drawBackdrop = drawBackdrop,
                             index = index,
@@ -273,6 +289,7 @@ private fun QueueItem(
     onSelect: () -> Unit,
     onRemove: () -> Unit,
     onMove: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var dragDistance by remember(item.queueItemId) { mutableFloatStateOf(0f) }
@@ -289,7 +306,7 @@ private fun QueueItem(
                 if (index > 0) {
                     add(
                         CustomAccessibilityAction(moveUpLabel) {
-                            onMove(-1)
+                            currentOnMove(-1)
                             true
                         },
                     )
@@ -297,7 +314,7 @@ private fun QueueItem(
                 if (index < lastIndex) {
                     add(
                         CustomAccessibilityAction(moveDownLabel) {
-                            onMove(1)
+                            currentOnMove(1)
                             true
                         },
                     )
@@ -306,7 +323,7 @@ private fun QueueItem(
         }
     Row(
         modifier =
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onSelect)

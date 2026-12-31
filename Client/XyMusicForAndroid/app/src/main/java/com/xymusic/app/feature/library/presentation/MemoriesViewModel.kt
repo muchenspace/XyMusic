@@ -12,7 +12,7 @@ import com.xymusic.app.feature.library.domain.ListeningReport
 import com.xymusic.app.feature.library.domain.MemoriesUseCases
 import com.xymusic.app.feature.library.domain.NoteWrite
 import com.xymusic.app.feature.player.domain.PlayerResult
-import com.xymusic.app.feature.player.domain.PlayerUseCases
+import com.xymusic.app.feature.player.domain.TrackReplay
 import dagger.Lazy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -58,7 +58,7 @@ internal class MemoriesViewModel
 @Inject
 constructor(
     private val memories: MemoriesUseCases,
-    private val player: PlayerUseCases,
+    private val player: TrackReplay,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(MemoriesState())
     val state = mutable.asStateFlow()

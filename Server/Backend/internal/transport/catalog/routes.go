@@ -14,9 +14,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/catalog"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/textlength"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {

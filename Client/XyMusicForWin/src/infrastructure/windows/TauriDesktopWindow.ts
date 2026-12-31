@@ -65,8 +65,7 @@ export class TauriDesktopWindow implements DesktopWindow {
 
   async setTheme(theme: DesktopTheme): Promise<void> {
     if (!isTauri()) return;
-    const appWindow = getCurrentWindow() as ReturnType<typeof getCurrentWindow> & { setTheme?: (value: DesktopTheme) => Promise<void> };
-    await appWindow.setTheme?.(theme);
+    await getCurrentWindow().setTheme(theme);
   }
 
   setMiniMode(enabled: boolean): Promise<void> {

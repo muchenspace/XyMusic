@@ -1,3 +1,6 @@
+import { effectScope } from "vue";
+import { useAlbumMerge } from "@/features/music/presentation/use-album-merge";
+import { HttpMusicAdminGateway } from "@/features/music/infrastructure/http-music-admin-gateway";
 import { describe, expect, it, vi } from "vitest";
 import type { MusicAdminGateway } from "@/features/music/application/music-admin-gateway";
 import { MusicAdminUseCases } from "@/features/music/application/music-admin-use-cases";
@@ -47,4 +50,55 @@ describe("album duplicate member pagination", () => {
 
     await expect(useCases.getCompleteAlbumDuplicateGroup("album-1")).rejects.toThrow("cursor pagination stopped");
   });
+});
+
+it("stops pagination when cancelled between member pages", async () => {
+  const controller = new AbortController();
+  const gateway = new HttpMusicAdminGateway();
+  const fetch = vi.spyOn(gateway, "getAlbumDuplicates").mockImplementation(async () => {
+    controller.abort(new Error("cancelled"));
+    return response(1, [album("first")], 3, 2, "next");
+  });
+  await expect(new MusicAdminUseCases(gateway).getCompleteAlbumDuplicateGroup("first", controller.signal))
+    .rejects.toThrow("cancelled");
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("rejects inconsistent data across cursor pages", async () => {
+  const gateway = new HttpMusicAdminGateway();
+  vi.spyOn(gateway, "getAlbumDuplicates")
+    .mockResolvedValueOnce(response(1, [album("first")], 3, 2, "next"))
+    .mockResolvedValueOnce(response(2, [album("second")], 2, 2));
+  await expect(new MusicAdminUseCases(gateway).getCompleteAlbumDuplicateGroup("first")).rejects.toThrow("已变化");
+});
+
+it("keeps only the latest album request and releases it when the owner closes", async () => {
+  const scope = effectScope();
+  const signals: { readonly aborted: boolean }[] = [];
+  const pending: Array<(value: AlbumDuplicateGroup) => void> = [];
+  const notify = vi.fn();
+  const merger = scope.run(() => useAlbumMerge({
+    getCompleteAlbumDuplicateGroup: (_id, signal) => {
+      if (!signal) throw new Error("expected cancellation");
+      signals.push(signal);
+      return new Promise<AlbumDuplicateGroup>((resolve) => pending.push(resolve));
+    },
+  }, notify))!;
+  const first = merger.loadMerge("a", { kind: "album" });
+  const second = merger.loadMerge("b", { kind: "group", key: "same" });
+  expect(signals[0]?.aborted).toBe(true);
+  pending[0]!(response(1, [album("a")]).groups[0]!);
+  await first;
+  expect(merger.mergeOpen.value).toBe(false);
+  expect(merger.groupMergeLoadingKey.value).toBe("same");
+  pending[1]!(response(1, [album("b")]).groups[0]!);
+  await second;
+  expect(merger.mergePreferredId.value).toBe("b");
+  const last = merger.loadMerge("c", { kind: "album" });
+  scope.stop();
+  expect(signals[2]?.aborted).toBe(true);
+  pending[2]!(response(1, [album("c")]).groups[0]!);
+  await last;
+  expect(merger.mergeOpen.value).toBe(false);
+  expect(notify).not.toHaveBeenCalled();
 });

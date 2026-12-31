@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestAdminMediaArtworkApplierCompletesWithBoundedExecutionFence(t *testing.T) {
@@ -41,7 +43,7 @@ func TestAdminMediaArtworkApplierCompletesWithBoundedExecutionFence(t *testing.T
 			return MediaUploadCompletion{UploadID: uploadID}, false, nil
 		},
 	}
-	adapter, err := NewAdminMediaArtworkApplier(media)
+	adapter, err := NewAdminMediaArtworkApplier(media, uuid.NewString)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +101,7 @@ func TestAdminMediaArtworkApplierCancellationDuringCompletionPreventsAttachAndCl
 			return nil
 		},
 	}
-	adapter, err := NewAdminMediaArtworkApplier(media)
+	adapter, err := NewAdminMediaArtworkApplier(media, uuid.NewString)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +163,7 @@ func TestAdminMediaArtworkApplierArtistScrape(t *testing.T) {
 			return MediaUploadCompletion{UploadID: uploadID}, false, nil
 		},
 	}
-	adapter, err := NewAdminMediaArtworkApplier(media)
+	adapter, err := NewAdminMediaArtworkApplier(media, uuid.NewString)
 	if err != nil {
 		t.Fatal(err)
 	}

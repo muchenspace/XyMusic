@@ -12,7 +12,7 @@ import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.core.ui.media.toPlayerQueueItem
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.feature.player.domain.PlayerResult
-import com.xymusic.app.feature.player.domain.PlayerUseCases
+import com.xymusic.app.feature.player.domain.QueuePlayback
 import com.xymusic.app.feature.playlist.domain.PlaylistResult
 import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.PlaylistDetail
@@ -79,7 +79,7 @@ class PlaylistViewModel
 constructor(
     savedStateHandle: SavedStateHandle,
     private val playlistUseCases: PlaylistUseCases,
-    private val playerUseCases: PlayerUseCases,
+    private val playerUseCases: QueuePlayback,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val playlistId = requireNotNull(savedStateHandle.get<String>(PlaylistRouteArgs.PlaylistId))
@@ -90,6 +90,7 @@ constructor(
     private val loadMoreFailed = MutableStateFlow(false)
     private val isMutating = MutableStateFlow(false)
     private val mutableEffects = MutableSharedFlow<PlaylistUiEffect>(extraBufferCapacity = 1)
+    private var queueJob: Job? = null
     private var refreshJob: Job? = null
     private var loadMoreJob: Job? = null
     val effects = mutableEffects.asSharedFlow()
@@ -215,7 +216,8 @@ constructor(
             mutableEffects.tryEmit(PlaylistUiEffect.ShowMessage(R.string.playlist_load_all_before_action))
             return
         }
-        viewModelScope.launch {
+        queueJob?.cancel()
+        queueJob = viewModelScope.launch {
             val items =
                 withContext(defaultDispatcher) {
                     detail.entries.map { entry -> entry.track.toPlayerQueueItem(entry.entryId) }

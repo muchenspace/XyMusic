@@ -48,7 +48,7 @@ function toggleTrack(track: Track): void {
         </button>
         <div class="random-track-actions">
           <span class="random-track-duration">{{ formatDurationSeconds(track.duration) }}</span>
-          <button type="button" :class="{ liked: track.liked }" :title="track.liked ? `取消收藏《${track.title}》` : `收藏《${track.title}》`" :aria-label="track.liked ? `取消收藏《${track.title}》` : `收藏《${track.title}》`" :aria-pressed="track.liked" @click="emit('favorite', track)"><Heart :size="17" :fill="track.liked ? 'currentColor' : 'none'" /></button>
+          <button type="button" :class="{ liked: track.liked }" :title="track.liked ? `取消收藏《${track.title}》` : `收藏《${track.title}》`" :aria-label="track.liked ? `取消收藏《${track.title}》` : `收藏《${track.title}》`" :aria-pressed="track.liked" @click="emit('favorite', track)"><Heart :size="17" class="favorite-mark" fill="currentColor" /></button>
           <button type="button" :title="`添加《${track.title}》到歌单`" :aria-label="`添加《${track.title}》到歌单`" @click="emit('add', track)"><ListPlus :size="17" /></button>
         </div>
       </article>

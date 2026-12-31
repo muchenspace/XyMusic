@@ -1,7 +1,7 @@
 import { ref, type Ref } from "vue";
 import type { SourceAdminGateway, SourceScanSubscription } from "@/features/sources/application/source-admin-gateway";
 import type { ScanCachePort } from "@/features/sources/application/scan-cache-port";
-import { submittedScanUpdate } from "@/features/sources/application/scan-queue-health";
+import { canAdvanceScan, isTerminalScanStatus, submittedScanUpdate } from "@/features/sources/application/scan-queue-health";
 import type { LibrarySource, SourceScan } from "@/features/sources/domain/models";
 
 export type ScanSubmissionPhase = "SUBMITTING" | "QUEUED" | "FAILED";
@@ -15,19 +15,18 @@ export interface ScanSubmission {
   error?: string;
 }
 
-const TERMINAL_SCAN_STATUSES = ["COMPLETED", "FAILED", "CANCELLED"];
-
-export function isTerminalScanStatus(status: SourceScan["status"]): boolean {
-  return TERMINAL_SCAN_STATUSES.includes(status);
+interface ScanConnection {
+  sourceId: string;
+  scanId: string;
+  subscription?: SourceScanSubscription;
+  last?: SourceScan;
 }
 
 export interface ScanActivityOptions {
   gateway: Pick<SourceAdminGateway, "watchScan">;
   cache: ScanCachePort;
-  /** Invoked after a scan reached a terminal state over SSE; the page refreshes catalog views. */
+  /** Invoked once for a terminal transition observed over the stream or by polling. */
   onTerminal?: (sourceId: string, scan: SourceScan) => void;
-  /** Invoked after an SSE disconnect; the page refreshes source and scan queries. */
-  onDisconnected?: (sourceId: string) => void;
 }
 
 /**
@@ -50,15 +49,17 @@ export interface ScanActivity {
 
 export function createScanActivity(options: ScanActivityOptions): ScanActivity {
   const submission = ref<ScanSubmission>();
-  const completedScanIds = new Set<string>();
-  const initializedScanSources = new Set<string>();
-  let events: SourceScanSubscription | undefined;
+  let connection: ScanConnection | undefined;
   const eventSourceId = ref<string>();
+  // Track only active rows on the current page. Loading history is not a completion event.
+  let activeSourceId = "";
+  let activeIds = new Set<string>();
 
   function close(): void {
-    events?.close();
-    events = undefined;
+    const previous = connection;
+    connection = undefined;
     eventSourceId.value = undefined;
+    previous?.subscription?.close();
   }
 
   function beginSubmission(source: LibrarySource): void {
@@ -90,32 +91,42 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
     };
   }
 
+  function finish(sourceId: string, scan: SourceScan): void {
+    if (activeSourceId === sourceId) activeIds.delete(scan.id);
+    if (submission.value?.scan?.id === scan.id) submission.value = undefined;
+    if (connection?.sourceId === sourceId && connection.scanId === scan.id) close();
+    options.onTerminal?.(sourceId, scan);
+  }
+
   function connect(sourceId: string, scanId: string): void {
+    if (connection?.sourceId === sourceId && connection.scanId === scanId) return;
     close();
+    const current: ScanConnection = { sourceId, scanId };
+    connection = current;
     eventSourceId.value = sourceId;
-    events = options.gateway.watchScan(sourceId, scanId, (scan) => {
-      if (eventSourceId.value !== sourceId || scan.id !== scanId) return;
+    const subscription = options.gateway.watchScan(sourceId, scanId, (scan) => {
+      if (connection !== current || scan.id !== scanId || scan.rootId !== sourceId) return;
+      if (current.last && !canAdvanceScan(current.last, scan)) return;
+      current.last = scan;
       options.cache.upsertScan(sourceId, scan);
-      if (submission.value?.scan?.id === scanId) {
+      if (isTerminalScanStatus(scan.status)) {
+        finish(sourceId, scan);
+        void options.cache.refreshCatalog();
+      } else if (submission.value?.scan?.id === scanId) {
         submission.value = { ...submission.value, phase: "QUEUED", scan };
       }
-      if (isTerminalScanStatus(scan.status)) {
-        completedScanIds.add(scan.id);
-        if (submission.value?.scan?.id === scanId) submission.value = undefined;
-        close();
-        options.onTerminal?.(sourceId, scan);
-      }
     }, () => {
+      if (connection !== current) return;
       close();
-      // Do not keep rendering the last queued snapshot after an SSE disconnect.
-      // The page refreshes the source/scans queries, which repopulate the
-      // active scan when it is still running or remove it once terminal.
       if (submission.value?.scan?.id === scanId) submission.value = undefined;
-      options.onDisconnected?.(sourceId);
+      void options.cache.refresh();
     });
+    if (current === connection) current.subscription = subscription;
+    else subscription.close();
   }
 
   function syncScanList(sourceId: string, scans: readonly SourceScan[] | undefined): void {
+    if (!sourceId || !scans) return;
     const current = submission.value;
     if (current?.sourceId === sourceId) {
       const update = submittedScanUpdate(current.scan?.id, scans);
@@ -125,17 +136,22 @@ export function createScanActivity(options: ScanActivityOptions): ScanActivity {
           : undefined;
       }
     }
-    if (sourceId && !initializedScanSources.has(sourceId)) {
-      initializedScanSources.add(sourceId);
-      for (const scan of scans ?? []) {
-        if (isTerminalScanStatus(scan.status)) completedScanIds.add(scan.id);
+    const nextActive = new Set<string>();
+    let completed = false;
+    for (const scan of scans) {
+      if (scan.rootId !== sourceId) continue;
+      if (!isTerminalScanStatus(scan.status)) {
+        nextActive.add(scan.id);
+      } else if ((sourceId === activeSourceId && activeIds.has(scan.id))
+        || (connection?.sourceId === sourceId && connection.scanId === scan.id)
+        || (current?.sourceId === sourceId && current.scan?.id === scan.id)) {
+        finish(sourceId, scan);
+        completed = true;
       }
-      return;
     }
-    const newlyCompleted = scans?.filter((scan) => isTerminalScanStatus(scan.status) && !completedScanIds.has(scan.id)) ?? [];
-    if (!newlyCompleted.length) return;
-    newlyCompleted.forEach((scan) => completedScanIds.add(scan.id));
-    void options.cache.refreshCatalog();
+    activeSourceId = sourceId;
+    activeIds = nextActive;
+    if (completed) void options.cache.refreshCatalog();
   }
 
   return {

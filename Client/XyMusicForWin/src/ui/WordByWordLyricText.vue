@@ -13,6 +13,7 @@ const props = defineProps<{
   text: string;
   words: readonly LyricWord[];
   getProgresses: () => readonly number[];
+  getHighlightOpacity?: () => number;
   containerClass: string;
   highlightColor: string;
 }>();
@@ -28,15 +29,22 @@ const layout = computed(() => validateTimedWordText(props.text, props.words));
 let measureQueued = false;
 let measurementGeneration = 0;
 
-watch([overlay, geometry, () => props.getProgresses()], ([element, measured, progresses]) => {
+let paintedClip = "";
+watch([overlay, geometry, () => props.getProgresses()], ([element, measured, progresses], previous) => {
   if (!element || !measured) return;
   const clipPath = measured.clip(progresses);
-  if (clipPath) {
-    element.style.clipPath = clipPath;
-    element.style.visibility = "";
-  } else {
+  if (previous[0] === element && clipPath === paintedClip) return;
+  paintedClip = clipPath;
+  if (!clipPath) {
     element.style.visibility = "hidden";
+    return;
   }
+  element.style.clipPath = clipPath;
+  if (element.style.visibility) element.style.visibility = "";
+}, { flush: "post" });
+
+watch([overlay, () => props.getHighlightOpacity?.()], ([element, opacity]) => {
+  if (element) element.style.opacity = opacity === undefined || opacity === 1 ? "" : String(opacity);
 }, { flush: "post" });
 
 function queueMeasure(): void {

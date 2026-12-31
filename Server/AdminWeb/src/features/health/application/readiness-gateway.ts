@@ -1,5 +1,6 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type { ServiceReadiness } from "@/features/health/domain/models";
 
 export interface ReadinessGateway {
-  readiness(signal?: AbortSignal): Promise<ServiceReadiness>;
+  readiness(signal?: CancellationSignal): Promise<ServiceReadiness>;
 }

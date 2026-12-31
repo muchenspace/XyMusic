@@ -18,6 +18,7 @@ import com.xymusic.app.core.database.model.CatalogItemType
 import com.xymusic.app.core.model.media.Album
 import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.Track
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.domain.error.DomainError
@@ -31,7 +32,6 @@ import com.xymusic.app.feature.search.domain.SearchResult
 import com.xymusic.app.feature.search.domain.model.SearchHistoryItem
 import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import java.time.Clock
 import java.util.concurrent.CancellationException
 import javax.inject.Inject

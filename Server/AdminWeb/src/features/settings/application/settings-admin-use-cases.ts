@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type { SettingsAdminGateway } from "@/features/settings/application/settings-admin-gateway";
 import type {
   DatabaseSettingsInput,
@@ -12,11 +13,11 @@ import type { MediaToolsConfig } from "@/shared/domain/runtime-config";
 export class SettingsAdminUseCases {
   constructor(private readonly gateway: SettingsAdminGateway) {}
 
-  settings(signal?: AbortSignal): Promise<RuntimeSettings> {
+  settings(signal?: CancellationSignal): Promise<RuntimeSettings> {
     return this.gateway.settings(signal);
   }
 
-  systemInformation(signal?: AbortSignal): Promise<SystemInformation> {
+  systemInformation(signal?: CancellationSignal): Promise<SystemInformation> {
     return this.gateway.systemInformation(signal);
   }
 

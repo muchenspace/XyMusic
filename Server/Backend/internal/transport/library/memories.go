@@ -6,8 +6,9 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+
 	"xymusic/server/internal/modules/library"
-	"xymusic/server/internal/platform/httpserver"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type MemoriesAPI interface {

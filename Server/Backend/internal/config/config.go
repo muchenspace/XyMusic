@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 )
@@ -118,7 +116,18 @@ type Registration struct {
 	Enabled bool
 }
 
-func Parse(env map[string]string) (Config, error) {
+// Host describes the process environment supplied by the platform at composition.
+type Host struct {
+	Platform     string
+	Architecture string
+	Version      string
+	Processors   int
+}
+
+func (h Host) Parse(env map[string]string) (Config, error) {
+	if h.Processors < 1 {
+		return Config{}, errors.New("logical process parallelism must be positive")
+	}
 	environment, err := parseEnvironment(value(env, "APP_ENV", "development"))
 	if err != nil {
 		return Config{}, err
@@ -139,7 +148,7 @@ func Parse(env map[string]string) (Config, error) {
 		"LOCAL_MUSIC_DIRECTORY": paths.LocalMusicDirectory,
 		"MEDIA_ASSET_DIRECTORY": paths.MediaAssetDirectory,
 	} {
-		if err := validatePath(candidate, name); err != nil {
+		if err := ValidatePath(candidate, name); err != nil {
 			return Config{}, err
 		}
 	}
@@ -183,11 +192,11 @@ func Parse(env map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	scanWorkers, err := integer(env, "LOCAL_MUSIC_SCAN_WORKERS", defaultScanWorkers(), 1, 256)
+	scanWorkers, err := integer(env, "LOCAL_MUSIC_SCAN_WORKERS", h.defaultScanWorkers(), 1, 256)
 	if err != nil {
 		return Config{}, err
 	}
-	scanCommitWorkers, err := integer(env, "LOCAL_MUSIC_SCAN_COMMIT_WORKERS", defaultScanCommitWorkers(), 1, 64)
+	scanCommitWorkers, err := integer(env, "LOCAL_MUSIC_SCAN_COMMIT_WORKERS", h.defaultScanCommitWorkers(), 1, 64)
 	if err != nil {
 		return Config{}, err
 	}
@@ -195,7 +204,7 @@ func Parse(env map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	scanProbeWorkers, err := integer(env, "LOCAL_MUSIC_SCAN_PROBE_WORKERS", defaultScanProbeWorkers(), 1, 128)
+	scanProbeWorkers, err := integer(env, "LOCAL_MUSIC_SCAN_PROBE_WORKERS", h.defaultScanProbeWorkers(), 1, 128)
 	if err != nil {
 		return Config{}, err
 	}
@@ -288,10 +297,10 @@ func Parse(env map[string]string) (Config, error) {
 	if ffprobePath == "" {
 		ffprobePath = "ffprobe"
 	}
-	if err := validatePath(ffmpegPath, "FFMPEG_PATH"); err != nil {
+	if err := ValidatePath(ffmpegPath, "FFMPEG_PATH"); err != nil {
 		return Config{}, err
 	}
-	if err := validatePath(ffprobePath, "FFPROBE_PATH"); err != nil {
+	if err := ValidatePath(ffprobePath, "FFPROBE_PATH"); err != nil {
 		return Config{}, err
 	}
 
@@ -366,16 +375,16 @@ func Parse(env map[string]string) (Config, error) {
 	}, nil
 }
 
-func defaultScanWorkers() int {
-	return max(8, min(128, runtime.GOMAXPROCS(0)*4))
+func (h Host) defaultScanWorkers() int {
+	return max(8, min(128, h.Processors*4))
 }
 
-func defaultScanCommitWorkers() int {
-	return max(4, min(16, runtime.GOMAXPROCS(0)*2))
+func (h Host) defaultScanCommitWorkers() int {
+	return max(4, min(16, h.Processors*2))
 }
 
-func defaultScanProbeWorkers() int {
-	return max(8, min(64, runtime.GOMAXPROCS(0)*4))
+func (h Host) defaultScanProbeWorkers() int {
+	return max(8, min(64, h.Processors*4))
 }
 
 func defaultScrapingClaimWindow(workers int) int {
@@ -385,60 +394,6 @@ func defaultScrapingClaimWindow(workers int) int {
 func defaultDatabaseConnections(scanCommitWorkers, batchWorkers, artworkWorkers, writebackWorkers int) int {
 	activeWorkers := scanCommitWorkers + batchWorkers + artworkWorkers + writebackWorkers
 	return max(16, min(100, activeWorkers+4))
-}
-
-func ResolveRuntime(cfg Config, root string) (Config, error) {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return Config{}, fmt.Errorf("resolve executable root: %w", err)
-	}
-	resolve := func(candidate, name string) (string, error) {
-		candidate = strings.TrimSpace(candidate)
-		if err := validatePath(candidate, name); err != nil {
-			return "", err
-		}
-		if filepath.IsAbs(candidate) {
-			return filepath.Clean(candidate), nil
-		}
-		return filepath.Join(absRoot, candidate), nil
-	}
-	resolveExecutable := func(candidate, name string) (string, error) {
-		candidate = strings.TrimSpace(candidate)
-		if err := validatePath(candidate, name); err != nil {
-			return "", err
-		}
-		if filepath.IsAbs(candidate) {
-			return filepath.Clean(candidate), nil
-		}
-		if filepath.Base(candidate) == candidate && filepath.VolumeName(candidate) == "" {
-			return candidate, nil
-		}
-		return filepath.Join(absRoot, candidate), nil
-	}
-	if cfg.Paths.MigrationsDirectory, err = resolve(cfg.Paths.MigrationsDirectory, "MIGRATIONS_DIRECTORY"); err != nil {
-		return Config{}, err
-	}
-	if cfg.Paths.AdminWebDirectory, err = resolve(cfg.Paths.AdminWebDirectory, "ADMIN_WEB_DIRECTORY"); err != nil {
-		return Config{}, err
-	}
-	if cfg.Paths.MediaToolsDirectory, err = resolve(cfg.Paths.MediaToolsDirectory, "MEDIA_TOOLS_DIRECTORY"); err != nil {
-		return Config{}, err
-	}
-	if cfg.Paths.LocalMusicDirectory, err = resolve(cfg.Paths.LocalMusicDirectory, "LOCAL_MUSIC_DIRECTORY"); err != nil {
-		return Config{}, err
-	}
-	if cfg.Paths.MediaAssetDirectory, err = resolve(cfg.Paths.MediaAssetDirectory, "MEDIA_ASSET_DIRECTORY"); err != nil {
-		return Config{}, err
-	}
-	if cfg.Media.FFmpegPath, err = resolveExecutable(cfg.Media.FFmpegPath, "FFMPEG_PATH"); err != nil {
-		return Config{}, err
-	}
-	if cfg.Media.FFprobePath, err = resolveExecutable(cfg.Media.FFprobePath, "FFPROBE_PATH"); err != nil {
-		return Config{}, err
-	}
-	cfg.LocalLibrary.Directory = cfg.Paths.LocalMusicDirectory
-	cfg.MediaStorage.AssetDirectory = cfg.Paths.MediaAssetDirectory
-	return cfg, nil
 }
 
 func parseEnvironment(raw string) (Environment, error) {
@@ -560,7 +515,7 @@ func unique(values []string) []string {
 	return result
 }
 
-func validatePath(candidate, name string) error {
+func ValidatePath(candidate, name string) error {
 	if strings.TrimSpace(candidate) == "" {
 		return fmt.Errorf("%s must not be empty", name)
 	}
@@ -595,11 +550,4 @@ func value(env map[string]string, name, fallback string) string {
 		return candidate
 	}
 	return fallback
-}
-
-func executableName(name string) string {
-	if filepath.Separator == '\\' {
-		return name + ".exe"
-	}
-	return name
 }

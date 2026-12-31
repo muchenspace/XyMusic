@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 )
 
 func (synchronizer *ProductionSynchronizer) ProcessPreparedFileBatch(
@@ -46,7 +47,7 @@ func (synchronizer *ProductionSynchronizer) partitionPreparedBatchItems(
 	for index, item := range batch {
 		prepared, ok := item.Prepared.(*preparedStandardFile)
 		if !ok || prepared == nil || prepared.UnchangedReady || prepared.Probed == nil ||
-			(prepared.ExistingFound && prepared.Existing.NormalizedPath != adminsources.SourcePathKey(item.File.RelativePath)) {
+			(prepared.ExistingFound && prepared.Existing.NormalizedPath != libraryfs.SourcePathKey(item.File.RelativePath)) {
 			individualIndices = append(individualIndices, index)
 			continue
 		}

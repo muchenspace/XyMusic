@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryObserver } from "@tanstack/vue-query";
-import { applyTrackMetadataVersion, invalidateAdminMusicQueries, queryClient, shouldNotifyQueryError } from "@/app/query-client";
+import { scanCachePort, applyTrackMetadataVersion, invalidateAdminMusicQueries, queryClient, shouldNotifyQueryError } from "@/app/query-client";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -68,4 +68,12 @@ describe("query error notifications", () => {
     expect(queryClient.getQueryData(pageOne)).toEqual({ items: [{ id: "track-1", metadataVersion: 3 }] });
     expect(setQueryData).not.toHaveBeenCalledWith(pageTwo, expect.anything());
   });
+});
+
+it("invalidates album details and the dashboard once after a source scan", async () => {
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue();
+  await scanCachePort.refreshCatalog();
+  const keys = invalidate.mock.calls.map(([filter]) => (typeof filter === "function" ? filter() : filter)?.queryKey);
+  expect(keys).toContainEqual(["admin", "album"]);
+  expect(keys.filter((key) => key?.[1] === "dashboard")).toHaveLength(1);
 });

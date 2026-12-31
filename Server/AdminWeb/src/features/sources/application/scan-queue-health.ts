@@ -6,6 +6,17 @@ import type { SourceScan } from "@/features/sources/domain/models";
  * features/sources/presentation/scan-queue-presentation.ts.
  */
 
+export function isTerminalScanStatus(status: SourceScan["status"]): boolean {
+  return status === "COMPLETED" || status === "FAILED" || status === "CANCELLED";
+}
+
+export function canAdvanceScan(previous: SourceScan, next: SourceScan): boolean {
+  return previous.id === next.id && previous.rootId === next.rootId
+    && !isTerminalScanStatus(previous.status)
+    && !(previous.status === "RUNNING" && next.status === "PENDING")
+    && Date.parse(next.updatedAt) >= Date.parse(previous.updatedAt);
+}
+
 export function sourceScanProgress(scan: SourceScan): number {
   if (scan.status === "COMPLETED") return 100;
   if (scan.discoveredFiles <= 0) return 0;
@@ -19,7 +30,7 @@ export function submittedScanUpdate(
   if (!scanId) return { found: false, scan: null };
   const scan = scans?.find((item) => item.id === scanId);
   if (!scan) return { found: false, scan: null };
-  return ["COMPLETED", "FAILED", "CANCELLED"].includes(scan.status)
+  return isTerminalScanStatus(scan.status)
     ? { found: true, scan: null }
     : { found: true, scan };
 }

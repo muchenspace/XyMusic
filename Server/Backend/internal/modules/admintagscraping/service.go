@@ -2,21 +2,19 @@ package admintagscraping
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode"
 
-	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/lyrics"
+	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/shared/textlength"
 )
 
@@ -180,25 +178,7 @@ func (service *Service) TrackMetadataBatch(
 	ctx context.Context,
 	trackIDs []string,
 ) (map[string]TrackMetadata, error) {
-	validIDs := true
-	for _, trackID := range trackIDs {
-		if _, err := uuid.Parse(trackID); err != nil {
-			validIDs = false
-			break
-		}
-	}
-	if validIDs {
-		return service.store.MetadataBatch(ctx, trackIDs)
-	}
-	result := make(map[string]TrackMetadata, len(trackIDs))
-	for _, trackID := range trackIDs {
-		metadata, err := service.TrackMetadata(ctx, trackID)
-		if err != nil {
-			return nil, err
-		}
-		result[trackID] = metadata
-	}
-	return result, nil
+	return service.store.MetadataBatch(ctx, trackIDs)
 }
 
 func (service *Service) Apply(
@@ -272,60 +252,12 @@ func (service *Service) apply(
 		}
 		return ApplyResult{}, apperror.Forbidden(message)
 	}
-	patch := MetadataPatch{}
-	appliedFields := make([]string, 0, 12)
-	warnings := make([]string, 0)
-	set := func(field string, value any, currentValue any, empty bool) {
-		if emptyCandidateValue(value) || (!input.Fields.Overwrite && !empty) || sameMetadataValue(value, currentValue) {
-			return
-		}
-		patch[field] = value
-		appliedFields = append(appliedFields, field)
-	}
 	candidate := input.Candidate
-	if input.Fields.Title {
-		set("title", candidate.Name, current.Effective.Title, current.Effective.Title == "")
-	}
-	if input.Fields.Artist {
-		names := SplitArtists(candidate.Artist)
-		credits := make([]MetadataCredit, 0, len(names))
-		for _, name := range names {
-			credits = append(credits, MetadataCredit{Name: name, Role: "PRIMARY"})
-		}
-		set("credits", credits, current.Effective.Credits, len(current.Effective.Credits) == 0)
-		set("albumArtists", names, current.Effective.AlbumArtists, len(current.Effective.AlbumArtists) == 0)
-	}
-	if input.Fields.Album {
-		set("album", candidate.Album, nullableStringValue(current.Effective.Album), current.Effective.Album == nil || *current.Effective.Album == "")
-	}
-	if input.Fields.Year {
-		date := scrapedReleaseDate(candidate.Year)
-		set("releaseDate", date, nullableStringValue(current.Effective.ReleaseDate), current.Effective.ReleaseDate == nil)
-	}
-	if candidate.Track != "" {
-		number, total := numberPair(candidate.Track)
-		set("trackNumber", number, current.Effective.TrackNumber, current.Effective.TrackNumber == nil)
-		if total != nil {
-			set("trackTotal", total, current.Effective.TrackTotal, current.Effective.TrackTotal == nil)
-		}
-	}
-	if candidate.Disc != "" {
-		number, total := numberPair(candidate.Disc)
-		set("discNumber", number, current.Effective.DiscNumber, current.Effective.DiscNumber == nil)
-		if total != nil {
-			set("discTotal", total, current.Effective.DiscTotal, current.Effective.DiscTotal == nil)
-		}
-	}
-	if input.Fields.Genre {
-		genres := []string(nil)
-		if candidate.Genre != "" {
-			genres = []string{candidate.Genre}
-		}
-		set("genres", genres, current.Effective.Genres, len(current.Effective.Genres) == 0)
-	}
+	patch, appliedFields := candidatePatch(candidate, input.Fields, current.Effective)
+	warnings := make([]string, 0)
 	if input.Fields.Lyrics && (input.Fields.Overwrite || current.Effective.Lyrics == nil) {
 		lyricResult, lyricErr := service.lyrics(ctx, candidate, input.Verbatim, input.retryTransientOptional)
-		var metadata *MetadataLyrics
+		var metadata *metatags.MetadataLyrics
 		if lyricErr == nil {
 			metadata, lyricErr = metadataLyrics(lyricResult)
 		}
@@ -338,7 +270,7 @@ func (service *Service) apply(
 		case metadata == nil:
 			warnings = append(warnings, "No lyrics were returned")
 		default:
-			if !sameMetadataValue(*metadata, current.Effective.Lyrics) {
+			if !metatags.LyricsEqual(metadata, current.Effective.Lyrics) {
 				patch["lyrics"] = *metadata
 				appliedFields = append(appliedFields, "lyrics")
 			}
@@ -510,7 +442,7 @@ func transientScrapingDependencyError(err error) bool {
 		applicationError.Code == apperror.CodeRateLimited
 }
 
-func metadataLyrics(result LyricResult) (*MetadataLyrics, error) {
+func metadataLyrics(result LyricResult) (*metatags.MetadataLyrics, error) {
 	if strings.TrimSpace(result.Content) == "" {
 		return nil, nil
 	}
@@ -541,7 +473,7 @@ func metadataLyrics(result LyricResult) (*MetadataLyrics, error) {
 	if !lyrics.ValidOffset(format, result.Content, result.OffsetTenths) {
 		return nil, apperror.Validation("Lyrics offset is invalid")
 	}
-	return &MetadataLyrics{
+	return &metatags.MetadataLyrics{
 		OffsetTenths: result.OffsetTenths,
 		Content:      result.Content,
 		Format:       format,
@@ -697,7 +629,7 @@ func reliableTagMatch(candidate Candidate, mode MatchMode) bool {
 	return valueOrZero(candidate.Score) >= 3
 }
 
-func matchesMissingFields(metadata MetadataSnapshot, fields []MissingField) bool {
+func matchesMissingFields(metadata metatags.MetadataSnapshot, fields []MissingField) bool {
 	if len(fields) == 0 {
 		return true
 	}
@@ -761,97 +693,8 @@ func SplitArtists(value string) []string {
 	return result
 }
 
-func scrapedReleaseDate(value string) any {
-	match := releaseDatePattern.FindStringSubmatch(value)
-	if len(match) != 2 {
-		return nil
-	}
-	return match[1]
-}
-
-func numberPair(value string) (any, *int) {
-	parts := strings.SplitN(value, "/", 2)
-	parsed, err := strconv.Atoi(strings.TrimSpace(parts[0]))
-	var number any
-	if err == nil && parsed > 0 {
-		number = parsed
-	}
-	if len(parts) < 2 {
-		return number, nil
-	}
-	total, err := strconv.Atoi(strings.TrimSpace(parts[1]))
-	if err != nil || total < 1 {
-		return number, nil
-	}
-	return number, &total
-}
-
-func emptyCandidateValue(value any) bool {
-	if value == nil {
-		return true
-	}
-	switch typed := value.(type) {
-	case string:
-		return typed == ""
-	case []string:
-		return len(typed) == 0
-	case []MetadataCredit:
-		return len(typed) == 0
-	}
-	return false
-}
-
-func sameMetadataValue(left, right any) bool {
-	leftJSON, leftErr := json.Marshal(NormalizeComparable(left))
-	rightJSON, rightErr := json.Marshal(NormalizeComparable(right))
-	return leftErr == nil && rightErr == nil && string(leftJSON) == string(rightJSON)
-}
-
-func NormalizeComparable(value any) any {
-	if value == nil {
-		return nil
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return value
-	}
-	var decoded any
-	if json.Unmarshal(raw, &decoded) != nil {
-		return value
-	}
-	return normalizeJSONValue(decoded)
-}
-
-func normalizeJSONValue(value any) any {
-	switch typed := value.(type) {
-	case string:
-		return NormalizeText(typed)
-	case []any:
-		result := make([]any, len(typed))
-		for index, child := range typed {
-			result[index] = normalizeJSONValue(child)
-		}
-		return result
-	case map[string]any:
-		result := make(map[string]any, len(typed))
-		for key, child := range typed {
-			result[key] = normalizeJSONValue(child)
-		}
-		return result
-	default:
-		return typed
-	}
-}
-
 func NormalizeText(value string) string {
 	return strings.Join(strings.Fields(norm.NFKC.String(strings.TrimSpace(value))), " ")
-}
-
-func nullableStringValue(value *string) any {
-	if value == nil {
-		return nil
-	}
-	return *value
 }
 
 func uniqueStrings(values []string) []string {

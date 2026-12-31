@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/library"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
@@ -37,7 +36,7 @@ func TestLibraryRepositoryProductionSideEffects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absoluteEnvironmentPath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absoluteEnvironmentPath))
 	if err != nil {
 		t.Fatal(err)
 	}

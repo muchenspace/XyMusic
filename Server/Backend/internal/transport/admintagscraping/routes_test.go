@@ -15,9 +15,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/admintagscraping"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	metatags "xymusic/server/internal/shared/metadata"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestRoutesExposeAllFourteenTagScrapingAPIs(t *testing.T) {
@@ -25,7 +27,7 @@ func TestRoutesExposeAllFourteenTagScrapingAPIs(t *testing.T) {
 	scraping := &scrapingAPIStub{}
 	batches := &batchAPIStub{}
 	artistBatches := &artistArtworkBatchAPIStub{}
-	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	idempotency := &scrapingIdempotencyStub{replayed: true}
 	routes, err := NewRoutes(scraping, batches, artistBatches, identityService, idempotency)
 	if err != nil {
@@ -132,7 +134,7 @@ func TestRoutesExposeAllFourteenTagScrapingAPIs(t *testing.T) {
 func TestCreateBatchRouteAcceptsLargeBatchesWithoutQuantityLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	batches := &batchAPIStub{}
-	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	idempotency := &scrapingIdempotencyStub{}
 	routes, err := NewRoutes(&scrapingAPIStub{}, batches, &artistArtworkBatchAPIStub{}, identityService, idempotency)
 	if err != nil {
@@ -178,7 +180,7 @@ func TestCreateBatchRouteAcceptsLargeBatchesWithoutQuantityLimit(t *testing.T) {
 
 func TestRouteContractsRejectMalformedBodiesAfterAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	routes, _ := NewRoutes(&scrapingAPIStub{}, &batchAPIStub{}, &artistArtworkBatchAPIStub{}, identityService, &scrapingIdempotencyStub{})
 	engine := gin.New()
 	routes.Register(engine)
@@ -229,7 +231,7 @@ func TestReadOnlyContractProbesReturnValidationDetailAfterAuthentication(t *test
 		t.Run(item.name, func(t *testing.T) {
 			scraping := &scrapingAPIStub{}
 			batches := &batchAPIStub{}
-			identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+			identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 			idempotency := &scrapingIdempotencyStub{}
 			routes, _ := NewRoutes(scraping, batches, &artistArtworkBatchAPIStub{}, identityService, idempotency)
 			engine := gin.New()
@@ -258,7 +260,7 @@ func TestTagScrapingJSONContractPreservesSchemaParseAndPayloadErrors(t *testing.
 	gin.SetMode(gin.TestMode)
 	newEngine := func(t *testing.T) (*gin.Engine, *scrapingIdentityStub) {
 		t.Helper()
-		identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+		identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 		routes, _ := NewRoutes(&scrapingAPIStub{}, &batchAPIStub{}, &artistArtworkBatchAPIStub{}, identityService, &scrapingIdempotencyStub{})
 		engine := gin.New()
 		limiter, err := httpserver.RequestSizeLimiter(httpserver.DefaultRequestLimits())
@@ -322,7 +324,7 @@ func TestRouteQueriesIgnoreUnknownFieldsAndUseLastRepeatedValue(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	scraping := &scrapingAPIStub{}
 	batches := &batchAPIStub{}
-	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	routes, _ := NewRoutes(scraping, batches, &artistArtworkBatchAPIStub{}, identityService, &scrapingIdempotencyStub{})
 	engine := gin.New()
 	routes.Register(engine)
@@ -355,7 +357,7 @@ func TestRouteQueriesIgnoreUnknownFieldsAndUseLastRepeatedValue(t *testing.T) {
 
 func TestUnknownJSONFieldsAreStrippedFromIdempotentPayloads(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	idempotency := &scrapingIdempotencyStub{}
 	routes, _ := NewRoutes(&scrapingAPIStub{}, &batchAPIStub{}, &artistArtworkBatchAPIStub{}, identityService, idempotency)
 	engine := gin.New()
@@ -401,7 +403,7 @@ func (stub *scrapingAPIStub) CandidateDetails(_ context.Context, candidate admin
 	stub.candidateDetailsVerbatim = verbatim
 	return admintagscraping.CandidateDetailsDTO{
 		Candidate: candidate,
-		Lyrics:    &admintagscraping.MetadataLyrics{Content: "[00:01.00]line", Format: "LRC", Language: "und", Timing: "LINE"},
+		Lyrics:    &metatags.MetadataLyrics{Content: "[00:01.00]line", Format: "LRC", Language: "und", Timing: "LINE"},
 	}, nil
 }
 
@@ -462,30 +464,30 @@ func (stub *batchAPIStub) Retry(context.Context, string) (admintagscraping.Batch
 }
 
 type scrapingIdentityStub struct {
-	actor identity.AuthenticatedActor
+	actor identitycontract.AuthenticatedActor
 	err   error
 	calls int
 }
 
-func (stub *scrapingIdentityStub) Authenticate(context.Context, string) (identity.AuthenticatedActor, error) {
+func (stub *scrapingIdentityStub) Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error) {
 	stub.calls++
 	return stub.actor, stub.err
 }
 
-func (*scrapingIdentityStub) Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error) {
-	return identity.AuthSessionDTO{}, errors.New("unexpected Login call")
+func (*scrapingIdentityStub) Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
+	return identitycontract.AuthSessionDTO{}, errors.New("unexpected Login call")
 }
 
-func (*scrapingIdentityStub) Refresh(context.Context, string, string) (identity.RefreshResult, error) {
-	return identity.RefreshResult{}, errors.New("unexpected Refresh call")
+func (*scrapingIdentityStub) Refresh(context.Context, string, string) (identitycontract.RefreshResult, error) {
+	return identitycontract.RefreshResult{}, errors.New("unexpected Refresh call")
 }
 
-func (*scrapingIdentityStub) Logout(context.Context, identity.AuthenticatedActor) error {
+func (*scrapingIdentityStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
 	return errors.New("unexpected Logout call")
 }
 
-func (*scrapingIdentityStub) GetAuthenticatedUser(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
-	return identity.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
+func (*scrapingIdentityStub) GetAuthenticatedUser(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
+	return identitycontract.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
 }
 
 type scrapingIdempotencyStub struct {
@@ -496,13 +498,13 @@ type scrapingIdempotencyStub struct {
 
 func (stub *scrapingIdempotencyStub) Execute(
 	_ context.Context,
-	input admintagscraping.IdempotencyInput,
-	operation func() (admintagscraping.IdempotencyResponse, error),
-) (admintagscraping.IdempotencyResult, error) {
+	input idempotencyport.Input,
+	operation func() (idempotencyport.Response, error),
+) (idempotencyport.Result, error) {
 	stub.scopes = append(stub.scopes, input.Scope)
 	stub.payloads = append(stub.payloads, input.Payload)
 	response, err := operation()
-	return admintagscraping.IdempotencyResult{Status: response.Status, Body: response.Body, Replayed: stub.replayed}, err
+	return idempotencyport.Result{Status: response.Status, Body: response.Body, Replayed: stub.replayed}, err
 }
 
 func decodeJSON(t *testing.T, raw []byte, target any) {

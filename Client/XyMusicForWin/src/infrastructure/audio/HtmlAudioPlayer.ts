@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type {
   AudioPlayer,
   AudioSnapshot,
@@ -119,7 +120,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
     this.bindActiveAudio(this.audio);
   }
 
-  async load(url: string, signal?: AbortSignal, metadata?: AudioSourceMetadata): Promise<void> {
+  async load(url: string, signal?: CancellationSignal, metadata?: AudioSourceMetadata): Promise<void> {
     if (!url.trim()) throw new Error("音频地址为空");
     if (signal?.aborted) throw signal.reason ?? abortError();
 
@@ -188,7 +189,7 @@ export class HtmlAudioPlayer implements AudioPlayer {
     this.startUpdateLoop();
   }
 
-  async preload(url: string, signal?: AbortSignal, metadata?: AudioSourceMetadata): Promise<void> {
+  async preload(url: string, signal?: CancellationSignal, metadata?: AudioSourceMetadata): Promise<void> {
     if (!url.trim()) return;
     if (signal?.aborted) throw signal.reason ?? abortError();
     this.clearPreloaded();
@@ -494,7 +495,7 @@ function progressInterval(): number {
 
 async function waitUntilPlayable(
   audio: HTMLAudioElement,
-  signal: AbortSignal | undefined,
+  signal: CancellationSignal | undefined,
   startSource: () => void,
 ): Promise<void> {
   if (signal?.aborted) throw signal.reason ?? abortError();
@@ -535,7 +536,7 @@ async function waitUntilPlayable(
 
 async function crossfadeVolume(
   durationMs: number,
-  signal: AbortSignal,
+  signal: CancellationSignal,
   update: (progress: number) => void,
 ): Promise<boolean> {
   if (signal.aborted) return false;

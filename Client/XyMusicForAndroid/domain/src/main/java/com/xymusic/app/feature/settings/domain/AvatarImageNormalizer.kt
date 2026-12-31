@@ -1,15 +1,17 @@
 package com.xymusic.app.feature.settings.domain
 
 import com.xymusic.app.feature.settings.domain.model.AvatarUploadCommand
-import java.io.InputStream
 
-/** A platform-neutral, reopenable input for an avatar selected by the user. */
-fun interface AvatarImageSource {
-    fun openInputStream(): InputStream?
+/** An opaque reference to a selection whose contents are owned by the platform. */
+@JvmInline
+value class AvatarImageSource(val reference: String) {
+    init {
+        require(reference.isNotBlank())
+    }
 }
 
-interface AvatarImageNormalizer {
-    fun normalize(source: AvatarImageSource): AvatarUploadCommand
+fun interface AvatarImageNormalizer {
+    suspend fun normalize(source: AvatarImageSource): AvatarUploadCommand
 }
 
 sealed class AvatarImageException(message: String, cause: Throwable? = null) : Exception(message, cause)

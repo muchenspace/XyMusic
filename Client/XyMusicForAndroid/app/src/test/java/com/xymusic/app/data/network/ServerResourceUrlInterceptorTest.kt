@@ -100,6 +100,19 @@ class ServerResourceUrlInterceptorTest {
     }
 
     @Test
+    fun preservesKeysAndAvoidsCopyingPayloadsWithoutMatches() {
+        val origin = "https://music.example"
+        val original = """{"/api/v1/assets/key":"skip","body":"lyric / verse"}"""
+        assertThat(rewriteResourceUrls(original, origin)).isSameInstanceAs(original)
+        val input = """["/api/v1/assets/plain","\/api\/v1\/assets\/escaped","/api/v1/other"]"""
+        assertThat(rewriteResourceUrls(input, origin)).isEqualTo(
+            """["$origin/api/v1/assets/plain","$origin/api/v1/assets/escaped","/api/v1/other"]""",
+        )
+        val truncated = """["/api/v1/assets/plain","broken"""
+        assertThat(rewriteResourceUrls(truncated, origin)).isSameInstanceAs(truncated)
+    }
+
+    @Test
     fun malformedJsonAndNonJsonBodiesAreNotModified() {
         val origin = "https://music.example"
         val malformed = """{"broken":"""

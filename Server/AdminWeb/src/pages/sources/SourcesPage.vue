@@ -5,8 +5,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { useDocumentVisibility } from "@vueuse/core";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { z } from "zod";
-import { scanCachePort } from "@/app/query-client";
-import { appQueryKeys } from "@/app/query-keys";
+import { appQueryKeys } from "@/presentation/query-keys";
 import { ServiceFailure } from "@/shared/application/failure";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
@@ -27,7 +26,7 @@ import { useUiStore } from "@/stores/ui";
 import { formatDate, formatRelative } from "@/utils/format";
 
 const ui = useUiStore();
-const { sourceAdmin, health } = useAdminServices();
+const { sourceAdmin, health, cache } = useAdminServices();
 const readinessQuery = useQuery({
   queryKey: appQueryKeys.serviceReadiness,
   queryFn: ({ signal }) => health.execute(signal),
@@ -78,12 +77,10 @@ const form = reactive<Omit<LibrarySourceInput, "scanIntervalMinutes"> & { scanIn
 const scanNow = ref(Date.now());
 const scanActivity = createScanActivity({
   gateway: sourceAdmin,
-  cache: scanCachePort,
+  cache: cache.scans,
   onTerminal: (_sourceId, scan) => {
-    void scanCachePort.refreshCatalog();
     if (scan.status === "COMPLETED") ui.notify("success", "扫描完成", "新曲目会立即显示；播放时直接提供已发布的源音频。");
   },
-  onDisconnected: () => { void scanCachePort.refresh(); },
 });
 const scanSubmission = scanActivity.submission;
 
@@ -160,8 +157,8 @@ function validate(): boolean {
   if (!result.success) for (const issue of result.error.issues) fieldErrors.value[issue.path.join(".")] = issue.message;
   return result.success;
 }
-async function refresh(): Promise<void> { await scanCachePort.refresh(); }
-async function refreshCatalog(): Promise<void> { await scanCachePort.refreshCatalog(); }
+async function refresh(): Promise<void> { await cache.scans.refresh(); }
+async function refreshCatalog(): Promise<void> { await cache.scans.refreshCatalog(); }
 const saveMutation = useMutation({ mutationFn: () => sourceAdmin.save(form.id || null, input(), form.expectedVersion), onSuccess: async () => { editorOpen.value = false; ui.notify("success", form.id ? "音源配置已更新" : "音源已添加"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "保存音源失败"; } });
 function save(): void { if (validate()) { actionError.value = ""; saveMutation.mutate(); } }
 const browseQuery = useQuery({
@@ -173,9 +170,9 @@ function browse(): void { resetBrowsePaging(); browseRequestPath.value = browseP
 function openDirectory(path: string): void { resetBrowsePaging(); browsePath.value = path; browseRequestPath.value = path; }
 function chooseDirectory(path: string): void { form.path = path; browseOpen.value = false; }
 const deleteMutation = useMutation({ mutationFn: () => sourceAdmin.delete(selected.value!.id, selected.value!.version), onSuccess: async () => { deleteOpen.value = false; ui.notify("success", "音源已移除"); await refreshCatalog(); }, onError: (error) => { actionError.value = error instanceof ServiceFailure ? error.message : "移除音源失败"; } });
-watch(() => scansQuery.data.value?.items, (items) => {
-  scanActivity.syncScanList(historySourceId.value, items);
-});
+watch([historySourceId, () => scansQuery.data.value?.items], ([sourceId, items]) => {
+  scanActivity.syncScanList(sourceId, items);
+}, { immediate: true });
 const visibility = useDocumentVisibility();
 watch([visibility, historySourceId, () => visibleScan.value?.id], ([state, sourceId, scanId]) => {
   if (state !== "visible" || !sourceId || !scanId) {
@@ -208,7 +205,7 @@ const scanMutation = useMutation({
   onSuccess: async (scan, { source, confirmRunId }) => {
     if (confirmRunId) cleanupConfirmation.value = undefined;
     scanActivity.markQueued(source, scan);
-    scanCachePort.upsertScan(source.id, scan);
+    cache.scans.upsertScan(source.id, scan);
     ui.notify("success", "扫描任务已提交", "状态面板将持续显示音源扫描进度；扫描完成后即可按需播放。");
     await refresh();
   },

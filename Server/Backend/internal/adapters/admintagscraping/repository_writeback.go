@@ -2,7 +2,6 @@ package admintagscrapingadapter
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -12,7 +11,9 @@ import (
 
 	"xymusic/server/internal/modules/admintagscraping"
 	artworkpostgres "xymusic/server/internal/platform/artworkcompletionpg"
+	"xymusic/server/internal/platform/metadatapg"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/shared/tagwriteback"
 )
 
@@ -45,7 +46,7 @@ func (repository *Repository) EnqueueWriteback(
 			return admintagscraping.WritebackJob{}, err
 		}
 	}
-	if err := repository.ensureMetadataWith(ctx, tx, trackID); err != nil {
+	if err := metadatapg.Ensure(ctx, tx, []string{trackID}); err != nil {
 		return admintagscraping.WritebackJob{}, err
 	}
 	var initialSourceID, rootID string
@@ -138,15 +139,14 @@ func (repository *Repository) EnqueueWriteback(
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return admintagscraping.WritebackJob{}, fmt.Errorf("check conflicting metadata writeback: %w", err)
 	}
-	raw, overrides, err := decodeMetadataDocuments(rawJSON, overridesJSON)
+	document, err := metadata.DecodeDocument(rawJSON, overridesJSON)
 	if err != nil {
 		return admintagscraping.WritebackJob{}, err
 	}
-	effective, err := applyOverrides(raw, overrides)
+	snapshotJSON, err := metadata.EncodeJSON(document.Effective)
 	if err != nil {
 		return admintagscraping.WritebackJob{}, err
 	}
-	snapshotJSON, _ := json.Marshal(effective)
 	jobID := uuid.NewString()
 	row := tx.QueryRow(ctx, `
 		INSERT INTO metadata_writeback_jobs

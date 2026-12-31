@@ -5,13 +5,6 @@ import { useAuthStore } from "@/stores/auth";
 import { useUiStore } from "@/stores/ui";
 import { clearSetupState, currentSetupState } from "@/app/setup-status";
 
-export {
-  SETUP_REQUIRED_DEDUP_MS,
-  SETUP_STATUS_STALE_MS,
-  cacheSetupState,
-  invalidateSetupState,
-} from "@/app/setup-status";
-
 declare module "vue-router" {
   interface RouteMeta {
     title?: string;

@@ -13,15 +13,11 @@ import (
 	"xymusic/server/internal/shared/apperror"
 )
 
-type CommandResult = mediaexec.CommandResult
-
-type CommandRunner = mediaexec.CommandRunner
-
 type FFmpegAvatarInspector struct {
 	localMedia  profile.AssetStore
 	ffprobePath string
 	ffmpegPath  string
-	runner      CommandRunner
+	runner      mediaexec.CommandRunner
 }
 
 var _ profile.AvatarInspector = (*FFmpegAvatarInspector)(nil)
@@ -30,15 +26,7 @@ func NewFFmpegAvatarInspector(
 	localMedia profile.AssetStore,
 	ffprobePath string,
 	ffmpegPath string,
-) (*FFmpegAvatarInspector, error) {
-	return newFFmpegAvatarInspector(localMedia, ffprobePath, ffmpegPath, mediaexec.OSCommandRunner{})
-}
-
-func newFFmpegAvatarInspector(
-	localMedia profile.AssetStore,
-	ffprobePath string,
-	ffmpegPath string,
-	runner CommandRunner,
+	runner mediaexec.CommandRunner,
 ) (*FFmpegAvatarInspector, error) {
 	if localMedia == nil {
 		return nil, errors.New("avatar inspector local media store is required")
@@ -50,7 +38,7 @@ func newFFmpegAvatarInspector(
 		return nil, errors.New("avatar inspector ffmpeg path is required")
 	}
 	if runner == nil {
-		runner = mediaexec.OSCommandRunner{}
+		return nil, errors.New("media command runner is required")
 	}
 	return &FFmpegAvatarInspector{
 		localMedia:  localMedia,

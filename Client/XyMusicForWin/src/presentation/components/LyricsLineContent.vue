@@ -23,6 +23,7 @@ const highlighting = computed(() => props.lineEmphasisState.value > 0.001);
 const sampleWords = computed(() => createLyricWordProgressSampler(props.line.words ?? [], props.nextLineTime));
 const wordProgresses = computed(() => sampleWords.value(playbackPosition.value));
 const getWordProgresses = () => wordProgresses.value;
+const getHighlightOpacity = () => smoothLyricEmphasis(props.lineEmphasisState.value);
 
 const secondaryText = computed(() => resolveSecondaryLyricText(props.line, props.activeSecondaryTrack));
 
@@ -30,21 +31,18 @@ const secondaryText = computed(() => resolveSecondaryLyricText(props.line, props
 
 <template>
   <strong
-    v-if="timing === 'WORD' && line.words?.length"
-    :style="highlighting ? { '--lyric-line-emphasis': smoothLyricEmphasis(lineEmphasisState.value) } : undefined"
+    v-if="timing === 'WORD' && line.words?.length && highlighting"
   >
     <WordByWordLyricText
-      v-if="highlighting"
       :text="line.text"
       :words="line.words"
       :get-progresses="getWordProgresses"
       container-class="lyric-line-words"
-      highlight-color="color-mix(in srgb, var(--playback-lyric-highlight) calc(var(--lyric-line-emphasis, 0) * 100%), transparent)"
+      :get-highlight-opacity="getHighlightOpacity"
+      highlight-color="var(--playback-lyric-highlight)"
     />
-    <span v-else class="lyric-line-words">
-      <span v-for="(word, index) in line.words" :key="index" class="lyric-word" dir="auto">{{ word.text }}</span>
-    </span>
   </strong>
+  <strong v-else-if="timing === 'WORD' && line.words?.length" class="lyric-line-words" dir="auto">{{ line.text }}</strong>
   <strong v-else class="lyric-line-text">{{ line.text }}</strong>
   <span
     v-if="secondaryText"

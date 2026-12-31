@@ -5,36 +5,34 @@ import (
 	"encoding/json"
 	"errors"
 
-	"xymusic/server/internal/modules/catalog"
+	"xymusic/server/internal/shared/mediadto"
 )
 
-type ArtworkDTO = catalog.ArtworkDTO
-
 type UserSummaryDTO struct {
-	ID          string      `json:"id"`
-	Username    string      `json:"username"`
-	DisplayName string      `json:"displayName"`
-	Avatar      *ArtworkDTO `json:"avatar"`
+	ID          string               `json:"id"`
+	Username    string               `json:"username"`
+	DisplayName string               `json:"displayName"`
+	Avatar      *mediadto.ArtworkDTO `json:"avatar"`
 }
 
 type SummaryDTO struct {
-	ID          string         `json:"id"`
-	Owner       UserSummaryDTO `json:"owner"`
-	Name        string         `json:"name"`
-	Description *string        `json:"description"`
-	Cover       *ArtworkDTO    `json:"cover"`
-	TrackCount  int            `json:"trackCount"`
-	Version     int            `json:"version"`
-	CreatedAt   string         `json:"createdAt"`
-	UpdatedAt   string         `json:"updatedAt"`
+	ID          string               `json:"id"`
+	Owner       UserSummaryDTO       `json:"owner"`
+	Name        string               `json:"name"`
+	Description *string              `json:"description"`
+	Cover       *mediadto.ArtworkDTO `json:"cover"`
+	TrackCount  int                  `json:"trackCount"`
+	Version     int                  `json:"version"`
+	CreatedAt   string               `json:"createdAt"`
+	UpdatedAt   string               `json:"updatedAt"`
 }
 
 type EntryDTO struct {
-	ID       string                  `json:"id"`
-	Position int                     `json:"position"`
-	Track    catalog.TrackSummaryDTO `json:"track"`
-	AddedBy  UserSummaryDTO          `json:"addedBy"`
-	AddedAt  string                  `json:"addedAt"`
+	ID       string                   `json:"id"`
+	Position int                      `json:"position"`
+	Track    mediadto.TrackSummaryDTO `json:"track"`
+	AddedBy  UserSummaryDTO           `json:"addedBy"`
+	AddedAt  string                   `json:"addedAt"`
 }
 
 type DetailDTO struct {

@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import { SessionCredentialStore } from "../session/SessionCredentialStore";
 import type { UserProfile } from "../../application/ports/SessionRepository";
 import { ApiError } from "./ApiError";
@@ -88,7 +89,7 @@ export class ApiClient {
     return this.parseResponse<T>(retried);
   }
 
-  private async waitForRefresh(revision: number, signal?: AbortSignal | null): Promise<void> {
+  private async waitForRefresh(revision: number, signal?: CancellationSignal | null): Promise<void> {
     throwIfAborted(signal);
     const refresh = this.sessions.refresh(revision);
     if (!signal) return refresh;
@@ -156,7 +157,7 @@ function isOneShotBody(body: BodyInit | null | undefined): boolean {
 }
 
 function combineAbortSignals(
-  callerSignal: AbortSignal | null | undefined,
+  callerSignal: CancellationSignal | null | undefined,
   sessionSignal: AbortSignal,
 ): { signal: AbortSignal; dispose: () => void } {
   if (!callerSignal || callerSignal === sessionSignal) return { signal: sessionSignal, dispose: () => undefined };

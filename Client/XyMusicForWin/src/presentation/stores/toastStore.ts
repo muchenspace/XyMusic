@@ -10,17 +10,38 @@ export const useToastStore = defineStore("toast", () => {
   let nextId = 1;
 
   function show(message: string, tone: ToastTone = "info", duration = 3200): string {
+    const duplicate = messages.value.find(item => item.message === message && item.tone === tone);
+    if (duplicate) {
+      schedule(duplicate.id, duration);
+      return duplicate.id;
+    }
+
+    // Success feedback belongs to the latest action. Keep warnings and
+    // errors visible when several successful operations finish in a burst.
+    if (tone === "success") {
+      const previous = messages.value.find(item => item.tone === "success");
+      if (previous) dismiss(previous.id);
+    }
+    if (messages.value.length >= MAX_TOASTS) {
+      const oldest = messages.value.find(item => item.tone === "success" || item.tone === "info")
+        ?? messages.value[0]!;
+      dismiss(oldest.id);
+    }
     const id = `toast-${nextId++}`;
-    while (messages.value.length >= MAX_TOASTS) dismiss(messages.value[0]!.id);
     messages.value.push({ id, message, tone });
-    if (duration > 0) timers.set(id, window.setTimeout(() => dismiss(id), duration));
+    schedule(id, duration);
     return id;
   }
 
-  function dismiss(id: string): void {
+  function schedule(id: string, duration: number): void {
     const timer = timers.get(id);
     if (timer !== undefined) window.clearTimeout(timer);
     timers.delete(id);
+    if (duration > 0) timers.set(id, window.setTimeout(() => dismiss(id), duration));
+  }
+
+  function dismiss(id: string): void {
+    schedule(id, 0);
     messages.value = messages.value.filter((message) => message.id !== id);
   }
 
@@ -35,4 +56,4 @@ export const useToastStore = defineStore("toast", () => {
   return { messages, show, dismiss, clear };
 });
 
-const MAX_TOASTS = 5;
+const MAX_TOASTS = 3;

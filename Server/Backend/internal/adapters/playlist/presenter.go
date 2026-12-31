@@ -10,6 +10,7 @@ import (
 
 	"xymusic/server/internal/modules/playlist"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 type artworkURLProvider interface {
@@ -162,7 +163,7 @@ func (presenter *ProductionUserPresenter) UserSummaries(
 	}
 	result := make(map[string]playlist.UserSummaryDTO, len(users))
 	for _, user := range users {
-		var avatar *playlist.ArtworkDTO
+		var avatar *mediadto.ArtworkDTO
 		if user.AvatarAssetID != nil {
 			if artwork, exists := artworks[*user.AvatarAssetID]; exists {
 				copy := artwork
@@ -179,12 +180,12 @@ func (presenter *ProductionUserPresenter) UserSummaries(
 func (presenter *ProductionUserPresenter) Artworks(
 	ctx context.Context,
 	assetIDs []string,
-) (map[string]playlist.ArtworkDTO, error) {
+) (map[string]mediadto.ArtworkDTO, error) {
 	records, err := presenter.repository.Artworks(ctx, uniqueNonEmpty(assetIDs))
 	if err != nil {
 		return nil, err
 	}
-	result := make(map[string]playlist.ArtworkDTO, len(records))
+	result := make(map[string]mediadto.ArtworkDTO, len(records))
 	for _, record := range records {
 		url, cacheKey, err := presenter.artworks.PresentArtwork(
 			record.ID,
@@ -194,7 +195,7 @@ func (presenter *ProductionUserPresenter) Artworks(
 		if err != nil {
 			return nil, fmt.Errorf("create playlist artwork URL: %w", err)
 		}
-		result[record.ID] = playlist.ArtworkDTO{
+		result[record.ID] = mediadto.ArtworkDTO{
 			AssetID: record.ID, URL: url, CacheKey: cacheKey,
 			MimeType: record.MimeType, Width: record.Width, Height: record.Height,
 		}

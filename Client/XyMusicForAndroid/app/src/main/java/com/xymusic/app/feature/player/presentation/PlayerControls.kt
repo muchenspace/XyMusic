@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.XySlider
 import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.core.ui.component.stateChangeScale
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import java.util.Locale
@@ -186,7 +187,7 @@ internal fun PlayerControlButton(
             imageVector = icon,
             contentDescription = description,
             tint = tint,
-            modifier = Modifier.size(iconSize),
+            modifier = Modifier.size(iconSize).stateChangeScale(icon),
         )
     }
 }
@@ -211,7 +212,7 @@ internal fun PlaybackToggleContent(
         Icon(
             imageVector = if (shouldPause) Icons.Default.Pause else Icons.Default.PlayArrow,
             contentDescription = actionLabel,
-            modifier = Modifier.size(iconSize),
+            modifier = Modifier.size(iconSize).stateChangeScale(shouldPause),
             tint = color,
         )
     }

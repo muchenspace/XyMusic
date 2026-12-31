@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   SourceAdminGateway,
   SourceScanSubscription,
@@ -16,7 +17,7 @@ import type {
 export class SourceAdminUseCases {
   constructor(private readonly gateway: SourceAdminGateway) {}
 
-  list(query: SourcePageQuery, signal?: AbortSignal): Promise<SourcePage> {
+  list(query: SourcePageQuery, signal?: CancellationSignal): Promise<SourcePage> {
     return this.gateway.list(query, signal);
   }
 
@@ -32,7 +33,7 @@ export class SourceAdminUseCases {
     return this.gateway.delete(sourceId, expectedVersion);
   }
 
-  browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing> {
+  browse(path: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<DirectoryListing> {
     return this.gateway.browse(path, query, signal);
   }
 
@@ -40,7 +41,7 @@ export class SourceAdminUseCases {
     return this.gateway.startScan(sourceId, input);
   }
 
-  listScans(sourceId: string, query: SourcePageQuery, signal?: AbortSignal): Promise<SourceScanPage> {
+  listScans(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<SourceScanPage> {
     return this.gateway.listScans(sourceId, query, signal);
   }
 

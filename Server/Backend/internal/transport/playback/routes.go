@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 
 	"xymusic/server/internal/modules/playback"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type UserContext interface {

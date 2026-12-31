@@ -22,6 +22,7 @@
 .queue-row-group { position: relative; }
 .queue-virtual-spacer { width: 100%; pointer-events: none; }
 .queue-item { display: grid; min-width: 0; height: 62px; grid-template-columns: minmax(0, 1fr) 28px; align-items: center; gap: 6px; padding: 6px 8px; border-radius: var(--radius-sm); transition: background-color var(--motion-fast); }
+.queue-item[aria-current="true"] { background-color: color-mix(in srgb, var(--accent) 10%, transparent); }
 .queue-item:is(:hover, :focus-within) { background: var(--surface-hover); }
 .queue-item-main { display: grid; min-width: 0; grid-template-columns: var(--artwork-list) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; }
 .queue-item-main .artwork-image { width: var(--artwork-list); height: var(--artwork-list); border-radius: var(--radius-sm); }
@@ -50,8 +51,11 @@
 .dialog-pagination { display: flex; min-height: 42px; align-items: center; justify-content: center; padding-top: 10px; color: var(--text-secondary); font-size: 13px; }
 .dialog-fade-enter-active, .dialog-fade-leave-active { transition: opacity var(--motion-base) var(--ease-standard); }
 .dialog-fade-enter-active .app-dialog, .dialog-fade-leave-active .app-dialog { transition: transform var(--motion-slow) var(--ease-emphasized), opacity var(--motion-base) var(--ease-standard); will-change: transform, opacity; }
+.dialog-fade-leave-active { pointer-events: none; transition-duration: var(--motion-fast); }
+.dialog-fade-leave-active .app-dialog { transition-duration: var(--motion-fast); }
 .dialog-fade-enter-from, .dialog-fade-leave-to { opacity: 0; }
-.dialog-fade-enter-from .app-dialog, .dialog-fade-leave-to .app-dialog { opacity: 0; transform: translateY(12px) scale(0.96); }
+.dialog-fade-enter-from .app-dialog { transform: translateY(10px) scale(.975); }
+.dialog-fade-leave-to .app-dialog { transform: translateY(5px) scale(.99); }
 
 .journal-dialog .app-dialog { box-shadow: none; outline: 1px solid var(--player-border); }
 .journal-surface { position: absolute; inset: 0; z-index: -1; background: var(--surface-solid); pointer-events: none; }
@@ -72,9 +76,9 @@
   position: absolute;
   inset: 0;
   opacity: 0;
-  transition: opacity var(--playback-duration) var(--playback-ease);
+  transition: opacity 235ms var(--playback-ease);
 }
-.lyrics-surface.visible { opacity: 1; pointer-events: auto; }
+.lyrics-surface.visible { opacity: 1; pointer-events: auto; transition-duration: 290ms; }
 .lyrics-view {
   position: absolute;
   inset: 0;
@@ -122,8 +126,10 @@
 .lyrics-album { display: flex; width: var(--lyrics-cover-size); max-width: 100%; min-width: 0; flex-direction: column; align-items: flex-start; justify-content: center; justify-self: center; }
 .lyrics-cover-space { width: 100%; aspect-ratio: 1; flex: none; }
 .lyrics-album h2 { max-width: 100%; overflow: hidden; margin: 20px 0 0; color: var(--text); font-size: 24px; line-height: 30px; letter-spacing: -.25px; text-overflow: ellipsis; white-space: nowrap; }
-.lyrics-album > span { max-width: 100%; overflow: hidden; margin-top: 4px; color: var(--text-muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.lyrics-caption { display: flex; flex-direction: column; max-width: 100%; }
+.lyrics-caption > span { max-width: 100%; overflow: hidden; margin-top: 4px; color: var(--text-muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .lyrics-panel {
+  contain: layout paint;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: 100%;
@@ -182,9 +188,11 @@
   cursor: grab;
   text-align: left;
   opacity: 1;
-  transform: scale(calc(1 + (var(--lyric-line-emphasis, 0) * 0.012)));
   transform-origin: left center;
   transition: none;
+}
+.lyric-line.emphasized, .lyrics-scroll.plain .lyric-line {
+  transform: scale(calc(1 + (var(--lyric-line-emphasis, 0) * 0.012)));
 }
 .lyric-line:disabled { cursor: default; }
 .lyric-line:hover:not(:disabled):not(.active) :is(.lyric-line-text, .lyric-line-words, .lyric-word, .lyric-translation) {
@@ -206,6 +214,7 @@
   width: 100%;
 }
 .word-by-word-lyric-overlay {
+  contain: layout style;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -281,30 +290,46 @@
 .lyrics-menu-action { display: grid; min-height: 38px; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); background: transparent; cursor: pointer; text-align: left; font-size: 14px; }
 .lyrics-menu-action:hover { color: var(--text); background: var(--surface-hover); }
 .lyrics-menu-action strong { color: var(--text); font-size: 13px; }
-/* Swapping loading, lyrics and empty states must not restart the entrance. */
-.lyrics-surface :is(.lyrics-panel, .lyrics-album > :not(.lyrics-cover-space)) {
-  transition: opacity var(--playback-duration) var(--playback-ease), transform var(--playback-duration) var(--playback-ease);
+/* Opacity belongs to the surface. Its children travel independently without
+   multiplying the fade or restarting when loading gives way to lyrics. */
+.lyrics-surface :is(.lyrics-panel, .lyrics-caption) {
+  transition: transform 215ms var(--playback-ease);
 }
-.lyrics-surface:not(.visible) :is(.lyrics-panel, .lyrics-album > :not(.lyrics-cover-space)),
-.lyrics-surface.from-capsule .lyrics-panel {
-  opacity: 0;
-  transform: translateY(18px);
-}
+.lyrics-surface.visible :is(.lyrics-panel, .lyrics-caption) { transition-duration: 270ms; }
+.lyrics-surface:not(.visible) .lyrics-panel,
+.lyrics-surface.from-capsule .lyrics-panel { transform: translateY(18px); }
+.lyrics-surface:not(.visible) .lyrics-caption { transform: translateY(9px); }
 @starting-style {
-  .lyrics-surface.visible :is(.lyrics-panel, .lyrics-album > :not(.lyrics-cover-space)) {
-    opacity: 0;
-    transform: translateY(18px);
-  }
+  .lyrics-surface.visible .lyrics-panel { transform: translateY(18px); }
+  .lyrics-surface.visible .lyrics-caption { transform: translateY(9px); }
 }
 
-.toast-host { position: fixed; z-index: 420; top: calc(var(--titlebar-height) + 12px); right: 16px; display: grid; width: min(344px, calc(100vw - 32px)); gap: 7px; pointer-events: none; }
-.toast, .toast-message { pointer-events: auto; }
-.toast { display: grid; grid-template-columns: 20px minmax(0, 1fr) 28px; align-items: start; gap: 9px; padding: 11px 10px 11px 12px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text); background: var(--glass-panel); box-shadow: var(--floating-shadow); }
-.toast > div { min-width: 0; }
-.toast strong, .toast p { margin: 0; }
-.toast strong { display: block; font-size: 13px; font-weight: 650; }
-.toast p { margin-top: 2px; color: var(--text-muted); font-size: 13px; }
-.toast > button { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--text-muted); background: transparent; cursor: pointer; }
+.toast-host {
+  position: fixed;
+  z-index: 420;
+  top: calc(var(--titlebar-height) + 12px);
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  max-width: min(344px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 8px 8px 13px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--glass-panel);
+  box-shadow: var(--floating-shadow);
+}
+.toast p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.toast > button { pointer-events: auto; display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--text-muted); background: transparent; cursor: pointer; }
 .toast > button:hover { color: var(--danger); background: var(--danger-soft); }
 .toast--success { border-left-color: var(--success); }
 .toast--success > svg { color: var(--success); }
@@ -313,11 +338,13 @@
 .toast--error { border-left-color: var(--danger); }
 .toast--error > svg { color: var(--danger); }
 .toast--info > svg { color: var(--text-secondary); }
-.toast-message { min-height: 44px; padding: 10px 13px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text); background: var(--glass-panel); box-shadow: var(--floating-shadow); cursor: pointer; text-align: left; font-size: 14px; }
-.toast-message.toast-success { border-left-color: var(--success); }
-.toast-message.toast-error { border-left-color: var(--danger); }
-.toast-enter-active, .toast-leave-active { transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-emphasized); will-change: transform, opacity; }
-.toast-enter-from, .toast-leave-to { opacity: 0; transform: translateX(18px); }
+.toast-enter-active, .toast-leave-active, .toast-move {
+  transition: opacity var(--motion-fast) var(--ease-standard), transform var(--motion-base) var(--ease-glide);
+}
+.toast-leave-active { position: absolute; right: 0; }
+.toast-leave-active > button { pointer-events: none; }
+.toast-enter-from { opacity: 0; transform: translateY(-7px); }
+.toast-leave-to { opacity: 0; transform: translateX(12px); }
 
 @media (max-width: 1100px) {
   .lyrics-stage {

@@ -20,11 +20,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
 import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.feature.player.domain.model.PlaybackState
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.DefaultAmbientBackdropPath
@@ -257,7 +257,11 @@ class PlaybackArtworkComposeTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides host, LocalWindowInfo provides unfocusedWindow) {
                 XyMusicTheme {
-                    draw = rememberBackdropScene(testPalette(Color.Red, Color.Green, Color.Blue), DefaultAmbientBackdropPath, true)
+                    draw = rememberBackdropScene(
+                        testPalette(Color.Red, Color.Green, Color.Blue),
+                        DefaultAmbientBackdropPath,
+                        true,
+                    )
                         .rememberDraw(BackdropMotion.Dynamic)
                 }
             }
@@ -317,7 +321,11 @@ class PlaybackArtworkComposeTest {
             accentColor = colors.movingAccent
             highlightColor = colors.movingHighlight
         }
-        fun frame(seconds: Float, width: Float = SAMPLE_WIDTH.toFloat(), height: Float = SAMPLE_HEIGHT.toFloat()): IntArray {
+        fun frame(
+            seconds: Float,
+            width: Float = SAMPLE_WIDTH.toFloat(),
+            height: Float = SAMPLE_HEIGHT.toFloat(),
+        ): IntArray {
             state.width = width
             state.height = height
             state.timeSeconds = seconds

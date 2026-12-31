@@ -163,7 +163,7 @@ input[type="range"]:active::-moz-range-thumb { transform: scale(1.18); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; animation-delay: 0ms !important; transition-delay: 0ms !important; animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
 
 @media (forced-colors: active) {

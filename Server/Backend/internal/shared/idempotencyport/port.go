@@ -1,9 +1,14 @@
-// Package idempotencyport holds the transport-neutral structs shared by the
-// module-level idempotency ports. Each module keeps its own Idempotency
-// interface but aliases these definitions so call sites stay unchanged.
+// Package idempotencyport defines the contract shared by commands that return an encoded response.
 package idempotencyport
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
+
+type Executor interface {
+	Execute(context.Context, Input, func() (Response, error)) (Result, error)
+}
 
 // Input is the request context for one idempotent operation.
 type Input struct {
@@ -13,7 +18,7 @@ type Input struct {
 	Payload any
 }
 
-// Response is the raw HTTP result produced by an operation.
+// Response is an encoded operation result.
 type Response struct {
 	Status int
 	Body   json.RawMessage

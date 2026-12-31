@@ -11,12 +11,13 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type routeIdentityStub struct {
 	registered   identity.RegisterInput
-	login        identity.LoginInput
+	login        identitycontract.LoginInput
 	refreshed    bool
 	loggedOut    bool
 	loggedOutAll bool
@@ -24,29 +25,29 @@ type routeIdentityStub struct {
 
 func (stub *routeIdentityStub) Register(_ context.Context, input identity.RegisterInput) (identity.RegistrationDTO, error) {
 	stub.registered = input
-	return identity.RegistrationDTO{UserID: "user-id", Username: input.Username, Status: identity.UserStatusActive}, nil
+	return identity.RegistrationDTO{UserID: "user-id", Username: input.Username, Status: identitycontract.UserStatusActive}, nil
 }
 
-func (stub *routeIdentityStub) Login(_ context.Context, input identity.LoginInput) (identity.AuthSessionDTO, error) {
+func (stub *routeIdentityStub) Login(_ context.Context, input identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
 	stub.login = input
-	return identity.AuthSessionDTO{Tokens: identity.TokensDTO{TokenType: "Bearer"}}, nil
+	return identitycontract.AuthSessionDTO{Tokens: identitycontract.TokensDTO{TokenType: "Bearer"}}, nil
 }
 
-func (stub *routeIdentityStub) Refresh(_ context.Context, token, key string) (identity.RefreshResult, error) {
+func (stub *routeIdentityStub) Refresh(_ context.Context, token, key string) (identitycontract.RefreshResult, error) {
 	stub.refreshed = token == strings.Repeat("x", 32) && key == "request-key-123"
-	return identity.RefreshResult{Session: identity.AuthSessionDTO{}, Replayed: true}, nil
+	return identitycontract.RefreshResult{Session: identitycontract.AuthSessionDTO{}, Replayed: true}, nil
 }
 
-func (stub *routeIdentityStub) Authenticate(context.Context, string) (identity.AuthenticatedActor, error) {
-	return identity.AuthenticatedActor{UserID: "user-id", SessionID: "session-id"}, nil
+func (stub *routeIdentityStub) Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error) {
+	return identitycontract.AuthenticatedActor{UserID: "user-id", SessionID: "session-id"}, nil
 }
 
-func (stub *routeIdentityStub) Logout(context.Context, identity.AuthenticatedActor) error {
+func (stub *routeIdentityStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
 	stub.loggedOut = true
 	return nil
 }
 
-func (stub *routeIdentityStub) LogoutAll(context.Context, identity.AuthenticatedActor) error {
+func (stub *routeIdentityStub) LogoutAll(context.Context, identitycontract.AuthenticatedActor) error {
 	stub.loggedOutAll = true
 	return nil
 }
@@ -75,7 +76,7 @@ func TestIdentityRoutesPreserveHTTPContract(t *testing.T) {
 
 	loginBody := `{"username":"listener","password":"password1","device":{"installationId":"00000000-0000-4000-8000-000000000001","name":"Windows","platform":"WINDOWS","appVersion":"1.0"}}`
 	response = performIdentityRequest(engine, http.MethodPost, "/api/v1/auth/login", loginBody, nil)
-	if response.Code != http.StatusOK || application.login.Device.Platform != identity.DevicePlatformWindows {
+	if response.Code != http.StatusOK || application.login.Device.Platform != identitycontract.DevicePlatformWindows {
 		t.Fatalf("login = %d %s", response.Code, response.Body.String())
 	}
 
@@ -108,7 +109,7 @@ func TestIdentityLoginRouteAllowsUnknownFieldsButRejectsWebPlatform(t *testing.T
 	}
 	body := `{"username":"listener","password":"password1","extra":true,"device":{"installationId":"00000000-0000-4000-8000-000000000001","name":"Windows","platform":"WINDOWS","appVersion":"1.0"}}`
 	response := performIdentityRequest(engine, http.MethodPost, "/api/v1/auth/login", body, nil)
-	if response.Code != http.StatusOK || application.login.Device.Platform != identity.DevicePlatformWindows {
+	if response.Code != http.StatusOK || application.login.Device.Platform != identitycontract.DevicePlatformWindows {
 		t.Fatalf("login with unknown field = %d %s", response.Code, response.Body.String())
 	}
 	body = `{"username":"listener","password":"password1","device":{"installationId":"00000000-0000-4000-8000-000000000001","name":"Web","platform":"WEB","appVersion":"1.0"}}`

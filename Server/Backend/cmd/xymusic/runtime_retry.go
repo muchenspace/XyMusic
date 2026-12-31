@@ -7,7 +7,7 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/control"
-	"xymusic/server/internal/modules/setup"
+	"xymusic/server/internal/shared/runtimeinfo"
 )
 
 const (
@@ -60,7 +60,7 @@ func retryManagedRuntimeWithPolicy(
 		}
 
 		attemptContext, cancel := context.WithTimeout(ctx, policy.attemptTimeout)
-		err := manager.Initialize(attemptContext, raw, setup.RuntimeSourceManaged)
+		err := manager.Initialize(attemptContext, raw, runtimeinfo.SourceManaged)
 		cancel()
 		if err == nil {
 			logger.Info("runtime initialization recovered", "attempt", attempt)

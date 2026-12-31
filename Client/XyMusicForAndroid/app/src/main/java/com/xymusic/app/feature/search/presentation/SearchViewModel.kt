@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.xymusic.app.core.common.DefaultDispatcher
 import com.xymusic.app.core.model.media.Album
 import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.Track
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.core.ui.paging.mapPagedItems
 import com.xymusic.app.feature.search.adapter.paging.SearchPages
@@ -16,10 +18,10 @@ import com.xymusic.app.feature.search.domain.SearchUseCases
 import com.xymusic.app.feature.search.domain.model.SearchHistoryItem
 import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,6 +46,7 @@ constructor(
     private val useCases: SearchUseCases,
     pages: SearchPages,
     private val savedStateHandle: SavedStateHandle,
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val activeSearch = MutableStateFlow<ActiveSearch?>(null)
     private var automaticSearchJob: Job? = null
@@ -68,7 +71,7 @@ constructor(
                 } else {
                     flowOf(PagingData.empty<Track>())
                 }
-            }.mapPagedItems { it.toUi() }
+            }.mapPagedItems(defaultDispatcher) { it.toUi() }
             .cachedIn(viewModelScope)
 
     val artists =
@@ -79,7 +82,7 @@ constructor(
                 } else {
                     flowOf(PagingData.empty<Artist>())
                 }
-            }.mapPagedItems { it.toUi() }
+            }.mapPagedItems(defaultDispatcher) { it.toUi() }
             .cachedIn(viewModelScope)
 
     val albums =
@@ -90,7 +93,7 @@ constructor(
                 } else {
                     flowOf(PagingData.empty<Album>())
                 }
-            }.mapPagedItems { it.toUi() }
+            }.mapPagedItems(defaultDispatcher) { it.toUi() }
             .cachedIn(viewModelScope)
 
     init {

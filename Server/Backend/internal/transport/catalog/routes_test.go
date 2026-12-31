@@ -11,6 +11,7 @@ import (
 
 	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 func TestRoutesRegisterAllNineCatalogEndpointsAndAuthenticate(t *testing.T) {
@@ -155,14 +156,14 @@ func (api *apiStub) ListTracks(_ context.Context, userID string, input catalog.L
 	api.calls["listTracks"]++
 	api.trackUserID = userID
 	api.trackInput = input
-	return catalog.TrackPageDTO{Items: []catalog.TrackSummaryDTO{}}, nil
+	return catalog.TrackPageDTO{Items: []mediadto.TrackSummaryDTO{}}, nil
 }
 
 func (api *apiStub) RandomTracks(_ context.Context, userID string, requestedLimit int) (catalog.RandomTracksDTO, error) {
 	api.calls["randomTracks"]++
 	api.trackUserID = userID
 	api.randomTrackLimit = requestedLimit
-	return catalog.RandomTracksDTO{Items: []catalog.TrackSummaryDTO{}}, nil
+	return catalog.RandomTracksDTO{Items: []mediadto.TrackSummaryDTO{}}, nil
 }
 
 func (api *apiStub) GetTrack(_ context.Context, userID, _ string) (catalog.TrackDetailDTO, error) {

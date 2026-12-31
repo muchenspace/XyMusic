@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"runtime"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -46,16 +48,19 @@ import (
 	"xymusic/server/internal/modules/playback"
 	"xymusic/server/internal/modules/playlist"
 	"xymusic/server/internal/modules/profile"
+	"xymusic/server/internal/platform/clock"
+	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
-	"xymusic/server/internal/platform/httpserver"
 	platformidempotency "xymusic/server/internal/platform/idempotency"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/localmedia"
+	"xymusic/server/internal/platform/mediaexec"
 	platformratelimit "xymusic/server/internal/platform/ratelimit"
 	"xymusic/server/internal/platform/runtimemetrics"
 	platformsecurity "xymusic/server/internal/platform/security"
+	"xymusic/server/internal/platform/webassets"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/resourcebudget"
-	"xymusic/server/internal/shared/sse"
 	"xymusic/server/internal/transport/adminauth"
 	"xymusic/server/internal/transport/admincatalog"
 	"xymusic/server/internal/transport/adminjobs"
@@ -68,12 +73,14 @@ import (
 	"xymusic/server/internal/transport/admintagscraping"
 	"xymusic/server/internal/transport/adminweb"
 	"xymusic/server/internal/transport/catalog"
+	"xymusic/server/internal/transport/httpserver"
 	"xymusic/server/internal/transport/identity"
 	"xymusic/server/internal/transport/library"
 	"xymusic/server/internal/transport/localassets"
 	"xymusic/server/internal/transport/playback"
 	"xymusic/server/internal/transport/playlist"
 	"xymusic/server/internal/transport/profile"
+	"xymusic/server/internal/transport/sse"
 	"xymusic/server/internal/workers/retention"
 )
 
@@ -190,9 +197,8 @@ type assembly struct {
 	playlistService *playlist.Service
 	playlistRoutes  *playlisthttp.Routes
 
-	adminManagementService     *adminmanagement.Service
-	adminManagementRoutes      *adminmanagementhttp.Routes
-	adminManagementIdempotency *adminmanagementadapter.PersistentIdempotency
+	adminManagementService *adminmanagement.Service
+	adminManagementRoutes  *adminmanagementhttp.Routes
 
 	adminCatalogService *admincatalog.Service
 	adminCatalogRoutes  *admincataloghttp.Routes
@@ -217,7 +223,7 @@ func Bootstrap(ctx context.Context, raw config.Config, options Options) (*Runtim
 		logger = slog.Default()
 	}
 	workerLogger := newSlogWorkerLogger(logger)
-	resolved, err := config.ResolveRuntime(raw, options.RootDirectory)
+	resolved, err := (configstore.Paths{}).ResolveRuntime(raw, options.RootDirectory)
 	if err != nil {
 		return nil, fmt.Errorf("resolve runtime configuration: %w", err)
 	}
@@ -368,6 +374,7 @@ func (state *assembly) wireIdentity() error {
 		state.resolved.Security.RefreshTokenTTLSeconds,
 		state.resolved.Registration.Enabled,
 		identity.ServiceDependencies{
+			Clock: clock.System{}, IDGenerator: uuid.NewString,
 			Repository: identityadapter.NewRepository(state.db.Pool),
 			AccessTokens: identityadapter.NewAccessTokenService(
 				state.resolved.Security.AccessTokenSecret,
@@ -392,6 +399,7 @@ func (state *assembly) wireAdminMedia() error {
 		state.localMedia,
 		state.resolved.Media.FFprobePath,
 		state.resolved.Media.FFmpegPath,
+		mediaexec.OSCommandRunner{},
 	)
 	if err != nil {
 		return fmt.Errorf("create admin media inspector: %w", err)
@@ -400,6 +408,7 @@ func (state *assembly) wireAdminMedia() error {
 		state.resolved.MediaStorage.UploadTTLSeconds,
 		state.resolved.MediaStorage.MaxUploadBytes,
 		adminmedia.ServiceDependencies{
+			Clock: clock.System{}, Sleeper: clock.System{}, IDGenerator: uuid.NewString,
 			Repository:  adminmediaadapter.NewRepository(state.db.Pool),
 			Idempotency: adminmediaadapter.NewPersistentIdempotency(state.idempotencyService),
 			LocalMedia:  state.localMedia,
@@ -429,16 +438,13 @@ func (state *assembly) wireAdminMetadata() error {
 	adminMetadataRoutes, err := adminmetadatahttp.NewRoutes(
 		adminMetadataService,
 		state.identityService,
-		adminmetadataadapter.NewPersistentIdempotency(state.idempotencyService),
+		state.idempotencyService,
 	)
 	if err != nil {
 		return fmt.Errorf("create admin metadata routes: %w", err)
 	}
 	state.adminMetadataRoutes = adminMetadataRoutes
-	metadataJobs, err := adminmetadata.NewAdminJobsAdapter(adminMetadataService)
-	if err != nil {
-		return fmt.Errorf("create admin metadata job adapter: %w", err)
-	}
+	metadataJobs := metadataJobsAdapter{service: adminMetadataService}
 	adminJobsService, err := adminjobs.NewServiceWithOptions(
 		adminjobsadapter.NewRepository(state.db.Pool), metadataJobs,
 		pagination.NewCursorCodec(state.resolved.Security.CursorSigningSecret),
@@ -450,7 +456,7 @@ func (state *assembly) wireAdminMetadata() error {
 	adminJobsRoutes, err := adminjobshttp.NewRoutes(
 		adminJobsService,
 		state.identityService,
-		adminjobsadapter.NewPersistentIdempotency(state.idempotencyService),
+		state.idempotencyService,
 		state.events,
 	)
 	if err != nil {
@@ -464,7 +470,7 @@ func (state *assembly) wireAdminMetadata() error {
 	if err != nil {
 		return fmt.Errorf("create metadata writeback worker: %w", err)
 	}
-	metadataWorker, err := adminmetadata.NewWritebackWorker(metadataRepository, fileWriteback, state.workerLogger, nil)
+	metadataWorker, err := adminmetadata.NewWritebackWorker(metadataRepository, fileWriteback, state.workerLogger, clock.System{})
 	if err != nil {
 		return fmt.Errorf("create metadata writeback worker: %w", err)
 	}
@@ -500,8 +506,9 @@ func (state *assembly) wireAdminSources(probeBudget *resourcebudget.Budget) erro
 		return fmt.Errorf("create local library scanner: %w", err)
 	}
 	sourceWorker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		WorkerID: "scan-" + uuid.NewString(), Clock: clock.System{},
 		Store: sourceRepository, Scanner: sourceScanner, RootDirectory: state.options.RootDirectory,
-		DefaultRoot: state.resolved.LocalLibrary, RootProbe: adminsourcesadapter.OSRootProbe{},
+		DefaultRoot: state.resolved.LocalLibrary, RootProbe: libraryfs.Probe{},
 	})
 	if err != nil {
 		return fmt.Errorf("create local library scan worker: %w", err)
@@ -519,7 +526,7 @@ func (state *assembly) wireAdminSources(probeBudget *resourcebudget.Budget) erro
 	}
 	adminSourcesService, err := adminsources.NewServiceWithOptions(adminsources.ServiceDependencies{
 		Store: sourceRepository, RootDirectory: state.options.RootDirectory, WorkerAvailability: workerAvailable,
-		DirectoryBrowser: adminsourcesadapter.OSDirectoryBrowser{}, RootProbe: adminsourcesadapter.OSRootProbe{},
+		DirectoryBrowser: adminsourcesadapter.OSDirectoryBrowser{}, RootProbe: libraryfs.Probe{},
 	}, pagination.NewCursorCodec(state.resolved.Security.CursorSigningSecret))
 	if err != nil {
 		return fmt.Errorf("create administrator sources service: %w", err)
@@ -528,7 +535,7 @@ func (state *assembly) wireAdminSources(probeBudget *resourcebudget.Budget) erro
 	adminSourcesRoutes, err := adminsourceshttp.NewRoutes(
 		adminSourcesService,
 		state.identityService,
-		adminsourcesadapter.NewPersistentIdempotency(state.idempotencyService),
+		state.idempotencyService,
 		state.events,
 	)
 	if err != nil {
@@ -542,7 +549,7 @@ func (state *assembly) wireTagScraping() error {
 	tagRepository := admintagscrapingadapter.NewRepository(state.db.Pool)
 	state.tagRepository = tagRepository
 	tagArtwork, err := admintagscraping.NewAdminMediaArtworkApplier(
-		adminTagScrapingMediaAdapter{media: state.adminMediaService},
+		adminTagScrapingMediaAdapter{media: state.adminMediaService}, uuid.NewString,
 	)
 	if err != nil {
 		return fmt.Errorf("create tag scraping artwork adapter: %w", err)
@@ -560,6 +567,7 @@ func (state *assembly) wireTagScraping() error {
 	}
 	state.tagScrapingService = tagScrapingService
 	tagBatchService, err := admintagscraping.NewBatchService(admintagscraping.BatchServiceDependencies{
+		WorkerID: "tag-batch-" + uuid.NewString(), Clock: clock.System{},
 		Store: tagRepository, Processor: tagScrapingService, Logger: state.workerLogger,
 		Workers: state.resolved.Scraping.BatchWorkers, ClaimWindow: state.resolved.Scraping.BatchClaimWindow,
 	})
@@ -569,6 +577,7 @@ func (state *assembly) wireTagScraping() error {
 	state.tagBatchService = tagBatchService
 	artistArtworkBatchService, err := admintagscraping.NewArtistArtworkBatchService(
 		admintagscraping.ArtistArtworkBatchServiceDependencies{
+			WorkerID: "artist-artwork-batch-" + uuid.NewString(), Clock: clock.System{},
 			Store: tagRepository, Processor: tagScrapingService, Logger: state.workerLogger,
 			Workers: state.resolved.Scraping.ArtworkWorkers, ClaimWindow: state.resolved.Scraping.ArtworkClaimWindow,
 		},
@@ -582,7 +591,7 @@ func (state *assembly) wireTagScraping() error {
 		tagBatchService,
 		artistArtworkBatchService,
 		state.identityService,
-		admintagscrapingadapter.NewPersistentIdempotency(state.idempotencyService),
+		state.idempotencyService,
 	)
 	if err != nil {
 		return fmt.Errorf("create tag scraping routes: %w", err)
@@ -626,7 +635,7 @@ func (state *assembly) wirePlayback() error {
 	playbackService, err := playback.NewService(
 		playbackResolver,
 		playbackSigner,
-		time.Duration(state.resolved.MediaStorage.StreamTTLSeconds)*time.Second,
+		time.Duration(state.resolved.MediaStorage.StreamTTLSeconds)*time.Second, time.Now,
 	)
 	if err != nil {
 		return fmt.Errorf("create playback service: %w", err)
@@ -670,6 +679,7 @@ func (state *assembly) wireProfile() error {
 		state.localMedia,
 		state.resolved.Media.FFprobePath,
 		state.resolved.Media.FFmpegPath,
+		mediaexec.OSCommandRunner{},
 	)
 	if err != nil {
 		return fmt.Errorf("create profile avatar inspector: %w", err)
@@ -678,6 +688,7 @@ func (state *assembly) wireProfile() error {
 		state.resolved.MediaStorage.UploadTTLSeconds,
 		state.resolved.MediaStorage.MaxUploadBytes,
 		profile.ServiceDependencies{
+			Clock: clock.System{}, Sleeper: clock.System{}, IDGenerator: uuid.NewString,
 			Repository:   profileadapter.NewRepository(state.db.Pool),
 			CurrentUsers: state.identityService,
 			Idempotency:  profileadapter.NewPersistentIdempotency(state.idempotencyService),
@@ -705,6 +716,8 @@ func (state *assembly) wireLibrary() error {
 		}, nil
 	}
 	libraryService, err := library.NewService(library.ServiceDependencies{
+		LocateZone:  time.LoadLocation,
+		Clock:       clock.System{},
 		Repository:  libraryadapter.NewRepository(state.db.Pool),
 		Cursors:     pagination.NewCursorCodec(state.resolved.Security.CursorSigningSecret),
 		Tracks:      state.catalogService,
@@ -732,6 +745,7 @@ func (state *assembly) wirePlaylist() error {
 	}
 	state.playlistUsers = playlistUsers
 	playlistService, err := playlist.NewService(playlist.ServiceDependencies{
+		Clock:      clock.System{},
 		Repository: playlistadapter.NewRepository(state.db.Pool),
 		Cursors:    pagination.NewCursorCodec(state.resolved.Security.CursorSigningSecret),
 		Catalog:    state.catalogService,
@@ -750,7 +764,7 @@ func (state *assembly) wirePlaylist() error {
 			}
 			return actor.UserID, nil
 		}),
-		playlistadapter.NewPersistentIdempotency(state.idempotencyService),
+		state.idempotencyService,
 	)
 	if err != nil {
 		return fmt.Errorf("create playlist routes: %w", err)
@@ -760,11 +774,9 @@ func (state *assembly) wirePlaylist() error {
 }
 
 func (state *assembly) wireAdminManagement() error {
-	adminManagementIdempotency := adminmanagementadapter.NewPersistentIdempotency(state.idempotencyService)
-	state.adminManagementIdempotency = adminManagementIdempotency
 	adminManagementService, err := adminmanagement.NewServiceWithOptions(adminmanagement.ServiceDependencies{
 		Store:     adminmanagementadapter.NewRepository(state.db.Pool),
-		Artworks:  adminArtworkPresenter{delegate: state.playlistUsers},
+		Artworks:  state.playlistUsers,
 		Passwords: identityadapter.SecurityPasswordManager{},
 	}, pagination.NewCursorCodec(state.resolved.Security.CursorSigningSecret))
 	if err != nil {
@@ -772,7 +784,7 @@ func (state *assembly) wireAdminManagement() error {
 	}
 	state.adminManagementService = adminManagementService
 	adminManagementRoutes, err := adminmanagementhttp.NewRoutes(
-		adminManagementService, state.identityService, adminManagementIdempotency,
+		adminManagementService, state.identityService, state.idempotencyService,
 	)
 	if err != nil {
 		return fmt.Errorf("create admin management routes: %w", err)
@@ -783,7 +795,7 @@ func (state *assembly) wireAdminManagement() error {
 
 func (state *assembly) wireAdminCatalog() error {
 	adminCatalogService, err := admincatalog.NewServiceWithOptions(
-		admincatalogadapter.NewRepository(state.db.Pool), adminArtworkPresenter{delegate: state.playlistUsers},
+		admincatalogadapter.NewRepository(state.db.Pool), state.playlistUsers,
 		pagination.NewCursorCodec(state.resolved.Security.CursorSigningSecret),
 	)
 	if err != nil {
@@ -799,10 +811,9 @@ func (state *assembly) wireAdminCatalog() error {
 }
 
 func (state *assembly) wireAdminMutation() error {
-	adminMutationIdempotency := adminmutationadapter.NewPersistentIdempotency(state.idempotencyService)
 	adminMutationRepository := adminmutationadapter.NewRepository(state.db.Pool)
 	adminMutationService, err := adminmutation.NewService(
-		adminMutationRepository, adminArtworkPresenter{delegate: state.playlistUsers},
+		adminMutationRepository, state.playlistUsers,
 		state.resolved.LocalLibrary.Directory,
 	)
 	if err != nil {
@@ -811,6 +822,7 @@ func (state *assembly) wireAdminMutation() error {
 	state.adminMutationService = adminMutationService
 	permanentDeleteWorker, err := adminmutation.NewPermanentDeleteBatchWorker(
 		adminmutation.PermanentDeleteBatchWorkerDependencies{
+			WorkerID: "track-delete-" + uuid.NewString(), Clock: clock.System{},
 			Store: adminMutationRepository, Deleter: adminMutationRepository,
 			LibraryDirectory: state.resolved.LocalLibrary.Directory, Logger: state.workerLogger,
 		},
@@ -820,7 +832,7 @@ func (state *assembly) wireAdminMutation() error {
 	}
 	state.permanentDeleteWorker = permanentDeleteWorker
 	adminMutationRoutes, err := adminmutationhttp.NewRoutes(
-		adminMutationService, state.identityService, adminMutationIdempotency,
+		adminMutationService, state.identityService, state.idempotencyService,
 	)
 	if err != nil {
 		return fmt.Errorf("create admin mutation routes: %w", err)
@@ -845,8 +857,8 @@ func (state *assembly) wireAdminSettings() error {
 			Configuration: administration.Store,
 			Storage:       storageFactory, MediaTool: mediaTool, Worker: administration.Worker,
 			Metrics:        state.metrics,
-			DirectoryProbe: adminsettingsadapter.ProductionDirectoryProbe{},
-			RootDirectory:  state.options.RootDirectory, ConfigurationPath: administration.ConfigurationPath,
+			DirectoryProbe: libraryfs.Probe{}, Paths: configstore.Paths{}, Host: configstore.Host(), Now: time.Now, DataDirectory: filepath.Dir(administration.ConfigurationPath),
+			RootDirectory: state.options.RootDirectory, ConfigurationPath: administration.ConfigurationPath,
 			Listener: adminsettings.ListenerDTO{
 				IPv4: adminsettings.ListenerAddressDTO{Host: administration.IPv4ListenerHost, Port: administration.IPv4ListenerPort},
 				IPv6: adminsettings.ListenerAddressDTO{Host: administration.IPv6ListenerHost, Port: administration.IPv6ListenerPort},
@@ -881,10 +893,11 @@ func (state *assembly) wireAdminAuth() error {
 }
 
 func (state *assembly) wireHTTP() error {
-	adminAssets, err := adminwebhttp.New(state.resolved.Paths.AdminWebDirectory)
+	files, err := webassets.New(state.resolved.Paths.AdminWebDirectory)
 	if err != nil {
 		return fmt.Errorf("configure admin web assets: %w", err)
 	}
+	adminAssets := adminwebhttp.Assets{Files: files}
 	cors := httpserver.PublicBearerCORSConfig()
 	adminCORS := httpserver.AdminCORSConfig(state.resolved.HTTP.CORSAllowedOrigins)
 	readiness := &dependencyReadiness{database: state.db, localMedia: state.localMedia}

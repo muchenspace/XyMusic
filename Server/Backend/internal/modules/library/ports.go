@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
-	"xymusic/server/internal/shared/clock"
+	"xymusic/server/internal/shared/mediadto"
+	"xymusic/server/internal/shared/mutationresult"
 )
 
 type Store interface {
@@ -25,7 +25,7 @@ type Store interface {
 // TrackPresenter is the narrow catalog projection required by the library.
 // It returns only playable/published tracks and preserves the requested ID order.
 type TrackPresenter interface {
-	TrackSummaries(context.Context, string, []string) ([]catalog.TrackSummaryDTO, error)
+	TrackSummaries(context.Context, string, []string) ([]mediadto.TrackSummaryDTO, error)
 }
 
 type IdempotencyInput struct {
@@ -40,11 +40,9 @@ type Idempotency interface {
 		context.Context,
 		IdempotencyInput,
 		func() (HistoryItemDTO, error),
-	) (MutationResult[HistoryItemDTO], error)
+	) (mutationresult.Result[HistoryItemDTO], error)
 }
 
 type Clock interface {
 	Now() time.Time
 }
-
-type SystemClock = clock.System

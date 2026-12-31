@@ -10,9 +10,12 @@ import (
 	"github.com/google/uuid"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/clock"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/libraryroot"
 	"xymusic/server/internal/testsupport"
 )
 
@@ -41,8 +44,8 @@ func TestEmptyScanRequiresCurrentConfirmationAndValidLease(t *testing.T) {
 
 	directory := t.TempDir()
 	repository := &Repository{database: tx}
-	mutation, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Cleanup " + uuid.NewString(), Path: directory, Mode: adminsources.RootModeReadOnly,
+	mutation, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Cleanup " + uuid.NewString(), Path: directory, Mode: libraryroot.ReadOnly,
 		Enabled: true, IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {
@@ -89,8 +92,9 @@ func TestEmptyScanRequiresCurrentConfirmationAndValidLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{Store: repository, Scanner: scanner,
-		RootDirectory: directory, RootProbe: OSRootProbe{}, WorkerID: "cleanup-test"})
+	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		Clock: clock.System{}, Store: repository, Scanner: scanner,
+		RootDirectory: directory, RootProbe: libraryfs.Probe{}, WorkerID: "cleanup-test"})
 	if err != nil {
 		t.Fatal(err)
 	}

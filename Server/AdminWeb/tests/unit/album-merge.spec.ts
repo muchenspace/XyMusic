@@ -52,3 +52,11 @@ describe("album merge command", () => {
     expect(() => buildAlbumMergeCommand(albums, draft)).toThrow("字段来源必须是参与合并的专辑");
   });
 });
+
+it("respects the service limit of one survivor and 100 sources", () => {
+  const albums = Array.from({ length: 102 }, (_, i) => album(String(i), 1));
+  const draft = createAlbumMergeDraft(albums);
+  expect(() => buildAlbumMergeCommand(albums, draft)).toThrow("最多合并 101 个专辑");
+  draft.selectedIds.pop();
+  expect(buildAlbumMergeCommand(albums, draft).sources).toHaveLength(100);
+});

@@ -16,3 +16,21 @@ type AlbumReferenceDTO struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 }
+
+type ArtistReferenceDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type TrackSummaryDTO struct {
+	ID          string               `json:"id"`
+	Title       string               `json:"title"`
+	Artists     []ArtistReferenceDTO `json:"artists"`
+	Album       *AlbumReferenceDTO   `json:"album"`
+	Artwork     *ArtworkDTO          `json:"artwork"`
+	DurationMS  int64                `json:"durationMs"`
+	TrackNumber *int                 `json:"trackNumber"`
+	DiscNumber  int                  `json:"discNumber"`
+	IsFavorite  bool                 `json:"isFavorite"`
+	PublishedAt string               `json:"publishedAt"`
+}

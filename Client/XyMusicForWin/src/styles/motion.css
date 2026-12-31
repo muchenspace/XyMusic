@@ -1,4 +1,4 @@
-/* Incoming content never delays interaction or keeps the previous list mounted. */
+/* Entry motion stays on the current page and controls. */
 @keyframes reveal-page {
   from { opacity: 0.32; }
   to { opacity: 1; }
@@ -12,16 +12,27 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+.favorite-mark { fill-opacity: 0; transform-origin: center; }
+[aria-pressed="true"] > .favorite-mark { fill-opacity: 1; }
+
 @media (prefers-reduced-motion: no-preference) {
-  /* Only the heading moves. Translating the scrollable rows forces a new
-     raster pass over every visible cover when the view is first opened. */
-  .page-content, .settings-panel, .login-form-panel, .mini-player-content {
+  /* Transition the user's change without pulsing already-favorited rows on scroll. */
+  .favorite-mark {
+    transition: fill-opacity var(--motion-fast) var(--ease-standard), transform var(--motion-base) var(--ease-emphasized);
+  }
+  button:active:not(:disabled) > .favorite-mark { transform: scale(.78); }
+  [aria-pressed="true"] > .favorite-mark { transform: scale(1.07); }
+
+  /* Keep the list stationary and let the navigation rail carry direction.
+     Sliding a scrollable page would rasterize each visible cover again. */
+  .page-content { animation: reveal-page var(--motion-base) var(--ease-glide); }
+  .settings-panel, .login-form-panel, .mini-player-content {
     animation: reveal-page var(--motion-slow) var(--ease-glide);
   }
-  .player-dock, .lyrics-context-menu, .page-header__copy, .settings-category-heading {
+  .player-dock, .lyrics-context-menu, .settings-category-heading {
     animation: reveal-control var(--motion-slow) var(--ease-glide);
   }
-  .page-header__copy, .settings-category-heading { transform-origin: left center; }
+  .settings-category-heading { transform-origin: left center; }
   .album-grid > .collection-card:nth-child(-n + 5) {
     animation: reveal-cover var(--motion-slow) var(--ease-glide) backwards;
   }
@@ -30,7 +41,8 @@
   .collection-card:nth-child(4) { animation-delay: 66ms; }
   .collection-card:nth-child(5) { animation-delay: 88ms; }
   .loading-shell { animation: reveal-page 190ms var(--ease-glide) 100ms backwards; }
-  :is(.nav-item, .settings-nav-item, .playlist-link, .footer-icon-btn, .mini-transport button, .queue-item-main, .auth-mode-switch button, .player-popup button, .playlist-card-actions button, .lyrics-menu-action, .random-track-actions button) {
+  .nav-item { transition: background-color var(--motion-fast), scale var(--motion-base) var(--ease-glide); }
+  :is(.settings-nav-item, .playlist-link, .footer-icon-btn, .mini-transport button, .queue-item-main, .auth-mode-switch button, .player-popup button, .playlist-card-actions button, .lyrics-menu-action, .random-track-actions button) {
     transition: background-color var(--motion-fast), color var(--motion-fast), scale var(--motion-base) var(--ease-glide);
   }
   :is(.nav-item, .settings-nav-item, .playlist-link, .auth-mode-switch button, .queue-item-main, .player-popup button, .lyrics-menu-action):active:not(:disabled) { scale: .975; }

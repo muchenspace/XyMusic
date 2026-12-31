@@ -12,12 +12,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/adminmutation"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/requestdto"
 	"xymusic/server/internal/shared/textlength"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
@@ -42,11 +43,11 @@ type API interface {
 
 type Routes struct {
 	service     API
-	identity    adminauth.Identity
-	idempotency adminmutation.Idempotency
+	identity    adminsession.Authenticator
+	idempotency idempotencyport.Executor
 }
 
-func NewRoutes(service API, identity adminauth.Identity, idempotency adminmutation.Idempotency) (*Routes, error) {
+func NewRoutes(service API, identity adminsession.Authenticator, idempotency idempotencyport.Executor) (*Routes, error) {
 	if service == nil {
 		return nil, errors.New("admin mutation API is required")
 	}
@@ -233,7 +234,7 @@ func (routes *Routes) permanentDeleteBatch(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.PermanentDeleteBatch(c.Request.Context(), jobID)
@@ -309,7 +310,7 @@ func (routes *Routes) updateUserStatus(c *gin.Context) error {
 }
 
 func (routes *Routes) execute(c *gin.Context, scope string, payload any, status int, operation func(string) (any, error)) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -317,13 +318,13 @@ func (routes *Routes) execute(c *gin.Context, scope string, payload any, status 
 	if !mutationIdempotencyPattern.MatchString(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
-	result, err := routes.idempotency.Execute(c.Request.Context(), adminmutation.IdempotencyInput{ActorID: actor.UserID, Scope: scope, Key: key, Payload: payload}, func() (adminmutation.IdempotencyResponse, error) {
+	result, err := routes.idempotency.Execute(c.Request.Context(), idempotencyport.Input{ActorID: actor.UserID, Scope: scope, Key: key, Payload: payload}, func() (idempotencyport.Response, error) {
 		body, err := operation(actor.UserID)
 		if err != nil {
-			return adminmutation.IdempotencyResponse{}, err
+			return idempotencyport.Response{}, err
 		}
 		encoded, err := json.Marshal(body)
-		return adminmutation.IdempotencyResponse{Status: status, Body: encoded}, err
+		return idempotencyport.Response{Status: status, Body: encoded}, err
 	})
 	if err != nil {
 		return err
@@ -333,8 +334,8 @@ func (routes *Routes) execute(c *gin.Context, scope string, payload any, status 
 	return nil
 }
 
-func decodeVersion(c *gin.Context) (adminmutation.VersionInput, error) {
-	var input adminmutation.VersionInput
+func decodeVersion(c *gin.Context) (requestdto.VersionInput, error) {
+	var input requestdto.VersionInput
 	if err := httpserver.DecodeJSON(c, &input); err != nil {
 		return input, err
 	}

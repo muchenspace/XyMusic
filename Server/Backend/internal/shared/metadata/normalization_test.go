@@ -63,3 +63,46 @@ func TestNormalizeMetadataSnapshotAndOverrides(t *testing.T) {
 		t.Fatalf("effective=%+v", effective)
 	}
 }
+
+func TestStoredEditRoundTripsAllOptionalFieldsWithoutAliasing(t *testing.T) {
+	source := []byte(`{"title":"Sample","credits":[{"role":"PRIMARY","name":"Artist"}],"genres":[],"hasArtwork":true}`)
+	override := []byte(`{"album":"Album","albumArtists":["Editor"],"releaseDate":"2026-01-03","trackNumber":1,"discNumber":1,"discTotal":2,"trackTotal":12,
+        "bpm":78.52,"isrc":"USABC1234567","comment":"kept","copyright":"Artist","lyrics":{"content":"Line","language":"en","timing":"LINE","format":"PLAIN","offsetTenths":0,"translation":"Text","romanization":"Copy"}}`)
+	document, err := DecodeDocument(source, override)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := MetadataOverrides{}
+	for key := range document.Overrides {
+		if key != "albumArtists" && key != "comment" {
+			patch[key] = nil
+		}
+	}
+	change, err := document.PrepareChange("track", 3, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !change.AlbumChanged() || change.CreditsChanged() || change.Previous.TrackTotal == nil || change.Effective.TrackNumber != nil || change.Effective.Lyrics != nil || !change.Effective.HasArtwork {
+		t.Fatalf("unexpected edit: %+v", change)
+	}
+	if len(MetadataChangedFields(change.Previous, change.Effective)) != len(patch) {
+		t.Fatal("missing changed field")
+	}
+	if len(document.Overrides) == 0 || document.Overrides["trackNumber"] != 1 || document.Overrides["lyrics"] == nil {
+		t.Fatal("mutated source overrides")
+	}
+	if _, err := document.PrepareChange("track", 3, document.Overrides); err == nil {
+		t.Fatal("unchanged edit accepted")
+	}
+	restored, err := MetadataOverridesForTarget(change.Effective, change.Previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := ApplyMetadataOverrides(change.Effective, restored)
+	if err != nil || !MetadataSnapshotsEqual(next, change.Previous) {
+		t.Fatalf("round trip error=%v next=%+v", err, next)
+	}
+	if _, err := document.PrepareChange("track", 3, MetadataOverrides{"unknown": true}); err == nil {
+		t.Fatal("unknown metadata field accepted")
+	}
+}

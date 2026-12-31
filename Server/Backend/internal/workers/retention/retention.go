@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"xymusic/server/internal/shared/clock"
+	"xymusic/server/internal/platform/clock"
 )
 
 const (
@@ -76,8 +76,6 @@ type Clock interface {
 	Now() time.Time
 }
 
-type SystemClock = clock.System
-
 type Logger interface {
 	Info(message string, fields map[string]any)
 }
@@ -141,7 +139,7 @@ func NewWorker(dependencies Dependencies) (*Worker, error) {
 		dependencies.Logger = NoopLogger{}
 	}
 	if dependencies.Clock == nil {
-		dependencies.Clock = SystemClock{}
+		dependencies.Clock = clock.System{}
 	}
 	return &Worker{
 		database: dependencies.Database,

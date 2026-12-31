@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/admincatalog"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/shared/audiostatus"
 )
 
 func TestRepositoryQueriesConfiguredProductionCatalog(t *testing.T) {
@@ -26,7 +26,7 @@ func TestRepositoryQueriesConfiguredProductionCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestRepositoryQueriesConfiguredProductionCatalog(t *testing.T) {
 	defer pool.Close()
 	repository := NewRepository(pool.Pool)
 	for _, sortName := range []string{"name", "createdAt", "updatedAt"} {
-		items, _, err := repository.ListArtists(ctx, admincatalog.ArtistQuery{Sort: sortName, Order: admincatalog.SortAscending, Limit: 2})
+		items, _, err := repository.ListArtists(ctx, admincatalog.CollectionQuery{Sort: sortName, Order: admincatalog.SortAscending, Limit: 2})
 		if err != nil {
 			t.Fatalf("ListArtists %s: %v", sortName, err)
 		}
@@ -50,7 +50,7 @@ func TestRepositoryQueriesConfiguredProductionCatalog(t *testing.T) {
 		}
 	}
 	for _, sortName := range []string{"title", "createdAt", "updatedAt", "releaseDate"} {
-		items, _, err := repository.ListAlbums(ctx, admincatalog.AlbumQuery{Sort: sortName, Order: admincatalog.SortDescending, Limit: 2})
+		items, _, err := repository.ListAlbums(ctx, admincatalog.CollectionQuery{Sort: sortName, Order: admincatalog.SortDescending, Limit: 2})
 		if err != nil {
 			t.Fatalf("ListAlbums %s: %v", sortName, err)
 		}
@@ -76,7 +76,7 @@ func TestRepositoryQueriesConfiguredProductionCatalog(t *testing.T) {
 			}
 		}
 	}
-	for _, audioStatus := range []admincatalog.AudioStatus{admincatalog.AudioStatusProcessing, admincatalog.AudioStatusReady, admincatalog.AudioStatusError, admincatalog.AudioStatusArchived} {
+	for _, audioStatus := range []audiostatus.Status{admincatalog.AudioStatusProcessing, admincatalog.AudioStatusReady, admincatalog.AudioStatusError, admincatalog.AudioStatusArchived} {
 		if _, _, err := repository.ListTracks(ctx, admincatalog.TrackQuery{
 			Sort: "status", Order: admincatalog.SortAscending, Status: audioStatus, Limit: 2,
 		}); err != nil {

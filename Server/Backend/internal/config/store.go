@@ -12,26 +12,26 @@ var ErrNotConfigured = errors.New("xymusic is not configured")
 // ApplyEnvironment applies environment overrides on top of the environment
 // representation of cfg and parses the result. It is equivalent to
 // Parse(ToEnvironment(cfg)) with the override keys replaced.
-func ApplyEnvironment(cfg Config, overrides map[string]string) (Config, error) {
-	environment := ToEnvironment(cfg)
+func (h Host) ApplyEnvironment(cfg Config, overrides map[string]string) (Config, error) {
+	environment := h.ToEnvironment(cfg)
 	for key, value := range overrides {
 		environment[key] = value
 	}
-	return Parse(environment)
+	return h.Parse(environment)
 }
 
-func ToEnvironment(cfg Config) map[string]string {
+func (h Host) ToEnvironment(cfg Config) map[string]string {
 	scanInterval := ""
 	if cfg.LocalLibrary.ScanIntervalMinutes != nil {
 		scanInterval = strconv.Itoa(*cfg.LocalLibrary.ScanIntervalMinutes)
 	}
 	scanWorkers := cfg.LocalLibrary.ScanWorkers
 	if scanWorkers <= 0 {
-		scanWorkers = defaultScanWorkers()
+		scanWorkers = h.defaultScanWorkers()
 	}
 	scanCommitWorkers := cfg.LocalLibrary.ScanCommitWorkers
 	if scanCommitWorkers <= 0 {
-		scanCommitWorkers = defaultScanCommitWorkers()
+		scanCommitWorkers = h.defaultScanCommitWorkers()
 	}
 	scanCommitBatchSize := cfg.LocalLibrary.ScanCommitBatchSize
 	if scanCommitBatchSize <= 0 {
@@ -39,7 +39,7 @@ func ToEnvironment(cfg Config) map[string]string {
 	}
 	scanProbeWorkers := cfg.LocalLibrary.ScanProbeWorkers
 	if scanProbeWorkers <= 0 {
-		scanProbeWorkers = defaultScanProbeWorkers()
+		scanProbeWorkers = h.defaultScanProbeWorkers()
 	}
 	batchWorkers := cfg.Scraping.BatchWorkers
 	if batchWorkers <= 0 {

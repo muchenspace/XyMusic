@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/mediafile"
 )
@@ -25,7 +24,7 @@ func TestProductionRemuxEmbedsAlbumArtworkInMP3(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absEnvironmentPath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absEnvironmentPath))
 	if err != nil {
 		t.Fatal(err)
 	}

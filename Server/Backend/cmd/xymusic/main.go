@@ -19,10 +19,10 @@ import (
 
 	"xymusic/server/internal/app"
 	"xymusic/server/internal/config"
-	"xymusic/server/internal/modules/setup"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
-	"xymusic/server/internal/platform/httpserver"
+	"xymusic/server/internal/shared/runtimeinfo"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 const (
@@ -87,7 +87,7 @@ func run(arguments []string) int {
 			fmt.Fprintln(os.Stderr, config.ErrNotConfigured)
 			return 1
 		}
-		resolved, err := config.ResolveRuntime(cfg, absRoot)
+		resolved, err := (configstore.Paths{}).ResolveRuntime(cfg, absRoot)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -126,7 +126,7 @@ func runServer(
 	trustedProxies := []string(nil)
 	environment := config.Development
 	if configured {
-		resolved, err := config.ResolveRuntime(raw, root)
+		resolved, err := (configstore.Paths{}).ResolveRuntime(raw, root)
 		if err != nil {
 			logger.Error("resolve runtime configuration", "error", err)
 			return 1
@@ -173,7 +173,7 @@ func runServer(
 	}()
 	if configured {
 		bootstrapContext, cancelBootstrap := context.WithTimeout(runtimeContext, managedRuntimeInitializationTimeout)
-		err := manager.Initialize(bootstrapContext, raw, setup.RuntimeSourceManaged)
+		err := manager.Initialize(bootstrapContext, raw, runtimeinfo.SourceManaged)
 		cancelBootstrap()
 		if err != nil {
 			logger.Error("runtime initialization failed; control listener remains available", "error", err)

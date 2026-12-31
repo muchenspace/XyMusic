@@ -1,7 +1,8 @@
 package com.xymusic.app.feature.library.domain.model
 
 import com.xymusic.app.core.model.media.Track
-import com.xymusic.app.feature.player.domain.resolveResumePositionMs
+import com.xymusic.app.core.model.player.PlaybackEvent
+import com.xymusic.app.domain.playback.resolveResumePositionMs
 import java.util.UUID
 
 data class PlaybackHistoryItem(
@@ -23,13 +24,6 @@ data class PlaybackHistoryItem(
 enum class FavoriteSort {
     FAVORITED_DESC,
     TITLE_ASC,
-}
-
-enum class PlaybackEvent {
-    STARTED,
-    PROGRESS,
-    PAUSED,
-    COMPLETED,
 }
 
 data class PlaybackProgressCommand(

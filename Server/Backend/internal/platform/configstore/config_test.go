@@ -23,7 +23,7 @@ func TestStoreDistinguishesMissingAndMalformedFiles(t *testing.T) {
 }
 
 func TestStoreRoundTrip(t *testing.T) {
-	cfg, err := config.Parse(map[string]string{})
+	cfg, err := Host().Parse(map[string]string{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestStoreRoundTrip(t *testing.T) {
 }
 
 func TestStoreRecoverPromotesCompletedNextFile(t *testing.T) {
-	cfg, err := config.Parse(map[string]string{})
+	cfg, err := Host().Parse(map[string]string{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,5 +74,45 @@ func TestStoreClearRemovesRecoveryArtifacts(t *testing.T) {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("artifact still exists: %s", path)
 		}
+	}
+}
+
+func TestRelativePathsAreResolvedAtRuntime(t *testing.T) {
+	cfg, err := Host().Parse(map[string]string{"LOCAL_MUSIC_DIRECTORY": "library"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Paths.LocalMusicDirectory != "library" {
+		t.Fatalf("parse changed relative path: %s", cfg.Paths.LocalMusicDirectory)
+	}
+	root := t.TempDir()
+	resolved, err := (Paths{}).ResolveRuntime(cfg, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Paths.LocalMusicDirectory != filepath.Join(root, "library") {
+		t.Fatalf("unexpected resolved path: %s", resolved.Paths.LocalMusicDirectory)
+	}
+}
+
+func TestMediaExecutablesSupportPathAbsoluteAndRelativeValues(t *testing.T) {
+	root := t.TempDir()
+	cfg, err := Host().Parse(map[string]string{
+		"MEDIA_TOOLS_MODE": "ADVANCED",
+		"FFMPEG_PATH":      "",
+		"FFPROBE_PATH":     filepath.Join("tools", "ffprobe-custom"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := (Paths{}).ResolveRuntime(cfg, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Media.FFmpegPath != "ffmpeg" {
+		t.Fatalf("blank FFmpeg path did not use PATH: %q", resolved.Media.FFmpegPath)
+	}
+	if resolved.Media.FFprobePath != filepath.Join(root, "tools", "ffprobe-custom") {
+		t.Fatalf("relative FFprobe path was not rooted: %q", resolved.Media.FFprobePath)
 	}
 }

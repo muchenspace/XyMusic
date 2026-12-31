@@ -9,11 +9,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/admintagscraping"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
 )
 
 func (routes *Routes) searchArtists(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	var input admintagscraping.ArtistSearchInput
@@ -33,7 +33,7 @@ func (routes *Routes) searchArtists(c *gin.Context) error {
 }
 
 func (routes *Routes) applyArtistArtwork(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}

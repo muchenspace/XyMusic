@@ -7,9 +7,7 @@ export function useWindowFullscreen(): DeepReadonly<Ref<boolean>> {
   async function handleShortcut(event: KeyboardEvent): Promise<void> {
     if (event.repeat || !isFullscreenShortcut(event)) return;
     event.preventDefault();
-    try {
-      await windowControls.toggleFullscreen();
-    } catch { /* Keep keyboard handling resilient when no native window is available. */ }
+    await windowControls.toggleFullscreen();
   }
 
   onMounted(() => {

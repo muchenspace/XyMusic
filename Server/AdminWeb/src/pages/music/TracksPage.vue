@@ -8,7 +8,6 @@ import { refDebounced } from "@vueuse/core";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave, useRoute } from "vue-router";
 import { ServiceFailure } from "@/shared/application/failure";
-import { invalidateAdminMusicQueries, trackCachePort } from "@/app/query-client";
 import { trackListAudioRefetchInterval } from "@/shared/application/audio-status-refresh";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
@@ -50,7 +49,7 @@ interface TagEditBaseline {
 
 const route = useRoute();
 const ui = useUiStore();
-const { musicAdmin, trackMetadataSave } = useAdminServices();
+const { musicAdmin, trackMetadataSave, cache } = useAdminServices();
 const search = ref(typeof route.query.search === "string" ? route.query.search : "");
 const debouncedSearch = refDebounced(search, 300);
 const status = ref("READY");
@@ -207,7 +206,7 @@ function edit(track: TrackSummary): void {
   remoteChanged.value = false;
   actionError.value = "";
   editorOpen.value = true;
-  const cached = freshTrackMetadataRecord(trackCachePort.getMetadataRecord(track.id), track);
+  const cached = freshTrackMetadataRecord(cache.tracks.getMetadataRecord(track.id), track);
   if (cached) populate(cached);
 }
 function askArchive(track: TrackSummary): void { deletionTrack.value = track; actionError.value = ""; archiveOpen.value = true; }
@@ -293,7 +292,7 @@ watch(() => tracksQuery.data.value?.items, (items) => {
   selectedTracks.value = next;
   if (removed) ui.notify("warning", "选择已更新", `${removed} 首曲目状态已变化，已移出当前选择。`);
 });
-async function refresh(): Promise<void> { await invalidateAdminMusicQueries(); }
+async function refresh(): Promise<void> { await cache.refreshMusic(); }
 
 function beforeUnload(event: BeforeUnloadEvent): void {
   if (!editorOpen.value || !editorDirty.value) return;
@@ -386,7 +385,7 @@ const deleteJobCreateMutation = useMutation({
   mutationFn: () => musicAdmin.createPermanentDeleteTracksJob(permanentDeleteTargets.value),
   onSuccess: (job) => {
     permanentDeleteJob.value = job;
-    trackCachePort.setPermanentDeleteJob(job);
+    cache.tracks.setPermanentDeleteJob(job);
   },
   onError: (error) => { permanentDeleteError.value = error instanceof Error ? error.message : "无法创建永久删除任务"; },
 });
@@ -476,7 +475,7 @@ function applyScrapeVersion(result?: ApplyTagResult): void {
   if (!metadata || typeof metadata.trackId !== "string" || !metadata.trackId.trim()
     || !Number.isSafeInteger(metadata.version) || metadata.version < 1) return;
   const trackId = metadata.trackId.trim();
-  trackCachePort.applyMetadataVersion(trackId, metadata.version);
+  cache.tracks.applyMetadataVersion(trackId, metadata.version);
 
   if (selectedTrack.value?.id === trackId
     && (selectedTrack.value.metadataVersion === null || selectedTrack.value.metadataVersion < metadata.version)) {

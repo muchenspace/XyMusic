@@ -6,22 +6,17 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"xymusic/server/internal/modules/adminjobs"
 	"xymusic/server/internal/modules/adminmedia"
+	"xymusic/server/internal/modules/adminmetadata"
 	"xymusic/server/internal/modules/admintagscraping"
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/modules/playlist"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/requestdto"
 )
 
 // This file holds the composition-root adapters that translate between module
 // contracts. They intentionally contain no behavior of their own.
-
-type adminArtworkPresenter struct {
-	delegate interface {
-		Artworks(context.Context, []string) (map[string]playlist.ArtworkDTO, error)
-	}
-}
 
 // adminTagScrapingMediaAdapter lets the tag scraping module depend on its own
 // media upload contract while the composition root delegates to adminmedia.
@@ -86,21 +81,6 @@ func (adapter adminTagScrapingMediaAdapter) AbandonUpload(
 	return adapter.media.AbandonUpload(ctx, actorID, uploadID)
 }
 
-func (presenter adminArtworkPresenter) Artworks(
-	ctx context.Context,
-	assetIDs []string,
-) (map[string]catalog.ArtworkDTO, error) {
-	items, err := presenter.delegate.Artworks(ctx, assetIDs)
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[string]catalog.ArtworkDTO, len(items))
-	for assetID, item := range items {
-		result[assetID] = catalog.ArtworkDTO(item)
-	}
-	return result, nil
-}
-
 type playbackIdentityAdapter struct {
 	identity *identity.Service
 }
@@ -115,4 +95,34 @@ func (a *playbackIdentityAdapter) CurrentUserID(c *gin.Context) (string, error) 
 		return "", err
 	}
 	return actor.UserID, nil
+}
+
+type metadataJobsAdapter struct {
+	service interface {
+		RetryWriteback(context.Context, string, string, adminmetadata.VersionReasonInput) (adminmetadata.WritebackJobDTO, error)
+		CancelWriteback(context.Context, string, requestdto.VersionInput) (adminmetadata.WritebackJobDTO, error)
+	}
+}
+
+var _ adminjobs.MetadataMutator = metadataJobsAdapter{}
+
+func (adapter metadataJobsAdapter) Retry(
+	ctx context.Context,
+	actorID, jobID string,
+	input adminjobs.MetadataMutationInput,
+) error {
+	_, err := adapter.service.RetryWriteback(ctx, actorID, jobID, adminmetadata.VersionReasonInput{
+		ExpectedVersion: input.ExpectedVersion,
+		Reason:          input.Reason,
+	})
+	return err
+}
+
+func (adapter metadataJobsAdapter) Cancel(
+	ctx context.Context,
+	jobID string,
+	input adminjobs.MetadataCancelInput,
+) error {
+	_, err := adapter.service.CancelWriteback(ctx, jobID, requestdto.VersionInput{ExpectedVersion: input.ExpectedVersion})
+	return err
 }

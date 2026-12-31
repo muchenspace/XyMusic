@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
@@ -77,19 +77,29 @@ class PlayerQueueSheetComposeTest {
         composeRule.onNodeWithText("Second Track").assertIsDisplayed().assertIsNotSelected()
     }
 
+    @Test
+    fun longQueueOpensAtTheCurrentOccurrence() {
+        val items = List(200) { index -> queueItem("entry-$index", "Track $index") }
+        composeRule.setQueueContent(items = items, currentId = "entry-146")
+        composeRule.onNodeWithText("Track 146").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithText("Track 0").assertDoesNotExist()
+    }
+
     private fun ComposeContentTestRule.setQueueContent(
         onCyclePlaybackMode: () -> Unit = {},
         onClear: () -> Unit = {},
+        items: List<PlayerQueueItem> = listOf(
+            queueItem("queue-1", "First Track"),
+            queueItem("queue-2", "Second Track"),
+        ),
+        currentId: String = "queue-1",
     ) {
         setContent {
             XyMusicTheme(darkTheme = false) {
                 QueueContent(
                     drawBackdrop = null,
-                    queue =
-                    PlayerQueueUiState(
-                        listOf(queueItem("queue-1", "First Track"), queueItem("queue-2", "Second Track")),
-                    ),
-                    currentQueueItemId = "queue-1",
+                    queue = PlayerQueueUiState(items),
+                    currentQueueItemId = currentId,
                     isPlaying = true,
                     shuffleEnabled = false,
                     repeatMode = RepeatMode.ALL,

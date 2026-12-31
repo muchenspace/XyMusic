@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
-
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/scheduling"
 )
 
 const (
@@ -42,7 +42,7 @@ type BatchServiceDependencies struct {
 	WorkerID    string
 	Workers     int
 	ClaimWindow int
-	Clock       func() time.Time
+	Clock       scheduling.WorkerClock
 	Lease       time.Duration
 	Heartbeat   time.Duration
 	IdlePoll    time.Duration
@@ -58,7 +58,7 @@ type BatchService struct {
 	workerID    string
 	workers     int
 	claimWindow int
-	now         func() time.Time
+	clock       scheduling.WorkerClock
 	lease       time.Duration
 	heartbeat   time.Duration
 	idlePoll    time.Duration
@@ -110,7 +110,7 @@ func (checker *batchActivityChecker) Check(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	now := checker.service.now().UTC()
+	now := checker.service.clock.Now().UTC()
 	checker.mu.Lock()
 	if !checker.checkedAt.IsZero() && now.Sub(checker.checkedAt) < batchCancellationCacheWindow {
 		requested := checker.requested
@@ -146,7 +146,7 @@ func NewBatchService(dependencies BatchServiceDependencies) (*BatchService, erro
 		dependencies.Logger = NoopLogger{}
 	}
 	if dependencies.WorkerID == "" {
-		dependencies.WorkerID = "tag-batch-" + uuid.NewString()
+		return nil, errors.New("worker ID is required")
 	}
 	if dependencies.Workers <= 0 {
 		dependencies.Workers = 1
@@ -161,7 +161,7 @@ func NewBatchService(dependencies BatchServiceDependencies) (*BatchService, erro
 		return nil, errors.New("admin tag scraping batch claim window must be between worker count and 256")
 	}
 	if dependencies.Clock == nil {
-		dependencies.Clock = time.Now
+		return nil, errors.New("worker clock is required")
 	}
 	if dependencies.Lease <= 0 {
 		dependencies.Lease = defaultBatchLease
@@ -190,7 +190,7 @@ func NewBatchService(dependencies BatchServiceDependencies) (*BatchService, erro
 	return &BatchService{
 		store: dependencies.Store, processor: dependencies.Processor, logger: dependencies.Logger,
 		workerID: dependencies.WorkerID, workers: dependencies.Workers, claimWindow: dependencies.ClaimWindow,
-		now: dependencies.Clock, lease: dependencies.Lease, heartbeat: dependencies.Heartbeat,
+		clock: dependencies.Clock, lease: dependencies.Lease, heartbeat: dependencies.Heartbeat,
 		idlePoll: dependencies.IdlePoll, workingPoll: dependencies.WorkingPoll,
 		retryBase: dependencies.RetryBase, retryMax: dependencies.RetryMax,
 		wake: make(chan struct{}, dependencies.Workers), active: make(map[string]map[string]context.CancelFunc),
@@ -211,7 +211,7 @@ func (service *BatchService) Start(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := service.store.RecoverExpiredBatchItems(ctx, service.now().UTC()); err != nil {
+	if err := service.store.RecoverExpiredBatchItems(ctx, service.clock.Now().UTC()); err != nil {
 		return err
 	}
 	workerContext, cancel := context.WithCancel(ctx)
@@ -247,34 +247,30 @@ func (service *BatchService) Close(ctx context.Context) error {
 	return waitForDone(ctx, done)
 }
 
-func (service *BatchService) Create(ctx context.Context, actorID string, input CreateBatchInput) (BatchJobDTO, error) {
-	if err := validateCreateBatch(input); err != nil {
-		return BatchJobDTO{}, err
-	}
-	filterMissingFields := len(input.Options.MissingFields) > 0
-	eligible := make([]BatchItemInput, 0, len(input.Items))
-	trackIDs := make([]string, 0, len(input.Items))
-	for _, item := range input.Items {
+// Metadata can include full lyrics and translations. Keep just one page of
+// documents alive even when a library-wide scrape includes thousands of tracks.
+const metadataReadPage = 200
+
+func (service *BatchService) eligiblePage(ctx context.Context, items []BatchItemInput, missing []MissingField) ([]BatchItemInput, error) {
+	eligible := make([]BatchItemInput, 0, len(items))
+	trackIDs := make([]string, 0, len(items))
+	for _, item := range items {
 		trackIDs = append(trackIDs, item.TrackID)
 	}
 	metadataByTrack, err := service.processor.TrackMetadataBatch(ctx, trackIDs)
 	if err != nil {
-		return BatchJobDTO{}, err
+		return nil, err
 	}
-	for _, item := range input.Items {
+	for _, item := range items {
 		metadata, exists := metadataByTrack[item.TrackID]
-		var err error
 		if !exists {
-			metadata, err = service.processor.TrackMetadata(ctx, item.TrackID)
-		}
-		if err != nil {
-			return BatchJobDTO{}, err
+			return nil, apperror.NotFound("Track metadata was not found")
 		}
 		if TrackIsArchived(metadata.TrackStatus) {
-			return BatchJobDTO{}, ArchivedTrackError(item.TrackID)
+			return nil, ArchivedTrackError(item.TrackID)
 		}
 		if metadata.Version != item.ExpectedVersion {
-			return BatchJobDTO{}, apperror.Conflict(
+			return nil, apperror.Conflict(
 				apperror.CodeVersionConflict,
 				"曲目 Tag 版本已变化，请刷新后重试",
 				map[string]any{
@@ -283,9 +279,32 @@ func (service *BatchService) Create(ctx context.Context, actorID string, input C
 				},
 			)
 		}
-		if !filterMissingFields || matchesMissingFields(metadata.Effective, input.Options.MissingFields) {
+		if len(missing) == 0 || matchesMissingFields(metadata.Effective, missing) {
 			eligible = append(eligible, item)
 		}
+	}
+	return eligible, nil
+}
+
+func (service *BatchService) Create(ctx context.Context, actorID string, input CreateBatchInput) (BatchJobDTO, error) {
+	input.Items = slices.Clone(input.Items)
+	for index := range input.Items {
+		input.Items[index].TrackID = strings.ToLower(input.Items[index].TrackID)
+	}
+	if err := validateCreateBatch(input); err != nil {
+		return BatchJobDTO{}, err
+	}
+	filterMissingFields := len(input.Options.MissingFields) > 0
+	eligible := make([]BatchItemInput, 0, len(input.Items))
+	for page := range slices.Chunk(input.Items, metadataReadPage) {
+		if err := ctx.Err(); err != nil {
+			return BatchJobDTO{}, err
+		}
+		selected, err := service.eligiblePage(ctx, page, input.Options.MissingFields)
+		if err != nil {
+			return BatchJobDTO{}, err
+		}
+		eligible = append(eligible, selected...)
 	}
 	if filterMissingFields {
 		if len(eligible) == 0 {
@@ -334,24 +353,7 @@ func (service *BatchService) Retry(ctx context.Context, jobID string) (BatchJobD
 func (service *BatchService) runWorkers(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	delay := time.Duration(0)
-	for {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-service.wake:
-				timer.Stop()
-			case <-timer.C:
-			}
-		} else {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-		}
+	for scheduling.Ready(ctx, service.clock, delay, service.wake) {
 		worked, err := service.processNext(ctx)
 		if err != nil {
 			service.logger.Error("tag_scraping.batch.poll_failed", map[string]any{
@@ -370,13 +372,13 @@ func (service *BatchService) runWorkers(ctx context.Context, done chan struct{})
 }
 
 func (service *BatchService) processNext(ctx context.Context) (bool, error) {
-	now := service.now().UTC()
+	now := service.clock.Now().UTC()
 	result, err := service.store.ClaimBatchItems(ctx, service.workerID, now, service.lease, service.claimWindow)
 	if err != nil {
 		return false, err
 	}
 	if result.FinishJobID != "" {
-		finished, err := service.store.FinishBatch(ctx, result.FinishJobID, service.now().UTC())
+		finished, err := service.store.FinishBatch(ctx, result.FinishJobID, service.clock.Now().UTC())
 		return finished, err
 	}
 	if len(result.Items) == 0 {
@@ -430,7 +432,7 @@ func (service *BatchService) ProcessClaims(ctx context.Context, items []ClaimedB
 	}
 	for jobID, completions := range completionsByJob {
 		completedIDs, completeErr := service.store.CompleteBatchItems(
-			context.WithoutCancel(ctx), jobID, service.workerID, completions, service.now().UTC(),
+			context.WithoutCancel(ctx), jobID, service.workerID, completions, service.clock.Now().UTC(),
 		)
 		if completeErr != nil {
 			for _, completion := range completions {
@@ -492,7 +494,7 @@ func (service *BatchService) executeClaim(
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
-		ticker := time.NewTicker(service.heartbeat)
+		ticker := service.clock.Every(service.heartbeat)
 		defer ticker.Stop()
 		for {
 			select {
@@ -501,7 +503,7 @@ func (service *BatchService) executeClaim(
 			case <-ticker.C:
 				control, err := service.store.RenewBatchItemLease(
 					itemContext, claim.Job.ID, claim.Item.ID, claim.AttemptID, service.workerID,
-					service.now().UTC().Add(service.lease),
+					service.clock.Now().UTC().Add(service.lease),
 				)
 				if itemContext.Err() != nil {
 					return
@@ -573,7 +575,7 @@ func (service *BatchService) retryItem(
 	if execution == nil || !execution.shouldRetry {
 		return false
 	}
-	now := service.now().UTC()
+	now := service.clock.Now().UTC()
 	delay := service.retryDelay(execution.claim.Item.Attempts, execution.retryAfter)
 	control, err := service.store.RetryBatchItem(
 		context.WithoutCancel(workerContext), execution.claim.Job.ID, execution.claim.Item.ID,
@@ -633,7 +635,7 @@ func (service *BatchService) retryDelay(attempt int, hint time.Duration) time.Du
 func (service *BatchService) releaseItem(workerContext context.Context, claim ClaimedBatchItem) {
 	if err := service.store.ReleaseBatchItem(
 		context.WithoutCancel(workerContext), claim.Item.ID, claim.AttemptID,
-		service.workerID, service.now().UTC(),
+		service.workerID, service.clock.Now().UTC(),
 	); err != nil {
 		service.logger.Warn("tag_scraping.batch.release_failed", map[string]any{
 			"jobId": claim.Job.ID, "itemId": claim.Item.ID,
@@ -648,7 +650,7 @@ func (service *BatchService) completeSingleItem(workerContext context.Context, e
 	completion := execution.completion
 	completedIDs, err := service.store.CompleteBatchItems(
 		context.WithoutCancel(workerContext), claim.Job.ID, service.workerID,
-		[]BatchItemCompletion{completion}, service.now().UTC(),
+		[]BatchItemCompletion{completion}, service.clock.Now().UTC(),
 	)
 	if err != nil {
 		service.logBatchCompletionFailure(claim.Job.ID, completion, err)

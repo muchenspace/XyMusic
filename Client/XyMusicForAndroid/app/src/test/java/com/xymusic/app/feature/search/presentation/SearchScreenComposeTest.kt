@@ -16,12 +16,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.paging.PagingData
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogPlayback
 import com.xymusic.app.core.ui.media.CatalogTrackUi
 import com.xymusic.app.core.ui.media.LocalCatalogPlayback
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
 import kotlinx.coroutines.flow.flowOf

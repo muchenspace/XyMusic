@@ -7,6 +7,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"xymusic/server/internal/shared/libraryroot"
 )
 
 type JSONInteger int
@@ -48,7 +50,7 @@ func (value *OptionalBool) UnmarshalJSON(raw []byte) error {
 
 type OptionalMode struct {
 	Set   bool
-	Value RootMode
+	Value libraryroot.Mode
 }
 
 func (value *OptionalMode) UnmarshalJSON(raw []byte) error {
@@ -92,14 +94,14 @@ func (value *OptionalNullableInt) UnmarshalJSON(raw []byte) error {
 }
 
 type CreateRootInput struct {
-	Name                string       `json:"name"`
-	Path                string       `json:"path"`
-	Mode                RootMode     `json:"mode"`
-	Enabled             *bool        `json:"enabled"`
-	ScanOnStartup       *bool        `json:"scanOnStartup"`
-	ScanIntervalMinutes *JSONInteger `json:"scanIntervalMinutes,omitempty"`
-	IncludePatterns     []string     `json:"includePatterns"`
-	ExcludePatterns     []string     `json:"excludePatterns"`
+	Name                string           `json:"name"`
+	Path                string           `json:"path"`
+	Mode                libraryroot.Mode `json:"mode"`
+	Enabled             *bool            `json:"enabled"`
+	ScanOnStartup       *bool            `json:"scanOnStartup"`
+	ScanIntervalMinutes *JSONInteger     `json:"scanIntervalMinutes,omitempty"`
+	IncludePatterns     []string         `json:"includePatterns"`
+	ExcludePatterns     []string         `json:"excludePatterns"`
 }
 
 type UpdateRootInput struct {
@@ -170,25 +172,25 @@ type ScanRunDTO struct {
 }
 
 type RootDTO struct {
-	ID                  string      `json:"id"`
-	Name                string      `json:"name"`
-	Path                string      `json:"path"`
-	Mode                RootMode    `json:"mode"`
-	Enabled             bool        `json:"enabled"`
-	ScanOnStartup       bool        `json:"scanOnStartup"`
-	ScanIntervalMinutes *int        `json:"scanIntervalMinutes"`
-	IncludePatterns     []string    `json:"includePatterns"`
-	ExcludePatterns     []string    `json:"excludePatterns"`
-	Status              RootStatus  `json:"status"`
-	LastScanAt          *string     `json:"lastScanAt"`
-	LastError           *string     `json:"lastError"`
-	FileCount           int         `json:"fileCount"`
-	FailedFileCount     int         `json:"failedFileCount"`
-	TrackCount          int         `json:"trackCount"`
-	LatestRun           *ScanRunDTO `json:"latestRun"`
-	Version             int         `json:"version"`
-	CreatedAt           string      `json:"createdAt"`
-	UpdatedAt           string      `json:"updatedAt"`
+	ID                  string             `json:"id"`
+	Name                string             `json:"name"`
+	Path                string             `json:"path"`
+	Mode                libraryroot.Mode   `json:"mode"`
+	Enabled             bool               `json:"enabled"`
+	ScanOnStartup       bool               `json:"scanOnStartup"`
+	ScanIntervalMinutes *int               `json:"scanIntervalMinutes"`
+	IncludePatterns     []string           `json:"includePatterns"`
+	ExcludePatterns     []string           `json:"excludePatterns"`
+	Status              libraryroot.Status `json:"status"`
+	LastScanAt          *string            `json:"lastScanAt"`
+	LastError           *string            `json:"lastError"`
+	FileCount           int                `json:"fileCount"`
+	FailedFileCount     int                `json:"failedFileCount"`
+	TrackCount          int                `json:"trackCount"`
+	LatestRun           *ScanRunDTO        `json:"latestRun"`
+	Version             int                `json:"version"`
+	CreatedAt           string             `json:"createdAt"`
+	UpdatedAt           string             `json:"updatedAt"`
 }
 
 type RootListDTO struct {

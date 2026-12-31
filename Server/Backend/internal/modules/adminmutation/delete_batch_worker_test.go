@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/scheduling"
 )
 
 func TestPermanentDeleteBatchWorkerProcessesClaimedItemsInOrder(t *testing.T) {
@@ -120,7 +121,7 @@ func TestPermanentDeleteBatchWorkerReleasesInterruptedClaim(t *testing.T) {
 	}}
 	worker, err := NewPermanentDeleteBatchWorker(PermanentDeleteBatchWorkerDependencies{
 		Store: store, Deleter: deleter, LibraryDirectory: "music", WorkerID: "worker-1",
-		Clock: func() time.Time { return now }, Lease: 2 * time.Hour, Heartbeat: time.Hour,
+		Clock: deleteClock{now}, Lease: 2 * time.Hour, Heartbeat: time.Hour,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +154,7 @@ func TestPermanentDeleteBatchWorkerStopsWhenLeaseIsLost(t *testing.T) {
 	}}
 	worker, err := NewPermanentDeleteBatchWorker(PermanentDeleteBatchWorkerDependencies{
 		Store: store, Deleter: deleter, LibraryDirectory: "music", WorkerID: "worker-1",
-		Clock: func() time.Time { return now }, Lease: 20 * time.Millisecond, Heartbeat: time.Millisecond,
+		Clock: deleteClock{now}, Lease: 20 * time.Millisecond, Heartbeat: time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +189,7 @@ func newPermanentDeleteWorkerForTest(
 	t.Helper()
 	worker, err := NewPermanentDeleteBatchWorker(PermanentDeleteBatchWorkerDependencies{
 		Store: store, Deleter: deleter, LibraryDirectory: "music",
-		WorkerID: "worker-1", Clock: func() time.Time { return now },
+		WorkerID: "worker-1", Clock: deleteClock{now},
 		Lease: 2 * time.Hour, Heartbeat: time.Hour,
 	})
 	if err != nil {
@@ -320,4 +321,12 @@ func (deleter *permanentDeleteTrackDeleterStub) trackIDs() []string {
 	deleter.mu.Lock()
 	defer deleter.mu.Unlock()
 	return append([]string(nil), deleter.deleted...)
+}
+
+type deleteClock struct{ instant time.Time }
+
+func (c deleteClock) Now() time.Time { return c.instant }
+func (c deleteClock) Every(period time.Duration) scheduling.Signal {
+	ticker := time.NewTicker(period)
+	return scheduling.Signal{C: ticker.C, Stop: ticker.Stop}
 }

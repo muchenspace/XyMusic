@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { HttpResponseError } from "@/api/response-errors";
 import { randomUuid } from "@/utils/browser-crypto";
 import {
@@ -27,7 +28,8 @@ const ADMIN_LOGIN_PATH = "/api/v1/admin/auth/login";
 const ADMIN_SESSION_PATH = "/api/v1/admin/auth/session";
 const ADMIN_LOGOUT_PATH = "/api/v1/admin/auth/logout";
 
-export interface RequestOptions extends Omit<RequestInit, "body"> {
+export interface RequestOptions extends Omit<RequestInit, "body" | "signal"> {
+  signal?: CancellationSignal | null;
   query?: Record<string, QueryValue>;
   body?: unknown;
   timeoutMs?: number;

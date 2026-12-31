@@ -14,16 +14,18 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminmetadata"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/requestdto"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestRoutesExposeEightMetadataEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &metadataAPIStub{calls: make(map[string]int)}
-	identityService := &metadataIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin-1", Role: identity.RoleAdmin,
+	identityService := &metadataIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin-1", Role: identitycontract.RoleAdmin,
 	}}
 	idempotency := &metadataIdempotencyStub{replayed: true}
 	routes, err := NewRoutes(api, identityService, idempotency)
@@ -99,8 +101,8 @@ func TestRoutesExposeEightMetadataEndpoints(t *testing.T) {
 func TestRoutesStripUnknownJSONFieldsBeforeIdempotency(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &metadataAPIStub{calls: make(map[string]int)}
-	identityService := &metadataIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin-1", Role: identity.RoleAdmin,
+	identityService := &metadataIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin-1", Role: identitycontract.RoleAdmin,
 	}}
 	idempotency := &metadataIdempotencyStub{}
 	routes, _ := NewRoutes(api, identityService, idempotency)
@@ -152,8 +154,8 @@ func TestRoutesStripUnknownJSONFieldsBeforeIdempotency(t *testing.T) {
 func TestRoutesPreserveWordLyricTimingInMetadataPatch(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &metadataAPIStub{calls: make(map[string]int)}
-	identityService := &metadataIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin-1", Role: identity.RoleAdmin,
+	identityService := &metadataIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin-1", Role: identitycontract.RoleAdmin,
 	}}
 	routes, _ := NewRoutes(api, identityService, &metadataIdempotencyStub{})
 	engine := gin.New()
@@ -180,8 +182,8 @@ func TestRoutesPreserveWordLyricTimingInMetadataPatch(t *testing.T) {
 func TestRoutesRejectNonCanonicalLyricTimingBeforeAPI(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &metadataAPIStub{calls: make(map[string]int)}
-	identityService := &metadataIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin-1", Role: identity.RoleAdmin,
+	identityService := &metadataIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin-1", Role: identitycontract.RoleAdmin,
 	}}
 	routes, _ := NewRoutes(api, identityService, &metadataIdempotencyStub{})
 	engine := gin.New()
@@ -209,8 +211,8 @@ func TestRoutesRejectNonCanonicalLyricTimingBeforeAPI(t *testing.T) {
 func TestRoutesRejectInvalidContractsBeforeAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &metadataAPIStub{calls: make(map[string]int)}
-	identityService := &metadataIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin-1", Role: identity.RoleAdmin,
+	identityService := &metadataIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin-1", Role: identitycontract.RoleAdmin,
 	}}
 	routes, _ := NewRoutes(api, identityService, &metadataIdempotencyStub{})
 	engine := gin.New()
@@ -242,8 +244,8 @@ func TestRoutesRejectInvalidContractsBeforeAuthentication(t *testing.T) {
 func TestRoutesIgnoreUnknownQueryAndUseLastDuplicateValue(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &metadataAPIStub{calls: make(map[string]int)}
-	identityService := &metadataIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin-1", Role: identity.RoleAdmin,
+	identityService := &metadataIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin-1", Role: identitycontract.RoleAdmin,
 	}}
 	routes, _ := NewRoutes(api, identityService, &metadataIdempotencyStub{})
 	engine := gin.New()
@@ -331,36 +333,36 @@ func (stub *metadataAPIStub) RetryWriteback(context.Context, string, string, adm
 	return adminmetadata.WritebackJobDTO{}, nil
 }
 
-func (stub *metadataAPIStub) CancelWriteback(context.Context, string, adminmetadata.VersionInput) (adminmetadata.WritebackJobDTO, error) {
+func (stub *metadataAPIStub) CancelWriteback(context.Context, string, requestdto.VersionInput) (adminmetadata.WritebackJobDTO, error) {
 	stub.calls["cancel"]++
 	return adminmetadata.WritebackJobDTO{}, nil
 }
 
 type metadataIdentityStub struct {
-	actor identity.AuthenticatedActor
+	actor identitycontract.AuthenticatedActor
 	err   error
 	calls int
 }
 
-func (stub *metadataIdentityStub) Authenticate(context.Context, string) (identity.AuthenticatedActor, error) {
+func (stub *metadataIdentityStub) Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error) {
 	stub.calls++
 	return stub.actor, stub.err
 }
 
-func (*metadataIdentityStub) Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error) {
-	return identity.AuthSessionDTO{}, errors.New("unexpected Login call")
+func (*metadataIdentityStub) Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
+	return identitycontract.AuthSessionDTO{}, errors.New("unexpected Login call")
 }
 
-func (*metadataIdentityStub) Refresh(context.Context, string, string) (identity.RefreshResult, error) {
-	return identity.RefreshResult{}, errors.New("unexpected Refresh call")
+func (*metadataIdentityStub) Refresh(context.Context, string, string) (identitycontract.RefreshResult, error) {
+	return identitycontract.RefreshResult{}, errors.New("unexpected Refresh call")
 }
 
-func (*metadataIdentityStub) Logout(context.Context, identity.AuthenticatedActor) error {
+func (*metadataIdentityStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
 	return errors.New("unexpected Logout call")
 }
 
-func (*metadataIdentityStub) GetAuthenticatedUser(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
-	return identity.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
+func (*metadataIdentityStub) GetAuthenticatedUser(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
+	return identitycontract.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
 }
 
 type metadataIdempotencyStub struct {
@@ -371,13 +373,13 @@ type metadataIdempotencyStub struct {
 
 func (stub *metadataIdempotencyStub) Execute(
 	_ context.Context,
-	input adminmetadata.IdempotencyInput,
-	operation func() (adminmetadata.IdempotencyResponse, error),
-) (adminmetadata.IdempotencyResult, error) {
+	input idempotencyport.Input,
+	operation func() (idempotencyport.Response, error),
+) (idempotencyport.Result, error) {
 	stub.scopes = append(stub.scopes, input.Scope)
 	stub.payloads = append(stub.payloads, input.Payload)
 	result, err := operation()
-	return adminmetadata.IdempotencyResult{
+	return idempotencyport.Result{
 		Status: result.Status, Body: result.Body, Replayed: stub.replayed,
 	}, err
 }

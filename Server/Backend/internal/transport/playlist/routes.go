@@ -11,10 +11,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/playlist"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/textlength"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
@@ -31,10 +32,10 @@ type API interface {
 type Routes struct {
 	service       API
 	authenticator playlist.Authenticator
-	idempotency   playlist.Idempotency
+	idempotency   idempotencyport.Executor
 }
 
-func NewRoutes(service API, authenticator playlist.Authenticator, idempotency playlist.Idempotency) (*Routes, error) {
+func NewRoutes(service API, authenticator playlist.Authenticator, idempotency idempotencyport.Executor) (*Routes, error) {
 	if service == nil {
 		return nil, errors.New("playlist API service is required")
 	}
@@ -273,18 +274,18 @@ func (routes *Routes) executeMutation(
 	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
-	result, err := routes.idempotency.Execute(c.Request.Context(), playlist.IdempotencyInput{
+	result, err := routes.idempotency.Execute(c.Request.Context(), idempotencyport.Input{
 		ActorID: actorID,
 		Scope:   scope,
 		Key:     key,
 		Payload: payload,
-	}, func() (playlist.IdempotencyResponse, error) {
+	}, func() (idempotencyport.Response, error) {
 		body, err := operation()
 		if err != nil {
-			return playlist.IdempotencyResponse{}, err
+			return idempotencyport.Response{}, err
 		}
 		encoded, err := playlist.MarshalBody(body)
-		return playlist.IdempotencyResponse{Status: status, Body: encoded}, err
+		return idempotencyport.Response{Status: status, Body: encoded}, err
 	})
 	if err != nil {
 		return err

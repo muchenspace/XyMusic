@@ -19,13 +19,13 @@ import {
   Users,
   X,
 } from "lucide-vue-next";
-import { useColorMode } from "@vueuse/core";
+import { useColorMode, useMediaQuery } from "@vueuse/core";
 import { useQuery } from "@tanstack/vue-query";
-import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { loadRouteLocation, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useUiStore } from "@/stores/ui";
-import { appQueryKeys } from "@/app/query-keys";
+import { appQueryKeys } from "@/presentation/query-keys";
 import BaseDialog from "@/components/BaseDialog.vue";
 import xymusicIcon from "@/assets/xymusic.png";
 
@@ -36,10 +36,39 @@ const ui = useUiStore();
 const { health } = useAdminServices();
 const colorMode = useColorMode({ storageKey: "xymusic-theme", attribute: "class" });
 const catalogOpen = ref(true);
-const drawerAnimating = ref(false);
+const desktop = useMediaQuery("(min-width: 1024px)");
+const drawerOpen = computed(() => !desktop.value && ui.sidebarOpen);
+const drawer = ref<HTMLElement>();
+const drawerTrigger = ref<HTMLButtonElement>();
+const closeTrigger = ref<HTMLButtonElement>();
 const quickSearch = ref("");
 const avatarOpen = ref(false);
-watch(() => ui.sidebarOpen, () => { drawerAnimating.value = true; });
+watch(desktop, () => { ui.sidebarOpen = false; });
+watch(() => route.fullPath, () => { ui.sidebarOpen = false; });
+watch(drawerOpen, async (open) => {
+  await nextTick();
+  if (open !== drawerOpen.value || desktop.value) return;
+  (open ? closeTrigger.value : drawerTrigger.value)?.focus({ preventScroll: true });
+});
+onBeforeUnmount(() => { ui.sidebarOpen = false; });
+
+function handleDrawerKey(event: KeyboardEvent): void {
+  if (!drawerOpen.value || avatarOpen.value) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    ui.sidebarOpen = false;
+    return;
+  }
+  if (event.key !== "Tab" || !drawer.value) return;
+  const buttons = drawer.value.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+  if (!first || !last) return;
+  const edge = event.shiftKey ? first : last;
+  if (document.activeElement !== edge) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first).focus({ preventScroll: true });
+}
 const ArtworkUploadField = defineAsyncComponent(() => import("@/components/ArtworkUploadField.vue"));
 const readiness = useQuery({
   queryKey: appQueryKeys.serviceReadiness,
@@ -79,7 +108,7 @@ function preload(path: string): void {
 }
 function navigate(path: string): void {
   ui.sidebarOpen = false;
-  if (active(path)) return;
+  if (route.fullPath === path) return;
   preload(path);
   void router.push(path);
 }
@@ -103,15 +132,18 @@ async function logout(): Promise<void> {
 <template>
   <div class="min-h-dvh bg-[var(--bg)]">
     <Transition name="nav-backdrop">
-      <div v-if="ui.sidebarOpen" class="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" @click="ui.sidebarOpen = false" />
+      <div v-if="drawerOpen" class="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" @click="ui.sidebarOpen = false" />
     </Transition>
     <aside
-      class="fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-[var(--border)] bg-[var(--surface-solid)] transition-transform duration-200 lg:translate-x-0 lg:will-change-auto"
-      :class="[
-        ui.sidebarOpen ? 'translate-x-0' : '-translate-x-full',
-        ui.sidebarOpen || drawerAnimating ? 'will-change-transform' : '',
-      ]"
-      @transitionend.self="drawerAnimating = false"
+      id="admin-drawer"
+      ref="drawer"
+      class="admin-drawer fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-[var(--border)] bg-[var(--surface-solid)]"
+      :class="{ 'is-open': drawerOpen }"
+      :inert="!desktop && !drawerOpen"
+      :role="drawerOpen ? 'dialog' : undefined"
+      :aria-modal="drawerOpen || undefined"
+      aria-label="管理导航"
+      @keydown="handleDrawerKey"
     >
       <div class="flex h-14 items-center gap-3 border-b border-[var(--border)] px-4">
         <img :src="xymusicIcon" class="h-8 w-8 shrink-0 object-contain" alt="" width="32" height="32" aria-hidden="true" />
@@ -119,30 +151,30 @@ async function logout(): Promise<void> {
           <p class="text-sm font-bold">XyMusic</p>
           <p class="text-[11px] text-[var(--muted)]">管理后台</p>
         </div>
-        <button class="mobile-nav-control btn btn-ghost btn-icon ml-auto lg:hidden" type="button" aria-label="关闭导航" @click="ui.sidebarOpen = false"><X :size="18" /></button>
+        <button ref="closeTrigger" class="mobile-nav-control btn btn-ghost btn-icon ml-auto lg:hidden" type="button" aria-label="关闭导航" @click="ui.sidebarOpen = false"><X :size="18" /></button>
       </div>
 
       <nav class="min-h-0 flex-1 overflow-y-auto px-2 py-4" aria-label="主导航">
         <p class="mb-2 px-3 text-[11px] font-semibold text-[var(--muted)]">概览</p>
-        <button v-for="item in navigation" :key="item.to" type="button" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
+        <button v-for="item in navigation" :key="item.to" type="button" :aria-current="active(item.to) ? 'page' : undefined" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
           :class="active(item.to) ? 'nav-item-active border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'" @pointerenter="preload(item.to)" @focus="preload(item.to)" @click="navigate(item.to)">
           <span class="nav-item-content"><component :is="item.icon" :size="18" /><span>{{ item.label }}</span></span>
         </button>
 
-        <button type="button" class="mb-1 mt-5 flex w-full items-center justify-between px-3 text-[11px] font-semibold text-[var(--muted)]" @click="catalogOpen = !catalogOpen">
+        <button type="button" class="mb-1 mt-5 flex w-full items-center justify-between px-3 text-[11px] font-semibold text-[var(--muted)]" :aria-expanded="catalogOpen" aria-controls="catalog-links" @click="catalogOpen = !catalogOpen">
           <span>音乐资料库</span><ChevronDown :size="14" class="transition-transform" :class="catalogOpen ? '' : '-rotate-90'" />
         </button>
-        <Transition name="nav-group">
-          <div v-show="catalogOpen" class="nav-group-content">
-            <button v-for="item in catalog" :key="item.to" type="button" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
+        <div id="catalog-links" class="nav-group" :class="{ expanded: catalogOpen }" :inert="!catalogOpen">
+          <div class="nav-group-content">
+            <button v-for="item in catalog" :key="item.to" type="button" :aria-current="active(item.to) ? 'page' : undefined" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
               :class="active(item.to) ? 'nav-item-active border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'" @pointerenter="preload(item.to)" @focus="preload(item.to)" @click="navigate(item.to)">
               <span class="nav-item-content"><component :is="item.icon" :size="18" /><span>{{ item.label }}</span></span>
             </button>
           </div>
-        </Transition>
+        </div>
 
         <p class="mb-2 mt-5 px-3 text-[11px] font-semibold text-[var(--muted)]">系统</p>
-        <button v-for="item in operations" :key="item.to" type="button" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
+        <button v-for="item in operations" :key="item.to" type="button" :aria-current="active(item.to) ? 'page' : undefined" class="nav-item mb-1 flex w-full items-center border-l-2 px-3 py-2 text-left text-sm font-medium"
           :class="active(item.to) ? 'nav-item-active border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'" @pointerenter="preload(item.to)" @focus="preload(item.to)" @click="navigate(item.to)">
           <span class="nav-item-content"><component :is="item.icon" :size="18" /><span>{{ item.label }}</span></span>
         </button>
@@ -164,9 +196,9 @@ async function logout(): Promise<void> {
       </div>
     </aside>
 
-    <div class="flex h-dvh min-h-0 flex-col overflow-hidden lg:pl-[248px]">
+    <div :inert="drawerOpen" class="flex h-dvh min-h-0 flex-col overflow-hidden lg:pl-[248px]">
       <header class="relative z-20 flex h-14 shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--surface-solid)] px-4 sm:px-6">
-        <button type="button" class="mobile-nav-control btn btn-secondary btn-icon lg:hidden" aria-label="打开导航" @click="ui.sidebarOpen = true"><Menu :size="18" /></button>
+        <button ref="drawerTrigger" :aria-expanded="drawerOpen" aria-controls="admin-drawer" type="button" class="mobile-nav-control btn btn-secondary btn-icon lg:hidden" aria-label="打开导航" @click="ui.sidebarOpen = true"><Menu :size="18" /></button>
         <form class="relative hidden w-full max-w-md sm:block" role="search" @submit.prevent="search">
           <Search :size="17" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
           <input v-model="quickSearch" class="ui-input !pl-10" type="search" placeholder="搜索曲目、专辑或艺术家" aria-label="全局搜索" />
@@ -221,15 +253,33 @@ async function logout(): Promise<void> {
 .nav-backdrop-leave-active { transition: opacity var(--motion-base) ease; }
 .nav-backdrop-enter-from,
 .nav-backdrop-leave-to { opacity: 0; }
-.nav-group-enter-active,
-.nav-group-leave-active {
+.admin-drawer {
+  transform: translateX(-100%);
+  transition: transform var(--motion-fast) var(--motion-ease-in);
+}
+.admin-drawer.is-open {
+  transform: translateX(0);
+  transition: transform var(--motion-slow) var(--motion-ease-out);
+}
+@media (min-width: 1024px) {
+  .admin-drawer { transform: none; transition: none; }
+}
+/* The few links collapse with the row, so the system section never jumps. */
+.nav-group {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-base) var(--motion-ease-out);
+}
+.nav-group.expanded { grid-template-rows: 1fr; }
+.nav-group-content {
+  min-height: 0;
+  overflow: clip;
+  opacity: 0;
+  transform: translateY(-5px);
   transition: opacity var(--motion-fast) ease, transform var(--motion-base) var(--motion-ease-out);
 }
-.nav-group-enter-from,
-.nav-group-leave-to {
-  opacity: 0;
-  transform: translate3d(0, -6px, 0);
-}
+.nav-group.expanded .nav-group-content { opacity: 1; transform: none; }
+.nav-item:focus-visible { outline-offset: -2px; }
 .nav-item {
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
 }

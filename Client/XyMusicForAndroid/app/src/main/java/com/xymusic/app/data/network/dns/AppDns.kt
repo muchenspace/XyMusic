@@ -1,9 +1,9 @@
 package com.xymusic.app.data.network.dns
 
 import com.xymusic.app.data.network.NetworkEventLogger
+import com.xymusic.app.domain.server.isIpAddress
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.DnsSettings
-import com.xymusic.app.domain.settings.isIpAddress
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.ExecutionException
@@ -157,7 +157,9 @@ class AppDns(
         return try {
             builder.build()
         } catch (failure: Exception) {
-            logger.log("DoH client setup failed for ${httpUrl.host}: ${failure.javaClass.simpleName}: ${failure.message}")
+            logger.log(
+                "DoH client setup failed for ${httpUrl.host}: ${failure.javaClass.simpleName}: ${failure.message}",
+            )
             null
         }
     }

@@ -45,10 +45,15 @@ export function useCursorPagination(options: CursorPaginationOptions): CursorPag
   function changePage(nextPage: number): void {
     if (options.isFetching() || !Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage === page.value) return;
     if (nextPage < page.value) {
-      cursor.value = cursorHistory.get(nextPage) ?? "";
+      const previous = nextPage === 1 ? "" : cursorHistory.get(nextPage);
+      if (previous === undefined) return;
+      cursor.value = previous;
+      for (const pageNumber of cursorHistory.keys()) {
+        if (pageNumber > nextPage) cursorHistory.delete(pageNumber);
+      }
     } else {
       const nextCursor = options.nextCursor();
-      if (!nextCursor) return;
+      if (nextPage !== page.value + 1 || !nextCursor || nextCursor === cursor.value) return;
       cursorHistory.set(nextPage, nextCursor);
       cursor.value = nextCursor;
     }

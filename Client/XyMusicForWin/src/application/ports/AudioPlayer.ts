@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "./Cancellation";
 export interface AudioSnapshot {
   currentTime: number;
   duration: number;
@@ -10,8 +11,8 @@ export interface AudioSourceMetadata {
 }
 
 export interface AudioPlayer {
-  load(url: string, signal?: AbortSignal, metadata?: AudioSourceMetadata): Promise<void>;
-  preload?(url: string, signal?: AbortSignal, metadata?: AudioSourceMetadata): Promise<void>;
+  load(url: string, signal?: CancellationSignal, metadata?: AudioSourceMetadata): Promise<void>;
+  preload?(url: string, signal?: CancellationSignal, metadata?: AudioSourceMetadata): Promise<void>;
   activatePreloaded?(fadeSeconds: number, onActivated?: () => void): Promise<boolean>;
   clearPreloaded?(): void;
   play(): Promise<void>;

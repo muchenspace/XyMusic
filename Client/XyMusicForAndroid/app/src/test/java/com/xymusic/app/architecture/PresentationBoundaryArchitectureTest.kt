@@ -67,6 +67,18 @@ class PresentationBoundaryArchitectureTest {
     }
 
     @Test
+    fun presentationDoesNotOpenStorageOrInvokePlatformFileServices() {
+        val hostAccess = Regex("""\b(?:contentResolver|openInputStream|openOutputStream|getSharedPreferences)\b""")
+        val violations = (presentationSourceFiles() + appUiLayerSourceFiles())
+            .filter { path -> hostAccess.containsMatchIn(sourceText(path)) }
+            .map(::relativePath)
+        assertNoViolations(
+            message = "Selected items must be passed to a use case. Only data adapters perform file I/O.",
+            violations = violations,
+        )
+    }
+
+    @Test
     fun presentationDoesNotImportOutputPorts() {
         val violations =
             presentationSourceFiles().flatMap { sourceFile ->

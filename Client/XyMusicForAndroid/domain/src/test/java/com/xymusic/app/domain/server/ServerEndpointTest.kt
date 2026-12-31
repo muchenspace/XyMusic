@@ -44,6 +44,20 @@ class ServerEndpointTest {
     }
 
     @Test
+    fun literalValidationIsSharedWithDnsAndDoesNotResolveNames() {
+        listOf("::", "2001:DB8::1", "::ffff:192.168.1.1", "1:2:3:4:5:6:7:8", "0.0.0.0").forEach { address ->
+            assertThat(isIpAddress(address)).isTrue()
+            assertThat(ServerEndpoint.parse(address, "3000")).isNotNull()
+        }
+        listOf("+1.0.0.1", "256.1.0.0", "1.2.3", "1::2::3", "1.2.3.4::", "1.2.3.4::1.2.3.4").forEach { address ->
+            assertThat(isIpAddress(address)).isFalse()
+            assertThat(ServerEndpoint.parse(address, "3000")).isNull()
+        }
+        assertThat(ServerEndpoint.parse("[music.example]", "3000")).isNull()
+        assertThat(ServerEndpoint.parse("music.example", "+3000")).isNull()
+    }
+
+    @Test
     fun invalidHostOrPortIsRejected() {
         assertThat(ServerEndpoint.parse("http://192.168.1.20", "3000")).isNull()
         assertThat(ServerEndpoint.parse("192.168.1.20/path", "3000")).isNull()

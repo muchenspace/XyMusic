@@ -11,13 +11,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminmetadata"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	platformsecurity "xymusic/server/internal/platform/security"
 	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/shared/pagination"
+	"xymusic/server/internal/shared/requestdto"
 	"xymusic/server/internal/testsupport"
 )
 
@@ -37,7 +37,7 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 		t.Fatalf("writeback page=%+v", page)
 	}
 	cancelled, err := service.CancelWriteback(
-		ctx, queued.ID, adminmetadata.VersionInput{ExpectedVersion: queued.Version},
+		ctx, queued.ID, requestdto.VersionInput{ExpectedVersion: queued.Version},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func TestRepositoryProductionMetadataLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancelled, err = service.CancelWriteback(
-		ctx, pendingJob.ID, adminmetadata.VersionInput{ExpectedVersion: pendingJob.Version},
+		ctx, pendingJob.ID, requestdto.VersionInput{ExpectedVersion: pendingJob.Version},
 	)
 	if err != nil {
 		t.Fatal(err)

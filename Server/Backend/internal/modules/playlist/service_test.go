@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 )
 
@@ -255,13 +255,13 @@ func (clock playlistFixedClock) Now() time.Time { return clock.value }
 
 type catalogPresenterStub struct{}
 
-func (catalogPresenterStub) TrackSummaries(_ context.Context, _ string, trackIDs []string) ([]catalog.TrackSummaryDTO, error) {
-	result := make([]catalog.TrackSummaryDTO, 0, len(trackIDs))
+func (catalogPresenterStub) TrackSummaries(_ context.Context, _ string, trackIDs []string) ([]mediadto.TrackSummaryDTO, error) {
+	result := make([]mediadto.TrackSummaryDTO, 0, len(trackIDs))
 	for _, id := range trackIDs {
 		if id == "track-hidden" {
 			continue
 		}
-		result = append(result, catalog.TrackSummaryDTO{ID: id, Title: "Track " + id, Artists: []catalog.ArtistReferenceDTO{}})
+		result = append(result, mediadto.TrackSummaryDTO{ID: id, Title: "Track " + id, Artists: []mediadto.ArtistReferenceDTO{}})
 	}
 	return result, nil
 }
@@ -281,10 +281,10 @@ func (presenter userPresenterStub) UserSummaries(ctx context.Context, userIDs []
 	return result, nil
 }
 
-func (userPresenterStub) Artworks(_ context.Context, assetIDs []string) (map[string]ArtworkDTO, error) {
-	result := make(map[string]ArtworkDTO)
+func (userPresenterStub) Artworks(_ context.Context, assetIDs []string) (map[string]mediadto.ArtworkDTO, error) {
+	result := make(map[string]mediadto.ArtworkDTO)
 	for _, id := range assetIDs {
-		result[id] = ArtworkDTO{AssetID: id, URL: "https://media.example/" + id, CacheKey: id + ":hash", MimeType: "image/jpeg"}
+		result[id] = mediadto.ArtworkDTO{AssetID: id, URL: "https://media.example/" + id, CacheKey: id + ":hash", MimeType: "image/jpeg"}
 	}
 	return result, nil
 }

@@ -14,6 +14,7 @@ import { useMusicActions } from "./presentation/composables/useMusicActions";
 import { useNavigationActions, type ScrollContainer } from "./presentation/composables/useNavigationActions";
 import { usePlaylistActions } from "./presentation/composables/usePlaylistActions";
 import { usePlaybackBackdrop } from "./presentation/composables/usePlaybackBackdrop";
+import { usePlaybackCoverage } from "./presentation/composables/usePlaybackCoverage";
 import { usePlaybackShortcuts } from "./presentation/composables/usePlaybackShortcuts";
 import { useDesktopLyricsBridge } from "./presentation/composables/useDesktopLyricsBridge";
 import { useSessionLifecycle } from "./presentation/composables/useSessionLifecycle";
@@ -137,6 +138,10 @@ const {
 } = useSessionLifecycle(resetDialogs, clearActionError);
 const playbackLayer = ref<InstanceType<typeof PlaybackLayer>>();
 const lyricsSurfaceOpaque = ref(false);
+const backgroundInert = usePlaybackCoverage(
+  () => player.lyricsOpen && Boolean(player.currentTrack) && !desktopWindow.miniMode,
+  () => player.queueOpen,
+);
 watch(() => player.currentTrack, (track) => {
   if (!track) lyricsSurfaceOpaque.value = false;
 });
@@ -145,6 +150,13 @@ const {
 } = useHandoffTransition(handoffCandidate, acceptHandoff, () => playbackLayer.value?.handoffTarget());
 const lyricsTextColor = computed(() => lyrics.colors[theme.theme].textColor);
 const lyricsHighlightColor = computed(() => lyrics.colors[theme.theme].highlightColor);
+// Reuse only the three top-level lists backed by the library and home stores.
+// Detail, search and editing views still belong to a single history entry.
+const libraryTab = computed(() => {
+  const entry = currentEntry.value;
+  if (entry.kind !== "library") return null;
+  return entry.view === "discover" || entry.view === "recent" || entry.view === "favorites" ? entry.view : null;
+});
 const pageLoading = computed(() => currentEntry.value.kind !== "search" && library.loading);
 // Load the requested view alongside its first API page, while the skeleton is visible.
 watch(currentEntry, entry => {
@@ -163,6 +175,7 @@ const initialPageError = computed(() => {
   if (currentLibraryView.value === "recent" || currentLibraryView.value === "favorites") return library.tracks.length ? "" : library.error;
   return "";
 });
+const visibleTab = computed(() => pageLoading.value || initialPageError.value ? null : libraryTab.value);
 const visiblePageError = computed(() => {
   if (currentEntry.value.kind === "search") return home.searchError;
   return library.error || actionError.value;
@@ -258,7 +271,7 @@ function playCurrentCollectionTrack(index: number): void {
   <div v-else class="window-shell" :class="{ 'has-album-backdrop': windowBackdrop, 'handoff-opening': handoffOpening, 'lyrics-opaque': lyricsSurfaceOpaque }" :style="lyricsSurfaceOpaque ? undefined : windowBackdrop?.style">
     <AlbumBackdropLayers v-if="!lyricsSurfaceOpaque" :backdrop-style="windowBackdrop?.style" :drift="windowBackdrop?.drift" :instant="handoffOpening" />
     <TopBar
-      :inert="player.lyricsOpen || undefined"
+      :inert="backgroundInert || undefined"
       :show-history="Boolean(session.session)"
       :can-go-back="navigation.canGoBack"
       :can-go-forward="navigation.canGoForward"
@@ -269,11 +282,11 @@ function playCurrentCollectionTrack(index: number): void {
     <div class="window-content">
       <div v-if="session.restoring" class="loading-shell fullscreen" aria-label="正在恢复登录状态"><span></span><span></span><span></span></div>
       <LoginView v-else-if="!session.session" />
-      <DesktopShell v-else ref="shell" :has-player="Boolean(player.currentTrack)" :content-inert="player.lyricsOpen">
+      <DesktopShell v-else ref="shell" :has-player="Boolean(player.currentTrack)" :content-covered="backgroundInert">
         <template #sidebar>
           <AppSidebar
             :fullscreen="windowFullscreen"
-            :inert="player.lyricsOpen || undefined"
+            :inert="backgroundInert || undefined"
             :user="session.session.user"
             :active="currentEntry.kind === 'search' ? 'search' : navigation.activeView"
             :playlists="library.playlists"
@@ -287,191 +300,195 @@ function playCurrentCollectionTrack(index: number): void {
           />
         </template>
 
-        <div v-if="pageLoading" key="loading" class="loading-shell" aria-label="正在加载内容"><span></span><span></span><span></span></div>
-        <div v-else-if="initialPageError" key="page-error" class="page-error"><p role="alert">{{ initialPageError }}</p><button class="primary-button" type="button" @click="retryCurrentPage">重试</button></div>
-        <div v-else :key="`view-${currentEntry.id}`" class="page-content">
-          <div v-if="visiblePageError" class="inline-error inline-error--action"><p role="alert">{{ visiblePageError }}</p><button v-if="pageRetryAvailable" type="button" class="bare-button" @click="retryCurrentPage">重试</button></div>
+        <div :key="libraryTab ? journalOwner : `view-${currentEntry.id}`" :class="{ 'page-content': !pageLoading && !initialPageError }">
+          <div v-if="pageLoading" key="loading" class="loading-shell" aria-label="正在加载内容"><span></span><span></span><span></span></div>
+          <div v-else-if="initialPageError" key="page-error" class="page-error"><p role="alert">{{ initialPageError }}</p><button class="primary-button" type="button" @click="retryCurrentPage">重试</button></div>
+          <div v-else-if="visiblePageError" class="inline-error inline-error--action"><p role="alert">{{ visiblePageError }}</p><button v-if="pageRetryAvailable" type="button" class="bare-button" @click="retryCurrentPage">重试</button></div>
 
-          <SearchView
-            v-if="currentEntry.kind === 'search'"
-            :query="currentEntry.query"
-            :results-query="home.searchResultsQuery"
-            :results="home.searchResults"
-             :searching="home.searching"
-            :loading-more="home.searchLoadingScope"
-            :album-play-loading-id="effectiveAlbumPlayLoadingId"
-            :current-album-id="player.activeAlbumId"
-            :current-id="player.currentTrack?.id"
-            :is-playing="player.isPlaying"
-            @play-track="playVisible"
-            @toggle="player.toggle"
-            @favorite="toggleFavorite"
-            @add="openAddToPlaylist"
-            @play-album="playAlbum"
-            @open-album="openAlbum"
-            @open-artist="openArtist"
-            @load-more="home.loadMoreSearch"
-          />
+          <KeepAlive v-if="libraryTab" :max="3">
+            <DiscoverView
+              v-if="visibleTab === 'discover'"
+              :playlists="home.playlists"
+              :playlists-loading="home.playlistsLoading"
+              :playlists-error="home.playlistsError"
+              :random-albums="home.randomAlbums"
+              :random-tracks="home.randomTracks"
+              :random-albums-loading="home.randomAlbumsLoading"
+              :random-tracks-loading="home.randomTracksLoading"
+              :random-albums-error="home.randomAlbumsError"
+              :random-tracks-error="home.randomTracksError"
+              :album-play-loading-id="effectiveAlbumPlayLoadingId"
+              :playlist-play-loading-id="effectivePlaylistPlayLoadingId"
+              :current-playlist-id="player.activePlaylistId"
+              :current-album-id="player.activeAlbumId"
+              :current-id="player.currentTrack?.id"
+              :is-playing="player.isPlaying"
+              @play-album="playAlbum"
+              @open-album="openAlbum"
+              @play-track="playDiscoveryTrack"
+              @toggle="player.toggle"
+              @favorite="toggleFavorite"
+              @add="openAddToPlaylist"
+              @play-playlist="playPlaylist"
+              @open-playlist="openPlaylist"
+              @retry-random-albums="home.loadRandomAlbums"
+              @retry-random-tracks="home.loadRandomTracks"
+              @retry-playlists="retryHomePlaylists"
+              @refresh-random-albums="refreshRandomAlbums"
+              @refresh-random-tracks="refreshRandomTracks"
+            />
+            <TracksView
+              v-else-if="visibleTab"
+              :key="visibleTab"
+              :title="activeTrackViewCopy.title"
+              :description="activeTrackViewCopy.description"
+              :tracks="library.visibleTracks"
+              :current-id="player.currentTrack?.id"
+              :is-playing="player.isPlaying"
+              :sort="currentLibraryView === 'favorites' ? library.favoriteSort : undefined"
+              :error="library.error"
+              :has-more="Boolean(library.nextCursor)"
+              :loading-more="library.loadingMore"
+              :page-key="library.nextCursor"
+              @play="playVisible"
+              @toggle="player.toggle"
+              @favorite="toggleFavorite"
+              @add="openAddToPlaylist"
+              @change-sort="library.changeSort"
+              @load-more="library.loadMore"
+            />
+          </KeepAlive>
+          <template v-else-if="!pageLoading && !initialPageError">
+            <SearchView
+              v-if="currentEntry.kind === 'search'"
+              :query="currentEntry.query"
+              :results-query="home.searchResultsQuery"
+              :results="home.searchResults"
+               :searching="home.searching"
+              :loading-more="home.searchLoadingScope"
+              :album-play-loading-id="effectiveAlbumPlayLoadingId"
+              :current-album-id="player.activeAlbumId"
+              :current-id="player.currentTrack?.id"
+              :is-playing="player.isPlaying"
+              @play-track="playVisible"
+              @toggle="player.toggle"
+              @favorite="toggleFavorite"
+              @add="openAddToPlaylist"
+              @play-album="playAlbum"
+              @open-album="openAlbum"
+              @open-artist="openArtist"
+              @load-more="home.loadMoreSearch"
+            />
 
-          <CollectionView
-            v-else-if="detailOpen"
-            :heading="library.heading"
-            :tracks="library.tracks"
-            :entries="library.selectedPlaylist?.entries"
-            :playlist="library.selectedPlaylist"
-            :album="currentEntry.kind === 'album' ? currentEntry.album : null"
-            :artist="currentEntry.kind === 'artist' ? currentEntry.artist : null"
-            :current-id="player.currentTrack?.id"
-            :current-entry-id="currentPlaylistEntryId"
-            :is-playing="player.isPlaying"
-            :playlist-busy="library.playlistMutating"
-            :play-all-loading="detailPlayAllLoading"
-            :error="library.error"
-            :reorder-disabled="Boolean(library.detailNextCursor)"
-            :has-more="Boolean(library.detailNextCursor)"
-            :loading-more="library.detailLoadingMore"
-            :page-key="library.detailNextCursor"
-            @back="goBack"
-            @play-all="playCurrentCollection"
-            @edit-playlist="editPlaylist"
-            @play="(_track, index) => playCurrentCollectionTrack(index)"
-            @toggle="player.toggle"
-            @favorite="toggleFavorite"
-            @add="openAddToPlaylist"
-            @remove="removeEntry"
-            @remove-selected="removeEntries"
-            @move="moveEntry"
-            @reorder="reorderEntries"
-            @load-more="library.loadMoreCollection"
-          />
+            <CollectionView
+              v-else-if="detailOpen"
+              :heading="library.heading"
+              :tracks="library.tracks"
+              :entries="library.selectedPlaylist?.entries"
+              :playlist="library.selectedPlaylist"
+              :album="currentEntry.kind === 'album' ? currentEntry.album : null"
+              :artist="currentEntry.kind === 'artist' ? currentEntry.artist : null"
+              :current-id="player.currentTrack?.id"
+              :current-entry-id="currentPlaylistEntryId"
+              :is-playing="player.isPlaying"
+              :playlist-busy="library.playlistMutating"
+              :play-all-loading="detailPlayAllLoading"
+              :error="library.error"
+              :reorder-disabled="Boolean(library.detailNextCursor)"
+              :has-more="Boolean(library.detailNextCursor)"
+              :loading-more="library.detailLoadingMore"
+              :page-key="library.detailNextCursor"
+              @back="goBack"
+              @play-all="playCurrentCollection"
+              @edit-playlist="editPlaylist"
+              @play="(_track, index) => playCurrentCollectionTrack(index)"
+              @toggle="player.toggle"
+              @favorite="toggleFavorite"
+              @add="openAddToPlaylist"
+              @remove="removeEntry"
+              @remove-selected="removeEntries"
+              @move="moveEntry"
+              @reorder="reorderEntries"
+              @load-more="library.loadMoreCollection"
+            />
 
-          <DiscoverView
-            v-else-if="currentLibraryView === 'discover'"
-            :playlists="home.playlists"
-            :playlists-loading="home.playlistsLoading"
-            :playlists-error="home.playlistsError"
-            :random-albums="home.randomAlbums"
-            :random-tracks="home.randomTracks"
-            :random-albums-loading="home.randomAlbumsLoading"
-            :random-tracks-loading="home.randomTracksLoading"
-            :random-albums-error="home.randomAlbumsError"
-            :random-tracks-error="home.randomTracksError"
-            :album-play-loading-id="effectiveAlbumPlayLoadingId"
-            :playlist-play-loading-id="effectivePlaylistPlayLoadingId"
-            :current-playlist-id="player.activePlaylistId"
-            :current-album-id="player.activeAlbumId"
-            :current-id="player.currentTrack?.id"
-            :is-playing="player.isPlaying"
-            @play-album="playAlbum"
-            @open-album="openAlbum"
-            @play-track="playDiscoveryTrack"
-            @toggle="player.toggle"
-            @favorite="toggleFavorite"
-            @add="openAddToPlaylist"
-            @play-playlist="playPlaylist"
-            @open-playlist="openPlaylist"
-            @retry-random-albums="home.loadRandomAlbums"
-            @retry-random-tracks="home.loadRandomTracks"
-            @retry-playlists="retryHomePlaylists"
-            @refresh-random-albums="refreshRandomAlbums"
-            @refresh-random-tracks="refreshRandomTracks"
-          />
+            <MemoriesView
+              v-else-if="currentLibraryView === 'journal' || currentLibraryView === 'memories'"
+              :key="`${journalOwner}-${currentLibraryView}`"
+              :view="currentLibraryView"
+            />
+            <SettingsView
+              v-else-if="currentLibraryView === 'settings'"
+              :user="session.session.user"
+              :server-config="session.serverConfig"
+              :crossfade-seconds="player.crossfadeSeconds"
+              :notifications-enabled="player.notificationsEnabled"
+              :handoff-mode="handoffMode"
+              :theme="theme.theme"
+              :theme-preference="theme.preference"
+              :window-backdrop-enabled="theme.windowBackdropEnabled"
+              :player-bar-backdrop-enabled="theme.playerBarBackdropEnabled"
+              :player-backdrop-mode="theme.playerBackdropMode"
+              :lyrics-font-scale="lyrics.fontScale"
+              :lyrics-text-color="lyricsTextColor"
+              :lyrics-highlight-color="lyricsHighlightColor"
+              :desktop-lyrics-visible="desktopLyrics.visible"
+              :desktop-lyrics-locked="desktopLyrics.locked"
+              :desktop-lyrics-fullscreen-behavior="desktopLyrics.fullscreenBehavior"
+              :desktop-lyrics-font-scale="desktopLyrics.fontScale"
+              :desktop-lyrics-text-color="desktopLyrics.textColor"
+              :desktop-lyrics-highlight-color="desktopLyrics.highlightColor"
+              :lyrics-secondary-mode="lyrics.secondaryLyricsMode"
+              :saving-profile="session.savingProfile"
+              :uploading-avatar="session.uploadingAvatar"
+              :switching-server="session.switchingServer"
+              :error="session.error"
+              @update:crossfade-seconds="player.crossfadeSeconds = $event"
+              @update:notifications-enabled="player.notificationsEnabled = $event"
+              @update:handoff-mode="setHandoffMode"
+              @update:theme-preference="theme.setPreference"
+              @update:window-backdrop-enabled="theme.setWindowBackdropEnabled"
+              @update:player-bar-backdrop-enabled="theme.setPlayerBarBackdropEnabled"
+              @update:player-backdrop-mode="theme.setPlayerBackdropMode"
+              @update:lyrics-font-scale="lyrics.setFontScale"
+              @update:lyrics-text-color="lyrics.setTextColor(theme.theme, $event)"
+              @update:lyrics-highlight-color="lyrics.setHighlightColor(theme.theme, $event)"
+              @flush-lyrics-preferences="lyrics.flushPreferences"
+              @update:desktop-lyrics-visible="desktopLyrics.setVisible"
+              @update:desktop-lyrics-locked="desktopLyrics.setLocked"
+              @update:desktop-lyrics-fullscreen-behavior="desktopLyrics.setFullscreenBehavior"
+              @update:desktop-lyrics-font-scale="desktopLyrics.setFontScale"
+              @update:desktop-lyrics-text-color="desktopLyrics.setTextColor"
+              @update:desktop-lyrics-highlight-color="desktopLyrics.setHighlightColor"
+              @update:lyrics-secondary-mode="lyrics.setSecondaryLyricsMode"
+              @update-profile="updateProfile"
+              @upload-avatar="uploadAvatar"
+              @switch-server="switchServer"
+              @logout="logout"
+              @logout-all="logoutAll"
+            />
 
-          <MemoriesView
-            v-else-if="currentLibraryView === 'journal' || currentLibraryView === 'memories'"
-            :key="`${journalOwner}-${currentLibraryView}`"
-            :view="currentLibraryView"
-          />
-          <SettingsView
-            v-else-if="currentLibraryView === 'settings'"
-            :user="session.session.user"
-            :server-config="session.serverConfig"
-            :crossfade-seconds="player.crossfadeSeconds"
-            :notifications-enabled="player.notificationsEnabled"
-            :handoff-mode="handoffMode"
-            :theme="theme.theme"
-            :theme-preference="theme.preference"
-            :window-backdrop-enabled="theme.windowBackdropEnabled"
-            :player-bar-backdrop-enabled="theme.playerBarBackdropEnabled"
-            :player-backdrop-mode="theme.playerBackdropMode"
-            :lyrics-font-scale="lyrics.fontScale"
-            :lyrics-text-color="lyricsTextColor"
-            :lyrics-highlight-color="lyricsHighlightColor"
-            :desktop-lyrics-visible="desktopLyrics.visible"
-            :desktop-lyrics-locked="desktopLyrics.locked"
-            :desktop-lyrics-fullscreen-behavior="desktopLyrics.fullscreenBehavior"
-            :desktop-lyrics-font-scale="desktopLyrics.fontScale"
-            :desktop-lyrics-text-color="desktopLyrics.textColor"
-            :desktop-lyrics-highlight-color="desktopLyrics.highlightColor"
-            :lyrics-secondary-mode="lyrics.secondaryLyricsMode"
-            :saving-profile="session.savingProfile"
-            :uploading-avatar="session.uploadingAvatar"
-            :switching-server="session.switchingServer"
-            :error="session.error"
-            @update:crossfade-seconds="player.crossfadeSeconds = $event"
-            @update:notifications-enabled="player.notificationsEnabled = $event"
-            @update:handoff-mode="setHandoffMode"
-            @update:theme-preference="theme.setPreference"
-            @update:window-backdrop-enabled="theme.setWindowBackdropEnabled"
-            @update:player-bar-backdrop-enabled="theme.setPlayerBarBackdropEnabled"
-            @update:player-backdrop-mode="theme.setPlayerBackdropMode"
-            @update:lyrics-font-scale="lyrics.setFontScale"
-            @update:lyrics-text-color="lyrics.setTextColor(theme.theme, $event)"
-            @update:lyrics-highlight-color="lyrics.setHighlightColor(theme.theme, $event)"
-            @flush-lyrics-preferences="lyrics.flushPreferences"
-            @update:desktop-lyrics-visible="desktopLyrics.setVisible"
-            @update:desktop-lyrics-locked="desktopLyrics.setLocked"
-            @update:desktop-lyrics-fullscreen-behavior="desktopLyrics.setFullscreenBehavior"
-            @update:desktop-lyrics-font-scale="desktopLyrics.setFontScale"
-            @update:desktop-lyrics-text-color="desktopLyrics.setTextColor"
-            @update:desktop-lyrics-highlight-color="desktopLyrics.setHighlightColor"
-            @update:lyrics-secondary-mode="lyrics.setSecondaryLyricsMode"
-            @update-profile="updateProfile"
-            @upload-avatar="uploadAvatar"
-            @switch-server="switchServer"
-            @logout="logout"
-            @logout-all="logoutAll"
-          />
-
-          <PlaylistsView
-            v-else-if="currentLibraryView === 'playlists'"
-            :playlists="library.playlists"
-            :sort="library.playlistSort"
-            :play-loading-id="effectivePlaylistPlayLoadingId"
-            :current-playlist-id="player.activePlaylistId"
-            :is-playing="player.isPlaying"
-            :error="library.error"
-            :has-more="Boolean(library.nextCursor)"
-            :loading-more="library.loadingMore"
-            :page-key="library.nextCursor"
-            @open="openPlaylist"
-            @play="playPlaylist"
-            @toggle="player.toggle"
-            @edit="editPlaylist"
-            @delete="deletePlaylist"
-            @create="newPlaylist"
-            @change-sort="library.changeSort"
-            @load-more="library.loadMore"
-          />
-          <TracksView
-            v-else-if="currentLibraryView === 'recent' || currentLibraryView === 'favorites'"
-            :title="activeTrackViewCopy.title"
-            :description="activeTrackViewCopy.description"
-            :tracks="library.visibleTracks"
-            :current-id="player.currentTrack?.id"
-            :is-playing="player.isPlaying"
-            :sort="currentLibraryView === 'favorites' ? library.favoriteSort : undefined"
-            :error="library.error"
-            :has-more="Boolean(library.nextCursor)"
-            :loading-more="library.loadingMore"
-            :page-key="library.nextCursor"
-            @play="playVisible"
-            @toggle="player.toggle"
-            @favorite="toggleFavorite"
-            @add="openAddToPlaylist"
-            @change-sort="library.changeSort"
-            @load-more="library.loadMore"
-          />
+            <PlaylistsView
+              v-else-if="currentLibraryView === 'playlists'"
+              :playlists="library.playlists"
+              :sort="library.playlistSort"
+              :play-loading-id="effectivePlaylistPlayLoadingId"
+              :current-playlist-id="player.activePlaylistId"
+              :is-playing="player.isPlaying"
+              :error="library.error"
+              :has-more="Boolean(library.nextCursor)"
+              :loading-more="library.loadingMore"
+              :page-key="library.nextCursor"
+              @open="openPlaylist"
+              @play="playPlaylist"
+              @toggle="player.toggle"
+              @edit="editPlaylist"
+              @delete="deletePlaylist"
+              @create="newPlaylist"
+              @change-sort="library.changeSort"
+              @load-more="library.loadMore"
+            />
+          </template>
         </div>
         <template #player>
           <PlaybackLayer
@@ -496,11 +513,11 @@ function playCurrentCollectionTrack(index: number): void {
           </div>
           <PlaylistDialog v-if="editorMounted" :open="playlistDialogOpen" :playlist="editingPlaylist" :busy="dialogBusy" :error="dialogError" @close="playlistDialogOpen = false" @save="savePlaylist" />
           <AddToPlaylistDialog v-if="pickerMounted" :track="addTrack" :playlists="addPlaylists" :busy="dialogBusy" :loading="addPlaylistsLoading" :retry-available="addPlaylistsRetryAvailable" :has-more="addPlaylistsHasMore" :error="addDialogError" @close="closeAddToPlaylist" @load-more="loadMoreAddPlaylists" @retry="retryAddPlaylists" @select="addToPlaylist" />
-          <ToastHost :toasts="toast.messages" @dismiss="id => toast.dismiss(String(id))" />
         </template>
       </DesktopShell>
     </div>
   </div>
+  <ToastHost :toasts="toast.messages" @dismiss="toast.dismiss" />
   <Transition
     v-if="session.session"
     name="handoff"

@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 
 	"xymusic/server/internal/modules/localassets"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type AssetSource interface {

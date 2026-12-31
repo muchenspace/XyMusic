@@ -1,22 +1,46 @@
 package com.xymusic.app.feature.player.domain
 
 import com.xymusic.app.core.model.media.Track
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
+import com.xymusic.app.core.model.player.PlayerQueueItem
+import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
+import kotlinx.coroutines.flow.StateFlow
 
-class PlayerUseCases(private val repository: PlayerRepository) {
-    val state = repository.state
-    val events = repository.events
-
-    suspend fun connect() = repository.connect()
-
-    suspend fun disconnect() = repository.disconnect()
+interface QueuePlayback {
+    fun nextQueueItemId(): String
 
     suspend fun setQueue(
         items: List<PlayerQueueItem>,
         startQueueItemId: String?,
         startPositionMs: Long = 0,
         playWhenReady: Boolean = false,
+    ): PlayerResult<Unit>
+}
+
+interface TrackReplay {
+    val state: StateFlow<PlayerState>
+
+    suspend fun replayTrack(track: Track, positionMs: Long): PlayerResult<Unit>
+}
+
+class PlayerUseCases(private val repository: PlayerRepository, private val itemIds: QueueItemIdGenerator) :
+    QueuePlayback,
+    TrackReplay {
+    override fun nextQueueItemId(): String = itemIds.next()
+
+    fun queueItem(track: Track): PlayerQueueItem = track.toPlayerQueueItem(nextQueueItemId())
+
+    override val state = repository.state
+
+    suspend fun connect() = repository.connect()
+
+    suspend fun disconnect() = repository.disconnect()
+
+    override suspend fun setQueue(
+        items: List<PlayerQueueItem>,
+        startQueueItemId: String?,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
     ) = repository.setQueue(items, startQueueItemId, startPositionMs, playWhenReady)
 
     suspend fun addToQueue(items: List<PlayerQueueItem>) = repository.addToQueue(items)
@@ -38,11 +62,11 @@ class PlayerUseCases(private val repository: PlayerRepository) {
     suspend fun seekToQueueItem(queueItemId: String, positionMs: Long = 0) =
         repository.seekToQueueItem(queueItemId, positionMs)
 
-    suspend fun replayTrack(track: Track, positionMs: Long): PlayerResult<Unit> {
+    override suspend fun replayTrack(track: Track, positionMs: Long): PlayerResult<Unit> {
         val position = positionMs.coerceAtLeast(0)
         val existing = state.value.queue.firstOrNull { it.trackId == track.id }
         if (existing == null) {
-            val item = track.toPlayerQueueItem()
+            val item = queueItem(track)
             return setQueue(listOf(item), item.queueItemId, position, playWhenReady = true)
         }
         val seek = seekToQueueItem(existing.queueItemId, position)

@@ -11,9 +11,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/modules/profile"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/mutationresult"
 )
 
 type routeAuthenticatorStub struct {
@@ -24,16 +25,16 @@ type routeAuthenticatorStub struct {
 func (stub *routeAuthenticatorStub) Authenticate(
 	_ context.Context,
 	header string,
-) (identity.AuthenticatedActor, error) {
+) (identitycontract.AuthenticatedActor, error) {
 	stub.calls++
 	stub.header = header
 	if header == "" {
-		return identity.AuthenticatedActor{}, apperror.Unauthorized(
+		return identitycontract.AuthenticatedActor{}, apperror.Unauthorized(
 			apperror.CodeAuthenticationRequired,
 			"Authentication is required",
 		)
 	}
-	return identity.AuthenticatedActor{UserID: "user-1", SessionID: "session-1"}, nil
+	return identitycontract.AuthenticatedActor{UserID: "user-1", SessionID: "session-1"}, nil
 }
 
 type routeApplicationStub struct {
@@ -48,7 +49,7 @@ type routeApplicationStub struct {
 func (stub *routeApplicationStub) GetCurrentUser(
 	context.Context,
 	string,
-) (identity.CurrentUserDTO, error) {
+) (identitycontract.CurrentUserDTO, error) {
 	return compatibleCurrentUser(), nil
 }
 
@@ -57,10 +58,10 @@ func (stub *routeApplicationStub) UpdateCurrentUser(
 	_ string,
 	key string,
 	input profile.UpdateProfileInput,
-) (profile.MutationResult[identity.CurrentUserDTO], error) {
+) (mutationresult.Result[identitycontract.CurrentUserDTO], error) {
 	stub.updated = input
 	stub.idempotencyKey = key
-	return profile.MutationResult[identity.CurrentUserDTO]{Body: compatibleCurrentUser(), Replayed: true}, nil
+	return mutationresult.Result[identitycontract.CurrentUserDTO]{Body: compatibleCurrentUser(), Replayed: true}, nil
 }
 
 func (stub *routeApplicationStub) CreateAvatarUpload(
@@ -68,10 +69,10 @@ func (stub *routeApplicationStub) CreateAvatarUpload(
 	_ string,
 	key string,
 	input profile.CreateAvatarUploadInput,
-) (profile.MutationResult[profile.AvatarUploadDTO], error) {
+) (mutationresult.Result[profile.AvatarUploadDTO], error) {
 	stub.created = input
 	stub.idempotencyKey = key
-	return profile.MutationResult[profile.AvatarUploadDTO]{
+	return mutationresult.Result[profile.AvatarUploadDTO]{
 		Body: profile.AvatarUploadDTO{
 			ID:         "upload-1",
 			Purpose:    "USER_AVATAR",
@@ -104,11 +105,11 @@ func (stub *routeApplicationStub) CompleteAvatarUpload(
 	uploadID string,
 	key string,
 	input profile.CompleteAvatarUploadInput,
-) (profile.MutationResult[identity.CurrentUserDTO], error) {
+) (mutationresult.Result[identitycontract.CurrentUserDTO], error) {
 	stub.uploadID = uploadID
 	stub.idempotencyKey = key
 	stub.completed = input
-	return profile.MutationResult[identity.CurrentUserDTO]{Body: compatibleCurrentUser(), Replayed: false}, nil
+	return mutationresult.Result[identitycontract.CurrentUserDTO]{Body: compatibleCurrentUser(), Replayed: false}, nil
 }
 
 func TestProfileRoutesPreserveFourEndpointContract(t *testing.T) {

@@ -1,8 +1,7 @@
 package library
 
 import (
-	"xymusic/server/internal/modules/catalog"
-	"xymusic/server/internal/shared/mutationresult"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 type ListFavoritesInput struct {
@@ -12,8 +11,8 @@ type ListFavoritesInput struct {
 }
 
 type FavoriteItemDTO struct {
-	Track       catalog.TrackSummaryDTO `json:"track"`
-	FavoritedAt string                  `json:"favoritedAt"`
+	Track       mediadto.TrackSummaryDTO `json:"track"`
+	FavoritedAt string                   `json:"favoritedAt"`
 }
 
 type FavoritePageDTO struct {
@@ -35,12 +34,12 @@ type RecordPlaybackInput struct {
 }
 
 type HistoryItemDTO struct {
-	Track          catalog.TrackSummaryDTO `json:"track"`
-	LastPositionMS int64                   `json:"lastPositionMs"`
-	PlayCount      int64                   `json:"playCount"`
-	LastPlayedAt   string                  `json:"lastPlayedAt"`
-	Completed      bool                    `json:"completed"`
-	UpdatedAt      string                  `json:"updatedAt"`
+	Track          mediadto.TrackSummaryDTO `json:"track"`
+	LastPositionMS int64                    `json:"lastPositionMs"`
+	PlayCount      int64                    `json:"playCount"`
+	LastPlayedAt   string                   `json:"lastPlayedAt"`
+	Completed      bool                     `json:"completed"`
+	UpdatedAt      string                   `json:"updatedAt"`
 }
 
 type HistoryPageDTO struct {
@@ -65,19 +64,17 @@ type ConfirmPlaybackInput struct {
 }
 
 type PlaybackSnapshotDTO struct {
-	Revision       int64                     `json:"revision"`
-	SourcePlatform string                    `json:"sourcePlatform"`
-	QueueID        string                    `json:"queueId"`
-	Tracks         []catalog.TrackSummaryDTO `json:"tracks"`
-	CurrentIndex   int                       `json:"currentIndex"`
-	PositionMS     int64                     `json:"positionMs"`
-	OccurredAt     string                    `json:"occurredAt"`
-	State          SnapshotState             `json:"state"`
-	PauseID        string                    `json:"pauseId"`
+	Revision       int64                      `json:"revision"`
+	SourcePlatform string                     `json:"sourcePlatform"`
+	QueueID        string                     `json:"queueId"`
+	Tracks         []mediadto.TrackSummaryDTO `json:"tracks"`
+	CurrentIndex   int                        `json:"currentIndex"`
+	PositionMS     int64                      `json:"positionMs"`
+	OccurredAt     string                     `json:"occurredAt"`
+	State          SnapshotState              `json:"state"`
+	PauseID        string                     `json:"pauseId"`
 }
 
 type PlaybackSnapshotResponse struct {
 	Snapshot *PlaybackSnapshotDTO `json:"snapshot"`
 }
-
-type MutationResult[T any] = mutationresult.Result[T]

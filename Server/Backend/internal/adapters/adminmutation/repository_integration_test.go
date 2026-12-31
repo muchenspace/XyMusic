@@ -11,13 +11,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminmutation"
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	platformsecurity "xymusic/server/internal/platform/security"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/testsupport"
 )
 
@@ -35,7 +34,7 @@ func TestAdminMutationProductionLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolute))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +211,7 @@ func TestArchiveAndPermanentDeleteCoordinateMetadataWritebacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolute))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,8 +373,114 @@ func TestArchiveAndPermanentDeleteCoordinateMetadataWritebacks(t *testing.T) {
 
 type mutationArtworkStub struct{}
 
-func (mutationArtworkStub) Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error) {
-	return map[string]catalog.ArtworkDTO{}, nil
+func (mutationArtworkStub) Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error) {
+	return map[string]mediadto.ArtworkDTO{}, nil
 }
 
 func stringPointer(value string) *string { return &value }
+
+func TestBatchTrackTransitionsUseLockedVersionsAndInputOrder(t *testing.T) {
+	testsupport.RequireWriteIntegration(t)
+	env := os.Getenv("XYMUSIC_INTEGRATION_ENV")
+	if env == "" {
+		t.Skip("requires an isolated PostgreSQL database")
+	}
+	cfg, err := configstore.NewStore(env).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, err := database.Open(ctx, cfg.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	repo := NewRepository(pool.Pool)
+	ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
+	root := uuid.NewString()
+	var jobID string
+	defer func() {
+		cleanup := context.WithoutCancel(ctx)
+		if jobID != "" {
+			if _, err := pool.Exec(cleanup, "DELETE FROM track_delete_batches WHERE id=$1", jobID); err != nil {
+				t.Error(err)
+			}
+		}
+		if _, err := pool.Exec(cleanup, "DELETE FROM tracks WHERE id=ANY($1::uuid[])", ids); err != nil {
+			t.Error(err)
+		}
+		if _, err := pool.Exec(cleanup, "DELETE FROM library_roots WHERE id=$1", root); err != nil {
+			t.Error(err)
+		}
+	}()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO tracks(id,title,normalized_title,duration_ms,status)
+        SELECT id,'Batch','batch',10000,'READY' FROM unnest($1::uuid[]) id`, ids)
+	exec(`INSERT INTO library_roots(id,name,path,normalized_path,mode,enabled,status,scan_on_startup)
+        VALUES($1,$2,$2,$2,'READ_WRITE',true,'READY',false)`, root, t.TempDir())
+	items := []adminmutation.BatchTrackItemInput{{TrackID: strings.ToUpper(ids[2]), ExpectedVersion: 1},
+		{TrackID: ids[0], ExpectedVersion: 1}, {TrackID: ids[1], ExpectedVersion: 1}}
+	check := func(records []adminmutation.TrackTransition, status string) {
+		t.Helper()
+		if len(records) != len(items) {
+			t.Fatalf("records=%d", len(records))
+		}
+		for i, entry := range records {
+			if entry.TrackID != items[i].TrackID || entry.Status != status || entry.Version != items[i].ExpectedVersion+1 {
+				t.Fatalf("transition[%d]=%+v", i, entry)
+			}
+			items[i].ExpectedVersion = entry.Version
+		}
+	}
+	archived, err := repo.ArchiveTracksBatch(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(archived, "ARCHIVED")
+	if _, err := repo.RestoreTracksBatch(ctx, items); !errors.Is(err, adminmutation.ErrTrackHasNoReadySource) {
+		t.Fatalf("unplayable batch: %v", err)
+	}
+	exec(`WITH sources AS (
+        INSERT INTO local_music_sources(source_path,normalized_source_path,checksum_sha256,size_bytes,modified_at,track_id,status,root_id)
+        SELECT id::text,id::text,repeat('a',64),100,now(),id,'READY',$2 FROM unnest($1::uuid[]) id
+        RETURNING id,track_id
+    ) INSERT INTO local_music_source_tracks(source_id,track_id) SELECT id,track_id FROM sources`, ids, root)
+	restored, err := repo.RestoreTracksBatch(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(restored, "READY")
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM tracks WHERE id=ANY($1::uuid[]) AND NOT archived_manually AND published_at IS NOT NULL`, ids).Scan(&count); err != nil || count != len(ids) {
+		t.Fatalf("restored count=%d err=%v", count, err)
+	}
+	items[1].ExpectedVersion--
+	if _, err := repo.ArchiveTracksBatch(ctx, items); !errors.Is(err, adminmutation.ErrTrackVersionStale) {
+		t.Fatalf("stale archive: %v", err)
+	}
+	items[1].ExpectedVersion++
+	archived, err = repo.ArchiveTracksBatch(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(archived, "ARCHIVED")
+	job, created, err := repo.CreatePermanentDeleteBatch(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID = job.ID
+	if len(created) != len(items) {
+		t.Fatalf("created=%d", len(created))
+	}
+	for i, record := range created {
+		if !strings.EqualFold(record.TrackID, items[i].TrackID) || record.Position != i || record.ExpectedVersion != items[i].ExpectedVersion {
+			t.Fatalf("delete order[%d]=%+v", i, record)
+		}
+	}
+}

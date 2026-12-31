@@ -5,15 +5,14 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import com.xymusic.app.core.model.player.PlaybackEvent
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
-import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaUri
 import com.xymusic.app.feature.player.adapter.media3.globalPlaybackDurationMs
 import com.xymusic.app.feature.player.adapter.media3.globalPlaybackPositionMs
 import com.xymusic.app.feature.player.adapter.media3.playbackMetadataDurationMs
 import com.xymusic.app.feature.player.adapter.media3.playbackTrackId
 import com.xymusic.app.feature.player.domain.PlaybackCheckpoint
 import com.xymusic.app.feature.player.domain.PlaybackEventSink
-import com.xymusic.app.feature.player.domain.PlaybackEventType
 import com.xymusic.app.feature.player.domain.PlaybackModePreference
 import com.xymusic.app.feature.player.domain.PlaybackModeStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
@@ -126,7 +125,7 @@ internal class PlaybackPersistenceController(
         structuralPersistenceJob?.cancel()
         finalFlushJob?.cancel()
         // Removing an idle task must not stamp an old pause as the account's latest play.
-        val checkpoint = if (player.isPlaying) currentCheckpoint(PlaybackEventType.PROGRESS) else null
+        val checkpoint = if (player.isPlaying) currentCheckpoint(PlaybackEvent.PROGRESS) else null
         val target = currentPersistenceTarget()
         finalFlushJob =
             launchPersistence {
@@ -176,7 +175,7 @@ internal class PlaybackPersistenceController(
         }
     }
 
-    private fun scheduleCurrentCheckpoint(event: PlaybackEventType) {
+    private fun scheduleCurrentCheckpoint(event: PlaybackEvent) {
         val checkpoint = currentCheckpoint(event) ?: return
         scheduleCheckpoint(checkpoint, markCurrent = true)
     }
@@ -191,7 +190,7 @@ internal class PlaybackPersistenceController(
         }
     }
 
-    private suspend fun persistProgressSafely(event: PlaybackEventType) {
+    private suspend fun persistProgressSafely(event: PlaybackEvent) {
         val target = currentPersistenceTarget() ?: return
         val checkpoint = currentCheckpoint(event) ?: return
         persistCheckpointSafely(target, checkpoint, markCurrent = false)
@@ -395,7 +394,7 @@ internal class PlaybackPersistenceController(
         return job
     }
 
-    private fun currentCheckpoint(event: PlaybackEventType, updateHistory: Boolean = true): PlaybackCheckpoint? {
+    private fun currentCheckpoint(event: PlaybackEvent, updateHistory: Boolean = true): PlaybackCheckpoint? {
         val mediaItem = player.currentMediaItem ?: return null
         val sessionId = activePlaybackSessionId ?: return null
         if (activePlaybackQueueItemId != mediaItem.mediaId) return null
@@ -430,11 +429,10 @@ internal class PlaybackPersistenceController(
         return ids
     }
 
-    private fun MediaItem.resolveTrackId(): String? =
-        mediaMetadata.extras
-            ?.getString(PlaybackMediaMetadata.EXTRA_TRACK_ID)
-            ?.takeIf(String::isNotBlank)
-            ?: playbackTrackId()
+    private fun MediaItem.resolveTrackId(): String? = mediaMetadata.extras
+        ?.getString(PlaybackMediaMetadata.EXTRA_TRACK_ID)
+        ?.takeIf(String::isNotBlank)
+        ?: playbackTrackId()
 
     private fun startPlaybackSessionIfNeeded(): Boolean {
         val queueItemId = player.currentMediaItem?.mediaId ?: return false
@@ -467,7 +465,7 @@ internal class PlaybackPersistenceController(
             target.ownerUserId,
             ids,
             snapshotIndex,
-            previous.copy(event = PlaybackEventType.PAUSED, occurredAtEpochMillis = clock.millis()),
+            previous.copy(event = PlaybackEvent.PAUSED, occurredAtEpochMillis = clock.millis()),
             null,
         )
     }
@@ -478,7 +476,7 @@ internal class PlaybackPersistenceController(
             serviceScope.launch {
                 while (isActive) {
                     delay(CHECKPOINT_INTERVAL_MS)
-                    persistProgressSafely(PlaybackEventType.PROGRESS)
+                    persistProgressSafely(PlaybackEvent.PROGRESS)
                 }
             }
     }
@@ -505,7 +503,7 @@ internal class PlaybackPersistenceController(
                     ) {
                         // Queue edits change the handoff order without creating another history event.
                         currentCheckpoint(
-                            if (player.playWhenReady) PlaybackEventType.PROGRESS else PlaybackEventType.PAUSED,
+                            if (player.playWhenReady) PlaybackEvent.PROGRESS else PlaybackEvent.PAUSED,
                         )
                     }
                     scheduleStructuralPersistence()
@@ -521,7 +519,7 @@ internal class PlaybackPersistenceController(
                 if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
                     if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                         scheduleCurrentCheckpoint(
-                            if (player.playWhenReady) PlaybackEventType.PROGRESS else PlaybackEventType.PAUSED,
+                            if (player.playWhenReady) PlaybackEvent.PROGRESS else PlaybackEvent.PAUSED,
                         )
                     }
                     return
@@ -530,12 +528,12 @@ internal class PlaybackPersistenceController(
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) invalidatePreviousPause()
                 val transitionEvent =
                     if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                        PlaybackEventType.COMPLETED
+                        PlaybackEvent.COMPLETED
                     } else {
-                        PlaybackEventType.PROGRESS
+                        PlaybackEvent.PROGRESS
                     }
                 lastCheckpoint
-                    ?.takeUnless { it.event == PlaybackEventType.PAUSED }
+                    ?.takeUnless { it.event == PlaybackEvent.PAUSED }
                     ?.copy(
                         listenedMs = listening.elapsedMs(),
                         positionMs =
@@ -555,9 +553,9 @@ internal class PlaybackPersistenceController(
                     activePauseId = null
                     timerPause = false
                     if (startPlaybackSessionIfNeeded()) {
-                        scheduleCurrentCheckpoint(PlaybackEventType.STARTED)
-                    } else if (lastCheckpoint?.event == PlaybackEventType.PAUSED) {
-                        scheduleCurrentCheckpoint(PlaybackEventType.PROGRESS)
+                        scheduleCurrentCheckpoint(PlaybackEvent.STARTED)
+                    } else if (lastCheckpoint?.event == PlaybackEvent.PAUSED) {
+                        scheduleCurrentCheckpoint(PlaybackEvent.PROGRESS)
                     } else {
                         scheduleCurrentState()
                     }
@@ -575,7 +573,7 @@ internal class PlaybackPersistenceController(
                     if (activePauseId != null) {
                         activePauseId = null
                         // onIsPlayingChanged records the actual history event.
-                        currentCheckpoint(PlaybackEventType.PROGRESS, updateHistory = false)
+                        currentCheckpoint(PlaybackEvent.PROGRESS, updateHistory = false)
                     }
                     return
                 }
@@ -587,11 +585,11 @@ internal class PlaybackPersistenceController(
                         )
                 activePauseId = if (userPause) activePauseId ?: UUID.randomUUID().toString() else null
                 if (lastCheckpoint?.event !=
-                    PlaybackEventType.PAUSED
+                    PlaybackEvent.PAUSED
                 ) {
-                    scheduleCurrentCheckpoint(PlaybackEventType.PAUSED)
+                    scheduleCurrentCheckpoint(PlaybackEvent.PAUSED)
                 } else {
-                    currentCheckpoint(PlaybackEventType.PAUSED)
+                    currentCheckpoint(PlaybackEvent.PAUSED)
                 }
             }
 
@@ -603,15 +601,15 @@ internal class PlaybackPersistenceController(
                 if (queueItemChanged || repeated) {
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) invalidatePreviousPause()
                     lastCheckpoint
-                        ?.takeUnless { it.event == PlaybackEventType.PAUSED }
+                        ?.takeUnless { it.event == PlaybackEvent.PAUSED }
                         ?.copy(
                             listenedMs = listening.elapsedMs(),
                             occurredAtEpochMillis = clock.millis(),
                             event =
                             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || repeated) {
-                                PlaybackEventType.COMPLETED
+                                PlaybackEvent.COMPLETED
                             } else {
-                                PlaybackEventType.PROGRESS
+                                PlaybackEvent.PROGRESS
                             },
                         )?.let { checkpoint ->
                             scheduleCheckpoint(checkpoint, markCurrent = false)
@@ -619,7 +617,7 @@ internal class PlaybackPersistenceController(
                     resetPlaybackSession()
                 }
                 if (player.isPlaying && startPlaybackSessionIfNeeded()) {
-                    scheduleCurrentCheckpoint(PlaybackEventType.STARTED)
+                    scheduleCurrentCheckpoint(PlaybackEvent.STARTED)
                 } else {
                     scheduleCurrentState()
                 }
@@ -628,7 +626,7 @@ internal class PlaybackPersistenceController(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     checkpointJob?.cancel()
-                    val completed = currentCheckpoint(PlaybackEventType.COMPLETED)
+                    val completed = currentCheckpoint(PlaybackEvent.COMPLETED)
                     completed?.let { checkpoint ->
                         scheduleCheckpoint(checkpoint, markCurrent = true)
                     }

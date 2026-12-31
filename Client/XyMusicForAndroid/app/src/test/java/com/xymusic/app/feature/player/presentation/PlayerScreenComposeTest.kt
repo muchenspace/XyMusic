@@ -40,10 +40,10 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.R
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
 import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.feature.player.domain.model.PlaybackState
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.testing.ComposeTestApplication

@@ -1,6 +1,7 @@
 package com.xymusic.app.app.playback
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsRepository
 import com.xymusic.app.domain.settings.AppSettingsUseCases
@@ -13,7 +14,6 @@ import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
 import com.xymusic.app.feature.player.domain.SnapshotOwner
 import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.SnapshotWriteResult
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.support.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred

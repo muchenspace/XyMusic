@@ -1,6 +1,10 @@
 package admintagscraping
 
-import "context"
+import (
+	"context"
+
+	metatags "xymusic/server/internal/shared/metadata"
+)
 
 type SearchInput struct {
 	Source   Source   `json:"source"`
@@ -18,8 +22,8 @@ type CandidateDetailsInput struct {
 }
 
 type CandidateDetailsDTO struct {
-	Candidate Candidate       `json:"candidate"`
-	Lyrics    *MetadataLyrics `json:"lyrics"`
+	Candidate Candidate                `json:"candidate"`
+	Lyrics    *metatags.MetadataLyrics `json:"lyrics"`
 }
 
 type ApplyInput struct {

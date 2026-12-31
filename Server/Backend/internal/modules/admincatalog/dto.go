@@ -1,26 +1,26 @@
 package admincatalog
 
 import (
-	"xymusic/server/internal/modules/catalog"
+	"xymusic/server/internal/shared/audiostatus"
 	"xymusic/server/internal/shared/mediadto"
 )
 
 type CreditDTO struct {
-	Artist    catalog.ArtistReferenceDTO `json:"artist"`
-	Role      string                     `json:"role"`
-	SortOrder int                        `json:"sortOrder"`
+	Artist    mediadto.ArtistReferenceDTO `json:"artist"`
+	Role      string                      `json:"role"`
+	SortOrder int                         `json:"sortOrder"`
 }
 
 type ArtistDTO struct {
-	ID          string              `json:"id"`
-	Name        string              `json:"name"`
-	Description *string             `json:"description"`
-	Artwork     *catalog.ArtworkDTO `json:"artwork"`
-	AlbumCount  int                 `json:"albumCount"`
-	TrackCount  int                 `json:"trackCount"`
-	Version     int                 `json:"version"`
-	CreatedAt   string              `json:"createdAt"`
-	UpdatedAt   string              `json:"updatedAt"`
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Description *string              `json:"description"`
+	Artwork     *mediadto.ArtworkDTO `json:"artwork"`
+	AlbumCount  int                  `json:"albumCount"`
+	TrackCount  int                  `json:"trackCount"`
+	Version     int                  `json:"version"`
+	CreatedAt   string               `json:"createdAt"`
+	UpdatedAt   string               `json:"updatedAt"`
 }
 
 type ArtistPageDTO struct {
@@ -33,16 +33,16 @@ type ArtistPageDTO struct {
 }
 
 type AlbumDTO struct {
-	ID            string              `json:"id"`
-	Title         string              `json:"title"`
-	ArtistCredits []CreditDTO         `json:"artistCredits"`
-	Description   *string             `json:"description"`
-	ReleaseDate   *string             `json:"releaseDate"`
-	Artwork       *catalog.ArtworkDTO `json:"artwork"`
-	TrackCount    int                 `json:"trackCount"`
-	Version       int                 `json:"version"`
-	CreatedAt     string              `json:"createdAt"`
-	UpdatedAt     string              `json:"updatedAt"`
+	ID            string               `json:"id"`
+	Title         string               `json:"title"`
+	ArtistCredits []CreditDTO          `json:"artistCredits"`
+	Description   *string              `json:"description"`
+	ReleaseDate   *string              `json:"releaseDate"`
+	Artwork       *mediadto.ArtworkDTO `json:"artwork"`
+	TrackCount    int                  `json:"trackCount"`
+	Version       int                  `json:"version"`
+	CreatedAt     string               `json:"createdAt"`
+	UpdatedAt     string               `json:"updatedAt"`
 }
 
 type AlbumPageDTO struct {
@@ -55,15 +55,15 @@ type AlbumPageDTO struct {
 }
 
 type DuplicateAlbumGroupDTO struct {
-	Key             string                       `json:"key"`
-	Title           string                       `json:"title"`
-	PrimaryArtists  []catalog.ArtistReferenceDTO `json:"primaryArtists"`
-	Albums          []AlbumDTO                   `json:"albums"`
-	AlbumPage       int                          `json:"albumPage"`
-	AlbumPageSize   int                          `json:"albumPageSize"`
-	AlbumTotal      int                          `json:"albumTotal"`
-	AlbumTotalPages int                          `json:"albumTotalPages"`
-	AlbumNextCursor *string                      `json:"albumNextCursor,omitempty"`
+	Key             string                        `json:"key"`
+	Title           string                        `json:"title"`
+	PrimaryArtists  []mediadto.ArtistReferenceDTO `json:"primaryArtists"`
+	Albums          []AlbumDTO                    `json:"albums"`
+	AlbumPage       int                           `json:"albumPage"`
+	AlbumPageSize   int                           `json:"albumPageSize"`
+	AlbumTotal      int                           `json:"albumTotal"`
+	AlbumTotalPages int                           `json:"albumTotalPages"`
+	AlbumNextCursor *string                       `json:"albumNextCursor,omitempty"`
 }
 
 type DuplicateAlbumsDTO struct {
@@ -76,8 +76,6 @@ type DuplicateAlbumsDTO struct {
 	TotalPages          int                      `json:"totalPages"`
 	NextCursor          *string                  `json:"nextCursor,omitempty"`
 }
-
-type AlbumReferenceDTO = mediadto.AlbumReferenceDTO
 
 type SourceDTO struct {
 	ID                   string  `json:"id"`
@@ -94,27 +92,27 @@ type SourceDTO struct {
 }
 
 type TrackDTO struct {
-	ID                       string              `json:"id"`
-	Title                    string              `json:"title"`
-	ArtistCredits            []CreditDTO         `json:"artistCredits"`
-	Artists                  []string            `json:"artists"`
-	Album                    *AlbumReferenceDTO  `json:"album"`
-	Artwork                  *catalog.ArtworkDTO `json:"artwork"`
-	DurationMS               int64               `json:"durationMs"`
-	TrackNumber              *int                `json:"trackNumber"`
-	DiscNumber               *int                `json:"discNumber"`
-	Status                   string              `json:"status"`
-	AudioStatus              AudioStatus         `json:"audioStatus"`
-	MetadataStatus           MetadataStatus      `json:"metadataStatus"`
-	MetadataVersion          *int                `json:"metadataVersion"`
-	Source                   *SourceDTO          `json:"source"`
-	ActiveWritebackJobID     *string             `json:"activeWritebackJobId"`
-	LatestWritebackErrorCode *string             `json:"latestWritebackErrorCode"`
-	LatestWritebackError     *string             `json:"latestWritebackError"`
-	PublishedAt              *string             `json:"publishedAt"`
-	Version                  int                 `json:"version"`
-	CreatedAt                string              `json:"createdAt"`
-	UpdatedAt                string              `json:"updatedAt"`
+	ID                       string                      `json:"id"`
+	Title                    string                      `json:"title"`
+	ArtistCredits            []CreditDTO                 `json:"artistCredits"`
+	Artists                  []string                    `json:"artists"`
+	Album                    *mediadto.AlbumReferenceDTO `json:"album"`
+	Artwork                  *mediadto.ArtworkDTO        `json:"artwork"`
+	DurationMS               int64                       `json:"durationMs"`
+	TrackNumber              *int                        `json:"trackNumber"`
+	DiscNumber               *int                        `json:"discNumber"`
+	Status                   string                      `json:"status"`
+	AudioStatus              audiostatus.Status          `json:"audioStatus"`
+	MetadataStatus           MetadataStatus              `json:"metadataStatus"`
+	MetadataVersion          *int                        `json:"metadataVersion"`
+	Source                   *SourceDTO                  `json:"source"`
+	ActiveWritebackJobID     *string                     `json:"activeWritebackJobId"`
+	LatestWritebackErrorCode *string                     `json:"latestWritebackErrorCode"`
+	LatestWritebackError     *string                     `json:"latestWritebackError"`
+	PublishedAt              *string                     `json:"publishedAt"`
+	Version                  int                         `json:"version"`
+	CreatedAt                string                      `json:"createdAt"`
+	UpdatedAt                string                      `json:"updatedAt"`
 }
 
 type TrackPageDTO struct {

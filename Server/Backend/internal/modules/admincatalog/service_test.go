@@ -7,23 +7,24 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/audiostatus"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 )
 
 func TestListArtistsAppliesDefaultsAndPresentsArtwork(t *testing.T) {
 	now := time.Date(2026, 7, 16, 1, 2, 3, 456000000, time.UTC)
 	assetID := "asset-1"
-	var query ArtistQuery
-	store := &catalogStoreStub{listArtists: func(_ context.Context, input ArtistQuery) ([]ArtistRecord, int, error) {
+	var query CollectionQuery
+	store := &catalogStoreStub{listArtists: func(_ context.Context, input CollectionQuery) ([]ArtistRecord, int, error) {
 		query = input
 		return []ArtistRecord{{
 			ID: "artist-1", Name: "Artist", ArtworkAssetID: &assetID,
 			AlbumCount: 2, TrackCount: 3, Version: 4, CreatedAt: now, UpdatedAt: now,
 		}}, 1, nil
 	}}
-	service := newCatalogService(t, store, catalogArtworkStub{items: map[string]catalog.ArtworkDTO{
+	service := newCatalogService(t, store, catalogArtworkStub{items: map[string]mediadto.ArtworkDTO{
 		assetID: {AssetID: assetID, URL: "signed", CacheKey: "key", MimeType: "image/jpeg"},
 	}})
 	result, err := service.ListArtists(context.Background(), ListInput{})
@@ -233,8 +234,8 @@ func TestListAlbumsSupportsNullableReleaseDateCursor(t *testing.T) {
 		{ID: "album-1", Title: "One", NormalizedTitle: "one", ReleaseDate: nil, CreatedAt: now, UpdatedAt: now},
 		{ID: "album-2", Title: "Two", NormalizedTitle: "two", ReleaseDate: nil, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)},
 	}
-	var query AlbumQuery
-	store := &catalogStoreStub{listAlbums: func(_ context.Context, input AlbumQuery) ([]AlbumRecord, int, error) {
+	var query CollectionQuery
+	store := &catalogStoreStub{listAlbums: func(_ context.Context, input CollectionQuery) ([]AlbumRecord, int, error) {
 		query = input
 		return records, len(records), nil
 	}}
@@ -279,7 +280,7 @@ func TestListTracksFiltersByAudioStatus(t *testing.T) {
 	if query.Limit != 101 || query.After != nil || result.PageSize != 100 {
 		t.Fatalf("pagination defaults = %#v / %#v", query, result)
 	}
-	if _, err := service.ListTracks(context.Background(), TrackListInput{Status: AudioStatus("PENDING")}); err == nil {
+	if _, err := service.ListTracks(context.Background(), TrackListInput{Status: audiostatus.Status("PENDING")}); err == nil {
 		t.Fatal("PENDING must not be accepted as a public audio status")
 	}
 }
@@ -294,28 +295,28 @@ func newCatalogService(t *testing.T, store Store, artworks ArtworkPresenter) *Se
 }
 
 type catalogArtworkStub struct {
-	items map[string]catalog.ArtworkDTO
+	items map[string]mediadto.ArtworkDTO
 	err   error
 }
 
-func (stub catalogArtworkStub) Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error) {
+func (stub catalogArtworkStub) Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error) {
 	if stub.items == nil {
-		stub.items = map[string]catalog.ArtworkDTO{}
+		stub.items = map[string]mediadto.ArtworkDTO{}
 	}
 	return stub.items, stub.err
 }
 
 type catalogStoreStub struct {
-	listArtists func(context.Context, ArtistQuery) ([]ArtistRecord, int, error)
+	listArtists func(context.Context, CollectionQuery) ([]ArtistRecord, int, error)
 	findArtist  func(context.Context, string) (ArtistRecord, error)
-	listAlbums  func(context.Context, AlbumQuery) ([]AlbumRecord, int, error)
+	listAlbums  func(context.Context, CollectionQuery) ([]AlbumRecord, int, error)
 	duplicates  func(context.Context, DuplicateAlbumQuery) (DuplicateAlbumPage, error)
 	findAlbum   func(context.Context, string, int, *AlbumTrackCursor, *int) (AlbumRecord, []TrackRecord, int, error)
 	listTracks  func(context.Context, TrackQuery) ([]TrackRecord, int, error)
 	findTrack   func(context.Context, string, int, *TrackLyricCursor, *int) (TrackRecord, int, error)
 }
 
-func (stub *catalogStoreStub) ListArtists(ctx context.Context, query ArtistQuery) ([]ArtistRecord, int, error) {
+func (stub *catalogStoreStub) ListArtists(ctx context.Context, query CollectionQuery) ([]ArtistRecord, int, error) {
 	if stub.listArtists == nil {
 		return nil, 0, errors.New("unexpected ListArtists call")
 	}
@@ -327,7 +328,7 @@ func (stub *catalogStoreStub) FindArtist(ctx context.Context, id string) (Artist
 	}
 	return stub.findArtist(ctx, id)
 }
-func (stub *catalogStoreStub) ListAlbums(ctx context.Context, query AlbumQuery) ([]AlbumRecord, int, error) {
+func (stub *catalogStoreStub) ListAlbums(ctx context.Context, query CollectionQuery) ([]AlbumRecord, int, error) {
 	if stub.listAlbums == nil {
 		return nil, 0, errors.New("unexpected ListAlbums call")
 	}

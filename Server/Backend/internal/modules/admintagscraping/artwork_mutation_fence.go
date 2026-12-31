@@ -6,8 +6,6 @@ import (
 	"xymusic/server/internal/shared/artworkcompletion"
 )
 
-type artworkMutationFence = artworkcompletion.Fence
-
 // artistArtworkSuccessFence lets an artist batch persist its successful item
 // inside the same transaction that makes the artwork visible.
 type artistArtworkSuccessFence interface {
@@ -23,18 +21,18 @@ type artistArtworkDetails struct {
 	candidate ArtistCandidate
 }
 
-func withArtworkMutationFence(ctx context.Context, fence artworkMutationFence) context.Context {
+func withArtworkMutationFence(ctx context.Context, fence artworkcompletion.Fence) context.Context {
 	if fence == nil {
 		return ctx
 	}
 	return context.WithValue(ctx, artworkMutationFenceContextKey{}, fence)
 }
 
-func completionMutationFenceFromContext(ctx context.Context) artworkMutationFence {
+func completionMutationFenceFromContext(ctx context.Context) artworkcompletion.Fence {
 	if ctx == nil {
 		return nil
 	}
-	if fence, ok := ctx.Value(artworkMutationFenceContextKey{}).(artworkMutationFence); ok {
+	if fence, ok := ctx.Value(artworkMutationFenceContextKey{}).(artworkcompletion.Fence); ok {
 		return fence
 	}
 	return BatchMutationFenceFromContext(ctx)

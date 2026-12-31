@@ -12,8 +12,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/playlist"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestRoutesExposeEightEndpointsWithIdempotencyAndIgnoreUnknownFields(t *testing.T) {
@@ -242,13 +243,13 @@ type idempotencyStub struct {
 
 func (stub *idempotencyStub) Execute(
 	_ context.Context,
-	input playlist.IdempotencyInput,
-	operation func() (playlist.IdempotencyResponse, error),
-) (playlist.IdempotencyResult, error) {
+	input idempotencyport.Input,
+	operation func() (idempotencyport.Response, error),
+) (idempotencyport.Result, error) {
 	stub.scopes = append(stub.scopes, input.Scope)
 	stub.payloads = append(stub.payloads, input.Payload)
 	response, err := operation()
-	return playlist.IdempotencyResult{Status: response.Status, Body: response.Body, Replayed: true}, err
+	return idempotencyport.Result{Status: response.Status, Body: response.Body, Replayed: true}, err
 }
 
 type playlistAPIStub struct {

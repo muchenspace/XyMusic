@@ -12,10 +12,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminmutation"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	platformidempotency "xymusic/server/internal/platform/idempotency"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestAdminMutationRoutesExecuteReplayAndRejectPayloadConflicts(t *testing.T) {
@@ -266,7 +267,7 @@ func TestAdminMutationRoutesExecuteReplayAndRejectPayloadConflicts(t *testing.T)
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			api := &mutationAPIStub{}
-			auth := &mutationIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+			auth := &mutationIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 			idempotency := newMutationIdempotencyStub()
 			routes, err := NewRoutes(api, auth, idempotency)
 			if err != nil {
@@ -320,7 +321,7 @@ func TestAdminMutationRoutesExecuteReplayAndRejectPayloadConflicts(t *testing.T)
 func TestMutationSchemaValidationPrecedesAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &mutationAPIStub{}
-	auth := &mutationIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	auth := &mutationIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	routes, _ := NewRoutes(api, auth, newMutationIdempotencyStub())
 	engine := gin.New()
 	routes.Register(engine)
@@ -344,7 +345,7 @@ func TestPermanentDeleteBatchStatusUsesAdminAuthenticationWithoutIdempotency(t *
 	gin.SetMode(gin.TestMode)
 	const jobID = "00000000-0000-4000-8000-000000000099"
 	api := &mutationAPIStub{}
-	auth := &mutationIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	auth := &mutationIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	idempotency := newMutationIdempotencyStub()
 	routes, err := NewRoutes(api, auth, idempotency)
 	if err != nil {
@@ -453,9 +454,9 @@ func (stub *mutationAPIStub) ArchiveTrack(_ context.Context, id string, version 
 
 func (stub *mutationAPIStub) ArchiveTracksBatch(_ context.Context, input adminmutation.BatchTrackMutationInput) (adminmutation.BatchArchiveDTO, error) {
 	stub.append("archiveTracksBatch", "", "", "", 0, input)
-	items := make([]adminmutation.BatchArchiveItemDTO, 0, len(input.Items))
+	items := make([]adminmutation.TrackTransition, 0, len(input.Items))
 	for _, item := range input.Items {
-		items = append(items, adminmutation.BatchArchiveItemDTO{TrackID: item.TrackID, Status: "ARCHIVED", Version: item.ExpectedVersion + 1})
+		items = append(items, adminmutation.TrackTransition{TrackID: item.TrackID, Status: "ARCHIVED", Version: item.ExpectedVersion + 1})
 	}
 	return adminmutation.BatchArchiveDTO{Archived: len(items), Items: items}, nil
 }
@@ -467,9 +468,9 @@ func (stub *mutationAPIStub) RestoreTrack(_ context.Context, id string, version 
 
 func (stub *mutationAPIStub) RestoreTracksBatch(_ context.Context, input adminmutation.BatchTrackMutationInput) (adminmutation.BatchRestoreDTO, error) {
 	stub.append("restoreTracksBatch", "", "", "", 0, input)
-	items := make([]adminmutation.BatchRestoreItemDTO, 0, len(input.Items))
+	items := make([]adminmutation.TrackTransition, 0, len(input.Items))
 	for _, item := range input.Items {
-		items = append(items, adminmutation.BatchRestoreItemDTO{TrackID: item.TrackID, Status: "READY", Version: item.ExpectedVersion + 1})
+		items = append(items, adminmutation.TrackTransition{TrackID: item.TrackID, Status: "READY", Version: item.ExpectedVersion + 1})
 	}
 	return adminmutation.BatchRestoreDTO{Restored: len(items), Items: items}, nil
 }
@@ -500,41 +501,41 @@ func (stub *mutationAPIStub) UpdateUserStatus(_ context.Context, actor, id strin
 }
 
 type mutationIdentityStub struct {
-	actor          identity.AuthenticatedActor
+	actor          identitycontract.AuthenticatedActor
 	err            error
 	calls          int
 	authorizations []string
 }
 
-func (stub *mutationIdentityStub) Authenticate(_ context.Context, authorization string) (identity.AuthenticatedActor, error) {
+func (stub *mutationIdentityStub) Authenticate(_ context.Context, authorization string) (identitycontract.AuthenticatedActor, error) {
 	stub.calls++
 	stub.authorizations = append(stub.authorizations, authorization)
 	return stub.actor, stub.err
 }
 
-func (*mutationIdentityStub) Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error) {
-	return identity.AuthSessionDTO{}, errors.New("unexpected")
+func (*mutationIdentityStub) Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
+	return identitycontract.AuthSessionDTO{}, errors.New("unexpected")
 }
 
-func (*mutationIdentityStub) Refresh(context.Context, string, string) (identity.RefreshResult, error) {
-	return identity.RefreshResult{}, errors.New("unexpected")
+func (*mutationIdentityStub) Refresh(context.Context, string, string) (identitycontract.RefreshResult, error) {
+	return identitycontract.RefreshResult{}, errors.New("unexpected")
 }
 
-func (*mutationIdentityStub) Logout(context.Context, identity.AuthenticatedActor) error {
+func (*mutationIdentityStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
 	return errors.New("unexpected")
 }
 
-func (*mutationIdentityStub) GetAuthenticatedUser(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
-	return identity.CurrentUserDTO{}, errors.New("unexpected")
+func (*mutationIdentityStub) GetAuthenticatedUser(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
+	return identitycontract.CurrentUserDTO{}, errors.New("unexpected")
 }
 
 type mutationIdempotencyRecord struct {
 	payload  []byte
-	response adminmutation.IdempotencyResponse
+	response idempotencyport.Response
 }
 
 type mutationIdempotencyStub struct {
-	inputs   []adminmutation.IdempotencyInput
+	inputs   []idempotencyport.Input
 	payloads [][]byte
 	records  map[string]mutationIdempotencyRecord
 }
@@ -543,25 +544,25 @@ func newMutationIdempotencyStub() *mutationIdempotencyStub {
 	return &mutationIdempotencyStub{records: make(map[string]mutationIdempotencyRecord)}
 }
 
-func (stub *mutationIdempotencyStub) Execute(_ context.Context, input adminmutation.IdempotencyInput, operation func() (adminmutation.IdempotencyResponse, error)) (adminmutation.IdempotencyResult, error) {
+func (stub *mutationIdempotencyStub) Execute(_ context.Context, input idempotencyport.Input, operation func() (idempotencyport.Response, error)) (idempotencyport.Result, error) {
 	payload, err := platformidempotency.CanonicalJSON(input.Payload)
 	if err != nil {
-		return adminmutation.IdempotencyResult{}, err
+		return idempotencyport.Result{}, err
 	}
 	stub.inputs = append(stub.inputs, input)
 	stub.payloads = append(stub.payloads, append([]byte(nil), payload...))
 	key := input.ActorID + "\x00" + input.Scope + "\x00" + input.Key
 	if record, exists := stub.records[key]; exists {
 		if !bytes.Equal(record.payload, payload) {
-			return adminmutation.IdempotencyResult{}, apperror.Conflict(apperror.CodeIdempotencyKeyReused, "idempotency key payload changed", nil)
+			return idempotencyport.Result{}, apperror.Conflict(apperror.CodeIdempotencyKeyReused, "idempotency key payload changed", nil)
 		}
-		return adminmutation.IdempotencyResult{Status: record.response.Status, Body: append([]byte(nil), record.response.Body...), Replayed: true}, nil
+		return idempotencyport.Result{Status: record.response.Status, Body: append([]byte(nil), record.response.Body...), Replayed: true}, nil
 	}
 	response, err := operation()
 	if err != nil {
-		return adminmutation.IdempotencyResult{}, err
+		return idempotencyport.Result{}, err
 	}
 	response.Body = append([]byte(nil), response.Body...)
 	stub.records[key] = mutationIdempotencyRecord{payload: append([]byte(nil), payload...), response: response}
-	return adminmutation.IdempotencyResult{Status: response.Status, Body: append([]byte(nil), response.Body...)}, nil
+	return idempotencyport.Result{Status: response.Status, Body: append([]byte(nil), response.Body...)}, nil
 }

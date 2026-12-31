@@ -24,7 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
+import com.xymusic.app.core.model.player.PlayerQueueItem
 
 @Composable
 internal fun LandscapeNowPlayingContent(

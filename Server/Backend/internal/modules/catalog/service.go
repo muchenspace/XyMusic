@@ -14,6 +14,7 @@ import (
 
 	"xymusic/server/internal/shared/apperror"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
@@ -176,9 +177,9 @@ func (s *Service) GetTrack(ctx context.Context, userID, trackID string) (TrackDe
 // TrackSummaries returns playable tracks in the caller's requested order.
 // Library and playlist projections use this same catalog contract so artwork
 // signing and favorite state remain consistent across endpoints.
-func (s *Service) TrackSummaries(ctx context.Context, userID string, trackIDs []string) ([]TrackSummaryDTO, error) {
+func (s *Service) TrackSummaries(ctx context.Context, userID string, trackIDs []string) ([]mediadto.TrackSummaryDTO, error) {
 	if len(trackIDs) == 0 {
-		return []TrackSummaryDTO{}, nil
+		return []mediadto.TrackSummaryDTO{}, nil
 	}
 	unique := make([]string, 0, len(trackIDs))
 	seen := make(map[string]struct{}, len(trackIDs))
@@ -197,11 +198,11 @@ func (s *Service) TrackSummaries(ctx context.Context, userID string, trackIDs []
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[string]TrackSummaryDTO, len(presented))
+	byID := make(map[string]mediadto.TrackSummaryDTO, len(presented))
 	for _, track := range presented {
 		byID[track.ID] = track
 	}
-	result := make([]TrackSummaryDTO, 0, len(trackIDs))
+	result := make([]mediadto.TrackSummaryDTO, 0, len(trackIDs))
 	for _, trackID := range trackIDs {
 		if track, exists := byID[trackID]; exists {
 			result = append(result, track)
@@ -490,23 +491,23 @@ func (s *Service) searchAlbums(ctx context.Context, query, encoded string, limit
 	return result, nil
 }
 
-func (s *Service) presentTracks(ctx context.Context, records []TrackRecord) ([]TrackSummaryDTO, error) {
-	result := make([]TrackSummaryDTO, 0, len(records))
+func (s *Service) presentTracks(ctx context.Context, records []TrackRecord) ([]mediadto.TrackSummaryDTO, error) {
+	result := make([]mediadto.TrackSummaryDTO, 0, len(records))
 	for _, record := range records {
 		artwork, err := s.presentArtwork(ctx, record.Artwork)
 		if err != nil {
 			return nil, fmt.Errorf("present track artwork: %w", err)
 		}
 		artists := presentCredits(record.Artists)
-		var album *AlbumReferenceDTO
+		var album *mediadto.AlbumReferenceDTO
 		if record.Album != nil {
-			album = &AlbumReferenceDTO{ID: record.Album.ID, Title: record.Album.Title}
+			album = &mediadto.AlbumReferenceDTO{ID: record.Album.ID, Title: record.Album.Title}
 		}
 		discNumber := 1
 		if record.DiscNumber != nil {
 			discNumber = *record.DiscNumber
 		}
-		result = append(result, TrackSummaryDTO{
+		result = append(result, mediadto.TrackSummaryDTO{
 			ID:          record.ID,
 			Title:       record.Title,
 			Artists:     artists,
@@ -553,7 +554,7 @@ func (s *Service) presentAlbums(ctx context.Context, records []AlbumRecord) ([]A
 	return result, nil
 }
 
-func (s *Service) presentArtwork(ctx context.Context, asset *ArtworkAsset) (*ArtworkDTO, error) {
+func (s *Service) presentArtwork(ctx context.Context, asset *ArtworkAsset) (*mediadto.ArtworkDTO, error) {
 	if asset == nil {
 		return nil, nil
 	}
@@ -561,7 +562,7 @@ func (s *Service) presentArtwork(ctx context.Context, asset *ArtworkAsset) (*Art
 	if err != nil {
 		return nil, err
 	}
-	return &ArtworkDTO{
+	return &mediadto.ArtworkDTO{
 		AssetID:  asset.ID,
 		URL:      url,
 		CacheKey: cacheKey,
@@ -759,10 +760,10 @@ func ValidSearchScope(value SearchScope) bool {
 	}
 }
 
-func presentCredits(records []ArtistReferenceRecord) []ArtistReferenceDTO {
-	result := make([]ArtistReferenceDTO, 0, len(records))
+func presentCredits(records []ArtistReferenceRecord) []mediadto.ArtistReferenceDTO {
+	result := make([]mediadto.ArtistReferenceDTO, 0, len(records))
 	for _, record := range records {
-		result = append(result, ArtistReferenceDTO(record))
+		result = append(result, mediadto.ArtistReferenceDTO(record))
 	}
 	return result
 }

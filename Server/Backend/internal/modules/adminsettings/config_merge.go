@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path/filepath"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -16,17 +14,22 @@ import (
 	"xymusic/server/internal/shared/textlength"
 )
 
-func mergeSettings(current config.Config, input UpdateInput) (config.Config, error) {
+type settingsPolicy struct {
+	host     config.Host
+	toolPath func(directory, name string) string
+}
+
+func (policy settingsPolicy) mergeSettings(current config.Config, input UpdateInput) (config.Config, error) {
 	candidate := current
 	var err error
 	if input.Database != nil {
-		candidate, err = mergeDatabase(candidate, *input.Database)
+		candidate, err = policy.mergeDatabase(candidate, *input.Database)
 	}
 	if err == nil && input.Storage != nil {
-		candidate, err = mergeStorage(candidate, *input.Storage)
+		candidate, err = policy.mergeStorage(candidate, *input.Storage)
 	}
 	if err == nil && input.MediaTools != nil {
-		candidate, err = mergeMediaTools(candidate, *input.MediaTools)
+		candidate, err = policy.mergeMediaTools(candidate, *input.MediaTools)
 	}
 	if err != nil {
 		return config.Config{}, err
@@ -140,10 +143,10 @@ func mergeSettings(current config.Config, input UpdateInput) (config.Config, err
 	if err != nil {
 		return config.Config{}, err
 	}
-	return applyEnvironment(candidate, overrides)
+	return policy.applyEnvironment(candidate, overrides)
 }
 
-func mergeDatabase(current config.Config, input DatabaseInput) (config.Config, error) {
+func (policy settingsPolicy) mergeDatabase(current config.Config, input DatabaseInput) (config.Config, error) {
 	parsed, err := url.Parse(current.Database.URL)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
 		return config.Config{}, validation("Database configuration is invalid")
@@ -220,10 +223,10 @@ func mergeDatabase(current config.Config, input DatabaseInput) (config.Config, e
 		}
 		overrides["DATABASE_MAX_CONNECTIONS"] = strconv.Itoa(*input.MaximumConnections)
 	}
-	return applyEnvironment(current, overrides)
+	return policy.applyEnvironment(current, overrides)
 }
 
-func mergeStorage(current config.Config, input StorageInput) (config.Config, error) {
+func (policy settingsPolicy) mergeStorage(current config.Config, input StorageInput) (config.Config, error) {
 	overrides := map[string]string{}
 	var err error
 	if input.AssetDirectory != nil {
@@ -250,17 +253,17 @@ func mergeStorage(current config.Config, input StorageInput) (config.Config, err
 		}
 		overrides["MEDIA_MAX_UPLOAD_BYTES"] = strconv.FormatInt(*input.MaxUploadBytes, 10)
 	}
-	return applyEnvironment(current, overrides)
+	return policy.applyEnvironment(current, overrides)
 }
 
-func mergeMediaTools(current config.Config, input MediaToolsInput) (config.Config, error) {
+func (policy settingsPolicy) mergeMediaTools(current config.Config, input MediaToolsInput) (config.Config, error) {
 	overrides := map[string]string{}
 	if input.Directory != nil {
 		if strings.TrimSpace(*input.Directory) == "" {
 			overrides["MEDIA_TOOLS_MODE"] = "ADVANCED"
 			overrides["FFMPEG_PATH"] = ""
 			overrides["FFPROBE_PATH"] = ""
-			return applyEnvironment(current, overrides)
+			return policy.applyEnvironment(current, overrides)
 		}
 		directory, err := requiredText(*input.Directory, 2000, "mediaTools.directory")
 		if err != nil {
@@ -268,9 +271,9 @@ func mergeMediaTools(current config.Config, input MediaToolsInput) (config.Confi
 		}
 		overrides["MEDIA_TOOLS_DIRECTORY"] = directory
 		overrides["MEDIA_TOOLS_MODE"] = "DIRECTORY"
-		overrides["FFMPEG_PATH"] = filepath.Join(directory, executableName("ffmpeg"))
-		overrides["FFPROBE_PATH"] = filepath.Join(directory, executableName("ffprobe"))
-		return applyEnvironment(current, overrides)
+		overrides["FFMPEG_PATH"] = policy.toolPath(directory, "ffmpeg")
+		overrides["FFPROBE_PATH"] = policy.toolPath(directory, "ffprobe")
+		return policy.applyEnvironment(current, overrides)
 	}
 	if input.FFmpegPath != nil {
 		value, err := optionalText(*input.FFmpegPath, 2000, "mediaTools.ffmpegPath")
@@ -289,7 +292,7 @@ func mergeMediaTools(current config.Config, input MediaToolsInput) (config.Confi
 	if input.FFmpegPath != nil || input.FFprobePath != nil {
 		overrides["MEDIA_TOOLS_MODE"] = "ADVANCED"
 	}
-	return applyEnvironment(current, overrides)
+	return policy.applyEnvironment(current, overrides)
 }
 
 func changedFields(previous, candidate config.Config) []string {
@@ -344,8 +347,8 @@ func listenerHost(value string, ipv4 bool, field string) (string, error) {
 	return host, nil
 }
 
-func applyEnvironment(current config.Config, overrides map[string]string) (config.Config, error) {
-	candidate, err := config.ApplyEnvironment(current, overrides)
+func (policy settingsPolicy) applyEnvironment(current config.Config, overrides map[string]string) (config.Config, error) {
+	candidate, err := policy.host.ApplyEnvironment(current, overrides)
 	if err != nil {
 		return config.Config{}, validation(err.Error())
 	}
@@ -401,13 +404,6 @@ func uniqueTexts(values []string, maximumItems, minimum, maximum int, field stri
 		result = append(result, value)
 	}
 	return result, nil
-}
-
-func executableName(name string) string {
-	if runtime.GOOS == "windows" {
-		return name + ".exe"
-	}
-	return name
 }
 
 func requiredText(value string, maximum int, field string) (string, error) {

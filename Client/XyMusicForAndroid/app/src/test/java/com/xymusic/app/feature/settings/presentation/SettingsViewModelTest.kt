@@ -29,7 +29,6 @@ import com.xymusic.app.feature.settings.domain.model.UserProfile
 import com.xymusic.app.feature.settings.domain.model.UserRole
 import com.xymusic.app.feature.settings.domain.model.UserStatus
 import com.xymusic.app.support.MainDispatcherRule
-import java.io.ByteArrayInputStream
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -299,16 +298,14 @@ class SettingsViewModelTest {
         authRepository: FakeAuthRepository = FakeAuthRepository(),
         appSettingsRepository: FakeAppSettingsRepository = FakeAppSettingsRepository(),
     ) = SettingsViewModel(
-        profileUseCases = ProfileUseCases(repository),
+        profileUseCases = ProfileUseCases(repository, normalizer),
         appSettingsUseCases = AppSettingsUseCases(appSettingsRepository),
         authUseCases = AuthUseCases(authRepository),
-        ioDispatcher = mainDispatcherRule.dispatcher,
-        avatarImageNormalizer = normalizer,
     )
 
     private fun normalizer(failure: AvatarImageException? = null): AvatarImageNormalizer =
         object : AvatarImageNormalizer {
-            override fun normalize(source: AvatarImageSource): AvatarUploadCommand {
+            override suspend fun normalize(source: AvatarImageSource): AvatarUploadCommand {
                 failure?.let { throw it }
                 return AvatarUploadCommand(
                     fileName = "avatar.jpg",
@@ -384,7 +381,7 @@ class SettingsViewModelTest {
     }
 
     private companion object {
-        val TEST_SOURCE = AvatarImageSource { ByteArrayInputStream(byteArrayOf(1)) }
+        val TEST_SOURCE = AvatarImageSource("selected-avatar")
 
         fun profile() = UserProfile(
             id = "user-1",

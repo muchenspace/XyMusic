@@ -15,14 +15,15 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/runtimeinfo"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 const (
 	RuntimePhaseSetupRequired = "SETUP_REQUIRED"
 	RuntimePhaseStarting      = "STARTING"
-	RuntimePhaseReady         = setup.RuntimePhaseReady
+	RuntimePhaseReady         = runtimeinfo.PhaseReady
 	RuntimePhaseFailed        = "FAILED"
 	RuntimePhaseStopped       = "STOPPED"
 
@@ -134,7 +135,7 @@ type Manager struct {
 	active     *runtimeReference
 	config     config.Config
 	hasConfig  bool
-	state      setup.RuntimeSnapshot
+	state      runtimeinfo.Status
 
 	retirements      map[*runtimeReference]*retirement
 	retirementErrors []error
@@ -171,7 +172,7 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 	}
 	source := strings.TrimSpace(options.Source)
 	if source == "" {
-		source = setup.RuntimeSourceSetup
+		source = runtimeinfo.SourceSetup
 	}
 	if err := validateSource(source); err != nil {
 		return nil, err
@@ -195,7 +196,7 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 		now = time.Now
 	}
 	phase := RuntimePhaseStarting
-	if source == setup.RuntimeSourceSetup {
+	if source == runtimeinfo.SourceSetup {
 		phase = RuntimePhaseSetupRequired
 	}
 	return &Manager{
@@ -203,7 +204,7 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 		drainTimeout: drainTimeout,
 		closeTimeout: closeTimeout,
 		now:          now,
-		state: setup.RuntimeSnapshot{
+		state: runtimeinfo.Status{
 			Phase:  phase,
 			Source: source,
 		},
@@ -212,32 +213,55 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 }
 
 // Status returns a detached lifecycle snapshot safe for concurrent callers.
-func (manager *Manager) Status() setup.RuntimeSnapshot {
+func (manager *Manager) Status() runtimeinfo.Status {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	return cloneSnapshot(manager.state)
 }
 
 // ActiveConfig returns a detached copy of the active runtime configuration.
-func (manager *Manager) ActiveConfig() (config.Config, bool) {
+func (manager *Manager) ActiveConfig() (config.Config, runtimeinfo.Status, bool) {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	if !manager.hasConfig || manager.active == nil {
-		return config.Config{}, false
+		return config.Config{}, cloneSnapshot(manager.state), false
 	}
-	return cloneConfig(manager.config), true
+	return cloneConfig(manager.config), cloneSnapshot(manager.state), true
 }
 
 // Initialize builds, validates, activates, and atomically publishes a
 // candidate runtime. If activation fails after the previous runtime was
 // deactivated, Manager attempts to reactivate it before restoring READY.
 func (manager *Manager) Initialize(ctx context.Context, raw config.Config, source string) error {
+	manager.transition.Lock()
+	defer manager.transition.Unlock()
+	return manager.activate(ctx, raw, source, nil)
+}
+
+// ApplySettings checks the revision under the process-wide switch lock. Commit
+// the file only after activation succeeds and before publishing the new runtime.
+func (manager *Manager) ApplySettings(ctx context.Context, raw config.Config, expected int, save func(config.Config) error) error {
+	manager.transition.Lock()
+	defer manager.transition.Unlock()
+	if save == nil {
+		return errors.New("configuration persistence is required")
+	}
+	status := manager.Status()
+	if expected < 1 || status.Generation != expected {
+		return apperror.Conflict(apperror.CodeVersionConflict, "System settings version is stale", map[string]any{
+			"expectedVersion": expected, "currentVersion": status.Generation,
+		})
+	}
+	if status.Phase != RuntimePhaseReady {
+		return apperror.DependencyUnavailable("The managed runtime is not available")
+	}
+	return manager.activate(ctx, raw, runtimeinfo.SourceManaged, save)
+}
+
+func (manager *Manager) activate(ctx context.Context, raw config.Config, source string, save func(config.Config) error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	manager.transition.Lock()
-	defer manager.transition.Unlock()
-
 	source = strings.TrimSpace(source)
 	if source == "" {
 		source = manager.Status().Source
@@ -281,6 +305,12 @@ func (manager *Manager) Initialize(ctx context.Context, raw config.Config, sourc
 		return manager.rollbackInitialization(ctx, previous, previousState, candidate, previousDeactivationAttempted, fmt.Errorf("activate runtime candidate: %w", err))
 	}
 
+	if save != nil {
+		if err := save(cloneConfig(candidateConfig)); err != nil {
+			return manager.rollbackInitialization(ctx, previous, previousState, candidate, previousDeactivationAttempted, fmt.Errorf("persist runtime candidate: %w", err))
+		}
+	}
+
 	startedAt := manager.now().UTC().Format(time.RFC3339Nano)
 	next := &runtimeReference{
 		runtime: candidate,
@@ -292,7 +322,7 @@ func (manager *Manager) Initialize(ctx context.Context, raw config.Config, sourc
 	manager.active = next
 	manager.config = cloneConfig(candidateConfig)
 	manager.hasConfig = true
-	manager.state = setup.RuntimeSnapshot{
+	manager.state = runtimeinfo.Status{
 		Phase:      RuntimePhaseReady,
 		Source:     source,
 		Generation: previousState.Generation + 1,
@@ -309,7 +339,7 @@ func (manager *Manager) Initialize(ctx context.Context, raw config.Config, sourc
 func (manager *Manager) rollbackInitialization(
 	ctx context.Context,
 	previous *runtimeReference,
-	previousState setup.RuntimeSnapshot,
+	previousState runtimeinfo.Status,
 	candidate ManagedRuntime,
 	previousDeactivationAttempted bool,
 	primary error,
@@ -351,7 +381,7 @@ func (manager *Manager) rollbackInitialization(
 			manager.hasConfig = false
 			retired = manager.startRetirementLocked(previous, false)
 		}
-		manager.state = setup.RuntimeSnapshot{
+		manager.state = runtimeinfo.Status{
 			Phase:      RuntimePhaseFailed,
 			Source:     manager.state.Source,
 			Generation: previousState.Generation,
@@ -565,7 +595,7 @@ func (manager *Manager) writeUnavailable(writer http.ResponseWriter, request *ht
 }
 
 func validateSource(source string) error {
-	if source != setup.RuntimeSourceSetup && source != setup.RuntimeSourceManaged {
+	if source != runtimeinfo.SourceSetup && source != runtimeinfo.SourceManaged {
 		return fmt.Errorf("unsupported runtime configuration source %q", source)
 	}
 	return nil
@@ -579,7 +609,7 @@ func closeDrained(reference *runtimeReference) {
 	close(reference.drained)
 }
 
-func cloneSnapshot(snapshot setup.RuntimeSnapshot) setup.RuntimeSnapshot {
+func cloneSnapshot(snapshot runtimeinfo.Status) runtimeinfo.Status {
 	result := snapshot
 	if snapshot.StartedAt != nil {
 		result.StartedAt = stringPointer(*snapshot.StartedAt)

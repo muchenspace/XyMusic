@@ -101,7 +101,7 @@ func runCreate(arguments []string) (resultErr error) {
 		return err
 	}
 	sourceRoot := filepath.Dir(source)
-	resolved, err := config.ResolveRuntime(raw, sourceRoot)
+	resolved, err := (configstore.Paths{}).ResolveRuntime(raw, sourceRoot)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func runCreate(arguments []string) (resultErr error) {
 		return err
 	}
 
-	resolvedIsolated, err := config.ResolveRuntime(isolated, output)
+	resolvedIsolated, err := (configstore.Paths{}).ResolveRuntime(isolated, output)
 	if err != nil {
 		return err
 	}

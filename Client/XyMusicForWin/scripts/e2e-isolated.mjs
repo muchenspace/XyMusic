@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const artifacts = path.join(root, "artifacts");
+const artifacts = process.env.XYMUSIC_E2E_OUTPUT ?? path.join(root, "artifacts");
 fs.mkdirSync(artifacts, { recursive: true });
 
 const appUrl = process.env.XYMUSIC_E2E_APP_URL ?? "http://127.0.0.1:1420";

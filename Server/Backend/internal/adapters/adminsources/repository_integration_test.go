@@ -12,14 +12,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminsources"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/mediafile"
 	platformsecurity "xymusic/server/internal/platform/security"
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/audiostatus"
+	"xymusic/server/internal/shared/libraryroot"
 	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/testsupport"
 )
@@ -38,7 +39,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +74,8 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	if err := os.Mkdir(secondDirectory, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mutation, err := adminsources.ValidateRootInput(rootDirectory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Integration " + short, Path: rootDirectory, Mode: adminsources.RootModeReadOnly,
+	mutation, err := libraryroot.Validate(rootDirectory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Integration " + short, Path: rootDirectory, Mode: libraryroot.ReadOnly,
 		Enabled: true, ScanOnStartup: false, IncludePatterns: []string{"**/*.flac"}, ExcludePatterns: []string{},
 	})
 	if err != nil {
@@ -85,7 +86,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatal(err)
 	}
 	rootID := created.Root.ID
-	if created.Root.Version != 1 || created.Root.Status != adminsources.RootStatusUnknown {
+	if created.Root.Version != 1 || created.Root.Status != libraryroot.StatusUnknown {
 		t.Fatalf("created=%+v", created.Root)
 	}
 
@@ -145,7 +146,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatalf("duplicate enqueue err=%v", err)
 	}
 	queuedView, err := repository.FindRootView(ctx, rootID)
-	if err != nil || !queuedView.ScanActive || adminsources.PresentRoot(queuedView).Status != adminsources.RootStatusScanning {
+	if err != nil || !queuedView.ScanActive || adminsources.PresentRoot(queuedView).Status != libraryroot.StatusScanning {
 		t.Fatalf("queued root view=%+v err=%v", queuedView, err)
 	}
 	if err := repository.CancelScan(ctx, adminsources.CancelScanCommand{
@@ -158,13 +159,13 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatalf("cancelled run=%+v err=%v", cancelledRun, err)
 	}
 	cancelledView, err := repository.FindRootView(ctx, rootID)
-	if err != nil || cancelledView.ScanActive || adminsources.PresentRoot(cancelledView).Status == adminsources.RootStatusScanning {
+	if err != nil || cancelledView.ScanActive || adminsources.PresentRoot(cancelledView).Status == libraryroot.StatusScanning {
 		t.Fatalf("cancelled root view=%+v err=%v", cancelledView, err)
 	}
 
 	interval := 60
-	updatedMutation, err := adminsources.ValidateRootInput(rootDirectory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Updated " + short, Path: secondDirectory, Mode: adminsources.RootModeReadWrite,
+	updatedMutation, err := libraryroot.Validate(rootDirectory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Updated " + short, Path: secondDirectory, Mode: libraryroot.ReadWrite,
 		Enabled: true, ScanOnStartup: true, ScanIntervalMinutes: &interval,
 		IncludePatterns: []string{"**/*.flac"}, ExcludePatterns: []string{"tmp/**"},
 	})
@@ -178,7 +179,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Root.Version != 2 || updated.Root.Path != secondDirectory || updated.Root.Mode != adminsources.RootModeReadWrite {
+	if updated.Root.Version != 2 || updated.Root.Path != secondDirectory || updated.Root.Mode != libraryroot.ReadWrite {
 		t.Fatalf("updated=%+v", updated.Root)
 	}
 	if _, err := repository.UpdateRoot(ctx, adminsources.UpdateRootCommand{
@@ -229,7 +230,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatalf("completed run=%+v err=%v", completedRun, err)
 	}
 	readyRoot, err := repository.FindRoot(ctx, rootID)
-	if err != nil || readyRoot.Status != adminsources.RootStatusReady || readyRoot.LastScanAt == nil {
+	if err != nil || readyRoot.Status != libraryroot.StatusReady || readyRoot.LastScanAt == nil {
 		t.Fatalf("completed root=%+v err=%v", readyRoot, err)
 	}
 	if err := repository.EnqueueScheduledScans(ctx, now.Add(30*time.Second)); err != nil {
@@ -280,7 +281,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatalf("stale completed=%v err=%v", staleCompleted, err)
 	}
 	staleRoot, err := repository.FindRoot(ctx, rootID)
-	if err != nil || staleRoot.Status != adminsources.RootStatusUnknown || staleRoot.LastScanAt == nil {
+	if err != nil || staleRoot.Status != libraryroot.StatusUnknown || staleRoot.LastScanAt == nil {
 		t.Fatalf("stale completed root=%+v err=%v", staleRoot, err)
 	}
 
@@ -331,7 +332,7 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatalf("expired run=%+v err=%v", expiredRun, err)
 	}
 	expiredRoot, err := repository.FindRoot(ctx, rootID)
-	if err != nil || expiredRoot.Status != adminsources.RootStatusError {
+	if err != nil || expiredRoot.Status != libraryroot.StatusError {
 		t.Fatalf("expired root=%+v err=%v", expiredRoot, err)
 	}
 
@@ -339,16 +340,16 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	disabledMutation := adminsources.RootMutation{
+	disabledMutation := libraryroot.Spec{
 		Name: current.Name, Path: current.Path, NormalizedPath: current.NormalizedPath, Mode: current.Mode,
 		Enabled: false, ScanOnStartup: current.ScanOnStartup, ScanIntervalMinutes: current.ScanIntervalMinutes,
-		IncludePatterns: current.IncludePatterns, ExcludePatterns: current.ExcludePatterns, Status: adminsources.RootStatusDisabled,
+		IncludePatterns: current.IncludePatterns, ExcludePatterns: current.ExcludePatterns, Status: libraryroot.StatusDisabled,
 	}
 	disabled, err := repository.UpdateRoot(ctx, adminsources.UpdateRootCommand{
 		RootID:          rootID,
 		ExpectedVersion: current.Version, Mutation: disabledMutation,
 	})
-	if err != nil || disabled.Root.Status != adminsources.RootStatusDisabled {
+	if err != nil || disabled.Root.Status != libraryroot.StatusDisabled {
 		t.Fatalf("disabled=%+v err=%v", disabled.Root, err)
 	}
 	if _, err := repository.EnqueueScan(ctx, adminsources.EnqueueScanCommand{RootID: rootID}); !apperror.IsCode(err, apperror.CodeInvalidStateTransition) {
@@ -357,12 +358,12 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 
 	reenabledMutation := disabledMutation
 	reenabledMutation.Enabled = true
-	reenabledMutation.Status = adminsources.RootStatusUnknown
+	reenabledMutation.Status = libraryroot.StatusUnknown
 	reenabled, err := repository.UpdateRoot(ctx, adminsources.UpdateRootCommand{
 		RootID:          rootID,
 		ExpectedVersion: disabled.Root.Version, Mutation: reenabledMutation,
 	})
-	if err != nil || reenabled.Root.Status != adminsources.RootStatusUnknown {
+	if err != nil || reenabled.Root.Status != libraryroot.StatusUnknown {
 		t.Fatalf("reenabled=%+v err=%v", reenabled.Root, err)
 	}
 	run4, err := repository.EnqueueScan(ctx, adminsources.EnqueueScanCommand{RootID: rootID})
@@ -415,7 +416,7 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,8 +435,8 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 
 	directory := t.TempDir()
 	repository := &Repository{database: transaction}
-	initial, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Configured default", Path: directory, Mode: adminsources.RootModeReadOnly, Enabled: true,
+	initial, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Configured default", Path: directory, Mode: libraryroot.ReadOnly, Enabled: true,
 		ScanOnStartup: true, IncludePatterns: []string{"*.mp3"}, ExcludePatterns: []string{},
 	})
 	if err != nil {
@@ -458,8 +459,8 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondDirectory := t.TempDir()
-	secondMutation, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Second configured root", Path: secondDirectory, Mode: adminsources.RootModeReadOnly,
+	secondMutation, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Second configured root", Path: secondDirectory, Mode: libraryroot.ReadOnly,
 		Enabled: true, ScanOnStartup: false, IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {
@@ -480,8 +481,8 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 		t.Fatalf("configured roots must be configuration-managed: created=%+v second=%+v", created, second)
 	}
 	thirdDirectory := t.TempDir()
-	thirdMutation, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Admin-managed root", Path: thirdDirectory, Mode: adminsources.RootModeReadOnly,
+	thirdMutation, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Admin-managed root", Path: thirdDirectory, Mode: libraryroot.ReadOnly,
 		Enabled: true, ScanOnStartup: false, IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {
@@ -494,8 +495,8 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 	if adminRoot.Root.ConfigurationManaged {
 		t.Fatalf("admin-created root unexpectedly follows runtime configuration: %+v", adminRoot.Root)
 	}
-	adminOverride, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Must not overwrite", Path: thirdDirectory, Mode: adminsources.RootModeReadWrite,
+	adminOverride, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Must not overwrite", Path: thirdDirectory, Mode: libraryroot.ReadWrite,
 		Enabled: true, ScanOnStartup: true, IncludePatterns: []string{"*.flac"}, ExcludePatterns: []string{"tmp/**"},
 	})
 	if err != nil {
@@ -510,8 +511,8 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 		preserved.ConfigurationManaged {
 		t.Fatalf("admin-managed root was overwritten by runtime synchronization: %+v", preserved)
 	}
-	updatedMutation, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Configured default updated", Path: directory, Mode: adminsources.RootModeReadWrite, Enabled: true,
+	updatedMutation, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Configured default updated", Path: directory, Mode: libraryroot.ReadWrite, Enabled: true,
 		ScanOnStartup: false, IncludePatterns: []string{"*.flac"}, ExcludePatterns: []string{"*.tmp"},
 	})
 	if err != nil {
@@ -521,7 +522,7 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.ID != created.ID || updated.Mode != adminsources.RootModeReadWrite || updated.Name != updatedMutation.Name ||
+	if updated.ID != created.ID || updated.Mode != libraryroot.ReadWrite || updated.Name != updatedMutation.Name ||
 		updated.ScanOnStartup || len(updated.IncludePatterns) != 1 || updated.IncludePatterns[0] != "*.flac" ||
 		len(updated.ExcludePatterns) != 1 || updated.ExcludePatterns[0] != "*.tmp" {
 		t.Fatalf("synchronized root=%+v", updated)
@@ -556,15 +557,15 @@ func TestEnsureDefaultRootSynchronizesConfiguredRoot(t *testing.T) {
 
 	// Moving a configuration-managed root via UpdateRoot also dismisses its old path.
 	movedDirectory := t.TempDir()
-	movedSource, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Moved configured root", Path: secondDirectory, Mode: adminsources.RootModeReadOnly,
+	movedSource, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Moved configured root", Path: secondDirectory, Mode: libraryroot.ReadOnly,
 		Enabled: true, ScanOnStartup: false, IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	movedTarget, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Moved destination", Path: movedDirectory, Mode: adminsources.RootModeReadOnly,
+	movedTarget, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Moved destination", Path: movedDirectory, Mode: libraryroot.ReadOnly,
 		Enabled: true, ScanOnStartup: false, IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {
@@ -594,7 +595,7 @@ func TestProductionSynchronizerPersistsFilesMetadataInConfiguredDatabase(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -624,8 +625,8 @@ func TestProductionSynchronizerPersistsFilesMetadataInConfiguredDatabase(t *test
 		t.Fatal(err)
 	}
 	directory := t.TempDir()
-	mutation, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Sync " + short, Path: directory, Mode: adminsources.RootModeReadOnly, Enabled: true,
+	mutation, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Sync " + short, Path: directory, Mode: libraryroot.ReadOnly, Enabled: true,
 		IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {
@@ -876,7 +877,7 @@ func TestProductionSynchronizerScannerPersistsDiscoveryAndPreparedFailurePaths(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -896,9 +897,9 @@ func TestProductionSynchronizerScannerPersistsDiscoveryAndPreparedFailurePaths(t
 	suffix := uuid.NewString()
 	directory := t.TempDir()
 	repository := &Repository{database: transaction}
-	mutation, err := adminsources.ValidateRootInput(directory, OSRootProbe{}, adminsources.RootMutation{
+	mutation, err := libraryroot.Validate(directory, libraryfs.Probe{}, libraryroot.Spec{
 		Name: "Scanner failure " + suffix[:8], Path: directory,
-		Mode: adminsources.RootModeReadOnly, Enabled: true,
+		Mode: libraryroot.ReadOnly, Enabled: true,
 		IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {

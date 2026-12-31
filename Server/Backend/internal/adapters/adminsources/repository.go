@@ -15,6 +15,7 @@ import (
 
 	"xymusic/server/internal/modules/adminsources"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/libraryroot"
 )
 
 type Repository struct {
@@ -108,7 +109,7 @@ func (repository *Repository) FindRoot(ctx context.Context, rootID string) (admi
 
 func (repository *Repository) CreateRoot(
 	ctx context.Context,
-	mutation adminsources.RootMutation,
+	mutation libraryroot.Spec,
 ) (adminsources.RootView, error) {
 	includePatterns, excludePatterns, err := encodePatterns(mutation)
 	if err != nil {
@@ -210,9 +211,9 @@ func (repository *Repository) UpdateRoot(ctx context.Context, command adminsourc
 	}
 	status := locked.Status
 	if !command.Mutation.Enabled {
-		status = adminsources.RootStatusDisabled
-	} else if locked.Status == adminsources.RootStatusDisabled {
-		status = adminsources.RootStatusUnknown
+		status = libraryroot.StatusDisabled
+	} else if locked.Status == libraryroot.StatusDisabled {
+		status = libraryroot.StatusUnknown
 	}
 	root, err := scanRoot(transaction.QueryRow(ctx, `
 		UPDATE library_roots SET
@@ -616,7 +617,7 @@ func (repository *Repository) IsDefaultRootDismissed(ctx context.Context, normal
 	return isDefaultRootPathDismissed(ctx, repository.database, normalizedPath)
 }
 
-func (repository *Repository) EnsureDefaultRoot(ctx context.Context, mutation adminsources.RootMutation) (adminsources.Root, error) {
+func (repository *Repository) EnsureDefaultRoot(ctx context.Context, mutation libraryroot.Spec) (adminsources.Root, error) {
 	includePatterns, excludePatterns, err := encodePatterns(mutation)
 	if err != nil {
 		return adminsources.Root{}, err
@@ -698,7 +699,7 @@ func (repository *Repository) EnsureDefaultRoot(ctx context.Context, mutation ad
 	return root, nil
 }
 
-func defaultRootMatches(root adminsources.Root, mutation adminsources.RootMutation) bool {
+func defaultRootMatches(root adminsources.Root, mutation libraryroot.Spec) bool {
 	return root.Name == mutation.Name &&
 		root.Path == mutation.Path &&
 		root.NormalizedPath == mutation.NormalizedPath &&
@@ -1244,7 +1245,7 @@ func scanRun(scanner rowScanner) (adminsources.ScanRun, error) {
 	return run, err
 }
 
-func encodePatterns(mutation adminsources.RootMutation) (string, string, error) {
+func encodePatterns(mutation libraryroot.Spec) (string, string, error) {
 	includePatterns, err := json.Marshal(adminsources.NonNilStrings(mutation.IncludePatterns))
 	if err != nil {
 		return "", "", fmt.Errorf("encode music source include patterns: %w", err)

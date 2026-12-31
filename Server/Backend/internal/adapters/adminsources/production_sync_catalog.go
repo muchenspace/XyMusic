@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
 	metatags "xymusic/server/internal/shared/metadata"
 )
@@ -35,7 +36,7 @@ func lockStandardFileSource(
 	} else {
 		query += `source.root_id=$1 AND source.normalized_source_path=$2 FOR UPDATE OF source`
 		argument = input.RootID
-		secondArgument = adminsources.SourcePathKey(input.File.RelativePath)
+		secondArgument = libraryfs.SourcePathKey(input.File.RelativePath)
 	}
 	var (
 		locked localSourceRecord
@@ -178,14 +179,14 @@ func (synchronizer *ProductionSynchronizer) storeStandardFileInTransaction(
 			root_id=$2,source_path=$3,normalized_source_path=$4,checksum_sha256=$5,size_bytes=$6,
 			modified_at=$7,status='READY',
 			last_error=NULL,last_seen_at=$8,updated_at=$9 WHERE id=$1 RETURNING `+localSourceColumns,
-			input.Existing.ID, input.RootID, input.File.RelativePath, adminsources.SourcePathKey(input.File.RelativePath),
+			input.Existing.ID, input.RootID, input.File.RelativePath, libraryfs.SourcePathKey(input.File.RelativePath),
 			input.Checksum, input.Metadata.Size(), input.Metadata.ModTime(), input.SeenAt, now))
 	} else {
 		source, err = scanLocalSource(transaction.QueryRow(ctx, `INSERT INTO local_music_sources(
 			root_id,source_path,normalized_source_path,checksum_sha256,size_bytes,modified_at,
 			status,last_error,last_seen_at,updated_at
 		) VALUES($1,$2,$3,$4,$5,$6,'READY',NULL,$7,$8) RETURNING `+localSourceColumns,
-			input.RootID, input.File.RelativePath, adminsources.SourcePathKey(input.File.RelativePath), input.Checksum,
+			input.RootID, input.File.RelativePath, libraryfs.SourcePathKey(input.File.RelativePath), input.Checksum,
 			input.Metadata.Size(), input.Metadata.ModTime(), input.SeenAt, now))
 	}
 	if err != nil {

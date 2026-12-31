@@ -3,15 +3,19 @@ package com.xymusic.app.feature.player.data.controller
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
 import com.xymusic.app.feature.player.domain.isValidPlayerQueue
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerConnectionState
 import com.xymusic.app.feature.player.domain.model.PlayerFailure
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.resolveQueueStartPositionMs
 import java.lang.reflect.Proxy
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,6 +24,25 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class Media3PlayerRepositoryTest {
+    @Test
+    fun queueLookupScansOnlyUntilTheMatchingOccurrenceAndCanBeCancelled() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var reads = 0
+        val idAt: (Int) -> String = { index ->
+            reads++
+            "entry-$index"
+        }
+        val count = SYNC_QUEUE_MAP_THRESHOLD + 30
+        val target = count - 2
+        val found = findQueueIndex(count, dispatcher, idAt) { it == "entry-$target" }
+        assertThat(found).isEqualTo(target)
+        assertThat(reads).isEqualTo(target + 1)
+        assertThat(findQueueIndex(0, dispatcher, idAt) { true }).isEqualTo(-1)
+        val job = async { findQueueIndex(count, dispatcher, idAt) { false } }
+        job.cancelAndJoin()
+        assertThat(reads).isEqualTo(target + 1)
+    }
+
     @Test
     fun silentSnapshotPopulatesEmptyQueueAtSecondOccurrenceWithoutPlaybackCommands() {
         val trackId = "00000000-0000-0000-0000-000000000001"

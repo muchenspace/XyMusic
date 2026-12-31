@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
-	"path/filepath"
+	logicalpath "path"
 	"strings"
 	"time"
 
@@ -42,9 +42,10 @@ func NewService(
 	resolver SourceResolver,
 	signer TicketIssuer,
 	ttl time.Duration,
+	now func() time.Time,
 ) (*Service, error) {
-	if resolver == nil || signer == nil {
-		return nil, errors.New("playback service requires resolver and signer")
+	if resolver == nil || signer == nil || now == nil {
+		return nil, errors.New("playback service requires resolver, signer and clock")
 	}
 	if ttl <= 0 {
 		return nil, errors.New("playback stream TTL must be positive")
@@ -53,7 +54,7 @@ func NewService(
 		resolver: resolver,
 		signer:   signer,
 		ttl:      ttl,
-		now:      time.Now,
+		now:      now,
 	}, nil
 }
 
@@ -114,7 +115,7 @@ type SourceFormat struct {
 }
 
 func SourceFormatForPath(path string) SourceFormat {
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
+	ext := strings.ToLower(strings.TrimPrefix(logicalpath.Ext(strings.ReplaceAll(path, "\\", "/")), "."))
 	switch ext {
 	case "flac":
 		return SourceFormat{Codec: "flac", Container: "flac", MimeType: "audio/flac"}

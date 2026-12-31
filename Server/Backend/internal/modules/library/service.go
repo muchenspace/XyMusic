@@ -7,8 +7,9 @@ import (
 	"math"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
+	"xymusic/server/internal/shared/mutationresult"
 	"xymusic/server/internal/shared/pagination"
 )
 
@@ -19,6 +20,7 @@ const (
 )
 
 type ServiceDependencies struct {
+	LocateZone  func(string) (*time.Location, error)
 	Repository  Store
 	Cursors     *pagination.CursorCodec
 	Tracks      TrackPresenter
@@ -27,6 +29,7 @@ type ServiceDependencies struct {
 }
 
 type Service struct {
+	locateZone  func(string) (*time.Location, error)
 	repository  Store
 	cursors     *pagination.CursorCodec
 	tracks      TrackPresenter
@@ -47,10 +50,11 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 	if dependencies.Idempotency == nil {
 		return nil, errors.New("library idempotency service is required")
 	}
-	if dependencies.Clock == nil {
-		dependencies.Clock = SystemClock{}
+	if dependencies.Clock == nil || dependencies.LocateZone == nil {
+		return nil, errors.New("clock and time zone resolver are required")
 	}
 	return &Service{
+		locateZone:  dependencies.LocateZone,
 		repository:  dependencies.Repository,
 		cursors:     dependencies.Cursors,
 		tracks:      dependencies.Tracks,
@@ -201,7 +205,7 @@ func (service *Service) RecordPlayback(
 	ctx context.Context,
 	userID, trackID, idempotencyKey string,
 	input RecordPlaybackInput,
-) (MutationResult[HistoryItemDTO], error) {
+) (mutationresult.Result[HistoryItemDTO], error) {
 	return service.idempotency.ExecutePlayback(ctx, IdempotencyInput{
 		ActorID: userID,
 		Scope:   "library.history:" + trackID,
@@ -331,7 +335,7 @@ func (service *Service) GetPlaybackSnapshot(
 		Revision:       row.Revision,
 		SourcePlatform: row.Device.Platform,
 		QueueID:        row.QueueID,
-		Tracks:         make([]catalog.TrackSummaryDTO, 0, len(row.TrackIDs)),
+		Tracks:         make([]mediadto.TrackSummaryDTO, 0, len(row.TrackIDs)),
 		PositionMS:     row.PositionMS,
 		OccurredAt:     formatLibraryTimestamp(row.OccurredAt),
 		State:          row.State,
@@ -365,20 +369,20 @@ func (service *Service) ConfirmPlayback(ctx context.Context, device PlaybackDevi
 func (service *Service) requirePresentedTrack(
 	ctx context.Context,
 	userID, trackID string,
-) (catalog.TrackSummaryDTO, error) {
+) (mediadto.TrackSummaryDTO, error) {
 	tracks, err := service.tracks.TrackSummaries(ctx, userID, []string{trackID})
 	if err != nil {
-		return catalog.TrackSummaryDTO{}, fmt.Errorf("present library track: %w", err)
+		return mediadto.TrackSummaryDTO{}, fmt.Errorf("present library track: %w", err)
 	}
 	if len(tracks) == 0 {
-		return catalog.TrackSummaryDTO{}, apperror.NotFound("Track was not found")
+		return mediadto.TrackSummaryDTO{}, apperror.NotFound("Track was not found")
 	}
 	for _, track := range tracks {
 		if track.ID == trackID {
 			return track, nil
 		}
 	}
-	return catalog.TrackSummaryDTO{}, apperror.NotFound("Track was not found")
+	return mediadto.TrackSummaryDTO{}, apperror.NotFound("Track was not found")
 }
 
 type favoriteCursorValue struct {
@@ -506,15 +510,15 @@ func historyTrackIDs(rows []HistoryRecord) []string {
 	return result
 }
 
-func trackDTOsByID(tracks []catalog.TrackSummaryDTO) map[string]catalog.TrackSummaryDTO {
-	result := make(map[string]catalog.TrackSummaryDTO, len(tracks))
+func trackDTOsByID(tracks []mediadto.TrackSummaryDTO) map[string]mediadto.TrackSummaryDTO {
+	result := make(map[string]mediadto.TrackSummaryDTO, len(tracks))
 	for _, track := range tracks {
 		result[track.ID] = track
 	}
 	return result
 }
 
-func presentHistory(record HistoryRecord, track catalog.TrackSummaryDTO) HistoryItemDTO {
+func presentHistory(record HistoryRecord, track mediadto.TrackSummaryDTO) HistoryItemDTO {
 	return HistoryItemDTO{
 		Track:          track,
 		LastPositionMS: record.LastPositionMS,

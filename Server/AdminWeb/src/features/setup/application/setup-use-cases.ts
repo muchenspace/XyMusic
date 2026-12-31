@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type { SetupGateway } from "@/features/setup/application/setup-gateway";
 import type {
   MediaStorageConfig,
@@ -11,7 +12,7 @@ import type {
 export class SetupUseCases {
   constructor(private readonly gateway: SetupGateway) {}
 
-  status(signal?: AbortSignal): Promise<SetupStatus> {
+  status(signal?: CancellationSignal): Promise<SetupStatus> {
     return this.gateway.status(signal);
   }
 

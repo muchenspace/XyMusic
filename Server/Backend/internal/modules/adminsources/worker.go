@@ -3,16 +3,15 @@ package adminsources
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
-
 	"xymusic/server/internal/config"
+	"xymusic/server/internal/shared/libraryroot"
+	"xymusic/server/internal/shared/scheduling"
 )
 
 var (
@@ -27,12 +26,12 @@ type WorkerOptions struct {
 	Scanner       Scanner
 	RootDirectory string
 	DefaultRoot   config.LocalLibrary
-	RootProbe     RootProbe
+	RootProbe     libraryroot.Probe
 	WorkerID      string
 	Lease         time.Duration
 	Heartbeat     time.Duration
 	ProgressWrite time.Duration
-	Now           func() time.Time
+	Clock         scheduling.HeartbeatClock
 }
 
 type Worker struct {
@@ -40,12 +39,12 @@ type Worker struct {
 	scanner       Scanner
 	rootDirectory string
 	defaultRoot   config.LocalLibrary
-	rootProbe     RootProbe
+	rootProbe     libraryroot.Probe
 	workerID      string
 	lease         time.Duration
 	heartbeat     time.Duration
 	progressWrite time.Duration
-	now           func() time.Time
+	clock         scheduling.HeartbeatClock
 }
 
 var _ ScanExecutor = (*Worker)(nil)
@@ -61,15 +60,15 @@ func NewWorker(options WorkerOptions) (*Worker, error) {
 	if root == "" {
 		return nil, errors.New("music source scan executable root is required")
 	}
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return nil, errors.New("resolve music source scan executable root: " + err.Error())
-	}
 	if options.RootProbe == nil {
 		return nil, errors.New("music source scan root probe is required")
 	}
+	location, err := options.RootProbe.Resolve(root, "")
+	if err != nil {
+		return nil, errors.New("resolve music source scan executable root: " + err.Error())
+	}
 	if options.WorkerID == "" {
-		options.WorkerID = "scan-" + uuid.NewString()
+		return nil, errors.New("worker ID is required")
 	}
 	if options.Lease == 0 {
 		options.Lease = 120 * time.Second
@@ -86,30 +85,30 @@ func NewWorker(options WorkerOptions) (*Worker, error) {
 	if options.ProgressWrite < 0 {
 		return nil, errors.New("music source scan progress interval is invalid")
 	}
-	if options.Now == nil {
-		options.Now = func() time.Time { return time.Now().UTC() }
+	if options.Clock == nil {
+		return nil, errors.New("scan clock is required")
 	}
 	return &Worker{
-		store: options.Store, scanner: options.Scanner, rootDirectory: filepath.Clean(absolute),
+		store: options.Store, scanner: options.Scanner, rootDirectory: location.Path,
 		defaultRoot: options.DefaultRoot, rootProbe: options.RootProbe,
 		workerID: options.WorkerID, lease: options.Lease,
-		heartbeat: options.Heartbeat, progressWrite: options.ProgressWrite, now: options.Now,
+		heartbeat: options.Heartbeat, progressWrite: options.ProgressWrite, clock: options.Clock,
 	}, nil
 }
 
 func (worker *Worker) Initialize(ctx context.Context) error {
-	now := worker.now()
+	now := worker.clock.Now().UTC()
 	if err := worker.store.InitializeScans(ctx, now); err != nil {
 		return err
 	}
-	directory := worker.defaultRoot.Directory
-	if strings.TrimSpace(directory) != "" && !filepath.IsAbs(directory) {
-		directory = filepath.Join(worker.rootDirectory, directory)
+	directory := strings.TrimSpace(worker.defaultRoot.Directory)
+	location, err := worker.rootProbe.Resolve(worker.rootDirectory, directory)
+	if err != nil {
+		return err
 	}
 	dismissed := false
-	if strings.TrimSpace(directory) != "" {
-		var err error
-		dismissed, err = worker.store.IsDefaultRootDismissed(ctx, NormalizeRootPath(directory))
+	if directory != "" {
+		dismissed, err = worker.store.IsDefaultRootDismissed(ctx, location.Key)
 		if err != nil {
 			return err
 		}
@@ -117,13 +116,13 @@ func (worker *Worker) Initialize(ctx context.Context) error {
 	if !dismissed {
 		name := worker.defaultRoot.Name
 		if strings.TrimSpace(name) == "" {
-			name = filepath.Base(filepath.Clean(directory))
-			if name == "." || name == string(filepath.Separator) || name == "" {
+			name = location.Name
+			if name == "" {
 				name = "Music"
 			}
 		}
-		mutation, err := ValidateRootInput(worker.rootDirectory, worker.rootProbe, RootMutation{
-			Name: name, Path: directory, Mode: RootMode(worker.defaultRoot.Mode),
+		mutation, err := libraryroot.Validate(worker.rootDirectory, worker.rootProbe, libraryroot.Spec{
+			Name: name, Path: directory, Mode: libraryroot.Mode(worker.defaultRoot.Mode),
 			Enabled: worker.defaultRoot.Enabled, ScanOnStartup: worker.defaultRoot.SyncOnStartup,
 			ScanIntervalMinutes: cloneInt(worker.defaultRoot.ScanIntervalMinutes),
 			IncludePatterns:     cloneStrings(worker.defaultRoot.IncludePatterns),
@@ -149,10 +148,10 @@ func (worker *Worker) Initialize(ctx context.Context) error {
 }
 
 func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
-	if err := worker.store.EnqueueScheduledScans(ctx, worker.now()); err != nil {
+	if err := worker.store.EnqueueScheduledScans(ctx, worker.clock.Now().UTC()); err != nil {
 		return false, err
 	}
-	claim, err := worker.store.ClaimNextScan(ctx, worker.workerID, worker.now(), worker.lease)
+	claim, err := worker.store.ClaimNextScan(ctx, worker.workerID, worker.clock.Now().UTC(), worker.lease)
 	if err != nil || claim == nil {
 		return false, err
 	}
@@ -171,7 +170,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
-		ticker := time.NewTicker(worker.heartbeat)
+		ticker := worker.clock.Every(worker.heartbeat)
 		defer ticker.Stop()
 		for {
 			select {
@@ -180,7 +179,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 			case <-ticker.C:
 				beatContext, cancel := context.WithTimeout(heartbeatContext, min(worker.heartbeat, 10*time.Second))
 				owned, beatErr := worker.store.HeartbeatScan(
-					beatContext, claim.Run.ID, attemptID, worker.workerID, worker.now(), worker.lease,
+					beatContext, claim.Run.ID, attemptID, worker.workerID, worker.clock.Now().UTC(), worker.lease,
 				)
 				cancel()
 				if beatErr != nil || !owned {
@@ -210,7 +209,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 			if scanContext.Err() != nil || ownershipLost.Load() {
 				return true, nil
 			}
-			now := worker.now()
+			now := worker.clock.Now().UTC()
 			controlMu.Lock()
 			if !lastControlAt.IsZero() && now.Sub(lastControlAt) < ScanControlPoll {
 				cancelled, owned := cachedCancelled, cachedOwned
@@ -242,7 +241,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 			return cancelled || !owned, nil
 		},
 		OnProgress: func(callbackContext context.Context, progress ScanProgress) error {
-			now := worker.now()
+			now := worker.clock.Now().UTC()
 			last := lastProgress.Load()
 			if last != 0 && worker.progressWrite > 0 && now.UnixNano()-last < worker.progressWrite.Nanoseconds() {
 				return nil
@@ -262,7 +261,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 	defer cancelFinal()
 	interrupted := ctx.Err() != nil || ownershipLost.Load() || errors.Is(scanErr, ErrScanLeaseLost)
 	if scanErr == nil && !interrupted {
-		_, err := worker.store.CompleteScan(finalContext, *claim, attemptID, worker.workerID, result, worker.now())
+		_, err := worker.store.CompleteScan(finalContext, *claim, attemptID, worker.workerID, result, worker.clock.Now().UTC())
 		return true, err
 	}
 	status := ScanStatusFailed
@@ -282,7 +281,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 		failure = &ScanFailure{Code: code, Detail: truncateError(scanErr)}
 	}
 	_, finalizeErr := worker.store.FinalizeScanFailure(
-		finalContext, *claim, attemptID, worker.workerID, status, failure, worker.now(),
+		finalContext, *claim, attemptID, worker.workerID, status, failure, worker.clock.Now().UTC(),
 	)
 	if finalizeErr != nil {
 		return true, finalizeErr

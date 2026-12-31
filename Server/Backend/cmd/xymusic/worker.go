@@ -66,7 +66,7 @@ func runWorkerProcess(
 			waitingLogged = false
 			candidateFingerprint := workerstatus.ConfigurationFingerprint(candidate)
 			if runtime == nil || candidateFingerprint != fingerprint {
-				if _, resolveErr := config.ResolveRuntime(candidate, root); resolveErr != nil {
+				if _, resolveErr := (configstore.Paths{}).ResolveRuntime(candidate, root); resolveErr != nil {
 					if runtime == nil {
 						logger.Error("worker runtime configuration invalid", "error", resolveErr)
 						_ = writeWorkerDocument(ctx, statusPath, "CONFIGURATION_ERROR", "")

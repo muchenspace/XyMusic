@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"xymusic/server/internal/modules/admintagscraping"
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 type blockingBatchProcessor struct {
@@ -74,8 +75,8 @@ func waitForSignal(t *testing.T, signal <-chan struct{}, failure string) {
 func metadataFixture(version int) admintagscraping.TrackMetadata {
 	return admintagscraping.TrackMetadata{
 		TrackID: "track", Version: version,
-		Effective: admintagscraping.MetadataSnapshot{
-			Title: "", Credits: []admintagscraping.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+		Effective: metatags.MetadataSnapshot{
+			Title: "", Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 		},
 	}
 }

@@ -14,14 +14,16 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/adapters/adminmedia"
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminmedia"
 	"xymusic/server/internal/modules/admintagscraping"
+	"xymusic/server/internal/platform/clock"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	"xymusic/server/internal/platform/localmedia"
 	platformsecurity "xymusic/server/internal/platform/security"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
+	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/testsupport"
 )
 
@@ -38,7 +40,7 @@ func TestRepositoryReadsConfiguredProductionScrapingState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ func TestProductionBatchClaimWindowLoadsMetadataAndRecoversExpiredLeases(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +151,8 @@ func TestProductionBatchClaimWindowLoadsMetadataAndRecoversExpiredLeases(t *test
 		) VALUES($1,$2,$3,'READY')`, trackID, title, strings.ToLower(title)); err != nil {
 			t.Fatal(err)
 		}
-		rawTags, err := json.Marshal(admintagscraping.MetadataSnapshot{
-			Title: title, Credits: []admintagscraping.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+		rawTags, err := json.Marshal(metatags.MetadataSnapshot{
+			Title: title, Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -244,7 +246,7 @@ func TestProductionBatchRetryItemFencingBackoffAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,8 +286,8 @@ func TestProductionBatchRetryItemFencingBackoffAndCancellation(t *testing.T) {
 	) VALUES($1,$2,$3,'READY')`, trackID, title, strings.ToLower(title)); err != nil {
 		t.Fatal(err)
 	}
-	rawTags, err := json.Marshal(admintagscraping.MetadataSnapshot{
-		Title: title, Credits: []admintagscraping.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+	rawTags, err := json.Marshal(metatags.MetadataSnapshot{
+		Title: title, Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -416,7 +418,7 @@ func TestProductionArchivedTrackScrapingGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,8 +478,8 @@ func TestProductionArchivedTrackScrapingGuards(t *testing.T) {
 	) VALUES($1,$2)`, sourceID, trackID); err != nil {
 		t.Fatal(err)
 	}
-	rawTags, err := json.Marshal(admintagscraping.MetadataSnapshot{
-		Title: "Archived Track", Credits: []admintagscraping.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+	rawTags, err := json.Marshal(metatags.MetadataSnapshot{
+		Title: "Archived Track", Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -522,7 +524,7 @@ func TestProductionBatchCancellationAcrossServiceInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,8 +589,8 @@ func TestProductionBatchCancellationAcrossServiceInstances(t *testing.T) {
 		VALUES($1,$2)`, sourceID, trackID); err != nil {
 		t.Fatal(err)
 	}
-	rawTags, err := json.Marshal(admintagscraping.MetadataSnapshot{
-		Title: "Original title", Credits: []admintagscraping.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+	rawTags, err := json.Marshal(metatags.MetadataSnapshot{
+		Title: "Original title", Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -600,13 +602,13 @@ func TestProductionBatchCancellationAcrossServiceInstances(t *testing.T) {
 
 	repository := NewRepository(pool.Pool)
 	processor := newBlockingBatchProcessor(false)
-	api, err := admintagscraping.NewBatchService(admintagscraping.BatchServiceDependencies{Store: repository, Processor: processor})
+	api, err := admintagscraping.NewBatchService(admintagscraping.BatchServiceDependencies{Clock: clock.System{}, WorkerID: "integration-scrape", Store: repository, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
 	workerID := "tag-cancel-integration-" + suffix
 	worker, err := admintagscraping.NewBatchService(admintagscraping.BatchServiceDependencies{
-		Store: repository, Processor: processor, WorkerID: workerID,
+		Clock: clock.System{}, Store: repository, Processor: processor, WorkerID: workerID,
 		Lease: 2 * time.Minute, Heartbeat: 30 * time.Second,
 	})
 	if err != nil {
@@ -705,7 +707,7 @@ func TestProductionBatchAttemptFenceAndCancelledCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -743,7 +745,7 @@ func TestProductionBatchAttemptFenceAndCancelledCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO artists(id,name,normalized_name)
-		VALUES($1,$2,$3)`, artistID, artistName, normalizeLookup(artistName)); err != nil {
+		VALUES($1,$2,$3)`, artistID, artistName, metatags.NormalizeLookup(artistName)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO tracks(
@@ -896,7 +898,7 @@ func TestProductionStaleBatchAttemptCannotCommitMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1022,8 +1024,8 @@ func TestProductionStaleBatchAttemptCannotCommitMutations(t *testing.T) {
 	if metadataCount != 0 {
 		t.Fatalf("stale attempt created %d metadata rows", metadataCount)
 	}
-	rawTags, err := json.Marshal(admintagscraping.MetadataSnapshot{
-		Title: "Original title", Credits: []admintagscraping.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+	rawTags, err := json.Marshal(metatags.MetadataSnapshot{
+		Title: "Original title", Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1122,6 +1124,7 @@ func TestProductionStaleBatchAttemptCannotCommitMutations(t *testing.T) {
 		cfg.MediaStorage.UploadTTLSeconds,
 		cfg.MediaStorage.MaxUploadBytes,
 		adminmedia.ServiceDependencies{
+			Sleeper:     clock.System{},
 			Repository:  mediaRepository,
 			LocalMedia:  localMediaStore,
 			Idempotency: directMediaIdempotencyStub{},
@@ -1217,7 +1220,7 @@ type directMediaIdempotencyStub struct{}
 
 func (directMediaIdempotencyStub) ExecuteReservation(
 	_ context.Context,
-	_ adminmedia.IdempotencyInput,
+	_ idempotencyport.Input,
 	action func() (adminmedia.UploadReservationDTO, error),
 ) (adminmedia.UploadReservationDTO, bool, error) {
 	result, err := action()
@@ -1226,7 +1229,7 @@ func (directMediaIdempotencyStub) ExecuteReservation(
 
 func (directMediaIdempotencyStub) ExecuteCompletion(
 	_ context.Context,
-	_ adminmedia.IdempotencyInput,
+	_ idempotencyport.Input,
 	action func() (adminmedia.UploadCompletionDTO, error),
 ) (adminmedia.UploadCompletionDTO, bool, error) {
 	result, err := action()

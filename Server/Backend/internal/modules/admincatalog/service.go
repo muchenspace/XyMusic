@@ -3,15 +3,15 @@ package admincatalog
 import (
 	"context"
 	"errors"
-	"path/filepath"
+	logicalpath "path"
 	"sort"
 	"strings"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/audiostatus"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/tagwriteback"
 	"xymusic/server/internal/shared/timeformat"
@@ -65,7 +65,7 @@ func (service *Service) ListArtists(ctx context.Context, input ListInput) (Artis
 	if err != nil {
 		return ArtistPageDTO{}, err
 	}
-	records, total, err := service.store.ListArtists(ctx, ArtistQuery{
+	records, total, err := service.store.ListArtists(ctx, CollectionQuery{
 		Search: input.Search, Sort: input.Sort, Order: input.Order,
 		Limit: pagination.CursorLimit(page.Page, page.PageSize), After: after, HasNextProbe: true, TotalHint: listCursorTotalHint(after),
 	})
@@ -129,7 +129,7 @@ func (service *Service) ListAlbums(ctx context.Context, input ListInput) (AlbumP
 	if err != nil {
 		return AlbumPageDTO{}, err
 	}
-	records, total, err := service.store.ListAlbums(ctx, AlbumQuery{
+	records, total, err := service.store.ListAlbums(ctx, CollectionQuery{
 		Search: input.Search, Sort: input.Sort, Order: input.Order,
 		Limit: pagination.CursorLimit(page.Page, page.PageSize), After: after, HasNextProbe: true, TotalHint: listCursorTotalHint(after),
 	})
@@ -243,7 +243,7 @@ func (service *Service) DuplicateAlbums(ctx context.Context, input DuplicateAlbu
 			}
 			return albums[left].CreatedAt < albums[right].CreatedAt
 		})
-		primaryArtists := make([]catalog.ArtistReferenceDTO, 0)
+		primaryArtists := make([]mediadto.ArtistReferenceDTO, 0)
 		seenArtists := make(map[string]struct{})
 		for _, album := range albums {
 			for _, credit := range album.ArtistCredits {
@@ -496,14 +496,14 @@ func (service *Service) presentTracks(ctx context.Context, records []TrackRecord
 				artists = append(artists, credit.Artist.Name)
 			}
 		}
-		var album *AlbumReferenceDTO
+		var album *mediadto.AlbumReferenceDTO
 		if record.AlbumID != nil && record.AlbumTitle != nil {
-			album = &AlbumReferenceDTO{ID: *record.AlbumID, Title: *record.AlbumTitle}
+			album = &mediadto.AlbumReferenceDTO{ID: *record.AlbumID, Title: *record.AlbumTitle}
 		}
 		var source *SourceDTO
 		if record.Source != nil {
 			var format *string
-			extension := strings.TrimPrefix(filepath.Ext(record.Source.RelativePath), ".")
+			extension := strings.TrimPrefix(logicalpath.Ext(strings.ReplaceAll(record.Source.RelativePath, "\\", "/")), ".")
 			if extension != "" {
 				value := strings.ToUpper(extension)
 				format = &value
@@ -552,7 +552,7 @@ func presentCredits(records []CreditRecord) []CreditDTO {
 	result := make([]CreditDTO, 0, len(records))
 	for _, record := range records {
 		result = append(result, CreditDTO{
-			Artist: catalog.ArtistReferenceDTO{ID: record.ArtistID, Name: record.ArtistName},
+			Artist: mediadto.ArtistReferenceDTO{ID: record.ArtistID, Name: record.ArtistName},
 			Role:   record.Role, SortOrder: record.SortOrder,
 		})
 	}
@@ -576,7 +576,7 @@ func uniqueAssetIDs(capacity int, assetID func(index int) *string) []string {
 	return result
 }
 
-func artworkPointer(artworks map[string]catalog.ArtworkDTO, assetID *string) *catalog.ArtworkDTO {
+func artworkPointer(artworks map[string]mediadto.ArtworkDTO, assetID *string) *mediadto.ArtworkDTO {
 	if assetID == nil {
 		return nil
 	}
@@ -593,7 +593,7 @@ func formatTimestamp(value time.Time) string {
 
 func ValidOrder(value SortOrder) bool { return value == SortAscending || value == SortDescending }
 
-func ValidAudioStatusFilter(value AudioStatus) bool {
+func ValidAudioStatusFilter(value audiostatus.Status) bool {
 	return value == "" || audiostatus.Valid(value)
 }
 

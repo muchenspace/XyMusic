@@ -8,6 +8,7 @@ import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.ArtistReference
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
@@ -18,7 +19,6 @@ import com.xymusic.app.feature.catalog.domain.CatalogUseCases
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.PlayerUseCases
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.support.MainDispatcherRule
@@ -52,7 +52,7 @@ class CatalogPlaybackViewModelTest {
         val viewModel =
             CatalogPlaybackViewModel(
                 defaultDispatcher = mainDispatcherRule.dispatcher,
-                playerUseCases = PlayerUseCases(repository),
+                playerUseCases = PlayerUseCases(repository) { java.util.UUID.randomUUID().toString() },
                 catalogUseCases = CatalogUseCases(FakeAlbumCatalogRepository()),
             )
 
@@ -69,12 +69,29 @@ class CatalogPlaybackViewModelTest {
     }
 
     @Test
+    fun repeatedTracksStartAtTheSelectedOccurrence() = runTest {
+        val repository = RecordingPlayerRepository()
+        val tracks = listOf(track("repeat"), track("middle"), track("repeat"))
+        var sequence = 0
+        val viewModel = CatalogPlaybackViewModel(
+            defaultDispatcher = mainDispatcherRule.dispatcher,
+            playerUseCases = PlayerUseCases(repository) { "entry-${++sequence}" },
+            catalogUseCases = CatalogUseCases(FakeAlbumCatalogRepository()),
+        )
+        viewModel.playQueue(tracks, tracks.last(), startPositionMs = 4_000)
+        advanceUntilIdle()
+        val request = requireNotNull(repository.lastSetQueueRequest)
+        assertThat(request.startQueueItemId).isEqualTo("entry-3")
+        assertThat(request.startPositionMs).isEqualTo(4_000)
+    }
+
+    @Test
     fun playNowKeepsSingleTrackQueueBehavior() = runTest {
         val repository = RecordingPlayerRepository()
         val viewModel =
             CatalogPlaybackViewModel(
                 defaultDispatcher = mainDispatcherRule.dispatcher,
-                playerUseCases = PlayerUseCases(repository),
+                playerUseCases = PlayerUseCases(repository) { java.util.UUID.randomUUID().toString() },
                 catalogUseCases = CatalogUseCases(FakeAlbumCatalogRepository()),
             )
 
@@ -101,7 +118,7 @@ class CatalogPlaybackViewModelTest {
         val viewModel =
             CatalogPlaybackViewModel(
                 defaultDispatcher = mainDispatcherRule.dispatcher,
-                playerUseCases = PlayerUseCases(playerRepository),
+                playerUseCases = PlayerUseCases(playerRepository) { java.util.UUID.randomUUID().toString() },
                 catalogUseCases = CatalogUseCases(catalogRepository),
             )
 
@@ -125,7 +142,7 @@ class CatalogPlaybackViewModelTest {
             resumeAlbum,
         )
         val viewModel = CatalogPlaybackViewModel(
-            playerUseCases = PlayerUseCases(player),
+            playerUseCases = PlayerUseCases(player) { java.util.UUID.randomUUID().toString() },
             catalogUseCases = CatalogUseCases(catalog),
             defaultDispatcher = mainDispatcherRule.dispatcher,
         )
@@ -147,7 +164,7 @@ class CatalogPlaybackViewModelTest {
         val viewModel =
             CatalogPlaybackViewModel(
                 defaultDispatcher = mainDispatcherRule.dispatcher,
-                playerUseCases = PlayerUseCases(playerRepository),
+                playerUseCases = PlayerUseCases(playerRepository) { java.util.UUID.randomUUID().toString() },
                 catalogUseCases = CatalogUseCases(FakeAlbumCatalogRepository(CatalogResult.Success(emptyList()))),
             )
 
@@ -165,7 +182,7 @@ class CatalogPlaybackViewModelTest {
         val viewModel =
             CatalogPlaybackViewModel(
                 defaultDispatcher = mainDispatcherRule.dispatcher,
-                playerUseCases = PlayerUseCases(playerRepository),
+                playerUseCases = PlayerUseCases(playerRepository) { java.util.UUID.randomUUID().toString() },
                 catalogUseCases =
                 CatalogUseCases(
                     FakeAlbumCatalogRepository(
@@ -211,7 +228,7 @@ class CatalogPlaybackViewModelTest {
         val viewModel =
             CatalogPlaybackViewModel(
                 defaultDispatcher = mainDispatcherRule.dispatcher,
-                playerUseCases = PlayerUseCases(playerRepository),
+                playerUseCases = PlayerUseCases(playerRepository) { java.util.UUID.randomUUID().toString() },
                 catalogUseCases = CatalogUseCases(catalogRepository),
             )
 
@@ -257,7 +274,7 @@ class CatalogPlaybackViewModelTest {
         val viewModel =
             CatalogPlaybackViewModel(
                 defaultDispatcher = mainDispatcherRule.dispatcher,
-                playerUseCases = PlayerUseCases(playerRepository),
+                playerUseCases = PlayerUseCases(playerRepository) { java.util.UUID.randomUUID().toString() },
                 catalogUseCases = CatalogUseCases(catalogRepository),
             )
 

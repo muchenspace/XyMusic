@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
@@ -33,10 +34,7 @@ import com.xymusic.app.feature.auth.presentation.AuthViewModel
 import com.xymusic.app.feature.auth.presentation.RegisterScreen
 import com.xymusic.app.feature.auth.presentation.SignInScreen
 import com.xymusic.app.feature.auth.presentation.resolve
-import com.xymusic.app.ui.theme.fadeBackInto
-import com.xymusic.app.ui.theme.fadeBackOutOf
-import com.xymusic.app.ui.theme.fadeInto
-import com.xymusic.app.ui.theme.fadeOutOf
+import com.xymusic.app.ui.theme.RouteMotion
 
 @Composable
 fun AuthNavigation(
@@ -91,14 +89,15 @@ fun AuthNavigation(
         modifier = modifier,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { contentPadding ->
+        val layoutDirection = LocalLayoutDirection.current
         NavHost(
             navController = navController,
             startDestination = AuthDestination.Graph.route,
             modifier = Modifier.padding(contentPadding),
-            enterTransition = { fadeInto() },
-            exitTransition = { fadeOutOf() },
-            popEnterTransition = { fadeBackInto() },
-            popExitTransition = { fadeBackOutOf() },
+            enterTransition = { RouteMotion.Forward.enter(layoutDirection) },
+            exitTransition = { RouteMotion.Forward.exit(layoutDirection) },
+            popEnterTransition = { RouteMotion.Back.enter(layoutDirection) },
+            popExitTransition = { RouteMotion.Back.exit(layoutDirection) },
         ) {
             navigation(
                 startDestination = AuthDestination.Entry.route,

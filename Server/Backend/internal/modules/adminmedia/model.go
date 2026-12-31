@@ -1,6 +1,10 @@
 package adminmedia
 
-import "time"
+import (
+	"time"
+
+	"xymusic/server/internal/shared/artworkcompletion"
+)
 
 type UploadPurpose string
 
@@ -77,6 +81,6 @@ type FinalizeUploadParams struct {
 	CompletionToken string
 	AssetID         string
 	Inspected       InspectedMedia
-	CompletionFence CompletionFence
+	CompletionFence artworkcompletion.Fence
 	Now             time.Time
 }

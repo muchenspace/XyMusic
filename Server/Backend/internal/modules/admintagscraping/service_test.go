@@ -11,6 +11,7 @@ import (
 
 	"xymusic/server/internal/shared/apperror"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 func TestSmartSearchToleratesFailedSourcesAndRanksCandidates(t *testing.T) {
@@ -221,19 +222,19 @@ func TestCandidateDetailsReturnsCandidateAndClassifiesLyrics(t *testing.T) {
 		timing         sharedlyrics.Timing
 		lyricErr       error
 		wantValidation bool
-		want           *MetadataLyrics
+		want           *metatags.MetadataLyrics
 	}{
 		{
 			name: "LRC", content: "[00:01.00]line", timing: sharedlyrics.TimingLine,
-			want: &MetadataLyrics{Content: "[00:01.00]line", Format: "LRC", Language: "und", Timing: "LINE"},
+			want: &metatags.MetadataLyrics{Content: "[00:01.00]line", Format: "LRC", Language: "und", Timing: "LINE"},
 		},
 		{
 			name: "word LRC", content: "[00:01.00]<00:01.00>word", timing: sharedlyrics.TimingWord,
-			want: &MetadataLyrics{Content: "[00:01.00]<00:01.00>word", Format: "LRC", Language: "und", Timing: "WORD"},
+			want: &metatags.MetadataLyrics{Content: "[00:01.00]<00:01.00>word", Format: "LRC", Language: "und", Timing: "WORD"},
 		},
 		{
 			name: "plain text", content: "first line\nsecond line", timing: sharedlyrics.TimingLine,
-			want: &MetadataLyrics{Content: "first line\nsecond line", Format: "PLAIN", Language: "und", Timing: "LINE"},
+			want: &metatags.MetadataLyrics{Content: "first line\nsecond line", Format: "PLAIN", Language: "und", Timing: "LINE"},
 		},
 		{name: "empty", content: "  \n\t", timing: sharedlyrics.TimingLine, want: nil},
 		{
@@ -703,8 +704,8 @@ func TestApplyAcceptsEmptyReason(t *testing.T) {
 func metadataFixture(version int) TrackMetadata {
 	return TrackMetadata{
 		TrackID: "track", Version: version,
-		Effective: MetadataSnapshot{
-			Title: "", Credits: []MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
+		Effective: metatags.MetadataSnapshot{
+			Title: "", Credits: []metatags.MetadataCredit{}, AlbumArtists: []string{}, Genres: []string{},
 		},
 	}
 }

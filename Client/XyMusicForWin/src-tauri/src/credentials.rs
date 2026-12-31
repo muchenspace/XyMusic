@@ -62,7 +62,9 @@ pub async fn credential_delete(key: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{delete_credential_sync, read_credential_sync, validate_key, write_credential_sync};
+    use super::{
+        delete_credential_sync, read_credential_sync, validate_key, write_credential_sync,
+    };
 
     #[test]
     fn credential_keys_and_payloads_are_bounded() {

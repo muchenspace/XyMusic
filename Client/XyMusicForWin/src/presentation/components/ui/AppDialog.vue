@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import { X } from "@lucide/vue";
-
-let dialogSequence = 0;
 
 const props = withDefaults(defineProps<{
   open: boolean;
@@ -18,8 +16,9 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 const dialogElement = ref<HTMLElement | null>(null);
-const titleId = `app-dialog-title-${++dialogSequence}`;
-const descriptionId = `app-dialog-description-${dialogSequence}`;
+const id = useId();
+const titleId = `app-dialog-title-${id}`;
+const descriptionId = `app-dialog-description-${id}`;
 let previouslyFocused: HTMLElement | null = null;
 let focusGuardActive = false;
 
@@ -37,13 +36,14 @@ watch(() => props.open, async (open) => {
     previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setFocusGuard(true);
     await nextTick();
+    if (!props.open || !dialogElement.value) return;
     const initial = dialogElement.value?.querySelector<HTMLElement>("[autofocus]")
       ?? dialogElement.value?.querySelector<HTMLElement>(focusableSelector);
     (initial ?? dialogElement.value)?.focus({ preventScroll: true });
     return;
   }
   setFocusGuard(false);
-  previouslyFocused?.focus();
+  previouslyFocused?.focus({ preventScroll: true });
   previouslyFocused = null;
 }, { immediate: true });
 
@@ -78,7 +78,7 @@ function keepFocusInside(event: Event): void {
   const fallback = dialog.querySelector<HTMLElement>("[autofocus]")
     ?? dialog.querySelector<HTMLElement>(focusableSelector)
     ?? dialog;
-  fallback.focus();
+  fallback.focus({ preventScroll: true });
 }
 
 function setFocusGuard(enabled: boolean): void {
@@ -90,12 +90,12 @@ function setFocusGuard(enabled: boolean): void {
 
 onBeforeUnmount(() => {
   setFocusGuard(false);
-  previouslyFocused?.focus();
+  previouslyFocused?.focus({ preventScroll: true });
 });
 </script>
 
 <template>
-  <Transition name="dialog-fade" appear>
+  <Transition name="dialog-fade" appear @before-leave="$event.setAttribute('inert', '')">
     <div v-if="open" class="dialog-backdrop" @pointerdown.self="dismissible && emit('close')">
       <section
         ref="dialogElement"

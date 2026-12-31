@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.ui.component.EmptyState
 import com.xymusic.app.core.ui.component.LoadingState
 import com.xymusic.app.core.ui.media.CachedCatalogBanner
@@ -34,7 +35,6 @@ import com.xymusic.app.core.ui.media.CatalogAlbumShelfCard
 import com.xymusic.app.core.ui.media.CatalogArtistShelfCard
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.ui.theme.spacing
 
 @Composable

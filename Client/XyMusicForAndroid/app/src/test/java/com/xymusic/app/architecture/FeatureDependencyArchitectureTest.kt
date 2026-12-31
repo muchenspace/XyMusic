@@ -50,10 +50,10 @@ class FeatureDependencyArchitectureTest {
     @Test
     fun crossFeatureImportsOnlyUseDomainContracts() {
         val violations =
-            (featureImports() + domainFeatureImports())
+            featureImports()
                 .filter { dependency ->
                     dependency.sourceFeature != dependency.targetFeature &&
-                        featureLayer(dependency.importPath) != "domain"
+                        (featureLayer(dependency.importPath) != "domain" || dependency.importPath.endsWith("UseCases"))
                 }.map { dependency ->
                     "${relativePath(dependency.sourceFile)}: " +
                         "${dependency.sourceFeature} -> ${dependency.targetFeature} " +
@@ -99,7 +99,7 @@ class FeatureDependencyArchitectureTest {
         )
     }
 
-    private fun featureImports(): List<FeatureImport> = featureImportsIn(featureSourceRoot)
+    private fun featureImports(): List<FeatureImport> = featureImportsIn(featureSourceRoot) + domainFeatureImports()
 
     /**
      * domain 模块也声明 `com.xymusic.app.feature.*.domain` 契约包，
@@ -164,17 +164,18 @@ class FeatureDependencyArchitectureTest {
         return packageLine.removePrefix("package ").trim()
     }
 
-    private fun importsOf(sourceFile: Path): List<String> = sourceText(sourceFile)
-        .lineSequence()
-        .map(String::trim)
-        .filter { it.startsWith("import ") }
-        .map { line ->
-            line
-                .removePrefix("import ")
-                .substringBefore(" as ")
-                .substringBefore("//")
-                .trim()
-        }.toList()
+    private fun importsOf(sourceFile: Path): List<String> {
+        val source = sourceText(sourceFile)
+        val imports = source.lineSequence()
+            .map(String::trim)
+            .filter { it.startsWith("import ") }
+            .map { line -> line.removePrefix("import ").substringBefore(" as ").substringBefore("//").trim() }
+        val qualified = source.lineSequence()
+            .map(String::trim)
+            .filterNot { it.startsWith("package ") || it.startsWith("import ") }
+            .flatMap { line -> qualifiedReference.findAll(line.substringBefore("//")).map { it.value } }
+        return (imports + qualified).distinct().toList()
+    }
 
     private fun featureName(packageOrImport: String): String? {
         if (!packageOrImport.startsWith(FEATURE_PACKAGE_PREFIX)) return null
@@ -226,12 +227,14 @@ class FeatureDependencyArchitectureTest {
         private const val FEATURE_PACKAGE_PREFIX = "com.xymusic.app.feature."
         private const val CATALOG_PACKAGE_PREFIX = "com.xymusic.app.feature.catalog."
 
+        private val qualifiedReference = Regex("""\bcom\.xymusic\.app\.feature(?:\.\w+)+""")
+
         private val allowedFeatureDependencies =
             mapOf(
                 "library" to setOf("player", "playlist"),
                 "player" to setOf("catalog"),
                 "playlist" to setOf("player"),
-                "settings" to setOf("auth", "server"),
+                "settings" to setOf("auth"),
             )
 
         private val sharedMediaPackagePrefixes =

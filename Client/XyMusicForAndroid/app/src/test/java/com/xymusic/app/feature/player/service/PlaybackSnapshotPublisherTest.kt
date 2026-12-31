@@ -1,8 +1,8 @@
 package com.xymusic.app.feature.player.service
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.model.player.PlaybackEvent
 import com.xymusic.app.feature.player.domain.PlaybackCheckpoint
-import com.xymusic.app.feature.player.domain.PlaybackEventType
 import com.xymusic.app.feature.player.domain.PlaybackSnapshot
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
@@ -57,7 +57,7 @@ class PlaybackSnapshotPublisherTest {
         runCurrent()
         publisher.offer(USER, IDS, 0, checkpoint(800), null)
         val pauseId = UUID.randomUUID().toString()
-        publisher.offer(USER, IDS, 0, checkpoint(1_250).copy(event = PlaybackEventType.PAUSED), pauseId)
+        publisher.offer(USER, IDS, 0, checkpoint(1_250).copy(event = PlaybackEvent.PAUSED), pauseId)
         assertThat(repo.timestamp).isEqualTo(102L)
         gate.complete(Unit)
         runCurrent()
@@ -91,7 +91,7 @@ class PlaybackSnapshotPublisherTest {
         publisher.offer("other", IDS, 1, checkpoint(6_000), null)
         runCurrent()
         assertThat(repo.writes).hasSize(3)
-        publisher.offer("other", IDS, 0, checkpoint(7_000).copy(event = PlaybackEventType.COMPLETED), null)
+        publisher.offer("other", IDS, 0, checkpoint(7_000).copy(event = PlaybackEvent.COMPLETED), null)
         runCurrent()
         assertThat(repo.writes.last().trackIds).isEqualTo(IDS)
         assertThat(repo.writes.last().state).isEqualTo(SnapshotState.COMPLETED)
@@ -156,7 +156,7 @@ class PlaybackSnapshotPublisherTest {
             positionMs = positionMs,
             durationMs = 7_000,
             occurredAtEpochMillis = 100,
-            event = PlaybackEventType.PROGRESS,
+            event = PlaybackEvent.PROGRESS,
         )
     }
 }

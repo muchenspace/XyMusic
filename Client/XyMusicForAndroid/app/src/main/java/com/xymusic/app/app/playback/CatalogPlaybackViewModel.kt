@@ -7,12 +7,12 @@ import com.xymusic.app.R
 import com.xymusic.app.core.common.DefaultDispatcher
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.ui.media.CatalogTrackUi
+import com.xymusic.app.core.ui.media.toPlaybackQueue
 import com.xymusic.app.core.ui.media.toPlayerQueueItem
 import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.catalog.domain.CatalogUseCases
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.PlayerUseCases
-import com.xymusic.app.feature.player.domain.toPlayerQueueItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -54,14 +54,20 @@ constructor(
         if (tracks.isEmpty()) return
         cancelQueueRequest()
         queueJob = viewModelScope.launch {
-            val queueItems = withContext(defaultDispatcher) { tracks.map(CatalogTrackUi::toPlayerQueueItem) }
-            val startItem = queueItems.firstOrNull { it.trackId == startTrack.id } ?: return@launch
-            playerUseCases.setQueue(
-                items = queueItems,
-                startQueueItemId = startItem.queueItemId,
+            val selection = withContext(defaultDispatcher) {
+                tracks.toPlaybackQueue(startTrack, playerUseCases::nextQueueItemId)
+            }
+            if (selection == null) {
+                sendMessage(R.string.player_command_failed)
+                return@launch
+            }
+            val result = playerUseCases.setQueue(
+                items = selection.items,
+                startQueueItemId = selection.startId,
                 startPositionMs = startPositionMs.coerceAtLeast(0L),
                 playWhenReady = true,
             )
+            if (result is PlayerResult.Failure) sendMessage(R.string.player_command_failed)
         }
     }
 
@@ -107,7 +113,10 @@ constructor(
 
     fun addToQueue(track: CatalogTrackUi) {
         viewModelScope.launch {
-            playerUseCases.addToQueue(listOf(track.toPlayerQueueItem()))
+            val item = track.toPlayerQueueItem(playerUseCases.nextQueueItemId())
+            if (playerUseCases.addToQueue(listOf(item)) is PlayerResult.Failure) {
+                sendMessage(R.string.player_command_failed)
+            }
         }
     }
 
@@ -121,7 +130,7 @@ constructor(
             sendMessage(R.string.catalog_album_play_empty)
             return
         }
-        val queueItems = withContext(defaultDispatcher) { tracks.map(Track::toPlayerQueueItem) }
+        val queueItems = withContext(defaultDispatcher) { tracks.map(playerUseCases::queueItem) }
         val result =
             playerUseCases.setQueue(
                 items = queueItems,

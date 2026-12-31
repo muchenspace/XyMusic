@@ -3,8 +3,7 @@ package adminmanagement
 import (
 	"context"
 
-	"xymusic/server/internal/modules/catalog"
-	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 type Store interface {
@@ -19,15 +18,5 @@ type Store interface {
 }
 
 type ArtworkPresenter interface {
-	Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error)
-}
-
-type IdempotencyInput = idempotencyport.Input
-
-type IdempotencyResponse = idempotencyport.Response
-
-type IdempotencyResult = idempotencyport.Result
-
-type Idempotency interface {
-	Execute(context.Context, IdempotencyInput, func() (IdempotencyResponse, error)) (IdempotencyResult, error)
+	Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error)
 }

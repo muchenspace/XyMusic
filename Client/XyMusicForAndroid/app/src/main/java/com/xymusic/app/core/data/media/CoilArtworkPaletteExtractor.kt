@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.core.graphics.createBitmap
 import coil3.SingletonImageLoader
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
@@ -52,7 +53,7 @@ internal class CoilArtworkPaletteExtractor(
         val size = minOf(bitmap.width, bitmap.height)
         val x = (bitmap.width - size) / 2
         val y = (bitmap.height - size) / 2
-        val sample = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
+        val sample = createBitmap(edge, edge)
         return try {
             Canvas(sample).drawBitmap(
                 bitmap,

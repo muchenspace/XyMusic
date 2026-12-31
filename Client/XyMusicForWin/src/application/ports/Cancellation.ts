@@ -1,5 +1,13 @@
+/** A read-only cancellation capability. The caller owns the request lifetime. */
+export interface CancellationSignal {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  addEventListener(type: "abort", listener: () => void, options?: { once: boolean }): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
+
 export interface CancellationToken {
-  readonly signal: AbortSignal;
+  readonly signal: CancellationSignal;
   readonly aborted: boolean;
   abort(reason?: unknown): void;
   onAbort(listener: () => void): () => void;

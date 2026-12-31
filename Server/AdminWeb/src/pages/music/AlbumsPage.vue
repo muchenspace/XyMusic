@@ -5,9 +5,8 @@ import { AlertTriangle, Album as AlbumIcon, GitMerge, Pencil, RefreshCw, Search 
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import type { QueryFunctionContext } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
-import { computed, defineAsyncComponent, reactive, ref } from "vue";
+import { computed, defineAsyncComponent, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { invalidateAdminMusicQueries } from "@/app/query-client";
 import AlbumMergeDialog from "@/components/AlbumMergeDialog.vue";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
@@ -19,6 +18,7 @@ import StatePanel from "@/components/StatePanel.vue";
 import type { AlbumDuplicateGroup, AlbumDuplicateSummary, AlbumSummary, CreditRole, MusicPage } from "@/features/music/domain/models";
 import { DEFAULT_CATALOG_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
+import { useAlbumMerge } from "@/features/music/presentation/use-album-merge";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
 import { useUiStore } from "@/stores/ui";
 import { formatDate } from "@/utils/format";
@@ -28,7 +28,7 @@ type AlbumDuplicatesQueryKey = readonly ["admin", "albums", "duplicates", { page
 
 const router = useRouter();
 const ui = useUiStore();
-const { musicAdmin } = useAdminServices();
+const { musicAdmin, cache } = useAdminServices();
 const search = ref("");
 const debounced = refDebounced(search, 300);
 const { page, pageSize, cursor, changePage, changePageSize } = useCursorPagination({
@@ -45,12 +45,10 @@ const { page: duplicatePage, pageSize: duplicatePageSize, cursor: duplicateCurso
 const selected = ref<AlbumSummary>();
 const editorOpen = ref(false);
 const duplicatesOpen = ref(false);
-const mergeOpen = ref(false);
-const mergeCandidates = ref<AlbumSummary[]>([]);
-const mergePreferredId = ref<string>();
-const mergeFromEditor = ref(false);
-const selectedDuplicateLoading = ref(false);
-const groupMergeLoadingKey = ref<string>();
+const {
+  mergeOpen, mergeCandidates, mergePreferredId, selectedDuplicateLoading, groupMergeLoadingKey, loadMerge, clearMerge,
+} = useAlbumMerge(musicAdmin, ui.notify);
+watch([editorOpen, duplicatesOpen, () => selected.value?.id, duplicatePage, duplicatePageSize], clearMerge, { flush: "sync" });
 const actionError = ref("");
 const ArtworkUploadField = defineAsyncComponent(() => import("@/components/ArtworkUploadField.vue"));
 const form = reactive({ title: "", releaseDate: "", description: "", credits: [] as Array<{ key: string; artistId: string; name: string; role: CreditRole; sortOrder: number }> });
@@ -81,58 +79,26 @@ const duplicatesQuery = useQuery<AlbumDuplicateSummary, Error, AlbumDuplicateSum
 function albumKey(album: AlbumSummary): string { return album.id; }
 function openAlbum(album: AlbumSummary): void { void router.push({ name: "album-detail", params: { id: album.id } }); }
 function edit(album: AlbumSummary): void { selected.value = album; Object.assign(form, { title: album.title, releaseDate: album.releaseDate ?? "", description: album.description ?? "", credits: album.artistCredits.map((credit) => ({ key: `${credit.artist.id}:${credit.role}:${credit.sortOrder}`, artistId: credit.artist.id, name: credit.artist.name, role: credit.role, sortOrder: credit.sortOrder })) }); actionError.value = ""; editorOpen.value = true; }
-async function refresh(): Promise<void> { await invalidateAdminMusicQueries(); }
+async function refresh(): Promise<void> { await cache.refreshMusic(); }
 async function artworkUploaded(): Promise<void> {
   ui.notify("success", "专辑封面已更新");
   if (selected.value) selected.value = { ...selected.value, version: selected.value.version + 1 };
-  await invalidateAdminMusicQueries();
+  await cache.refreshMusic();
   const updated = query.data.value?.items.find((album) => album.id === selected.value?.id);
   if (updated) selected.value = updated;
 }
 const saveMutation = useMutation({ mutationFn: () => { if (!form.title.trim()) throw new Error("专辑标题不能为空"); if (!form.credits.length) throw new Error("专辑至少需要一个艺术家署名"); return musicAdmin.updateAlbum(selected.value!.id, { expectedVersion: selected.value!.version, title: form.title.trim(), releaseDate: form.releaseDate.trim() || null, description: form.description.trim() || null, artistCredits: form.credits.map((credit, index) => ({ artistId: credit.artistId, role: credit.role, sortOrder: index })) }); }, onSuccess: async () => { editorOpen.value = false; ui.notify("success", "专辑信息已更新"); await refresh(); }, onError: (error) => { actionError.value = error instanceof Error ? error.message : "专辑保存失败"; } });
-async function openSelectedMerge(): Promise<void> {
-  if (!selected.value) return;
-  selectedDuplicateLoading.value = true;
-  try {
-    const group = await musicAdmin.getCompleteAlbumDuplicateGroup(selected.value.id);
-    if (!group) {
-      ui.notify("info", "当前没有可合并的同名专辑");
-      return;
-    }
-    mergeCandidates.value = group.albums;
-    mergePreferredId.value = selected.value.id;
-    mergeFromEditor.value = true;
-    mergeOpen.value = true;
-  } catch (error) {
-    ui.notify("error", error instanceof Error ? error.message : "无法读取同名专辑");
-  } finally {
-    selectedDuplicateLoading.value = false;
-  }
+function openSelectedMerge(): void {
+  if (selected.value) void loadMerge(selected.value.id, { kind: "album" });
 }
-async function openGroupMerge(group: AlbumDuplicateGroup): Promise<void> {
+function openGroupMerge(group: AlbumDuplicateGroup): void {
   const albumId = group.albums[0]?.id;
-  if (!albumId) return;
-  groupMergeLoadingKey.value = group.key;
-  try {
-    const complete = await musicAdmin.getCompleteAlbumDuplicateGroup(albumId);
-    if (!complete) {
-      ui.notify("info", "该同名专辑组已不存在，请刷新后重试");
-      return;
-    }
-    mergeCandidates.value = complete.albums;
-    mergePreferredId.value = albumId;
-    mergeFromEditor.value = false;
-    mergeOpen.value = true;
-  } catch (error) {
-    ui.notify("error", error instanceof Error ? error.message : "无法完整加载同名专辑组");
-  } finally {
-    groupMergeLoadingKey.value = undefined;
-  }
+  if (albumId) void loadMerge(albumId, { kind: "group", key: group.key });
 }
 async function merged(): Promise<void> {
   duplicatesOpen.value = false;
-  if (mergeFromEditor.value) editorOpen.value = false;
-  await invalidateAdminMusicQueries();
+  editorOpen.value = false;
+  await cache.refreshMusic();
 }
 </script>
 

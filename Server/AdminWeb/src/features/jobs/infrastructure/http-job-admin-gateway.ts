@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { adminApi } from "@/api/admin";
 import type {
   JobAdminGateway,
@@ -13,11 +14,11 @@ import type {
 } from "@/features/jobs/domain/models";
 
 export class HttpJobAdminGateway implements JobAdminGateway {
-  list(query: JobListQuery, signal?: AbortSignal): Promise<JobPage<JobSummary>> {
+  list(query: JobListQuery, signal?: CancellationSignal): Promise<JobPage<JobSummary>> {
     return adminApi.jobs(query, signal);
   }
 
-  detail(jobId: string, signal?: AbortSignal): Promise<JobDetail> {
+  detail(jobId: string, signal?: CancellationSignal): Promise<JobDetail> {
     return adminApi.job(jobId, signal);
   }
 
@@ -29,7 +30,7 @@ export class HttpJobAdminGateway implements JobAdminGateway {
     await adminApi.cancelJob(jobId);
   }
 
-  listWritebacks(query: WritebackListQuery, signal?: AbortSignal): Promise<JobPage<MetadataWritebackJob>> {
+  listWritebacks(query: WritebackListQuery, signal?: CancellationSignal): Promise<JobPage<MetadataWritebackJob>> {
     return adminApi.writebackJobs(query, signal);
   }
 

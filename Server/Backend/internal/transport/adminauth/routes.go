@@ -5,40 +5,34 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"xymusic/server/internal/modules/adminauth"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
-)
-
-const (
-	AccessCookie  = "xymusic_admin_access"
-	RefreshCookie = "xymusic_admin_refresh"
-	CSRFCookie    = "xymusic_admin_csrf"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
 	Login(context.Context, string, adminauth.LoginInput) (adminauth.LoginResult, error)
 	Refresh(context.Context, string, string, string, adminauth.CSRFProof) (adminauth.RefreshResult, error)
-	Session(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error)
-	Logout(context.Context, identity.AuthenticatedActor) error
+	Session(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error)
+	Logout(context.Context, identitycontract.AuthenticatedActor) error
 	AccessTokenTTLSeconds() int
 	RefreshTokenTTLSeconds() int
 }
 
 type Routes struct {
 	service       API
-	authenticator adminauth.Identity
+	authenticator adminsession.Authenticator
 	trusted       map[string]struct{}
 }
 
-func NewRoutes(service API, identityService adminauth.Identity, trustedProxies []string) (*Routes, error) {
+func NewRoutes(service API, identityService adminsession.Authenticator, trustedProxies []string) (*Routes, error) {
 	if identityService == nil || service == nil {
 		return nil, errors.New("admin auth identity and service are required")
 	}
@@ -92,7 +86,7 @@ func (routes *Routes) login(c *gin.Context) error {
 }
 
 func (routes *Routes) session(c *gin.Context) error {
-	actor, err := RequireAdmin(c, routes.authenticator, false)
+	actor, err := adminsession.RequireAdmin(c, routes.authenticator, false)
 	if err != nil {
 		return err
 	}
@@ -101,7 +95,7 @@ func (routes *Routes) session(c *gin.Context) error {
 		return err
 	}
 	response := gin.H{"user": user}
-	if csrf := ParseCookies(c.GetHeader("Cookie"))[CSRFCookie]; csrf != "" {
+	if csrf := adminsession.ParseCookies(c.GetHeader("Cookie"))[adminsession.CSRFCookie]; csrf != "" {
 		response["csrfToken"] = csrf
 	}
 	c.Header("Cache-Control", "no-store")
@@ -110,11 +104,11 @@ func (routes *Routes) session(c *gin.Context) error {
 }
 
 func (routes *Routes) refresh(c *gin.Context) error {
-	cookies := ParseCookies(c.GetHeader("Cookie"))
+	cookies := adminsession.ParseCookies(c.GetHeader("Cookie"))
 	result, err := routes.service.Refresh(
-		c.Request.Context(), c.ClientIP(), cookies[RefreshCookie],
+		c.Request.Context(), c.ClientIP(), cookies[adminsession.RefreshCookie],
 		c.GetHeader("Idempotency-Key"),
-		adminauth.CSRFProof{Cookie: cookies[CSRFCookie], Header: c.GetHeader("X-CSRF-Token")},
+		adminauth.CSRFProof{Cookie: cookies[adminsession.CSRFCookie], Header: c.GetHeader("X-CSRF-Token")},
 	)
 	if err != nil {
 		return err
@@ -124,7 +118,7 @@ func (routes *Routes) refresh(c *gin.Context) error {
 }
 
 func (routes *Routes) logout(c *gin.Context) error {
-	actor, err := RequireAdmin(c, routes.authenticator, true)
+	actor, err := adminsession.RequireAdmin(c, routes.authenticator, true)
 	if err != nil {
 		return err
 	}
@@ -132,73 +126,21 @@ func (routes *Routes) logout(c *gin.Context) error {
 		return err
 	}
 	secure := routes.secureRequest(c.Request)
-	appendSessionCookie(c, AccessCookie, "", "/api/v1/admin", 0, true, secure)
-	appendSessionCookie(c, RefreshCookie, "", "/api/v1/admin/auth/refresh", 0, true, secure)
-	appendSessionCookie(c, CSRFCookie, "", "/", 0, false, secure)
+	appendSessionCookie(c, adminsession.AccessCookie, "", "/api/v1/admin", 0, true, secure)
+	appendSessionCookie(c, adminsession.RefreshCookie, "", "/api/v1/admin/auth/refresh", 0, true, secure)
+	appendSessionCookie(c, adminsession.CSRFCookie, "", "/", 0, false, secure)
 	c.Header("Cache-Control", "no-store")
 	c.Status(http.StatusNoContent)
 	return nil
 }
 
-func (routes *Routes) writeSession(c *gin.Context, session identity.AuthSessionDTO, csrf string) {
+func (routes *Routes) writeSession(c *gin.Context, session identitycontract.AuthSessionDTO, csrf string) {
 	secure := routes.secureRequest(c.Request)
-	appendSessionCookie(c, AccessCookie, session.Tokens.AccessToken, "/api/v1/admin", routes.service.AccessTokenTTLSeconds(), true, secure)
-	appendSessionCookie(c, RefreshCookie, session.Tokens.RefreshToken, "/api/v1/admin/auth/refresh", routes.service.RefreshTokenTTLSeconds(), true, secure)
-	appendSessionCookie(c, CSRFCookie, csrf, "/", routes.service.RefreshTokenTTLSeconds(), false, secure)
+	appendSessionCookie(c, adminsession.AccessCookie, session.Tokens.AccessToken, "/api/v1/admin", routes.service.AccessTokenTTLSeconds(), true, secure)
+	appendSessionCookie(c, adminsession.RefreshCookie, session.Tokens.RefreshToken, "/api/v1/admin/auth/refresh", routes.service.RefreshTokenTTLSeconds(), true, secure)
+	appendSessionCookie(c, adminsession.CSRFCookie, csrf, "/", routes.service.RefreshTokenTTLSeconds(), false, secure)
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"user": session.User, "csrfToken": csrf})
-}
-
-func RequireAdmin(c *gin.Context, identityService adminauth.Identity, mutation bool) (identity.AuthenticatedActor, error) {
-	cookies := ParseCookies(c.GetHeader("Cookie"))
-	authorization, authorizationPresent := c.Request.Header["Authorization"]
-	authorizationValue := ""
-	if authorizationPresent {
-		if len(authorization) > 0 {
-			authorizationValue = authorization[0]
-		}
-	} else if token := cookies[AccessCookie]; token != "" {
-		authorizationValue = "Bearer " + token
-	}
-	actor, err := identityService.Authenticate(c.Request.Context(), authorizationValue)
-	if err != nil {
-		return identity.AuthenticatedActor{}, err
-	}
-	if actor.Role != identity.RoleAdmin {
-		return identity.AuthenticatedActor{}, apperror.Forbidden("Administrator role is required")
-	}
-	if mutation && !authorizationPresent && cookies[AccessCookie] != "" {
-		if err := RequireCSRF(c, cookies); err != nil {
-			return identity.AuthenticatedActor{}, err
-		}
-	}
-	return actor, nil
-}
-
-func RequireCSRF(c *gin.Context, cookies map[string]string) error {
-	return adminauth.VerifyCSRF(cookies[CSRFCookie], c.GetHeader("X-CSRF-Token"))
-}
-
-func ParseCookies(header string) map[string]string {
-	result := make(map[string]string)
-	for _, pair := range strings.Split(header, ";") {
-		separator := strings.IndexByte(pair, '=')
-		if separator < 1 {
-			continue
-		}
-		name := strings.TrimSpace(pair[:separator])
-		if name == "" {
-			continue
-		}
-		if _, exists := result[name]; exists {
-			continue
-		}
-		value, err := url.PathUnescape(strings.TrimSpace(pair[separator+1:]))
-		if err == nil {
-			result[name] = value
-		}
-	}
-	return result
 }
 
 func appendSessionCookie(c *gin.Context, name, value, path string, maxAge int, httpOnly, secure bool) {

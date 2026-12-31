@@ -64,15 +64,11 @@ var audioExtensionByCodec = map[string]string{
 	"wmapro": ".wma",
 }
 
-type CommandResult = mediaexec.CommandResult
-
-type CommandRunner = mediaexec.CommandRunner
-
 type FFmpegMediaInspector struct {
 	localMedia  adminmedia.AssetStore
 	ffprobePath string
 	ffmpegPath  string
-	runner      CommandRunner
+	runner      mediaexec.CommandRunner
 }
 
 var _ adminmedia.MediaInspector = (*FFmpegMediaInspector)(nil)
@@ -81,15 +77,7 @@ func NewFFmpegMediaInspector(
 	localMedia adminmedia.AssetStore,
 	ffprobePath string,
 	ffmpegPath string,
-) (*FFmpegMediaInspector, error) {
-	return newFFmpegMediaInspector(localMedia, ffprobePath, ffmpegPath, mediaexec.OSCommandRunner{})
-}
-
-func newFFmpegMediaInspector(
-	localMedia adminmedia.AssetStore,
-	ffprobePath string,
-	ffmpegPath string,
-	runner CommandRunner,
+	runner mediaexec.CommandRunner,
 ) (*FFmpegMediaInspector, error) {
 	if localMedia == nil {
 		return nil, errors.New("admin media local media store is required")
@@ -101,7 +89,7 @@ func newFFmpegMediaInspector(
 		return nil, errors.New("admin media ffmpeg path is required")
 	}
 	if runner == nil {
-		runner = mediaexec.OSCommandRunner{}
+		return nil, errors.New("media command runner is required")
 	}
 	return &FFmpegMediaInspector{
 		localMedia:  localMedia,

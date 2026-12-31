@@ -12,13 +12,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/adminmanagement"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/pagination"
+	"xymusic/server/internal/shared/requestdto"
 	"xymusic/server/internal/shared/textlength"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
@@ -33,11 +34,11 @@ type API interface {
 
 type Routes struct {
 	service     API
-	identity    adminauth.Identity
-	idempotency adminmanagement.Idempotency
+	identity    adminsession.Authenticator
+	idempotency idempotencyport.Executor
 }
 
-func NewRoutes(service API, identity adminauth.Identity, idempotency adminmanagement.Idempotency) (*Routes, error) {
+func NewRoutes(service API, identity adminsession.Authenticator, idempotency idempotencyport.Executor) (*Routes, error) {
 	if service == nil {
 		return nil, errors.New("admin management API service is required")
 	}
@@ -64,7 +65,7 @@ func (routes *Routes) Register(router gin.IRouter) {
 }
 
 func (routes *Routes) dashboard(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.Dashboard(c.Request.Context())
@@ -80,7 +81,7 @@ func (routes *Routes) listUsers(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.ListUsers(c.Request.Context(), input)
@@ -113,7 +114,7 @@ func (routes *Routes) user(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.User(c.Request.Context(), userID, page)
@@ -234,7 +235,7 @@ func (routes *Routes) mutate(
 	status int,
 	operation func(actorID string) (any, error),
 ) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -242,18 +243,18 @@ func (routes *Routes) mutate(
 	if !routeIdempotencyKey.MatchString(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
-	result, err := routes.idempotency.Execute(c.Request.Context(), adminmanagement.IdempotencyInput{
+	result, err := routes.idempotency.Execute(c.Request.Context(), idempotencyport.Input{
 		ActorID: actor.UserID, Scope: scope, Key: key, Payload: payload,
-	}, func() (adminmanagement.IdempotencyResponse, error) {
+	}, func() (idempotencyport.Response, error) {
 		body, err := operation(actor.UserID)
 		if err != nil {
-			return adminmanagement.IdempotencyResponse{}, err
+			return idempotencyport.Response{}, err
 		}
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return adminmanagement.IdempotencyResponse{}, fmtError("encode admin management response", err)
+			return idempotencyport.Response{}, fmtError("encode admin management response", err)
 		}
-		return adminmanagement.IdempotencyResponse{Status: status, Body: encoded}, nil
+		return idempotencyport.Response{Status: status, Body: encoded}, nil
 	})
 	if err != nil {
 		return err
@@ -361,13 +362,13 @@ func validatePasswordRoute(input adminmanagement.PasswordInput) error {
 	return nil
 }
 
-func decodeVersion(c *gin.Context) (adminmanagement.VersionInput, error) {
-	var input adminmanagement.VersionInput
+func decodeVersion(c *gin.Context) (requestdto.VersionInput, error) {
+	var input requestdto.VersionInput
 	if err := httpserver.DecodeJSON(c, &input); err != nil {
-		return adminmanagement.VersionInput{}, err
+		return requestdto.VersionInput{}, err
 	}
 	if input.ExpectedVersion < 1 {
-		return adminmanagement.VersionInput{}, routeContractError()
+		return requestdto.VersionInput{}, routeContractError()
 	}
 	return input, nil
 }

@@ -107,6 +107,37 @@ describe("word-timed lyric rendering", () => {
     }
   });
 
+  it("advances short syllables on consecutive display frames during a surface reveal", async () => {
+    const pinia = createPinia();
+    const playbackSession = new FakePlaybackSession({
+      state: { queue: [track()], currentIndex: 0, currentTime: 0, duration: 180, isPlaying: true },
+    });
+    const wrapper = mount(LyricsView, {
+      global: { plugins: [pinia], provide: { [applicationServicesKey as symbol]: services(playbackSession) } },
+    });
+    try {
+      usePlayerStore(pinia).lyricsOpen = true;
+      useLyricsStore(pinia).lyrics = {
+        trackId: "track-1", source: "lrc", synchronized: true, timing: "WORD",
+        lines: [0, 0.15].map(time => ({
+          time, text: "short", words: [{ text: "short", time, endTime: time + 0.15 }],
+        })),
+      };
+      await nextTick();
+      await nextTick();
+      const start = performance.now();
+      const progress = () => wrapper.getComponent(WordByWordLyricText).props("getProgresses")()[0]!;
+      animationFrames.shift()!(start + 8);
+      await nextTick();
+      const first = progress();
+      animationFrames.shift()!(start + 16);
+      await nextTick();
+      expect(progress()).toBeGreaterThan(first);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("highlights the active line word-by-word immediately when opened mid-playback", async () => {
     const pinia = createPinia();
     const playbackSession = new FakePlaybackSession({

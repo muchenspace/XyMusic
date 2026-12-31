@@ -4,10 +4,10 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import com.xymusic.app.domain.playback.resolveResumePositionMs
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaUri
 import com.xymusic.app.feature.player.domain.StoredPlaybackQueueItem
-import com.xymusic.app.feature.player.domain.resolveResumePositionMs
 import java.util.UUID
 
 internal class PreparedPlaybackQueue(

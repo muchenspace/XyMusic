@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminmetadata"
+	"xymusic/server/internal/platform/clock"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	"xymusic/server/internal/platform/localmedia"
@@ -40,7 +40,7 @@ func TestProductionWritebackWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestProductionWritebackWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := adminmetadata.NewWritebackWorker(repository, processor, adminmetadata.NoopLogger{}, nil)
+	worker, err := adminmetadata.NewWritebackWorker(repository, processor, adminmetadata.NoopLogger{}, clock.System{})
 	if err != nil {
 		t.Fatal(err)
 	}

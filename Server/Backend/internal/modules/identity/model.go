@@ -1,28 +1,9 @@
 package identity
 
-import "time"
+import (
+	"time"
 
-type UserRole string
-
-const (
-	RoleUser  UserRole = "USER"
-	RoleAdmin UserRole = "ADMIN"
-)
-
-type UserStatus string
-
-const (
-	UserStatusActive    UserStatus = "ACTIVE"
-	UserStatusSuspended UserStatus = "SUSPENDED"
-	UserStatusDeleted   UserStatus = "DELETED"
-)
-
-type DevicePlatform string
-
-const (
-	DevicePlatformAndroid DevicePlatform = "ANDROID"
-	DevicePlatformWindows DevicePlatform = "WINDOWS"
-	DevicePlatformWeb     DevicePlatform = "WEB"
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 type RegisterInput struct {
@@ -30,37 +11,13 @@ type RegisterInput struct {
 	Password string `json:"password"`
 }
 
-type DeviceInfoInput struct {
-	InstallationID string         `json:"installationId"`
-	Name           string         `json:"name"`
-	Platform       DevicePlatform `json:"platform"`
-	AppVersion     string         `json:"appVersion"`
-}
-
-type LoginInput struct {
-	Username string          `json:"username"`
-	Password string          `json:"password"`
-	Device   DeviceInfoInput `json:"device"`
-}
-
-// AuthenticatedActor is the authorization context handed to downstream
-// application services after both the JWT and its backing session are checked.
-type AuthenticatedActor struct {
-	UserID         string
-	SessionID      string
-	Role           UserRole
-	AuthVersion    int
-	InstallationID string
-	Platform       DevicePlatform
-}
-
 type User struct {
 	ID                 string
 	Username           string
 	NormalizedUsername string
 	PasswordHash       string
-	Role               UserRole
-	Status             UserStatus
+	Role               identitycontract.UserRole
+	Status             identitycontract.UserStatus
 	AuthVersion        int
 	Version            int
 	CreatedAt          time.Time
@@ -72,7 +29,7 @@ type AuthSession struct {
 	UserID         string
 	InstallationID string
 	DeviceName     string
-	Platform       DevicePlatform
+	Platform       identitycontract.DevicePlatform
 	AppVersion     string
 	CreatedAt      time.Time
 	LastSeenAt     time.Time

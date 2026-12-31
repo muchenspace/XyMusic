@@ -13,17 +13,17 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminsettings"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/platform/runtimemetrics"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
 	"xymusic/server/internal/shared/runtimeinfo"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestRoutesExposeSevenSystemSettingsEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &settingsAPIStub{}
-	identityService := &settingsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin-1", Role: identity.RoleAdmin}}
+	identityService := &settingsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin-1", Role: identitycontract.RoleAdmin}}
 	routes, err := NewRoutes(api, identityService)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestRoutesExposeSevenSystemSettingsEndpoints(t *testing.T) {
 func TestSettingsMutationRequiresContractAndIdempotencyKey(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &settingsAPIStub{}
-	identityService := &settingsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &settingsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	routes, _ := NewRoutes(api, identityService)
 	engine := gin.New()
 	routes.Register(engine)
@@ -140,7 +140,7 @@ func TestSettingsMutationAuthenticationPrecedesContractValidation(t *testing.T) 
 		t.Fatalf("unauthenticated contracts authenticated %d time(s), want 2", identityService.calls)
 	}
 
-	authedIdentity := &settingsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	authedIdentity := &settingsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	authedRoutes, err := NewRoutes(&settingsAPIStub{}, authedIdentity)
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestSystemRouteReportsCurrentRequestAndCompletesMetricOnce(t *testing.T) {
 	api := &settingsAPIStub{metrics: metrics}
 	routes, err := NewRoutes(
 		api,
-		&settingsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}},
+		&settingsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -254,26 +254,28 @@ func (stub *settingsAPIStub) SystemInformation(context.Context) (adminsettings.S
 }
 
 type settingsIdentityStub struct {
-	actor identity.AuthenticatedActor
+	actor identitycontract.AuthenticatedActor
 	err   error
 	calls int
 }
 
-func (stub *settingsIdentityStub) Authenticate(context.Context, string) (identity.AuthenticatedActor, error) {
+func (stub *settingsIdentityStub) Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error) {
 	stub.calls++
 	return stub.actor, stub.err
 }
 
-func (*settingsIdentityStub) Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error) {
-	return identity.AuthSessionDTO{}, nil
+func (*settingsIdentityStub) Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
+	return identitycontract.AuthSessionDTO{}, nil
 }
 
-func (*settingsIdentityStub) Refresh(context.Context, string, string) (identity.RefreshResult, error) {
-	return identity.RefreshResult{}, nil
+func (*settingsIdentityStub) Refresh(context.Context, string, string) (identitycontract.RefreshResult, error) {
+	return identitycontract.RefreshResult{}, nil
 }
 
-func (*settingsIdentityStub) Logout(context.Context, identity.AuthenticatedActor) error { return nil }
+func (*settingsIdentityStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
+	return nil
+}
 
-func (*settingsIdentityStub) GetAuthenticatedUser(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
-	return identity.CurrentUserDTO{}, nil
+func (*settingsIdentityStub) GetAuthenticatedUser(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
+	return identitycontract.CurrentUserDTO{}, nil
 }

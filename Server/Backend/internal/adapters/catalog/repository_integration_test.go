@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
@@ -30,7 +29,7 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}

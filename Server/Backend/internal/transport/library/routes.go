@@ -15,9 +15,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/library"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mutationresult"
 	"xymusic/server/internal/shared/textlength"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
@@ -26,7 +27,7 @@ type API interface {
 	AddFavorite(context.Context, string, string) (library.FavoriteItemDTO, error)
 	RemoveFavorite(context.Context, string, string) error
 	ListHistory(context.Context, string, library.ListHistoryInput) (library.HistoryPageDTO, error)
-	RecordPlayback(context.Context, string, string, string, library.RecordPlaybackInput) (library.MutationResult[library.HistoryItemDTO], error)
+	RecordPlayback(context.Context, string, string, string, library.RecordPlaybackInput) (mutationresult.Result[library.HistoryItemDTO], error)
 	GetPlaybackSnapshot(context.Context, library.PlaybackDevice, library.PlaybackSnapshotFilter) (library.PlaybackSnapshotResponse, error)
 	SavePlaybackSnapshot(context.Context, library.PlaybackDevice, library.SavePlaybackSnapshotInput) error
 	ConfirmPlayback(context.Context, library.PlaybackDevice, library.ConfirmPlaybackInput) (bool, error)

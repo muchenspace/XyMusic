@@ -7,7 +7,6 @@ import type { QueryFunctionContext } from "@tanstack/vue-query";
 import { refDebounced } from "@vueuse/core";
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from "vue";
 import { ServiceFailure } from "@/shared/application/failure";
-import { invalidateAdminMusicQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
 import VirtualGrid from "@/components/VirtualGrid.vue";
@@ -25,7 +24,7 @@ import { formatDate } from "@/utils/format";
 type ArtistListQueryKey = readonly ["admin", "artists", { page: number; pageSize: number; search: string; cursor: string }];
 
 const ui = useUiStore();
-const { musicAdmin } = useAdminServices();
+const { musicAdmin, cache } = useAdminServices();
 const search = ref("");
 const debounced = refDebounced(search, 300);
 const { page, pageSize, cursor, changePage, changePageSize } = useCursorPagination({
@@ -118,7 +117,7 @@ function openArtworkScrape(): void {
 }
 
 async function refresh(): Promise<void> {
-  await invalidateAdminMusicQueries();
+  await cache.refreshMusic();
   const updated = query.data.value?.items.find((artist) => artist.id === selected.value?.id);
   if (updated) selected.value = updated;
 }

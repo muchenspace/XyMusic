@@ -11,6 +11,7 @@ import com.xymusic.app.core.model.media.LyricsFormat
 import com.xymusic.app.core.model.media.LyricsTiming
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.core.model.media.TrackDetail
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.domain.artwork.ArtworkPaletteExtractor
 import com.xymusic.app.domain.artwork.ArtworkPaletteUseCases
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
@@ -25,14 +26,12 @@ import com.xymusic.app.feature.catalog.domain.CatalogResult
 import com.xymusic.app.feature.player.domain.LyricsSource
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueUseCases
-import com.xymusic.app.feature.player.domain.PlayerEvent
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.PlayerUseCases
 import com.xymusic.app.feature.player.domain.StoredPlaybackQueueItem
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerFailure
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.support.MainDispatcherRule
@@ -40,7 +39,6 @@ import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
@@ -667,8 +665,11 @@ class PlayerViewModelTest {
         lyricsSource: LyricsSource = lyricsSource(RefreshingCatalogRepository()),
         settingsRepository: FakeAppSettingsRepository = FakeAppSettingsRepository(),
     ) = PlayerViewModel(
-        playerUseCases = PlayerUseCases(player),
-        artworkPalettes = ArtworkPaletteUseCases(ArtworkPaletteExtractor { _, _ -> null }, mainDispatcherRule.dispatcher),
+        playerUseCases = PlayerUseCases(player) { java.util.UUID.randomUUID().toString() },
+        artworkPalettes = ArtworkPaletteUseCases(
+            ArtworkPaletteExtractor { _, _ -> null },
+            mainDispatcherRule.dispatcher,
+        ),
         lyricsSource = lyricsSource,
         playbackQueueUseCases = PlaybackQueueUseCases(EmptyPlaybackQueueStore),
         appSettingsUseCases = AppSettingsUseCases(settingsRepository),
@@ -848,8 +849,6 @@ private class BlockingRefreshCatalogRepository(trackId: String) : CatalogReposit
 private class FakePlayerRepository(initialState: PlayerState) : PlayerRepository {
     private val mutableState = MutableStateFlow(initialState)
     override val state: StateFlow<PlayerState> = mutableState
-    private val mutableEvents = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 1)
-    override val events: Flow<PlayerEvent> = mutableEvents
     var lastPlaybackSpeed: Float? = null
     var togglePlaybackCalls = 0
     val sleepTimerRequests = mutableListOf<Long?>()
@@ -924,10 +923,6 @@ private class FakePlayerRepository(initialState: PlayerState) : PlayerRepository
 
     fun updateFailure(failure: PlayerFailure?) {
         mutableState.value = mutableState.value.copy(failure = failure)
-    }
-
-    fun emit(event: PlayerEvent) {
-        check(mutableEvents.tryEmit(event))
     }
 
     private fun success(): PlayerResult<Unit> = PlayerResult.Success(Unit)

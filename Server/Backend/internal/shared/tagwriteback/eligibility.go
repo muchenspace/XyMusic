@@ -3,7 +3,7 @@
 package tagwriteback
 
 import (
-	"path/filepath"
+	logicalpath "path"
 	"strings"
 
 	"xymusic/server/internal/shared/apperror"
@@ -63,7 +63,7 @@ func Evaluate(source SourceContext) Decision {
 }
 
 func Supports(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
+	switch strings.ToLower(logicalpath.Ext(strings.ReplaceAll(path, "\\", "/"))) {
 	case ".flac", ".mp3", ".m4a", ".mp4", ".ogg", ".opus":
 		return true
 	default:

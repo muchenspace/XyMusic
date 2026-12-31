@@ -7,6 +7,7 @@ import (
 
 	"xymusic/server/internal/modules/adminmedia"
 	platformidempotency "xymusic/server/internal/platform/idempotency"
+	"xymusic/server/internal/shared/idempotencyport"
 )
 
 type PersistentIdempotency struct {
@@ -21,7 +22,7 @@ func NewPersistentIdempotency(service *platformidempotency.Service) *PersistentI
 
 func (adapter *PersistentIdempotency) ExecuteReservation(
 	ctx context.Context,
-	input adminmedia.IdempotencyInput,
+	input idempotencyport.Input,
 	operation func() (adminmedia.UploadReservationDTO, error),
 ) (adminmedia.UploadReservationDTO, bool, error) {
 	if adapter == nil || adapter.service == nil {
@@ -48,7 +49,7 @@ func (adapter *PersistentIdempotency) ExecuteReservation(
 
 func (adapter *PersistentIdempotency) ExecuteCompletion(
 	ctx context.Context,
-	input adminmedia.IdempotencyInput,
+	input idempotencyport.Input,
 	operation func() (adminmedia.UploadCompletionDTO, error),
 ) (adminmedia.UploadCompletionDTO, bool, error) {
 	if adapter == nil || adapter.service == nil {

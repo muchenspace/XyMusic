@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,19 +29,9 @@ func (repository *Repository) CreatePermanentDeleteBatch(
 		return adminmutation.PermanentDeleteBatchRecord{}, nil, fmt.Errorf("begin permanent delete batch creation: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	ordered := append([]adminmutation.BatchTrackItemInput(nil), input...)
-	sort.Slice(ordered, func(left, right int) bool { return ordered[left].TrackID < ordered[right].TrackID })
-	for _, item := range ordered {
-		state, err := lockTrackMutationState(ctx, tx, item.TrackID)
-		if err != nil {
-			return adminmutation.PermanentDeleteBatchRecord{}, nil, err
-		}
-		if err := adminmutation.CheckTrackVersion(item.ExpectedVersion, state.Version, item.TrackID); err != nil {
-			return adminmutation.PermanentDeleteBatchRecord{}, nil, err
-		}
-		if err := adminmutation.CanDeleteTrackPermanently(state.Status, item.TrackID); err != nil {
-			return adminmutation.PermanentDeleteBatchRecord{}, nil, err
-		}
+	batch, err := lockTracks(ctx, tx, input, adminmutation.CanDeleteTrackPermanently, true, false)
+	if err != nil {
+		return adminmutation.PermanentDeleteBatchRecord{}, nil, err
 	}
 	jobID := uuid.NewString()
 	job, err := scanPermanentDeleteBatch(tx.QueryRow(ctx, `INSERT INTO track_delete_batches(
@@ -52,16 +41,20 @@ func (repository *Repository) CreatePermanentDeleteBatch(
 	if err != nil {
 		return adminmutation.PermanentDeleteBatchRecord{}, nil, fmt.Errorf("create permanent delete batch: %w", err)
 	}
-	items := make([]adminmutation.PermanentDeleteBatchItemRecord, 0, len(input))
-	for position, item := range input {
-		stored, err := scanPermanentDeleteBatchItem(tx.QueryRow(ctx, `INSERT INTO track_delete_batch_items(
-			job_id,track_id,expected_version,position
-		) VALUES($1,$2,$3,$4) RETURNING `+deleteBatchItemColumns,
-			jobID, item.TrackID, item.ExpectedVersion, position))
-		if err != nil {
-			return adminmutation.PermanentDeleteBatchRecord{}, nil, fmt.Errorf("create permanent delete batch item: %w", err)
-		}
-		items = append(items, stored)
+	rows, err := tx.Query(ctx, `WITH inserted AS (
+        INSERT INTO track_delete_batch_items(job_id,track_id,expected_version,position)
+        SELECT $1, track_id, expected, ordinality-1
+        FROM unnest($2::uuid[], $3::int[]) WITH ORDINALITY AS request(track_id,expected,ordinality)
+        RETURNING `+deleteBatchItemColumns+`
+    ) SELECT * FROM inserted ORDER BY position`, jobID, batch.ids, batch.versions)
+	if err != nil {
+		return adminmutation.PermanentDeleteBatchRecord{}, nil, fmt.Errorf("create permanent delete batch items: %w", err)
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (adminmutation.PermanentDeleteBatchItemRecord, error) {
+		return scanPermanentDeleteBatchItem(row)
+	})
+	if err != nil {
+		return adminmutation.PermanentDeleteBatchRecord{}, nil, fmt.Errorf("read permanent delete batch items: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return adminmutation.PermanentDeleteBatchRecord{}, nil, fmt.Errorf("commit permanent delete batch creation: %w", err)

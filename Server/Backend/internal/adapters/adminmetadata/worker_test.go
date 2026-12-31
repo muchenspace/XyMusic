@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"xymusic/server/internal/modules/adminmetadata"
+	"xymusic/server/internal/platform/clock"
 	"xymusic/server/internal/platform/mediafile"
 	metatags "xymusic/server/internal/shared/metadata"
 )
@@ -586,7 +587,10 @@ func workerProbeJSON(t *testing.T) string {
 	return string(encoded)
 }
 
-type fixedMetadataClock struct{ now time.Time }
+type fixedMetadataClock struct {
+	clock.System
+	now time.Time
+}
 
 func (clock fixedMetadataClock) Now() time.Time { return clock.now }
 

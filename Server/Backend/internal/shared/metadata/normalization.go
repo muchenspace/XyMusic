@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -186,10 +187,7 @@ func NormalizeMetadataOverrides(value any) (MetadataOverrides, error) {
 }
 
 func ApplyMetadataOverrides(raw MetadataSnapshot, overrides MetadataOverrides) (MetadataSnapshot, error) {
-	combined, err := snapshotObject(raw)
-	if err != nil {
-		return MetadataSnapshot{}, err
-	}
+	combined := snapshotObject(raw)
 	for key, value := range overrides {
 		combined[key] = value
 	}
@@ -205,46 +203,95 @@ func UpdateMetadataOverrides(current MetadataOverrides, patchValue any) (Metadat
 	if len(patch) == 0 {
 		return nil, apperror.Validation("At least one metadata field must be changed")
 	}
-	next := make(MetadataOverrides, len(current)+len(patch))
+	if len(current) == 0 {
+		return patch, nil
+	}
 	for key, value := range current {
-		next[key] = value
+		if _, ok := patch[key]; !ok {
+			patch[key] = value
+		}
 	}
-	for key, value := range patch {
-		next[key] = value
-	}
-	return NormalizeMetadataOverrides(next)
+	return NormalizeMetadataOverrides(patch)
+}
+
+func equalOptional[T comparable](left, right *T) bool {
+	return left == right || (left != nil && right != nil && *left == *right)
+}
+
+// LyricsEqual compares optional text by content. Equal translations can come
+// from different decoded documents and need not share the same pointers.
+func LyricsEqual(left, right *MetadataLyrics) bool {
+	return left == right || (left != nil && right != nil &&
+		left.Content == right.Content && left.Language == right.Language && left.Format == right.Format &&
+		left.Timing == right.Timing && left.OffsetTenths == right.OffsetTenths &&
+		equalOptional(left.Translation, right.Translation) && equalOptional(left.Romanization, right.Romanization))
 }
 
 func MetadataChangedFields(previous, next MetadataSnapshot) []string {
-	left, _ := snapshotObject(previous)
-	right, _ := snapshotObject(next)
 	fields := make([]string, 0, len(EditableFields))
 	for _, field := range EditableFields {
-		if !StableEqual(left[string(field)], right[string(field)]) {
+		if !sameField(previous, next, field) {
 			fields = append(fields, string(field))
 		}
 	}
 	return fields
 }
 
+func sameField(a, b MetadataSnapshot, field EditableField) bool {
+	switch field {
+	case FieldTitle:
+		return a.Title == b.Title
+	case FieldCredits:
+		return slices.Equal(a.Credits, b.Credits)
+	case FieldAlbumArtists:
+		return slices.Equal(a.AlbumArtists, b.AlbumArtists)
+	case FieldAlbum:
+		return equalOptional(a.Album, b.Album)
+	case FieldReleaseDate:
+		return equalOptional(a.ReleaseDate, b.ReleaseDate)
+	case FieldTrackNumber:
+		return equalOptional(a.TrackNumber, b.TrackNumber)
+	case FieldTrackTotal:
+		return equalOptional(a.TrackTotal, b.TrackTotal)
+	case FieldDiscNumber:
+		return equalOptional(a.DiscNumber, b.DiscNumber)
+	case FieldDiscTotal:
+		return equalOptional(a.DiscTotal, b.DiscTotal)
+	case FieldGenres:
+		return slices.Equal(a.Genres, b.Genres)
+	case FieldBPM:
+		return equalOptional(a.BPM, b.BPM)
+	case FieldISRC:
+		return equalOptional(a.ISRC, b.ISRC)
+	case FieldComment:
+		return equalOptional(a.Comment, b.Comment)
+	case FieldCopyright:
+		return equalOptional(a.Copyright, b.Copyright)
+	case FieldLyrics:
+		return LyricsEqual(a.Lyrics, b.Lyrics)
+	default:
+		panic("unknown metadata field: " + field)
+	}
+}
+
 func MetadataSnapshotsEqual(left, right MetadataSnapshot) bool {
-	return StableEqual(left, right)
+	if left.HasArtwork != right.HasArtwork {
+		return false
+	}
+	for _, field := range EditableFields {
+		if !sameField(left, right, field) {
+			return false
+		}
+	}
+	return true
 }
 
 func MetadataOverridesForTarget(raw, target MetadataSnapshot) (MetadataOverrides, error) {
-	rawObject, err := snapshotObject(raw)
-	if err != nil {
-		return nil, err
-	}
-	targetObject, err := snapshotObject(target)
-	if err != nil {
-		return nil, err
-	}
+	targetObject := snapshotObject(target)
 	overrides := make(MetadataOverrides)
 	for _, field := range EditableFields {
-		name := string(field)
-		if !StableEqual(rawObject[name], targetObject[name]) {
-			overrides[name] = targetObject[name]
+		if !sameField(raw, target, field) {
+			overrides[string(field)] = targetObject[string(field)]
 		}
 	}
 	return NormalizeMetadataOverrides(overrides)
@@ -316,16 +363,16 @@ func decodeJSONValue(raw []byte) (any, error) {
 	return value, nil
 }
 
-func snapshotObject(snapshot MetadataSnapshot) (map[string]any, error) {
-	raw, err := json.Marshal(snapshot)
-	if err != nil {
-		return nil, err
+// The normalizers accept typed values as well as JSON. Preserve the exact
+// optional values without serializing a full lyric for every changed field.
+func snapshotObject(s MetadataSnapshot) map[string]any {
+	return map[string]any{
+		"title": s.Title, "credits": s.Credits, "albumArtists": s.AlbumArtists, "album": s.Album,
+		"releaseDate": s.ReleaseDate, "trackNumber": s.TrackNumber, "trackTotal": s.TrackTotal,
+		"discNumber": s.DiscNumber, "discTotal": s.DiscTotal, "genres": s.Genres,
+		"bpm": s.BPM, "isrc": s.ISRC, "comment": s.Comment, "copyright": s.Copyright,
+		"lyrics": s.Lyrics, "hasArtwork": s.HasArtwork,
 	}
-	value, err := decodeJSONValue(raw)
-	if err != nil {
-		return nil, err
-	}
-	return value.(map[string]any), nil
 }
 
 func normalizeCredits(value any, addFallbackPrimary bool) ([]MetadataCredit, error) {

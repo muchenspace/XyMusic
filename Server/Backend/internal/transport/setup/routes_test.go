@@ -16,9 +16,10 @@ import (
 
 	"xymusic/server/internal/adapters/setup"
 	"xymusic/server/internal/modules/setup"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/runtimeinfo"
 	"xymusic/server/internal/testsupport/setupfixture"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestRegisterRoutesPreservesNineEndpointContract(t *testing.T) {
@@ -253,7 +254,7 @@ type fakeSetupAPI struct {
 
 func (api *fakeSetupAPI) Status() setup.StatusResponse {
 	api.calls = append(api.calls, "status")
-	return setup.StatusResponse{SetupRequired: true, ConfigurationSource: setup.RuntimeSourceSetup}
+	return setup.StatusResponse{SetupRequired: true, ConfigurationSource: runtimeinfo.SourceSetup}
 }
 
 func (api *fakeSetupAPI) RequireSetup() error {

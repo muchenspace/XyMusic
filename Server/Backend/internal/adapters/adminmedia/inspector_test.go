@@ -11,32 +11,33 @@ import (
 
 	"xymusic/server/internal/modules/adminmedia"
 	"xymusic/server/internal/platform/localmedia"
+	"xymusic/server/internal/platform/mediaexec"
 )
 
 type mediaCommandRunnerStub struct {
 	calls int
 }
 
-func (stub *mediaCommandRunnerStub) Run(_ context.Context, executable string, arguments []string, _ time.Duration) (CommandResult, error) {
+func (stub *mediaCommandRunnerStub) Run(_ context.Context, executable string, arguments []string, _ time.Duration) (mediaexec.CommandResult, error) {
 	stub.calls++
 	if executable == "ffprobe" {
 		// Audio probe
 		if strings.Contains(strings.Join(arguments, " "), "a:0") {
-			return CommandResult{Stdout: `{"format":{"duration":"180.5","bit_rate":"320000"},"streams":[{"sample_rate":"44100","channels":2}]}`}, nil
+			return mediaexec.CommandResult{Stdout: `{"format":{"duration":"180.5","bit_rate":"320000"},"streams":[{"sample_rate":"44100","channels":2}]}`}, nil
 		}
 		if stub.calls >= 3 {
-			return CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":1000,"height":800}]}`}, nil
+			return mediaexec.CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"mjpeg","width":1000,"height":800}]}`}, nil
 		}
 		// Initial image probe
-		return CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"png","width":1000,"height":800}]}`}, nil
+		return mediaexec.CommandResult{Stdout: `{"streams":[{"codec_type":"video","codec_name":"png","width":1000,"height":800}]}`}, nil
 	}
 	if executable == "ffmpeg" {
 		if err := os.WriteFile(arguments[len(arguments)-1], []byte("norm-image"), 0o600); err != nil {
-			return CommandResult{}, err
+			return mediaexec.CommandResult{}, err
 		}
-		return CommandResult{}, nil
+		return mediaexec.CommandResult{}, nil
 	}
-	return CommandResult{}, errors.New("unknown executable")
+	return mediaexec.CommandResult{}, errors.New("unknown executable")
 }
 
 func TestInspectorAudioSuccess(t *testing.T) {
@@ -56,7 +57,7 @@ func TestInspectorAudioSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	inspector, err := newFFmpegMediaInspector(mediaStore, "ffprobe", "ffmpeg", &mediaCommandRunnerStub{})
+	inspector, err := NewFFmpegMediaInspector(mediaStore, "ffprobe", "ffmpeg", &mediaCommandRunnerStub{})
 	if err != nil {
 		t.Fatal(err)
 	}

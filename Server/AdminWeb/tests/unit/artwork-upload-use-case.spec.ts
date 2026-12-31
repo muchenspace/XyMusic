@@ -34,3 +34,26 @@ it("cancels after a checksum without reserving storage or depending on a browser
   })).rejects.toBeInstanceOf(UploadCancelled);
   expect(gateway.reserve).not.toHaveBeenCalled();
 });
+
+describe("upload lifetime", () => {
+  const file = { name: "cover.png", type: "image/png", size: 256 };
+  it.each(["start", "reserve", "upload", "complete"])("stops when cancelled at %s", async (step) => {
+    const controller = new AbortController();
+    const cancelAt = (at: string) => { if (at === step) controller.abort(); };
+    const checksum = vi.fn(async () => "checksum");
+    const gateway = {
+      reserve: vi.fn().mockImplementation(async () => { cancelAt("reserve"); return { id: "upload" }; }),
+      upload: vi.fn(async () => { cancelAt("upload"); }),
+      complete: vi.fn().mockImplementation(async () => { cancelAt("complete"); return { assetId: "old" }; }),
+    };
+    cancelAt("start");
+    const upload = new ArtworkUploadUseCase<ArtworkSource>(gateway, { checksum });
+    await expect(upload.execute("ALBUM_ARTWORK", "album", file, { signal: controller.signal }))
+      .rejects.toBeInstanceOf(UploadCancelled);
+    if (step === "start") expect(checksum).not.toHaveBeenCalled();
+    else expect(gateway.reserve).toHaveBeenCalledWith(expect.objectContaining({ targetId: "album" }), controller.signal);
+    if (step === "reserve") expect(gateway.upload).not.toHaveBeenCalled();
+    if (step === "complete") expect(gateway.complete).toHaveBeenCalledWith("upload", controller.signal);
+    else expect(gateway.complete).not.toHaveBeenCalled();
+  });
+});

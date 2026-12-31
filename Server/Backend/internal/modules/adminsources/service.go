@@ -3,11 +3,11 @@ package adminsources
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/libraryroot"
 	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/timeformat"
@@ -18,7 +18,7 @@ type ServiceDependencies struct {
 	RootDirectory      string
 	WorkerAvailability WorkerAvailability
 	DirectoryBrowser   DirectoryBrowser
-	RootProbe          RootProbe
+	RootProbe          libraryroot.Probe
 }
 
 type Service struct {
@@ -27,7 +27,7 @@ type Service struct {
 	workerAvailability WorkerAvailability
 	cursors            *pagination.CursorCodec
 	browser            DirectoryBrowser
-	probe              RootProbe
+	probe              libraryroot.Probe
 }
 
 func NewServiceWithOptions(dependencies ServiceDependencies, cursors *pagination.CursorCodec) (*Service, error) {
@@ -38,24 +38,24 @@ func NewServiceWithOptions(dependencies ServiceDependencies, cursors *pagination
 	if root == "" {
 		return nil, errors.New("administrator source executable root is required")
 	}
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return nil, errors.New("resolve administrator source executable root: " + err.Error())
-	}
 	if dependencies.DirectoryBrowser == nil {
 		return nil, errors.New("administrator source directory browser is required")
 	}
 	if dependencies.RootProbe == nil {
 		return nil, errors.New("administrator source root probe is required")
 	}
+	location, err := dependencies.RootProbe.Resolve(root, "")
+	if err != nil {
+		return nil, errors.New("resolve administrator source executable root: " + err.Error())
+	}
 	return &Service{
-		store: dependencies.Store, rootDirectory: filepath.Clean(absolute),
+		store: dependencies.Store, rootDirectory: location.Path,
 		workerAvailability: dependencies.WorkerAvailability, cursors: cursors,
 		browser: dependencies.DirectoryBrowser, probe: dependencies.RootProbe,
 	}, nil
 }
 
-func (service *Service) Browse(_ context.Context, path string, query PageQuery) (BrowseDTO, error) {
+func (service *Service) Browse(ctx context.Context, path string, query PageQuery) (BrowseDTO, error) {
 	page, err := pagination.ParseCursor(query.Page, query.PageSize, 100)
 	if err != nil {
 		return BrowseDTO{}, err
@@ -66,27 +66,31 @@ func (service *Service) Browse(_ context.Context, path string, query PageQuery) 
 	if page.Page > 1 && query.Cursor == "" {
 		return BrowseDTO{}, apperror.Validation("cursor is required for deep directory pages")
 	}
-	resolvedPath, directories, err := ReadBrowseDirectories(service.browser, service.rootDirectory, path)
+	location, err := service.probe.Resolve(service.rootDirectory, strings.TrimSpace(path))
 	if err != nil {
-		return BrowseDTO{}, err
+		return BrowseDTO{}, apperror.Validation("Browse path is not a directory")
 	}
+	resolvedPath := location.Path
 	scope := directoryCursorScope(resolvedPath)
 	after, err := decodeDirectoryCursor(service.cursors, scope, query.Cursor)
 	if err != nil {
 		return BrowseDTO{}, err
 	}
-	total := len(directories)
-	if directoryCursorTotalHint(after) != nil {
-		total = *directoryCursorTotalHint(after)
-	}
+	afterName := ""
 	if after != nil {
-		start := 0
-		for start < len(directories) && directories[start].Name <= after.Name {
-			start++
-		}
-		directories = directories[start:]
+		afterName = after.Name
 	}
 	cursorLimit := pagination.CursorLimit(page.Page, page.PageSize)
+	directories, total, err := service.browser.List(ctx, resolvedPath, afterName, cursorLimit)
+	if err != nil {
+		if ctx.Err() != nil {
+			return BrowseDTO{}, ctx.Err()
+		}
+		return BrowseDTO{}, apperror.New(apperror.CodeValidationError, "Browse path is not a directory", apperror.WithCause(err))
+	}
+	if hint := directoryCursorTotalHint(after); hint != nil {
+		total = *hint
+	}
 	pageLimit := min(page.PageSize, cursorLimit)
 	hasNext := cursorLimit > page.PageSize && len(directories) > page.PageSize
 	if len(directories) > pageLimit {
@@ -157,7 +161,7 @@ func (service *Service) CreateRoot(
 	if input.Enabled == nil || input.ScanOnStartup == nil || input.IncludePatterns == nil || input.ExcludePatterns == nil {
 		return RootDTO{}, contractValidationError()
 	}
-	mutation, err := ValidateRootInput(service.rootDirectory, service.probe, RootMutation{
+	mutation, err := libraryroot.Validate(service.rootDirectory, service.probe, libraryroot.Spec{
 		Name: input.Name, Path: input.Path, Mode: input.Mode,
 		Enabled: *input.Enabled, ScanOnStartup: *input.ScanOnStartup,
 		ScanIntervalMinutes: cloneJSONInt(input.ScanIntervalMinutes),
@@ -190,7 +194,7 @@ func (service *Service) UpdateRoot(
 	if current.Version != expectedVersion {
 		return RootDTO{}, VersionConflict(expectedVersion, current.Version)
 	}
-	mutation := RootMutation{
+	mutation := libraryroot.Spec{
 		Name: current.Name, Path: current.Path, Mode: current.Mode,
 		Enabled: current.Enabled, ScanOnStartup: current.ScanOnStartup,
 		ScanIntervalMinutes: cloneInt(current.ScanIntervalMinutes),
@@ -221,7 +225,7 @@ func (service *Service) UpdateRoot(
 	if input.ExcludePatterns.Set {
 		mutation.ExcludePatterns = cloneStrings(input.ExcludePatterns.Value)
 	}
-	mutation, err = ValidateRootInput(service.rootDirectory, service.probe, mutation)
+	mutation, err = libraryroot.Validate(service.rootDirectory, service.probe, mutation)
 	if err != nil {
 		return RootDTO{}, err
 	}
@@ -420,7 +424,7 @@ func PresentRoot(view RootView) RootDTO {
 		latest = &value
 	}
 	lastError := userFacingOperationalError(root.LastError, nil)
-	if root.Status == RootStatusError && root.LastError != nil && latest != nil && view.LatestRun.RootVersion == root.Version && latest.Status == ScanStatusFailed {
+	if root.Status == libraryroot.StatusError && root.LastError != nil && latest != nil && view.LatestRun.RootVersion == root.Version && latest.Status == ScanStatusFailed {
 		lastError = latest.LastError
 	}
 	return RootDTO{
@@ -437,34 +441,34 @@ func PresentRoot(view RootView) RootDTO {
 	}
 }
 
-func effectiveRootState(root Root, latest *ScanRun, scanActive bool) (RootStatus, *time.Time, *string) {
+func effectiveRootState(root Root, latest *ScanRun, scanActive bool) (libraryroot.Status, *time.Time, *string) {
 	if !root.Enabled {
-		return RootStatusDisabled, root.LastScanAt, root.LastError
+		return libraryroot.StatusDisabled, root.LastScanAt, root.LastError
 	}
 	// The active-run query is the authority for busy state. Root.Status and
 	// LatestRun are persisted/display snapshots and can be stale across the
 	// separate list queries or after an older failed run is retried.
 	if scanActive {
-		return RootStatusScanning, root.LastScanAt, nil
+		return libraryroot.StatusScanning, root.LastScanAt, nil
 	}
-	settled := func() RootStatus {
+	settled := func() libraryroot.Status {
 		if root.LastError != nil {
-			return RootStatusError
+			return libraryroot.StatusError
 		}
 		if root.LastScanAt != nil {
-			return RootStatusReady
+			return libraryroot.StatusReady
 		}
-		return RootStatusUnknown
+		return libraryroot.StatusUnknown
 	}
 	status, lastScanAt, lastError := root.Status, root.LastScanAt, root.LastError
 	if latest == nil {
-		if status == RootStatusScanning {
+		if status == libraryroot.StatusScanning {
 			status = settled()
 		}
 		return status, lastScanAt, lastError
 	}
 	if latest.RootVersion != root.Version {
-		return RootStatusUnknown, lastScanAt, nil
+		return libraryroot.StatusUnknown, lastScanAt, nil
 	}
 	switch latest.Status {
 	case ScanStatusCompleted:
@@ -472,17 +476,17 @@ func effectiveRootState(root Root, latest *ScanRun, scanActive bool) (RootStatus
 		if latest.CompletedAt != nil {
 			completedAt = *latest.CompletedAt
 		}
-		return RootStatusReady, &completedAt, nil
+		return libraryroot.StatusReady, &completedAt, nil
 	case ScanStatusFailed:
 		completedAt := latest.UpdatedAt
 		if latest.CompletedAt != nil {
 			completedAt = *latest.CompletedAt
 		}
-		return RootStatusError, &completedAt, latest.LastError
+		return libraryroot.StatusError, &completedAt, latest.LastError
 	case ScanStatusPending, ScanStatusRunning, ScanStatusCancelled:
 		// scanActive=false means these values are either a stale read or a
 		// terminal/requeued transition observed between repository queries.
-		if status == RootStatusScanning {
+		if status == libraryroot.StatusScanning {
 			status = settled()
 		}
 	}

@@ -4,7 +4,7 @@ import { GitMerge } from "lucide-vue-next";
 import { useMutation } from "@tanstack/vue-query";
 import { computed, reactive, watch } from "vue";
 import { ServiceFailure } from "@/shared/application/failure";
-import { buildAlbumMergeCommand, createAlbumMergeDraft } from "@/features/music/application/album-merge";
+import { buildAlbumMergeCommand, createAlbumMergeDraft, MAX_MERGE_PARTICIPANTS } from "@/features/music/application/album-merge";
 import type { AlbumMergeResult, AlbumSummary } from "@/features/music/domain/models";
 import { useUiStore } from "@/stores/ui";
 import { formatDate } from "@/utils/format";
@@ -20,11 +20,14 @@ const emit = defineEmits<{ merged: [result: AlbumMergeResult] }>();
 const { musicAdmin } = useAdminServices();
 const ui = useUiStore();
 const draft = reactive(createAlbumMergeDraft(props.albums, props.preferredAlbumId));
-const selectedAlbums = computed(() => props.albums.filter((album) => draft.selectedIds.includes(album.id)));
+const selectedAlbums = computed(() => {
+  const ids = new Set(draft.selectedIds);
+  return props.albums.filter((album) => ids.has(album.id));
+});
 
 watch([open, () => props.albums, () => props.preferredAlbumId], ([isOpen]) => {
   if (isOpen) Object.assign(draft, createAlbumMergeDraft(props.albums, props.preferredAlbumId));
-}, { deep: true });
+});
 
 watch(() => [...draft.selectedIds], (ids) => {
   const selected = new Set(ids);
@@ -77,7 +80,7 @@ function descriptionLabel(album: AlbumSummary): string {
   >
     <div class="space-y-6">
       <section>
-        <h3 class="text-sm font-bold">1. 选择参与专辑（至少 2 个）</h3>
+        <h3 class="text-sm font-bold">1. 选择参与专辑（已选 {{ draft.selectedIds.length }} 个，限 2 至 {{ MAX_MERGE_PARTICIPANTS }} 个）</h3>
         <div class="mt-3 grid gap-2 md:grid-cols-2">
           <label v-for="album in albums" :key="album.id" class="flex cursor-pointer items-start gap-3 rounded-[8px] border border-[var(--border)] p-3 hover:bg-[var(--surface-muted)]">
             <input v-model="draft.selectedIds" class="mt-1" type="checkbox" :value="album.id" />

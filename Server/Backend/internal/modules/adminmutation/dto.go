@@ -1,53 +1,50 @@
 package adminmutation
 
 import (
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/mediadto"
 )
 
 type CreditDTO struct {
-	Artist    catalog.ArtistReferenceDTO `json:"artist"`
-	Role      CreditRole                 `json:"role"`
-	SortOrder int                        `json:"sortOrder"`
+	Artist    mediadto.ArtistReferenceDTO `json:"artist"`
+	Role      CreditRole                  `json:"role"`
+	SortOrder int                         `json:"sortOrder"`
 }
 
 type ArtistDTO struct {
-	ID          string              `json:"id"`
-	Name        string              `json:"name"`
-	Description *string             `json:"description"`
-	Artwork     *catalog.ArtworkDTO `json:"artwork"`
-	Version     int                 `json:"version"`
-	CreatedAt   string              `json:"createdAt"`
-	UpdatedAt   string              `json:"updatedAt"`
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Description *string              `json:"description"`
+	Artwork     *mediadto.ArtworkDTO `json:"artwork"`
+	Version     int                  `json:"version"`
+	CreatedAt   string               `json:"createdAt"`
+	UpdatedAt   string               `json:"updatedAt"`
 }
 
 type AlbumDTO struct {
-	ID            string              `json:"id"`
-	Title         string              `json:"title"`
-	ArtistCredits []CreditDTO         `json:"artistCredits"`
-	ReleaseDate   *string             `json:"releaseDate"`
-	Description   *string             `json:"description"`
-	Cover         *catalog.ArtworkDTO `json:"cover"`
-	Version       int                 `json:"version"`
-	CreatedAt     string              `json:"createdAt"`
-	UpdatedAt     string              `json:"updatedAt"`
+	ID            string               `json:"id"`
+	Title         string               `json:"title"`
+	ArtistCredits []CreditDTO          `json:"artistCredits"`
+	ReleaseDate   *string              `json:"releaseDate"`
+	Description   *string              `json:"description"`
+	Cover         *mediadto.ArtworkDTO `json:"cover"`
+	Version       int                  `json:"version"`
+	CreatedAt     string               `json:"createdAt"`
+	UpdatedAt     string               `json:"updatedAt"`
 }
 
-type AlbumReferenceDTO = mediadto.AlbumReferenceDTO
-
 type TrackDTO struct {
-	ID            string              `json:"id"`
-	Title         string              `json:"title"`
-	Album         *AlbumReferenceDTO  `json:"album"`
-	ArtistCredits []CreditDTO         `json:"artistCredits"`
-	Artwork       *catalog.ArtworkDTO `json:"artwork"`
-	DurationMS    *int64              `json:"durationMs"`
-	TrackNumber   *int                `json:"trackNumber"`
-	DiscNumber    int                 `json:"discNumber"`
-	Status        string              `json:"status"`
-	Version       int                 `json:"version"`
-	CreatedAt     string              `json:"createdAt"`
-	UpdatedAt     string              `json:"updatedAt"`
+	ID            string                      `json:"id"`
+	Title         string                      `json:"title"`
+	Album         *mediadto.AlbumReferenceDTO `json:"album"`
+	ArtistCredits []CreditDTO                 `json:"artistCredits"`
+	Artwork       *mediadto.ArtworkDTO        `json:"artwork"`
+	DurationMS    *int64                      `json:"durationMs"`
+	TrackNumber   *int                        `json:"trackNumber"`
+	DiscNumber    int                         `json:"discNumber"`
+	Status        string                      `json:"status"`
+	Version       int                         `json:"version"`
+	CreatedAt     string                      `json:"createdAt"`
+	UpdatedAt     string                      `json:"updatedAt"`
 }
 
 type MergeResultDTO struct {

@@ -1,11 +1,16 @@
 package com.xymusic.app.feature.player.domain
 
 import com.xymusic.app.core.model.media.Track
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
+import com.xymusic.app.core.model.player.PlayerQueueItem
+import com.xymusic.app.domain.playback.resolveResumePositionMs
 import java.util.UUID
 
-fun Track.toPlayerQueueItem(): PlayerQueueItem = PlayerQueueItem(
-    queueItemId = UUID.randomUUID().toString(),
+fun interface QueueItemIdGenerator {
+    fun next(): String
+}
+
+internal fun Track.toPlayerQueueItem(queueItemId: String): PlayerQueueItem = PlayerQueueItem(
+    queueItemId = queueItemId,
     trackId = id,
     title = title,
     artistNames = artists.map { it.name },

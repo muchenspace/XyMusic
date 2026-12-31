@@ -9,6 +9,7 @@ import (
 
 	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 func TestRegisterNormalizesAndCreatesProfileBackedUser(t *testing.T) {
@@ -24,14 +25,14 @@ func TestRegisterNormalizesAndCreatesProfileBackedUser(t *testing.T) {
 		if input.Username != "Alice_1" || input.NormalizedUsername != "alice_1" || input.PasswordHash != "hashed:password1" {
 			t.Fatalf("unexpected CreateUser input: %#v", input)
 		}
-		return identity.User{ID: "user-1", Username: input.Username, Status: identity.UserStatusActive}, nil
+		return identity.User{ID: "user-1", Username: input.Username, Status: identitycontract.UserStatusActive}, nil
 	}
 	service := newTestService(t, store)
 	result, err := service.Register(context.Background(), identity.RegisterInput{Username: " Alice_1 ", Password: "password1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result != (identity.RegistrationDTO{UserID: "user-1", Username: "Alice_1", Status: identity.UserStatusActive}) {
+	if result != (identity.RegistrationDTO{UserID: "user-1", Username: "Alice_1", Status: identitycontract.UserStatusActive}) {
 		t.Fatalf("Register() = %#v", result)
 	}
 }
@@ -39,6 +40,8 @@ func TestRegisterNormalizesAndCreatesProfileBackedUser(t *testing.T) {
 func TestRegisterExplainsWhenSelfServiceRegistrationIsDisabled(t *testing.T) {
 	t.Parallel()
 	service, err := identity.NewService(3600, false, identity.ServiceDependencies{
+		Clock:        fixedClock{value: time.Date(2026, time.July, 16, 8, 0, 0, 0, time.UTC)},
+		IDGenerator:  func() string { return "generated-id" },
 		Repository:   &storeStub{},
 		AccessTokens: tokenStub{},
 		Idempotency:  &idempotencyStub{},
@@ -66,7 +69,7 @@ func TestLoginCreatesCompatibleSessionResponse(t *testing.T) {
 	store := &storeStub{}
 	user := identity.User{
 		ID: "user-1", Username: "Alice", NormalizedUsername: "alice", PasswordHash: "hashed:password1",
-		Role: identity.RoleUser, Status: identity.UserStatusActive, AuthVersion: 3, Version: 2,
+		Role: identitycontract.RoleUser, Status: identitycontract.UserStatusActive, AuthVersion: 3, Version: 2,
 		CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Minute),
 	}
 	store.findUserByNormalizedUsername = func(_ context.Context, normalized string) (identity.User, error) {
@@ -95,11 +98,11 @@ func TestLoginCreatesCompatibleSessionResponse(t *testing.T) {
 		idGenerator: func() string { return "family-1" },
 		opaqueToken: func() (string, error) { return strings.Repeat("t", 64), nil },
 	})
-	result, err := service.Login(context.Background(), identity.LoginInput{
+	result, err := service.Login(context.Background(), identitycontract.LoginInput{
 		Username: "  ＡLICE ", Password: "password1",
-		Device: identity.DeviceInfoInput{
+		Device: identitycontract.DeviceInfoInput{
 			InstallationID: "550e8400-e29b-41d4-a716-446655440000",
-			Name:           " Desktop ", Platform: identity.DevicePlatformWindows, AppVersion: " 2.0 ",
+			Name:           " Desktop ", Platform: identitycontract.DevicePlatformWindows, AppVersion: " 2.0 ",
 		},
 	})
 	if err != nil {
@@ -123,12 +126,12 @@ func TestLoginUnknownUserUsesDummyHashAndReturnsGenericCredentialsError(t *testi
 		return identity.User{}, identity.ErrNotFound
 	}
 	service := newTestService(t, store)
-	_, err := service.Login(context.Background(), identity.LoginInput{
+	_, err := service.Login(context.Background(), identitycontract.LoginInput{
 		Username: "alice", Password: "wrong-password",
-		Device: identity.DeviceInfoInput{
+		Device: identitycontract.DeviceInfoInput{
 			InstallationID: "550e8400-e29b-41d4-a716-446655440000",
 			Name:           "PC",
-			Platform:       identity.DevicePlatformWindows,
+			Platform:       identitycontract.DevicePlatformWindows,
 			AppVersion:     "1.0",
 		},
 	})
@@ -145,7 +148,7 @@ func TestRefreshTokenReuseRevokesFamilyAndSession(t *testing.T) {
 	record := identity.RefreshRecord{
 		Token:   identity.RefreshToken{ID: "token-1", FamilyID: "family-1", UsedAt: &usedAt, ExpiresAt: now.Add(time.Hour)},
 		Session: identity.AuthSession{ID: "session-1", UserID: "user-1"},
-		User:    identity.User{ID: "user-1", Status: identity.UserStatusActive},
+		User:    identity.User{ID: "user-1", Status: identitycontract.UserStatusActive},
 	}
 	store := &storeStub{}
 	store.findRefreshRecord = func(_ context.Context, hash string) (identity.RefreshRecord, error) {
@@ -189,7 +192,7 @@ func TestRefreshRotatesTokenAndReturnsNewSessionCredentials(t *testing.T) {
 	oldToken := strings.Repeat("r", 64)
 	newToken := strings.Repeat("n", 64)
 	user := identity.User{
-		ID: "user-1", Username: "alice", Role: identity.RoleUser, Status: identity.UserStatusActive,
+		ID: "user-1", Username: "alice", Role: identitycontract.RoleUser, Status: identitycontract.UserStatusActive,
 		AuthVersion: 2, Version: 1, CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
 	}
 	session := identity.AuthSession{ID: "session-1", UserID: user.ID, DeviceName: "PC", CreatedAt: now.Add(-time.Minute)}
@@ -237,7 +240,7 @@ func TestAdminRefreshIdempotencyReplaysAndRejectsChangedTokenPayload(t *testing.
 	differentToken := strings.Repeat("d", 64)
 	rotatedToken := strings.Repeat("n", 64)
 	user := identity.User{
-		ID: "admin-1", Username: "administrator", Role: identity.RoleAdmin, Status: identity.UserStatusActive,
+		ID: "admin-1", Username: "administrator", Role: identitycontract.RoleAdmin, Status: identitycontract.UserStatusActive,
 		AuthVersion: 3, Version: 2, CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
 	}
 	session := identity.AuthSession{ID: "session-1", UserID: user.ID, DeviceName: "Admin browser", CreatedAt: now.Add(-time.Minute)}
@@ -284,7 +287,7 @@ func TestAdminRefreshIdempotencyReplaysAndRejectsChangedTokenPayload(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Replayed || first.Session.User.Role != identity.RoleAdmin || first.Session.Tokens.RefreshToken != rotatedToken {
+	if first.Replayed || first.Session.User.Role != identitycontract.RoleAdmin || first.Session.Tokens.RefreshToken != rotatedToken {
 		t.Fatalf("first=%+v", first)
 	}
 	replay, err := service.Refresh(context.Background(), originalToken, "admin-refresh-key")
@@ -322,7 +325,7 @@ func TestRefreshCASFailureRevokesFamily(t *testing.T) {
 		return identity.RefreshRecord{
 			Token:   identity.RefreshToken{ID: "token-1", FamilyID: "family-1", ExpiresAt: now.Add(time.Hour)},
 			Session: identity.AuthSession{ID: "session-1"},
-			User:    identity.User{ID: "user-1", Role: identity.RoleUser, Status: identity.UserStatusActive, AuthVersion: 1},
+			User:    identity.User{ID: "user-1", Role: identitycontract.RoleUser, Status: identitycontract.UserStatusActive, AuthVersion: 1},
 		}, nil
 	}
 	store.rotateRefreshToken = func(context.Context, identity.RotateRefreshTokenParams) error {
@@ -345,8 +348,8 @@ func TestAuthenticateChecksBackedSessionAndAuthorizationVersion(t *testing.T) {
 	const installationID = "550e8400-e29b-41d4-a716-446655440000"
 	store := &storeStub{}
 	store.findAuthenticatedSession = func(_ context.Context, userID, sessionID string) (identity.User, identity.AuthSession, error) {
-		return identity.User{ID: userID, Role: identity.RoleAdmin, Status: identity.UserStatusActive, AuthVersion: 4},
-			identity.AuthSession{ID: sessionID, UserID: userID, InstallationID: installationID, Platform: identity.DevicePlatformWindows}, nil
+		return identity.User{ID: userID, Role: identitycontract.RoleAdmin, Status: identitycontract.UserStatusActive, AuthVersion: 4},
+			identity.AuthSession{ID: sessionID, UserID: userID, InstallationID: installationID, Platform: identitycontract.DevicePlatformWindows}, nil
 	}
 	service := newTestServiceWith(t, store, testDependencies{tokens: tokenStub{
 		principal: identity.Principal{UserID: "user-1", SessionID: "session-1", AuthVersion: 4, Role: "ADMIN"},
@@ -355,9 +358,9 @@ func TestAuthenticateChecksBackedSessionAndAuthorizationVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if actor != (identity.AuthenticatedActor{
-		UserID: "user-1", SessionID: "session-1", Role: identity.RoleAdmin, AuthVersion: 4,
-		InstallationID: installationID, Platform: identity.DevicePlatformWindows,
+	if actor != (identitycontract.AuthenticatedActor{
+		UserID: "user-1", SessionID: "session-1", Role: identitycontract.RoleAdmin, AuthVersion: 4,
+		InstallationID: installationID, Platform: identitycontract.DevicePlatformWindows,
 	}) {
 		t.Fatalf("Authenticate() = %#v", actor)
 	}
@@ -375,7 +378,7 @@ func TestAuthenticateMapsExpiredAndStaleTokens(t *testing.T) {
 	t.Run("authorization version changed", func(t *testing.T) {
 		store := &storeStub{}
 		store.findAuthenticatedSession = func(context.Context, string, string) (identity.User, identity.AuthSession, error) {
-			return identity.User{ID: "user-1", Role: identity.RoleUser, Status: identity.UserStatusActive, AuthVersion: 2},
+			return identity.User{ID: "user-1", Role: identitycontract.RoleUser, Status: identitycontract.UserStatusActive, AuthVersion: 2},
 				identity.AuthSession{ID: "session-1", UserID: "user-1"}, nil
 		}
 		service := newTestServiceWith(t, store, testDependencies{tokens: tokenStub{principal: identity.Principal{
@@ -397,7 +400,7 @@ func TestCurrentUserPresentsAvatarAndLaterUpdateTimestamp(t *testing.T) {
 	store.findCurrentUser = func(_ context.Context, _ string) (identity.CurrentUserRecord, error) {
 		return identity.CurrentUserRecord{
 			User: identity.User{
-				ID: "user-1", Username: "alice", Role: identity.RoleUser, Status: identity.UserStatusActive,
+				ID: "user-1", Username: "alice", Role: identitycontract.RoleUser, Status: identitycontract.UserStatusActive,
 				Version: 2, CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Minute),
 			},
 			DisplayName: "Alice", ProfileUpdatedAt: now,
@@ -438,7 +441,7 @@ func TestLogoutAndLogoutAllUseActorScope(t *testing.T) {
 		return nil
 	}
 	service := newTestServiceWith(t, store, testDependencies{clock: fixedClock{value: now}})
-	actor := identity.AuthenticatedActor{UserID: "user-1", SessionID: "session-1"}
+	actor := identitycontract.AuthenticatedActor{UserID: "user-1", SessionID: "session-1"}
 	if err := service.Logout(context.Background(), actor); err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +578,7 @@ type idempotencyStub struct {
 
 type strictRefreshIdempotencyRecord struct {
 	requestHash string
-	session     identity.AuthSessionDTO
+	session     identitycontract.AuthSessionDTO
 }
 
 type strictRefreshIdempotencyStub struct {
@@ -591,12 +594,12 @@ func (stub *strictRefreshIdempotencyStub) ExecuteRefresh(
 	ctx context.Context,
 	input identity.RefreshIdempotencyInput,
 	operation identity.RefreshOperation,
-) (identity.AuthSessionDTO, bool, error) {
+) (identitycontract.AuthSessionDTO, bool, error) {
 	stub.inputs = append(stub.inputs, input)
 	key := input.ActorID + "\x00" + input.Scope + "\x00" + input.Key
 	if record, exists := stub.records[key]; exists {
 		if record.requestHash != input.RequestHash {
-			return identity.AuthSessionDTO{}, false, apperror.Conflict(
+			return identitycontract.AuthSessionDTO{}, false, apperror.Conflict(
 				apperror.CodeIdempotencyKeyReused,
 				"idempotency key payload changed",
 				nil,
@@ -606,7 +609,7 @@ func (stub *strictRefreshIdempotencyStub) ExecuteRefresh(
 	}
 	session, err := operation(ctx)
 	if err != nil {
-		return identity.AuthSessionDTO{}, false, err
+		return identitycontract.AuthSessionDTO{}, false, err
 	}
 	stub.records[key] = strictRefreshIdempotencyRecord{requestHash: input.RequestHash, session: session}
 	return session, false, nil
@@ -616,7 +619,7 @@ func (s *idempotencyStub) ExecuteRefresh(
 	ctx context.Context,
 	input identity.RefreshIdempotencyInput,
 	operation identity.RefreshOperation,
-) (identity.AuthSessionDTO, bool, error) {
+) (identitycontract.AuthSessionDTO, bool, error) {
 	s.input = input
 	result, err := operation(ctx)
 	return result, s.replayed, err

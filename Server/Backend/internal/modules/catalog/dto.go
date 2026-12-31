@@ -2,28 +2,6 @@ package catalog
 
 import "xymusic/server/internal/shared/mediadto"
 
-type ArtworkDTO = mediadto.ArtworkDTO
-
-type ArtistReferenceDTO struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-type AlbumReferenceDTO = mediadto.AlbumReferenceDTO
-
-type TrackSummaryDTO struct {
-	ID          string               `json:"id"`
-	Title       string               `json:"title"`
-	Artists     []ArtistReferenceDTO `json:"artists"`
-	Album       *AlbumReferenceDTO   `json:"album"`
-	Artwork     *ArtworkDTO          `json:"artwork"`
-	DurationMS  int64                `json:"durationMs"`
-	TrackNumber *int                 `json:"trackNumber"`
-	DiscNumber  int                  `json:"discNumber"`
-	IsFavorite  bool                 `json:"isFavorite"`
-	PublishedAt string               `json:"publishedAt"`
-}
-
 type LyricDTO struct {
 	ID           string  `json:"id"`
 	TrackID      string  `json:"trackId"`
@@ -39,30 +17,30 @@ type LyricDTO struct {
 }
 
 type TrackDetailDTO struct {
-	TrackSummaryDTO
+	mediadto.TrackSummaryDTO
 	Lyric *LyricDTO `json:"lyric"`
 }
 
 type ArtistSummaryDTO struct {
-	ID      string      `json:"id"`
-	Name    string      `json:"name"`
-	Artwork *ArtworkDTO `json:"artwork"`
+	ID      string               `json:"id"`
+	Name    string               `json:"name"`
+	Artwork *mediadto.ArtworkDTO `json:"artwork"`
 }
 
 type ArtistDetailDTO struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Artwork     *ArtworkDTO `json:"artwork"`
-	Description *string     `json:"description"`
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Artwork     *mediadto.ArtworkDTO `json:"artwork"`
+	Description *string              `json:"description"`
 }
 
 type AlbumSummaryDTO struct {
-	ID          string               `json:"id"`
-	Title       string               `json:"title"`
-	Artists     []ArtistReferenceDTO `json:"artists"`
-	Cover       *ArtworkDTO          `json:"cover"`
-	ReleaseDate *string              `json:"releaseDate"`
-	TrackCount  int                  `json:"trackCount"`
+	ID          string                        `json:"id"`
+	Title       string                        `json:"title"`
+	Artists     []mediadto.ArtistReferenceDTO `json:"artists"`
+	Cover       *mediadto.ArtworkDTO          `json:"cover"`
+	ReleaseDate *string                       `json:"releaseDate"`
+	TrackCount  int                           `json:"trackCount"`
 }
 
 type AlbumDetailDTO struct {
@@ -71,8 +49,8 @@ type AlbumDetailDTO struct {
 }
 
 type TrackPageDTO struct {
-	Items      []TrackSummaryDTO `json:"items"`
-	NextCursor *string           `json:"nextCursor"`
+	Items      []mediadto.TrackSummaryDTO `json:"items"`
+	NextCursor *string                    `json:"nextCursor"`
 }
 
 type ArtistPageDTO struct {
@@ -86,7 +64,7 @@ type AlbumPageDTO struct {
 }
 
 type RandomTracksDTO struct {
-	Items []TrackSummaryDTO `json:"items"`
+	Items []mediadto.TrackSummaryDTO `json:"items"`
 }
 
 type RandomAlbumsDTO struct {

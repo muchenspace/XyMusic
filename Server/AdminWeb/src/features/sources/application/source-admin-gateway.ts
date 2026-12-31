@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   DirectoryListing,
   LibrarySource,
@@ -14,13 +15,13 @@ export interface SourceScanSubscription {
 }
 
 export interface SourceAdminGateway {
-  list(query: SourcePageQuery, signal?: AbortSignal): Promise<SourcePage>;
+  list(query: SourcePageQuery, signal?: CancellationSignal): Promise<SourcePage>;
   create(input: LibrarySourceInput): Promise<LibrarySource>;
   update(sourceId: string, input: LibrarySourceInput & { expectedVersion: number }): Promise<LibrarySource>;
   delete(sourceId: string, expectedVersion: number): Promise<void>;
-  browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing>;
+  browse(path: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<DirectoryListing>;
   startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan>;
-  listScans(sourceId: string, query: SourcePageQuery, signal?: AbortSignal): Promise<SourceScanPage>;
+  listScans(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<SourceScanPage>;
   cancelScan(sourceId: string, scanId: string): Promise<void>;
   watchScan(
     sourceId: string,

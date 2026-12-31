@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { sha256Hex } from "@/utils/browser-crypto";
 import type { ChecksumPort } from "@/features/music/application/checksum-port";
 
@@ -7,7 +8,7 @@ import type { ChecksumPort } from "@/features/music/application/checksum-port";
  * workers are unavailable or fail. Uses the shared browser crypto helpers.
  */
 export class BrowserChecksumPort implements ChecksumPort<File> {
-  async checksum(file: File, signal?: AbortSignal): Promise<string> {
+  async checksum(file: File, signal?: CancellationSignal): Promise<string> {
     throwIfAborted(signal);
     if (typeof Worker !== "undefined") {
       try {
@@ -20,7 +21,7 @@ export class BrowserChecksumPort implements ChecksumPort<File> {
   }
 }
 
-async function mainThreadChecksum(file: File, signal?: AbortSignal): Promise<string> {
+async function mainThreadChecksum(file: File, signal?: CancellationSignal): Promise<string> {
   throwIfAborted(signal);
   const bytes = await file.arrayBuffer();
   throwIfAborted(signal);
@@ -29,7 +30,7 @@ async function mainThreadChecksum(file: File, signal?: AbortSignal): Promise<str
   return result;
 }
 
-function workerChecksum(file: File, signal?: AbortSignal): Promise<string> {
+function workerChecksum(file: File, signal?: CancellationSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     let worker: Worker;
     try {
@@ -79,7 +80,7 @@ function workerChecksum(file: File, signal?: AbortSignal): Promise<string> {
   });
 }
 
-function throwIfAborted(signal?: AbortSignal): void {
+function throwIfAborted(signal?: CancellationSignal): void {
   if (signal?.aborted) throw uploadAbortError();
 }
 

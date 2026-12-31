@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { ListMusic, Trash2, X } from "@lucide/vue";
 import type { Track } from "../../domain/music";
 import { usePlayerStore } from "../stores/playerStore";
+import { useRowMovement } from "../composables/useRowMovement";
 import { useVirtualRows } from "../composables/useVirtualRows";
 import ArtworkImage from "./ui/ArtworkImage.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -23,6 +24,12 @@ const renderedQueue = computed(() => player.queue
     const index = virtualRows.start.value + offset;
     return { track, index, key: queueRowKey(track) };
   }));
+useRowMovement(queueRows, renderedQueue, {
+  height: QUEUE_ROW_HEIGHT,
+  key: row => String(row.key),
+  attribute: "data-queue-key",
+  enabled: () => player.queueOpen,
+});
 let previouslyFocused: HTMLElement | null = null;
 
 function queueRowKey(track: Track): number {
@@ -41,9 +48,9 @@ watch(() => player.queueOpen, async (open) => {
     if (!player.queueOpen) return;
     revealCurrent(true);
     virtualRows.refresh();
-    panel.value?.focus();
+    panel.value?.focus({ preventScroll: true });
   } else {
-    previouslyFocused?.focus();
+    previouslyFocused?.focus({ preventScroll: true });
     previouslyFocused = null;
   }
 }, { immediate: true });
@@ -51,7 +58,7 @@ watch(() => player.queueOpen, async (open) => {
 watch(() => player.currentIndex, async () => {
   if (!player.queueOpen) return;
   await nextTick();
-  revealCurrent(false);
+  if (player.queueOpen) revealCurrent(false);
 });
 
 function revealCurrent(center: boolean): void {
@@ -66,13 +73,23 @@ function revealCurrent(center: boolean): void {
     : rowTop < list.scrollTop ? rowTop : rowBottom - list.clientHeight);
 }
 
+function navigateQueue(event: KeyboardEvent, index: number): void {
+  virtualRows.navigate(event, index, target =>
+    queueRows.value?.querySelector<HTMLElement>(`[aria-posinset="${target + 1}"] .queue-item-main`));
+}
+
 function close() { player.queueOpen = false; }
-function onKeydown(event: KeyboardEvent) { if (event.key === "Escape") close(); }
-onBeforeUnmount(() => previouslyFocused?.focus());
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape") return;
+  event.stopPropagation();
+  event.preventDefault();
+  close();
+}
+onBeforeUnmount(() => previouslyFocused?.focus({ preventScroll: true }));
 </script>
 
 <template>
-  <Transition name="queue" appear>
+  <Transition name="queue" appear @before-leave="$event.setAttribute('inert', '')">
     <aside v-if="player.queueOpen" ref="panel" class="queue-panel" aria-label="播放队列" tabindex="-1" @keydown="onKeydown">
       <header>
         <div><p>播放队列</p><span>共 {{ player.queue.length }} 首歌曲</span></div>
@@ -87,13 +104,14 @@ onBeforeUnmount(() => previouslyFocused?.focus());
           <div
             v-for="{ track, index, key } in renderedQueue"
             :key="key"
+            :data-queue-key="key"
             class="queue-item"
             :aria-current="player.currentIndex === index || undefined"
             role="listitem"
             :aria-posinset="index + 1"
             :aria-setsize="player.queue.length"
           >
-            <button type="button" class="queue-item-main" :aria-label="`播放《${track.title}》`" @click="player.playAt(index)">
+            <button type="button" class="queue-item-main" :aria-label="`播放《${track.title}》`" @keydown="navigateQueue($event, index)" @click="player.playAt(index)">
               <ArtworkImage :src="track.coverUrl" :alt="`${track.title}封面`" kind="track" />
               <TrackLabel :track="track" :current="player.currentIndex === index" :playing="player.currentIndex === index && player.isPlaying" />
             </button>

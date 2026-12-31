@@ -1,7 +1,7 @@
 package com.xymusic.app.feature.player.service
 
+import com.xymusic.app.core.model.player.PlaybackEvent
 import com.xymusic.app.feature.player.domain.PlaybackCheckpoint
-import com.xymusic.app.feature.player.domain.PlaybackEventType
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotRepository
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotWrite
 import com.xymusic.app.feature.player.domain.SnapshotOwner
@@ -64,9 +64,9 @@ internal class PlaybackSnapshotPublisher(
         )
         repository.markLocalEvent(source, timestamp)
         val state = when (checkpoint.event) {
-            PlaybackEventType.STARTED, PlaybackEventType.PROGRESS -> SnapshotState.PLAYING
-            PlaybackEventType.COMPLETED -> SnapshotState.COMPLETED
-            PlaybackEventType.PAUSED -> if (pauseId == null) SnapshotState.INACTIVE else SnapshotState.PAUSED
+            PlaybackEvent.STARTED, PlaybackEvent.PROGRESS -> SnapshotState.PLAYING
+            PlaybackEvent.COMPLETED -> SnapshotState.COMPLETED
+            PlaybackEvent.PAUSED -> if (pauseId == null) SnapshotState.INACTIVE else SnapshotState.PAUSED
         }
         pending = PlaybackSnapshotWrite(
             queueId = checkNotNull(queueId),

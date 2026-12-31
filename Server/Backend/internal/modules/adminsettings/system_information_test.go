@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/modules/setup"
 	"xymusic/server/internal/shared/runtimeinfo"
 	"xymusic/server/internal/shared/workerinfo"
 )
@@ -26,13 +25,13 @@ func TestSystemInformationDTOIncludesInjectedRuntimeMetrics(t *testing.T) {
 		now:                func() time.Time { return now },
 	}
 	result := service.systemInformationDTO(
-		setup.RuntimeSnapshot{Source: setup.RuntimeSourceManaged},
+		runtimeinfo.Status{Source: runtimeinfo.SourceManaged},
 		"16.4", "202607160001", nil,
 		workerinfo.Snapshot{Available: true},
 		QueueDTO{Cleanup: 2, Total: 2},
 	)
 	if result.ApplicationVersion != "1.2.3" || result.UptimeSeconds != 5 ||
-		result.ConfigurationSource != setup.RuntimeSourceManaged || !reflect.DeepEqual(result.Metrics, wantMetrics) {
+		result.ConfigurationSource != runtimeinfo.SourceManaged || !reflect.DeepEqual(result.Metrics, wantMetrics) {
 		t.Fatalf("system information = %#v", result)
 	}
 }

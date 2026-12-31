@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface ServerConfigRepository {
     val endpoint: StateFlow<ServerEndpoint?>
 
-    suspend fun load() = Unit
+    suspend fun load()
 
     fun currentEndpoint(): ServerEndpoint?
 

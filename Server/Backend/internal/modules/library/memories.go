@@ -5,10 +5,9 @@ import (
 	"errors"
 	"strings"
 	"time"
-	_ "time/tzdata"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/textlength"
 )
@@ -37,7 +36,7 @@ type JournalRecord struct {
 }
 type JournalEntry struct {
 	JournalRecord
-	Track *catalog.TrackSummaryDTO `json:"track"`
+	Track *mediadto.TrackSummaryDTO `json:"track"`
 }
 type JournalPage struct {
 	Items      []JournalEntry `json:"items"`
@@ -160,11 +159,11 @@ type Ranking struct {
 	Plays int64  `json:"plays"`
 }
 type MemoryTrack struct {
-	TrackID    string                  `json:"-"`
-	Track      catalog.TrackSummaryDTO `json:"track"`
-	Plays      int64                   `json:"plays"`
-	At         *time.Time              `json:"at,omitempty"`
-	ListenedMS int64                   `json:"listenedMs"`
+	TrackID    string                   `json:"-"`
+	Track      mediadto.TrackSummaryDTO `json:"track"`
+	Plays      int64                    `json:"plays"`
+	At         *time.Time               `json:"at,omitempty"`
+	ListenedMS int64                    `json:"listenedMs"`
 }
 type ListeningSummary struct {
 	Plays      int64         `json:"plays"`
@@ -190,7 +189,7 @@ func (s *Service) Memories(ctx context.Context, userID, date, zone string) (List
 	if len(zone) > 64 || zone == "Local" || strings.Contains(zone, "..") {
 		return ListeningReport{}, apperror.Validation("无效的时区")
 	}
-	location, err := time.LoadLocation(zone)
+	location, err := s.locateZone(zone)
 	if err != nil {
 		return ListeningReport{}, apperror.Validation("无效的时区")
 	}

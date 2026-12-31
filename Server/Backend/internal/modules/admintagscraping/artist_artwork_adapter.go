@@ -6,8 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"github.com/google/uuid"
-
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/artworkcompletion"
 )
@@ -27,7 +25,7 @@ func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
 		return apperror.Validation("Artist artwork apply context is invalid")
 	}
 	digest := sha256.Sum256(artwork.Bytes)
-	upload, _, err := adapter.media.CreateUpload(ctx, actorID, uuid.NewString(), MediaCreateUploadInput{
+	upload, _, err := adapter.media.CreateUpload(ctx, actorID, adapter.newID(), MediaCreateUploadInput{
 		Purpose:        MediaPurposeArtistArtwork,
 		TargetID:       artistID,
 		FileName:       "scraped-artist." + artwork.Extension,
@@ -52,7 +50,7 @@ func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
 		completionContext,
 		actorID,
 		upload.ID,
-		uuid.NewString(),
+		adapter.newID(),
 		MediaCompleteUploadInput{CompletionFence: &ArtistArtworkCompletionFence{
 			executionContext: ctx,
 			MutationFence:    completionMutationFenceFromContext(ctx),
@@ -72,7 +70,7 @@ func (adapter *AdminMediaArtworkApplier) ApplyArtistArtwork(
 
 type ArtistArtworkCompletionFence struct {
 	executionContext context.Context
-	MutationFence    artworkMutationFence
+	MutationFence    artworkcompletion.Fence
 	ArtistID         string
 	ExpectedVersion  int
 	Overwrite        bool
@@ -125,4 +123,4 @@ func (fence *ArtistArtworkCompletionFence) Lock(ctx context.Context, tx artworkc
 	return nil
 }
 
-var _ MediaCompletionFence = (*ArtistArtworkCompletionFence)(nil)
+var _ artworkcompletion.Fence = (*ArtistArtworkCompletionFence)(nil)

@@ -6,7 +6,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { refDebounced } from "@vueuse/core";
 import { apiErrorMessage } from "@/shared/presentation/error-message";
 import { ServiceFailure } from "@/shared/application/failure";
-import { invalidateAdminJobEventQueries, invalidateAdminJobQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
@@ -23,7 +22,7 @@ import { useUiStore } from "@/stores/ui";
 import { formatDate, humanize } from "@/utils/format";
 
 const ui = useUiStore();
-const { jobAdmin } = useAdminServices();
+const { jobAdmin, cache } = useAdminServices();
 const status = ref("");
 const type = ref("");
 const search = ref("");
@@ -94,7 +93,7 @@ function queueRefresh(): void {
     // An event can arrive after the server read but before the response.
     // Keep one trailing refresh so a terminal event cannot be lost.
     refreshPending = fetchingJobs.value;
-    if (!refreshPending) void invalidateAdminJobEventQueries();
+    if (!refreshPending) void cache.refreshJobEvents();
   }, 500);
 }
 
@@ -146,7 +145,7 @@ onBeforeUnmount(() => {
   disconnectStream();
 });
 function details(job: JobSummary): void { selectedId.value = job.id; detailOpen.value = true; }
-async function refresh(): Promise<void> { await invalidateAdminJobQueries(); }
+async function refresh(): Promise<void> { await cache.refreshJobs(); }
 const retryMutation = useMutation({ mutationFn: (job: JobSummary) => jobAdmin.retry(job.id), onSuccess: async () => { ui.notify("success", "任务已重新入队"); await refresh(); }, onError: (error) => ui.notify("error", "任务重试失败", error instanceof ServiceFailure ? error.message : undefined) });
 const cancelMutation = useMutation({ mutationFn: (job: JobSummary) => jobAdmin.cancel(job.id), onSuccess: async () => { ui.notify("success", "任务取消请求已提交"); await refresh(); }, onError: (error) => ui.notify("error", "取消任务失败", error instanceof ServiceFailure ? error.message : undefined) });
 function percent(job: JobSummary): number { return Math.max(0, Math.min(100, job.progress)); }

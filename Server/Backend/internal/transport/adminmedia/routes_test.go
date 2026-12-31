@@ -12,39 +12,39 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminmedia"
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 type mediaAuthStub struct {
-	actor identity.AuthenticatedActor
+	actor identitycontract.AuthenticatedActor
 	err   error
 }
 
-func (stub *mediaAuthStub) Authenticate(_ context.Context, header string) (identity.AuthenticatedActor, error) {
+func (stub *mediaAuthStub) Authenticate(_ context.Context, header string) (identitycontract.AuthenticatedActor, error) {
 	if stub.err != nil {
-		return identity.AuthenticatedActor{}, stub.err
+		return identitycontract.AuthenticatedActor{}, stub.err
 	}
 	if header == "" {
-		return identity.AuthenticatedActor{}, apperror.Unauthorized(apperror.CodeAuthenticationRequired, "auth required")
+		return identitycontract.AuthenticatedActor{}, apperror.Unauthorized(apperror.CodeAuthenticationRequired, "auth required")
 	}
 	return stub.actor, nil
 }
 
-func (*mediaAuthStub) Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error) {
-	return identity.AuthSessionDTO{}, apperror.Validation("unexpected Login call")
+func (*mediaAuthStub) Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
+	return identitycontract.AuthSessionDTO{}, apperror.Validation("unexpected Login call")
 }
 
-func (*mediaAuthStub) Refresh(context.Context, string, string) (identity.RefreshResult, error) {
-	return identity.RefreshResult{}, apperror.Validation("unexpected Refresh call")
+func (*mediaAuthStub) Refresh(context.Context, string, string) (identitycontract.RefreshResult, error) {
+	return identitycontract.RefreshResult{}, apperror.Validation("unexpected Refresh call")
 }
 
-func (*mediaAuthStub) Logout(context.Context, identity.AuthenticatedActor) error {
+func (*mediaAuthStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
 	return apperror.Validation("unexpected Logout call")
 }
 
-func (*mediaAuthStub) GetAuthenticatedUser(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
-	return identity.CurrentUserDTO{}, apperror.Validation("unexpected GetAuthenticatedUser call")
+func (*mediaAuthStub) GetAuthenticatedUser(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
+	return identitycontract.CurrentUserDTO{}, apperror.Validation("unexpected GetAuthenticatedUser call")
 }
 
 type mediaAppStub struct {
@@ -87,7 +87,7 @@ func (stub *mediaAppStub) CompleteUpload(_ context.Context, _ string, uploadID s
 func TestRoutesExposeAdminMediaEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	app := &mediaAppStub{}
-	auth := &mediaAuthStub{actor: identity.AuthenticatedActor{UserID: "admin-1", Role: identity.RoleAdmin}}
+	auth := &mediaAuthStub{actor: identitycontract.AuthenticatedActor{UserID: "admin-1", Role: identitycontract.RoleAdmin}}
 	routes := NewRoutes(auth, app)
 
 	engine := gin.New()
@@ -154,7 +154,7 @@ func TestRoutesExposeAdminMediaEndpoints(t *testing.T) {
 func TestRoutesUserAvatarUpload(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	app := &mediaAppStub{}
-	auth := &mediaAuthStub{actor: identity.AuthenticatedActor{UserID: "admin-1", Role: identity.RoleAdmin}}
+	auth := &mediaAuthStub{actor: identitycontract.AuthenticatedActor{UserID: "admin-1", Role: identitycontract.RoleAdmin}}
 	routes := NewRoutes(auth, app)
 
 	engine := gin.New()
@@ -184,7 +184,7 @@ func TestRoutesUserAvatarUpload(t *testing.T) {
 func TestRoutesCookieAndCSRFAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	app := &mediaAppStub{}
-	auth := &mediaAuthStub{actor: identity.AuthenticatedActor{UserID: "admin-1", Role: identity.RoleAdmin}}
+	auth := &mediaAuthStub{actor: identitycontract.AuthenticatedActor{UserID: "admin-1", Role: identitycontract.RoleAdmin}}
 	routes := NewRoutes(auth, app)
 
 	engine := gin.New()

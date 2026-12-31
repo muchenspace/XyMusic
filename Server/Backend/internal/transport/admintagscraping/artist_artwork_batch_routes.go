@@ -8,11 +8,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/admintagscraping"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
 )
 
 func (routes *Routes) createArtistArtworkBatch(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -37,7 +37,7 @@ func (routes *Routes) createArtistArtworkBatch(c *gin.Context) error {
 }
 
 func (routes *Routes) getArtistArtworkBatch(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	jobID, err := contractUUID(c.Param("id"))

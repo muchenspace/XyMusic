@@ -39,9 +39,7 @@ pub fn install(app: &App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .tooltip("XyMusic")
         .on_menu_event(move |app, event| match menu_action(event.id().as_ref()) {
-            Some(TrayMenuAction::Show) => {
-                let _ = show_main_window(app);
-            }
+            Some(TrayMenuAction::Show) => show_main_window(app),
             Some(TrayMenuAction::Exit) => request_exit(app, &exiting),
             None => {}
         })
@@ -54,7 +52,7 @@ pub fn install(app: &App) -> tauri::Result<()> {
                     ..
                 }
             ) {
-                let _ = show_main_window(tray.app_handle());
+                show_main_window(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon().cloned() {
@@ -96,12 +94,21 @@ fn wait_for_flush(pending: mpsc::Receiver<()>, timeout: Duration, cancel_listene
     }
 }
 
-pub fn show_main_window(app: &AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or_else(|| "main window is unavailable".to_string())?;
-    window.show().map_err(|error| error.to_string())?;
-    window.set_focus().map_err(|error| error.to_string())
+fn show_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        log::warn!("Cannot restore an unavailable main window");
+        return;
+    };
+    let restore = || {
+        if window.is_minimized()? {
+            window.unminimize()?;
+        }
+        window.show()?;
+        window.set_focus()
+    };
+    if let Err(error) = restore() {
+        log::warn!("Could not restore main window: {error}");
+    }
 }
 
 #[cfg(test)]

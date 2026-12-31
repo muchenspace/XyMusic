@@ -9,10 +9,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminmedia"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/identifiers"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type Application interface {
@@ -22,11 +22,11 @@ type Application interface {
 }
 
 type Routes struct {
-	identity    adminmedia.Identity
+	identity    adminsession.Authenticator
 	application Application
 }
 
-func NewRoutes(identity adminmedia.Identity, application Application) *Routes {
+func NewRoutes(identity adminsession.Authenticator, application Application) *Routes {
 	return &Routes{identity: identity, application: application}
 }
 
@@ -38,7 +38,7 @@ func (routes *Routes) Register(router gin.IRouter) {
 }
 
 func (routes *Routes) createUpload(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func mediaUploadContentPath(uploadID string) string {
 }
 
 func (routes *Routes) uploadDirect(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func (routes *Routes) uploadDirect(c *gin.Context) error {
 }
 
 func (routes *Routes) completeUpload(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}

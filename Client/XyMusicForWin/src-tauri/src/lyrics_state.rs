@@ -26,6 +26,14 @@ pub(crate) struct DesktopLyricsState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowChange {
+    Refresh,
+    SetVisible(bool),
+    ToggleVisible,
+    SetBehavior(FullscreenBehavior),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WindowSnapshot {
     pub(crate) revision: u64,
     pub(crate) requested_visible: bool,
@@ -47,7 +55,7 @@ fn public_state(state: DesktopLyricsState, revision: u64) -> WindowSnapshot {
     WindowSnapshot {
         revision,
         requested_visible: state.requested_visible,
-        visible: state.requested_visible && !state.hidden_by_fullscreen,
+        visible: state.visible(),
         locked: state.locked,
         hidden_by_fullscreen: state.hidden_by_fullscreen,
         fullscreen_behavior: state.fullscreen_behavior,
@@ -93,30 +101,32 @@ fn native_apply_plan(
 }
 
 impl DesktopLyricsState {
+    pub(crate) fn visible(self) -> bool {
+        self.requested_visible && !self.hidden_by_fullscreen
+    }
+
+    pub(crate) fn with_change(mut self, change: WindowChange) -> Self {
+        match change {
+            WindowChange::Refresh => {}
+            WindowChange::SetVisible(visible) => self.requested_visible = visible,
+            WindowChange::ToggleVisible => self.requested_visible = !self.requested_visible,
+            WindowChange::SetBehavior(behavior) => self.fullscreen_behavior = behavior,
+        }
+        if self.fullscreen_behavior == FullscreenBehavior::Show {
+            self.hidden_by_fullscreen = false;
+        }
+        self
+    }
+
     pub(crate) fn sync_fullscreen(&mut self, fullscreen: bool) {
-        self.hidden_by_fullscreen = fullscreen && self.fullscreen_behavior == FullscreenBehavior::Hide;
+        self.hidden_by_fullscreen =
+            fullscreen && self.fullscreen_behavior == FullscreenBehavior::Hide;
     }
 }
 
 impl DesktopLyricsManagerState {
-    pub(crate) fn requested_visible(&self) -> bool {
-        self.desired.requested_visible
-    }
-
-    pub(crate) fn should_create_window(&self, requested_visible: bool, fullscreen: bool) -> bool {
-        let hidden_by_fullscreen = self.desired.hidden_by_fullscreen
-            || (fullscreen && self.desired.fullscreen_behavior == FullscreenBehavior::Hide);
-        requested_visible && !hidden_by_fullscreen
-    }
-
-    pub(crate) fn needs_window_for_fullscreen(&self, fullscreen: bool) -> bool {
-        let hidden = fullscreen && self.desired.fullscreen_behavior == FullscreenBehavior::Hide;
-        self.desired.requested_visible && !hidden
-    }
-
-    pub(crate) fn needs_window_for_behavior(&self, behavior: FullscreenBehavior, fullscreen: bool) -> bool {
-        let hidden = fullscreen && behavior == FullscreenBehavior::Hide;
-        self.desired.requested_visible && !hidden
+    pub(crate) fn desired(&self) -> DesktopLyricsState {
+        self.desired
     }
 
     pub(crate) fn invalidate_applied(&mut self) {
@@ -126,7 +136,7 @@ impl DesktopLyricsManagerState {
     pub(crate) fn synchronized_snapshot(&self) -> Option<WindowSnapshot> {
         (self.desired.fullscreen_behavior == FullscreenBehavior::Show
             && self.applied == Some(self.desired))
-            .then(|| public_state(self.desired, self.revision))
+        .then(|| public_state(self.desired, self.revision))
     }
 
     /// Reentrant events update the desired state while the first caller drains the plans.
@@ -159,6 +169,8 @@ impl DesktopLyricsManagerState {
     }
 
     pub(crate) fn apply_failed(&mut self) {
+        // A native call can fail after earlier parts of the same plan succeeded.
+        self.invalidate_applied();
         self.applying = false;
     }
 }
@@ -198,6 +210,42 @@ mod tests {
         assert!(public.requested_visible);
         assert!(!public.visible);
         assert!(public.hidden_by_fullscreen);
+    }
+
+    #[test]
+    fn exiting_fullscreen_reveals_the_requested_overlay_without_an_extra_toggle() {
+        let mut state = DesktopLyricsState::default()
+            .with_change(WindowChange::SetBehavior(FullscreenBehavior::Hide))
+            .with_change(WindowChange::ToggleVisible);
+        state.sync_fullscreen(true);
+        assert!(!state.visible());
+        assert!(
+            state
+                .with_change(WindowChange::SetBehavior(FullscreenBehavior::Show))
+                .visible()
+        );
+        state.sync_fullscreen(false);
+        assert!(state.visible());
+        assert!(!state.with_change(WindowChange::ToggleVisible).visible());
+    }
+
+    #[test]
+    fn failed_partial_apply_cannot_suppress_a_retry_or_rollback() {
+        let mut manager = DesktopLyricsManagerState::default();
+        manager.applied(manager.desired());
+        manager.request(|state| state.locked = true);
+        assert_eq!(
+            manager.next_plan().unwrap().1.ignore_cursor_events,
+            Some(true)
+        );
+        manager.apply_failed();
+        assert!(manager.synchronized_snapshot().is_none());
+        let (_, start) = manager.request(|state| state.locked = false);
+        assert!(start);
+        let (_, plan) = manager.next_plan().unwrap();
+        assert_eq!(plan.ignore_cursor_events, Some(false));
+        assert_eq!(plan.visible, Some(false));
+        assert!(plan.state_event.is_some());
     }
 
     #[test]

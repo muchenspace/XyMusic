@@ -183,6 +183,34 @@ describe("playback lyrics wheel controls", () => {
     }
   });
 
+  it("fills a word-timed window in bounded frames and cancels the fill on close", async () => {
+    const frames = captureRevealFrames();
+    const lines = Array.from({ length: 2_000 }, (_, time) => ({
+      time, text: "line", words: [{ time, text: "line", endTime: time + 1 }],
+    }));
+    const { wrapper, player } = await mountLyricsView({ timing: "WORD", lines, currentTime: 840 });
+    try {
+      await frames.advance();
+      await frames.advance();
+      const rows = () => wrapper.findAll(".lyric-line").length;
+      const active = () => wrapper.get(".lyric-line.active").attributes("data-line-index");
+      const initial = rows();
+      expect(initial).toBeLessThan(32);
+      expect(active()).toBe("840");
+      expect(frames.pending.size).toBe(0);
+      await wrapper.get(".lyrics-surface").trigger("transitionend");
+      await frames.advance();
+      await frames.advance();
+      expect(rows()).toBeGreaterThan(initial);
+      expect(active()).toBe("840");
+      player.lyricsOpen = false;
+      await nextTick();
+      expect(frames.pending.size).toBe(0);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("prevents Ctrl+wheel defaults while coalescing font-size persistence", async () => {
     vi.useFakeTimers();
     const mounted = await mountLyricsView({ timing: "LINE" });
@@ -512,6 +540,56 @@ describe("playback lyrics wheel controls", () => {
     }
   });
 
+  it("does not let an interrupted entrance unmount the reversing surface", async () => {
+    const { wrapper, player } = await mountLyricsView({ timing: "LINE" });
+    try {
+      const surface = wrapper.get(".lyrics-surface");
+      const original = wrapper.get(".lyrics-view").element;
+      player.lyricsOpen = false;
+      await surface.trigger("transitioncancel");
+      expect(wrapper.get(".lyrics-view").element).toBe(original);
+      player.lyricsOpen = true;
+      await surface.trigger("transitioncancel");
+      expect(surface.classes()).not.toContain("opaque");
+      await surface.trigger("transitionend");
+      expect(surface.classes()).toContain("opaque");
+      expect(wrapper.get(".lyrics-view").element).toBe(original);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("finishes a cancelled reversal when opacity is already at its destination", async () => {
+    const { wrapper, player } = await mountLyricsView({ timing: "LINE" });
+    try {
+      const surface = wrapper.get<HTMLElement>(".lyrics-surface");
+      document.body.append(surface.element);
+      const getAnimations = vi.fn(() => []);
+      Object.defineProperty(surface.element, "getAnimations", { value: getAnimations });
+      const cancelOpacity = async () => {
+        const event = new Event("transitioncancel");
+        Object.defineProperty(event, "propertyName", { value: "opacity" });
+        surface.element.dispatchEvent(event);
+        await nextTick();
+      };
+      player.lyricsOpen = false;
+      await nextTick();
+      surface.element.style.opacity = "0.65";
+      await cancelOpacity();
+      expect(wrapper.find(".lyrics-view").exists()).toBe(true);
+      player.lyricsOpen = true;
+      await nextTick();
+      surface.element.style.opacity = "1";
+      await cancelOpacity();
+      expect(getAnimations).toHaveBeenCalledTimes(2);
+      expect(getComputedStyle(surface.element).opacity).toBe("1");
+      expect(surface.classes()).toContain("opaque");
+    } finally {
+      wrapper.element.remove();
+      wrapper.unmount();
+    }
+  });
+
   it("reanchors a changed timeline even when the same line index is active", async () => {
     const mounted = await mountLyricsView({ timing: "LINE", currentTime: 1.5 });
     try {
@@ -732,6 +810,36 @@ describe("playback lyrics wheel controls", () => {
       expect(mounted.wrapper.getComponent(WordByWordLyricText).props("getProgresses")()[0]).toBeCloseTo(0.2);
     } finally {
       mounted.wrapper.unmount();
+    }
+  });
+
+  it("moves the word highlight after another track replaces the same row indices", async () => {
+    vi.useFakeTimers();
+    const frames = captureRevealFrames();
+    const lines = (name: string) => [0, 3].map(time => ({
+      time, text: name, words: [{ time, text: name, endTime: time + 1 }],
+    }));
+    const { wrapper, lyrics, playbackSession } = await mountLyricsView({
+      timing: "WORD", lines: lines("first"), currentTime: 0.5,
+    });
+    try {
+      lyrics.lyrics = { ...lyrics.lyrics!, trackId: "second", lines: lines("second") };
+      await nextTick();
+      await nextTick();
+      expect(wrapper.getComponent(WordByWordLyricText).props("text")).toBe("second");
+      playbackSession.update({ currentTime: 3.2 });
+      await nextTick();
+      await nextTick();
+      for (let n = 0; n < 80 && frames.pending.size; n++) {
+        vi.advanceTimersByTime(16);
+        await frames.advance();
+      }
+      expect(frames.pending.size).toBe(0);
+      expect(wrapper.findAllComponents(WordByWordLyricText)).toHaveLength(1);
+      expect(wrapper.get(".lyric-line.active .lyric-word").text()).toBe("second");
+      expect(wrapper.getComponent(WordByWordLyricText).props("getProgresses")()[0]).toBeCloseTo(0.2);
+    } finally {
+      wrapper.unmount();
     }
   });
 

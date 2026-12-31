@@ -1,10 +1,10 @@
 package com.xymusic.app.feature.search.presentation
 
 import androidx.compose.runtime.Immutable
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.ui.media.CatalogAlbumUi
 import com.xymusic.app.core.ui.media.CatalogArtistUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
-import com.xymusic.app.feature.search.domain.model.SearchScope
 
 @Immutable
 data class SearchOverviewUi(

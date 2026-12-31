@@ -5,16 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/clock"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/mutationresult"
 	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
@@ -73,14 +71,8 @@ func NewService(
 	if dependencies.Inspector == nil {
 		return nil, errors.New("profile avatar inspector is required")
 	}
-	if dependencies.Clock == nil {
-		dependencies.Clock = systemClock{}
-	}
-	if dependencies.Sleeper == nil {
-		dependencies.Sleeper = contextSleeper{}
-	}
-	if dependencies.IDGenerator == nil {
-		dependencies.IDGenerator = uuid.NewString
+	if dependencies.Clock == nil || dependencies.Sleeper == nil || dependencies.IDGenerator == nil {
+		return nil, errors.New("upload clock, sleeper and identifier generator are required")
 	}
 	uploadURLTTL := time.Duration(uploadURLTTLSeconds) * time.Second
 	if uploadURLTTL <= 0 {
@@ -103,7 +95,7 @@ func NewService(
 	}, nil
 }
 
-func (s *Service) GetCurrentUser(ctx context.Context, actorID string) (identity.CurrentUserDTO, error) {
+func (s *Service) GetCurrentUser(ctx context.Context, actorID string) (identitycontract.CurrentUserDTO, error) {
 	return s.currentUsers.CurrentUser(ctx, actorID)
 }
 
@@ -112,24 +104,24 @@ func (s *Service) UpdateCurrentUser(
 	actorID string,
 	idempotencyKey string,
 	input UpdateProfileInput,
-) (MutationResult[identity.CurrentUserDTO], error) {
+) (mutationresult.Result[identitycontract.CurrentUserDTO], error) {
 	changes, err := validateProfileChanges(input)
 	if err != nil {
-		return MutationResult[identity.CurrentUserDTO]{}, err
+		return mutationresult.Result[identitycontract.CurrentUserDTO]{}, err
 	}
 	return s.idempotency.ExecuteCurrentUser(
 		ctx,
-		IdempotencyInput{
+		idempotencyport.Input{
 			ActorID: actorID,
 			Scope:   "profile.update",
 			Key:     idempotencyKey,
 			Payload: input,
 		},
 		input.ExpectedVersion,
-		func() (identity.CurrentUserDTO, error) {
+		func() (identitycontract.CurrentUserDTO, error) {
 			now := s.clock.Now().UTC()
 			if err := s.repository.UpdateProfile(ctx, actorID, input.ExpectedVersion, changes, now); err != nil {
-				return identity.CurrentUserDTO{}, err
+				return identitycontract.CurrentUserDTO{}, err
 			}
 			return s.currentUsers.CurrentUser(ctx, actorID)
 		},
@@ -141,13 +133,13 @@ func (s *Service) CreateAvatarUpload(
 	actorID string,
 	idempotencyKey string,
 	input CreateAvatarUploadInput,
-) (MutationResult[AvatarUploadDTO], error) {
+) (mutationresult.Result[AvatarUploadDTO], error) {
 	if err := validateCreateAvatarInput(input, s.maxUploadBytes); err != nil {
-		return MutationResult[AvatarUploadDTO]{}, err
+		return mutationresult.Result[AvatarUploadDTO]{}, err
 	}
 	return s.idempotency.ExecuteAvatarUpload(
 		ctx,
-		IdempotencyInput{
+		idempotencyport.Input{
 			ActorID: actorID,
 			Scope:   "profile.avatar.upload",
 			Key:     idempotencyKey,
@@ -158,7 +150,7 @@ func (s *Service) CreateAvatarUpload(
 			uploadID := s.newID()
 			now := s.clock.Now().UTC()
 			expiresAt := now.Add(s.uploadURLTTL)
-			relStoragePath := filepath.ToSlash(filepath.Join("temp", fmt.Sprintf("avatar_%s.partial", uploadID)))
+			relStoragePath := fmt.Sprintf("temp/avatar_%s.partial", uploadID)
 
 			upload, err := s.repository.CreateAvatarUpload(ctx, CreateUploadParams{
 				ID:             uploadID,
@@ -244,17 +236,17 @@ func (s *Service) CompleteAvatarUpload(
 	uploadID string,
 	idempotencyKey string,
 	input CompleteAvatarUploadInput,
-) (MutationResult[identity.CurrentUserDTO], error) {
+) (mutationresult.Result[identitycontract.CurrentUserDTO], error) {
 	return s.idempotency.ExecuteCurrentUser(
 		ctx,
-		IdempotencyInput{
+		idempotencyport.Input{
 			ActorID: actorID,
 			Scope:   "profile.avatar.complete:" + uploadID,
 			Key:     idempotencyKey,
 			Payload: input,
 		},
 		0,
-		func() (identity.CurrentUserDTO, error) {
+		func() (identitycontract.CurrentUserDTO, error) {
 			now := s.clock.Now().UTC()
 			completionToken := s.newID()
 			claim, err := s.repository.ClaimAvatarCompletion(
@@ -266,14 +258,14 @@ func (s *Service) CompleteAvatarUpload(
 				CompletionLease,
 			)
 			if err != nil {
-				return identity.CurrentUserDTO{}, err
+				return identitycontract.CurrentUserDTO{}, err
 			}
 
 			switch claim.Outcome {
 			case CompletionFinished:
 				return s.currentUsers.CurrentUser(ctx, actorID)
 			case CompletionExpired:
-				return identity.CurrentUserDTO{}, apperror.Conflict(
+				return identitycontract.CurrentUserDTO{}, apperror.Conflict(
 					apperror.CodeInvalidStateTransition,
 					"Upload has expired",
 					nil,
@@ -283,12 +275,12 @@ func (s *Service) CompleteAvatarUpload(
 			case CompletionClaimed:
 				// Proceed to inspect
 			default:
-				return identity.CurrentUserDTO{}, errors.New("unknown completion outcome")
+				return identitycontract.CurrentUserDTO{}, errors.New("unknown completion outcome")
 			}
 
 			inspected, err := s.inspector.Inspect(ctx, claim.Upload)
 			if err != nil {
-				return identity.CurrentUserDTO{}, s.failCompletion(ctx, uploadID, completionToken, err.Error(), err)
+				return identitycontract.CurrentUserDTO{}, s.failCompletion(ctx, uploadID, completionToken, err.Error(), err)
 			}
 
 			finalizeErr := s.repository.FinalizeAvatarCompletion(ctx, FinalizeAvatarParams{
@@ -300,7 +292,7 @@ func (s *Service) CompleteAvatarUpload(
 				Now:             s.clock.Now().UTC(),
 			})
 			if finalizeErr != nil {
-				return identity.CurrentUserDTO{}, s.failCompletion(ctx, uploadID, completionToken, finalizeErr.Error(), finalizeErr)
+				return identitycontract.CurrentUserDTO{}, s.failCompletion(ctx, uploadID, completionToken, finalizeErr.Error(), finalizeErr)
 			}
 
 			return s.currentUsers.CurrentUser(ctx, actorID)
@@ -329,27 +321,27 @@ func (s *Service) waitForAvatarCompletion(
 	ctx context.Context,
 	actorID string,
 	uploadID string,
-) (identity.CurrentUserDTO, error) {
+) (identitycontract.CurrentUserDTO, error) {
 	for attempt := 0; attempt < completionWaitAttempts; attempt++ {
 		if err := s.sleeper.Sleep(ctx, completionWaitInterval); err != nil {
-			return identity.CurrentUserDTO{}, err
+			return identitycontract.CurrentUserDTO{}, err
 		}
 		status, err := s.repository.AvatarCompletionStatus(ctx, actorID, uploadID)
 		if err != nil {
-			return identity.CurrentUserDTO{}, err
+			return identitycontract.CurrentUserDTO{}, err
 		}
 		if status == UploadStatusCompleted {
 			return s.currentUsers.CurrentUser(ctx, actorID)
 		}
 		if status != UploadStatusCompleting {
-			return identity.CurrentUserDTO{}, apperror.Conflict(
+			return identitycontract.CurrentUserDTO{}, apperror.Conflict(
 				apperror.CodeInvalidStateTransition,
 				"Avatar upload completion failed",
 				nil,
 			)
 		}
 	}
-	return identity.CurrentUserDTO{}, apperror.Conflict(
+	return identitycontract.CurrentUserDTO{}, apperror.Conflict(
 		apperror.CodeResourceConflict,
 		"Avatar upload completion is taking too long",
 		nil,
@@ -400,21 +392,6 @@ func validateCreateAvatarInput(input CreateAvatarUploadInput, maxBytes int64) er
 
 func formatTime(value time.Time) string {
 	return timeformat.Timestamp(value)
-}
-
-type systemClock = clock.System
-
-type contextSleeper struct{}
-
-func (contextSleeper) Sleep(ctx context.Context, duration time.Duration) error {
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }
 
 func ValidChecksum(value string) bool { return checksumPattern.MatchString(value) }

@@ -64,10 +64,23 @@ test.describe("isolated real backend", () => {
   test("operations pages and configured dependencies are healthy", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium-desktop", "desktop diagnostics run once");
     await login(page, credentials!.admin);
-    await verifyPage(page, "jobs", "后台任务");
-    await expect(page.getByRole("heading", { name: "Tag 写回任务", exact: true })).toBeVisible();
-    await expect(page.locator("tbody tr").first()).toBeVisible();
-    await verifySettings(page);
+    const suffix = Date.now().toString(36);
+    const name = `Diagnostics ${suffix}`;
+    const directory = join(sourcePath!, `diagnostics-${suffix}`);
+    mkdirSync(directory);
+    try {
+      // A newly provisioned backend has no jobs. Exercise an actual scan
+      // instead of depending on a previous test having left its source behind.
+      await verifyPage(page, "sources", "音源与扫描");
+      await createSourceAndScan(page, name, directory);
+      await verifyPage(page, "jobs", "后台任务");
+      await expect(page.getByRole("heading", { name: "Tag 写回任务", exact: true })).toBeVisible();
+      await expect(page.locator("tbody tr").first()).toBeVisible();
+      await verifySettings(page);
+    } finally {
+      await deleteSource(page, name);
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("mobile navigation remains usable against the real backend", async ({ page }, testInfo) => {

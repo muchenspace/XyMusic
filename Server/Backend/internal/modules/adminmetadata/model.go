@@ -3,8 +3,6 @@ package adminmetadata
 import (
 	"encoding/json"
 	"time"
-
-	"xymusic/server/internal/shared/requestdto"
 )
 
 type MetadataRecord struct {
@@ -121,8 +119,6 @@ type VersionReasonInput struct {
 	ExpectedVersion int    `json:"expectedVersion"`
 	Reason          string `json:"reason"`
 }
-
-type VersionInput = requestdto.VersionInput
 
 type BatchUpdateRecord struct {
 	TrackID       string

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/mediafile"
 	metatags "xymusic/server/internal/shared/metadata"
 )
@@ -372,7 +373,7 @@ func (synchronizer *ProductionSynchronizer) reuseSourceAtPath(
 	updated, err := scanLocalSource(tx.QueryRow(ctx, `UPDATE local_music_sources SET
 		source_path=$2,normalized_source_path=$3,size_bytes=$4,modified_at=$5,
 		last_seen_at=$6,updated_at=$7,last_error=NULL WHERE id=$1 RETURNING `+localSourceColumns,
-		locked.ID, file.RelativePath, adminsources.SourcePathKey(file.RelativePath), info.Size(), info.ModTime(), seenAt, synchronizer.now()))
+		locked.ID, file.RelativePath, libraryfs.SourcePathKey(file.RelativePath), info.Size(), info.ModTime(), seenAt, synchronizer.now()))
 	if err != nil {
 		return localSourceRecord{}, fmt.Errorf("update music source path: %w", err)
 	}

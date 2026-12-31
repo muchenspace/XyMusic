@@ -22,8 +22,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.feature.player.presentation.LocalHandoffTransition
 import com.xymusic.app.feature.player.presentation.PlaybackHandoffTransition
@@ -35,6 +39,21 @@ import com.xymusic.app.ui.theme.XyMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+
+// Keep the library measured for a drag back, but give the overlay sole ownership
+// of gestures and accessibility until its exit has finished.
+internal fun Modifier.behindPlayer(covered: Boolean): Modifier {
+    if (!covered) return this
+    return clearAndSetSemantics { hideFromAccessibility() }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                }
+            }
+        }
+}
 
 internal object PlayerTransitionTestTags {
     const val Surface = "player_transition_surface"

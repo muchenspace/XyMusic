@@ -1,22 +1,9 @@
 package adminsources
 
-import "time"
+import (
+	"time"
 
-type RootMode string
-
-const (
-	RootModeReadOnly  RootMode = "READ_ONLY"
-	RootModeReadWrite RootMode = "READ_WRITE"
-)
-
-type RootStatus string
-
-const (
-	RootStatusUnknown  RootStatus = "UNKNOWN"
-	RootStatusReady    RootStatus = "READY"
-	RootStatusScanning RootStatus = "SCANNING"
-	RootStatusError    RootStatus = "ERROR"
-	RootStatusDisabled RootStatus = "DISABLED"
+	"xymusic/server/internal/shared/libraryroot"
 )
 
 type ScanStatus string
@@ -44,7 +31,7 @@ type Root struct {
 	Name           string
 	Path           string
 	NormalizedPath string
-	Mode           RootMode
+	Mode           libraryroot.Mode
 	// ConfigurationManaged is true for the default root created from
 	// LOCAL_MUSIC_* settings. Roots created or edited through the admin source
 	// API are database-owned and must not be overwritten when the runtime is
@@ -55,7 +42,7 @@ type Root struct {
 	ScanIntervalMinutes  *int
 	IncludePatterns      []string
 	ExcludePatterns      []string
-	Status               RootStatus
+	Status               libraryroot.Status
 	LastScanAt           *time.Time
 	LastError            *string
 	Version              int
@@ -134,23 +121,10 @@ type ProcessingSummary struct {
 	Jobs       []ProcessingJob
 }
 
-type RootMutation struct {
-	Name                string
-	Path                string
-	NormalizedPath      string
-	Mode                RootMode
-	Enabled             bool
-	ScanOnStartup       bool
-	ScanIntervalMinutes *int
-	IncludePatterns     []string
-	ExcludePatterns     []string
-	Status              RootStatus
-}
-
 type UpdateRootCommand struct {
 	RootID          string
 	ExpectedVersion int
-	Mutation        RootMutation
+	Mutation        libraryroot.Spec
 }
 
 type DeleteRootCommand struct {

@@ -14,8 +14,6 @@ const (
 	TrackStatusArchived TrackStatus = "ARCHIVED"
 )
 
-type AudioStatus = audiostatus.Status
-
 const (
 	AudioStatusProcessing = audiostatus.Processing
 	AudioStatusReady      = audiostatus.Ready
@@ -63,7 +61,7 @@ type DuplicateAlbumInput struct {
 
 type TrackListInput struct {
 	ListInput
-	Status         AudioStatus
+	Status         audiostatus.Status
 	MetadataStatus MetadataStatus
 	SourceID       string
 }
@@ -141,7 +139,7 @@ type TrackRecord struct {
 	DiscNumber               *int
 	DurationMS               int64
 	Status                   TrackStatus
-	AudioStatus              AudioStatus
+	AudioStatus              audiostatus.Status
 	Version                  int
 	PublishedAt              *time.Time
 	CreatedAt                time.Time
@@ -156,7 +154,7 @@ type TrackRecord struct {
 	Lyrics                   []LyricRecord
 }
 
-type ArtistQuery struct {
+type CollectionQuery struct {
 	Search       string
 	Sort         string
 	Order        SortOrder
@@ -165,8 +163,6 @@ type ArtistQuery struct {
 	HasNextProbe bool
 	TotalHint    *int
 }
-
-type AlbumQuery = ArtistQuery
 
 type DuplicateAlbumQuery struct {
 	AlbumID    string
@@ -205,7 +201,7 @@ type TrackQuery struct {
 	Search         string
 	Sort           string
 	Order          SortOrder
-	Status         AudioStatus
+	Status         audiostatus.Status
 	MetadataStatus MetadataStatus
 	SourceID       string
 	Limit          int

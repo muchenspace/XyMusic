@@ -22,8 +22,7 @@ interface PlaylistRepository {
 
     suspend fun refreshPlaylist(playlistId: String): PlaylistResult<Unit>
 
-    suspend fun loadPlaylistPage(playlistId: String, cursor: String?): PlaylistResult<PlaylistDetailPage> =
-        PlaylistResult.Failure(DomainError.Protocol("Playlist paging is unavailable", null, null))
+    suspend fun loadPlaylistPage(playlistId: String, cursor: String?): PlaylistResult<PlaylistDetailPage>
 
     suspend fun create(command: CreatePlaylistCommand): PlaylistResult<PlaylistSummary>
 

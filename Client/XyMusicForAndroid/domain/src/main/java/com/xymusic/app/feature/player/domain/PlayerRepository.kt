@@ -1,16 +1,12 @@
 package com.xymusic.app.feature.player.domain
 
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 
 interface PlayerRepository {
     val state: StateFlow<PlayerState>
-    val events: Flow<PlayerEvent>
-        get() = emptyFlow()
 
     suspend fun connect(): PlayerResult<Unit>
 
@@ -54,8 +50,6 @@ interface PlayerRepository {
 
     suspend fun setSleepTimer(durationMs: Long?): PlayerResult<Unit>
 }
-
-sealed interface PlayerEvent
 
 sealed interface PlayerResult<out T> {
     data class Success<T>(val value: T) : PlayerResult<T>

@@ -15,11 +15,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"xymusic/server/internal/adapters/adminmedia"
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminmedia"
 	"xymusic/server/internal/modules/admintagscraping"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/testsupport"
 )
 
@@ -37,7 +37,7 @@ func TestArtistArtworkBatchClaimAgainstConfiguredPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestArtistArtworkBatchClaimAgainstConfiguredPostgres(t *testing.T) {
 
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO artists (id, name, normalized_name)
-		VALUES ($1, $2, $3)`, artistID, artistName, normalizeLookup(artistName)); err != nil {
+		VALUES ($1, $2, $3)`, artistID, artistName, metatags.NormalizeLookup(artistName)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `
@@ -161,7 +161,7 @@ func TestArtistArtworkBatchCompletionIsAtomicWithUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,10 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/modules/profile"
+	"xymusic/server/internal/platform/clock"
 	"xymusic/server/internal/platform/localmedia"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/mutationresult"
 )
 
 type profileStoreStub struct {
@@ -74,37 +77,37 @@ func (stub *profileStoreStub) FailAvatarCompletion(ctx context.Context, uploadID
 }
 
 type directProfileIdempotency struct {
-	last profile.IdempotencyInput
+	last idempotencyport.Input
 }
 
 func (stub *directProfileIdempotency) ExecuteCurrentUser(
 	_ context.Context,
-	input profile.IdempotencyInput,
+	input idempotencyport.Input,
 	_ int,
-	operation func() (identity.CurrentUserDTO, error),
-) (profile.MutationResult[identity.CurrentUserDTO], error) {
+	operation func() (identitycontract.CurrentUserDTO, error),
+) (mutationresult.Result[identitycontract.CurrentUserDTO], error) {
 	stub.last = input
 	body, err := operation()
-	return profile.MutationResult[identity.CurrentUserDTO]{Body: body}, err
+	return mutationresult.Result[identitycontract.CurrentUserDTO]{Body: body}, err
 }
 
 func (stub *directProfileIdempotency) ExecuteAvatarUpload(
 	_ context.Context,
-	input profile.IdempotencyInput,
+	input idempotencyport.Input,
 	_ int,
 	operation func() (profile.AvatarUploadDTO, error),
-) (profile.MutationResult[profile.AvatarUploadDTO], error) {
+) (mutationresult.Result[profile.AvatarUploadDTO], error) {
 	stub.last = input
 	body, err := operation()
-	return profile.MutationResult[profile.AvatarUploadDTO]{Body: body}, err
+	return mutationresult.Result[profile.AvatarUploadDTO]{Body: body}, err
 }
 
 type currentUserReaderStub struct {
 	calls int
-	user  identity.CurrentUserDTO
+	user  identitycontract.CurrentUserDTO
 }
 
-func (stub *currentUserReaderStub) CurrentUser(context.Context, string) (identity.CurrentUserDTO, error) {
+func (stub *currentUserReaderStub) CurrentUser(context.Context, string) (identitycontract.CurrentUserDTO, error) {
 	stub.calls++
 	return stub.user, nil
 }
@@ -146,6 +149,7 @@ func newProfileTestService(
 		300,
 		10*1024*1024,
 		profile.ServiceDependencies{
+			Sleeper:      clock.System{},
 			Repository:   store,
 			CurrentUsers: reader,
 			Idempotency:  idempotency,
@@ -160,8 +164,8 @@ func newProfileTestService(
 	return service
 }
 
-func compatibleCurrentUser() identity.CurrentUserDTO {
-	return identity.CurrentUserDTO{
+func compatibleCurrentUser() identitycontract.CurrentUserDTO {
+	return identitycontract.CurrentUserDTO{
 		ID:          "user-1",
 		Username:    "alice",
 		DisplayName: "Alice",

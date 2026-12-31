@@ -20,6 +20,59 @@ describe("track table", () => {
     }
   });
 
+  it("moves focus across a virtual window without activating a track or capturing volume keys", async () => {
+    const tracks = Array.from({ length: 150 }, (_, index) => track(String(index), false));
+    const wrapper = mount(TrackTable, { props: { tracks }, attachTo: document.body });
+    try {
+      await nextTick();
+      const row = (index: number) => wrapper.get(`[aria-rowindex="${index + 2}"]`);
+      await row(0).trigger("keydown", { key: "End" });
+      await nextTick();
+      expect(document.activeElement).toBe(row(149).element);
+      await row(149).trigger("keydown", { key: "ArrowUp", ctrlKey: true });
+      await nextTick();
+      expect(document.activeElement).toBe(row(149).element);
+      await row(149).trigger("keydown", { key: "ArrowUp" });
+      await nextTick();
+      expect(document.activeElement).toBe(row(148).element);
+      await row(148).trigger("keydown", { key: "Home" });
+      await nextTick();
+      expect(document.activeElement).toBe(row(0).element);
+      expect(wrapper.emitted("play")).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("recycles a history row without transferring focus, artwork failure or actions to the next song", async () => {
+    const collection = (name: string, liked: boolean) =>
+      Array.from({ length: 120 }, (_, index) => ({
+        ...track(`${name}-${index}`, liked), coverUrl: `https://music.test/${name}-${index}.png`,
+      }));
+    const wrapper = mount(TrackTable, { props: { tracks: collection("first", false) }, attachTo: document.body });
+    try {
+      await nextTick();
+      const row = wrapper.get('[aria-rowindex="2"]');
+      const action = row.get<HTMLButtonElement>('button[aria-pressed="false"]');
+      action.element.focus();
+      await row.get("img").trigger("error");
+      expect(row.find("img").exists()).toBe(false);
+      const tracks = collection("second", true);
+      await wrapper.setProps({ tracks });
+      const next = wrapper.get('[aria-rowindex="2"]');
+      expect(next.element).toBe(row.element);
+      expect(document.activeElement).not.toBe(action.element);
+      expect(next.get("img").attributes("src")).toContain("second-0");
+      expect(next.get(".track-main-title").text()).toBe("second-0");
+      await next.get('button[aria-pressed="true"]').trigger("click");
+      expect(toRaw(wrapper.emitted("favorite")?.[0]?.[0])).toBe(tracks[0]);
+      await next.trigger("click");
+      expect(wrapper.emitted("play")?.[0]).toEqual([tracks[0], 0]);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("keeps memoized rows responsive to current-track and favorite changes", async () => {
     const tracks = [track("track-1", false), track("track-2", false)];
     const wrapper = mount(TrackTable, { props: { tracks } });

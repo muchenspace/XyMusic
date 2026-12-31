@@ -1,6 +1,6 @@
 package com.xymusic.app.feature.player.domain
 
-import com.xymusic.app.feature.library.domain.model.PlaybackEvent
+import com.xymusic.app.core.model.player.PlaybackEvent
 
 data class PlaybackCheckpoint(
     val playbackSessionId: String,
@@ -9,11 +9,9 @@ data class PlaybackCheckpoint(
     val positionMs: Long,
     val durationMs: Long,
     val occurredAtEpochMillis: Long,
-    val event: PlaybackEventType,
+    val event: PlaybackEvent,
     val listenedMs: Long = 0L,
 )
-
-typealias PlaybackEventType = PlaybackEvent
 
 fun interface PlaybackEventSink {
     suspend fun record(ownerUserId: String, checkpoint: PlaybackCheckpoint)

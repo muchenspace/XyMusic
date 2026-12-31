@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { adminApi } from "@/api/admin";
 import type { UserAdminGateway } from "@/features/users/application/user-admin-gateway";
 import type {
@@ -9,11 +10,11 @@ import type {
 } from "@/features/users/domain/models";
 
 export class HttpUserAdminGateway implements UserAdminGateway {
-  list(query: UserListQuery, signal?: AbortSignal): Promise<UserPage> {
+  list(query: UserListQuery, signal?: CancellationSignal): Promise<UserPage> {
     return adminApi.users(query, signal);
   }
 
-  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<UserDetail> {
+  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: CancellationSignal): Promise<UserDetail> {
     return adminApi.user(userId, query, signal);
   }
 

@@ -10,18 +10,19 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
 	"xymusic/server/internal/shared/ratelimit"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type IdentityApplication interface {
 	Register(context.Context, identity.RegisterInput) (identity.RegistrationDTO, error)
-	Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error)
-	Refresh(context.Context, string, string) (identity.RefreshResult, error)
-	Authenticate(context.Context, string) (identity.AuthenticatedActor, error)
-	Logout(context.Context, identity.AuthenticatedActor) error
-	LogoutAll(context.Context, identity.AuthenticatedActor) error
+	Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error)
+	Refresh(context.Context, string, string) (identitycontract.RefreshResult, error)
+	Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error)
+	Logout(context.Context, identitycontract.AuthenticatedActor) error
+	LogoutAll(context.Context, identitycontract.AuthenticatedActor) error
 }
 
 type Routes struct {
@@ -62,20 +63,20 @@ func (routes *Routes) register(c *gin.Context) error {
 }
 
 func (routes *Routes) login(c *gin.Context) error {
-	var input identity.LoginInput
+	var input identitycontract.LoginInput
 	if err := httpserver.DecodeJSON(c, &input); err != nil {
 		return err
 	}
 	if err := identity.ValidateLogin(input); err != nil {
 		return routeValidationError()
 	}
-	if input.Device.Platform != identity.DevicePlatformAndroid && input.Device.Platform != identity.DevicePlatformWindows {
+	if input.Device.Platform != identitycontract.DevicePlatformAndroid && input.Device.Platform != identitycontract.DevicePlatformWindows {
 		return routeValidationError()
 	}
 	if err := routes.consume(c, "login:"+clientAddress(c), 30, 15*time.Minute); err != nil {
 		return err
 	}
-	if err := routes.consume(c, "login-account:"+identity.RateLimitSubject(input.Username)+":"+clientAddress(c), 10, 15*time.Minute); err != nil {
+	if err := routes.consume(c, "login-account:"+identitycontract.RateLimitSubject(input.Username)+":"+clientAddress(c), 10, 15*time.Minute); err != nil {
 		return err
 	}
 	result, err := routes.identity.Login(c.Request.Context(), input)

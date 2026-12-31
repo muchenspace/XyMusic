@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -30,10 +31,14 @@ import com.xymusic.app.feature.playlist.presentation.PlaylistRoute
 import com.xymusic.app.feature.playlist.presentation.PlaylistRouteArgs
 import com.xymusic.app.feature.search.presentation.SearchScreen
 import com.xymusic.app.feature.settings.presentation.SettingsScreen
-import com.xymusic.app.ui.theme.fadeBackInto
-import com.xymusic.app.ui.theme.fadeBackOutOf
-import com.xymusic.app.ui.theme.fadeInto
-import com.xymusic.app.ui.theme.fadeOutOf
+import com.xymusic.app.ui.theme.RouteMotion
+
+internal fun routeMotion(from: String?, to: String?, pop: Boolean): RouteMotion = when {
+    from == to -> RouteMotion.Peer
+    MainDestination.fromRoute(from) != null && MainDestination.fromRoute(to) != null -> RouteMotion.Peer
+    pop -> RouteMotion.Back
+    else -> RouteMotion.Forward
+}
 
 private const val LIBRARY_TAB_ARGUMENT = "libraryTab"
 private val LIBRARY_ROUTE =
@@ -83,14 +88,27 @@ internal fun MainNavHost(
             buildMainNavGraph(navController = navController, hostState = hostState)
         }
     CompositionLocalProvider(LocalCatalogPlayback provides playback) {
+        val layoutDirection = LocalLayoutDirection.current
         NavHost(
             navController = navController,
             graph = graph,
             modifier = modifier,
-            enterTransition = { fadeInto() },
-            exitTransition = { fadeOutOf() },
-            popEnterTransition = { fadeBackInto() },
-            popExitTransition = { fadeBackOutOf() },
+            enterTransition = {
+                routeMotion(initialState.destination.route, targetState.destination.route, pop = false)
+                    .enter(layoutDirection)
+            },
+            exitTransition = {
+                routeMotion(initialState.destination.route, targetState.destination.route, pop = false)
+                    .exit(layoutDirection)
+            },
+            popEnterTransition = {
+                routeMotion(initialState.destination.route, targetState.destination.route, pop = true)
+                    .enter(layoutDirection)
+            },
+            popExitTransition = {
+                routeMotion(initialState.destination.route, targetState.destination.route, pop = true)
+                    .exit(layoutDirection)
+            },
         )
     }
 }

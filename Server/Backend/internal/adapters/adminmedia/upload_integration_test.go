@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"xymusic/server/internal/modules/adminmedia"
+	"xymusic/server/internal/platform/clock"
 	"xymusic/server/internal/platform/localmedia"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
 )
 
 type mediaStoreStub struct {
@@ -71,7 +73,7 @@ type directMediaIdempotency struct{}
 
 func (directMediaIdempotency) ExecuteReservation(
 	_ context.Context,
-	_ adminmedia.IdempotencyInput,
+	_ idempotencyport.Input,
 	op func() (adminmedia.UploadReservationDTO, error),
 ) (adminmedia.UploadReservationDTO, bool, error) {
 	body, err := op()
@@ -80,7 +82,7 @@ func (directMediaIdempotency) ExecuteReservation(
 
 func (directMediaIdempotency) ExecuteCompletion(
 	_ context.Context,
-	_ adminmedia.IdempotencyInput,
+	_ idempotencyport.Input,
 	op func() (adminmedia.UploadCompletionDTO, error),
 ) (adminmedia.UploadCompletionDTO, bool, error) {
 	body, err := op()
@@ -120,6 +122,7 @@ func newTestMediaService(
 		300,
 		1024*1024*1024,
 		adminmedia.ServiceDependencies{
+			Sleeper:     clock.System{},
 			Repository:  store,
 			Idempotency: directMediaIdempotency{},
 			LocalMedia:  mediaStore,

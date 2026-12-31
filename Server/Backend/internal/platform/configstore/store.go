@@ -74,7 +74,7 @@ func (s *Store) Load() (config.Config, error) {
 	if strings.TrimSpace(values["DATABASE_URL"]) == "" {
 		return config.Config{}, errors.New("backend .env must contain DATABASE_URL")
 	}
-	cfg, err := config.Parse(values)
+	cfg, err := Host().Parse(values)
 	if err != nil {
 		return config.Config{}, fmt.Errorf("backend .env is invalid: %w", err)
 	}
@@ -121,7 +121,7 @@ func ReadEnvironmentFile(path string) (map[string]string, error) {
 }
 
 func (s *Store) Save(cfg config.Config) error {
-	values := config.ToEnvironment(cfg)
+	values := Host().ToEnvironment(cfg)
 	keys := []string{
 		"APP_ENV", "MIGRATIONS_DIRECTORY", "ADMIN_WEB_DIRECTORY", "MEDIA_TOOLS_DIRECTORY",
 		"MEDIA_TOOLS_MODE", "LOCAL_MUSIC_DIRECTORY", "MEDIA_ASSET_DIRECTORY",
@@ -234,6 +234,6 @@ func validConfigurationFile(path string) bool {
 	if err != nil || len(values) == 0 || strings.TrimSpace(values["DATABASE_URL"]) == "" {
 		return false
 	}
-	_, err = config.Parse(values)
+	_, err = Host().Parse(values)
 	return err == nil
 }

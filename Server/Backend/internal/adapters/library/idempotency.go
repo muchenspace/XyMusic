@@ -7,6 +7,7 @@ import (
 
 	"xymusic/server/internal/modules/library"
 	platformidempotency "xymusic/server/internal/platform/idempotency"
+	"xymusic/server/internal/shared/mutationresult"
 )
 
 type PersistentIdempotency struct {
@@ -23,9 +24,9 @@ func (adapter *PersistentIdempotency) ExecutePlayback(
 	ctx context.Context,
 	input library.IdempotencyInput,
 	operation func() (library.HistoryItemDTO, error),
-) (library.MutationResult[library.HistoryItemDTO], error) {
+) (mutationresult.Result[library.HistoryItemDTO], error) {
 	if adapter == nil || adapter.service == nil {
-		return library.MutationResult[library.HistoryItemDTO]{}, errors.New("library idempotency service is required")
+		return mutationresult.Result[library.HistoryItemDTO]{}, errors.New("library idempotency service is required")
 	}
 	result, err := platformidempotency.Execute(ctx, adapter.service, platformidempotency.Input{
 		ActorID: input.ActorID,
@@ -38,7 +39,7 @@ func (adapter *PersistentIdempotency) ExecutePlayback(
 		return platformidempotency.HTTPResult[library.HistoryItemDTO]{Status: 200, Body: body}, err
 	})
 	if err != nil {
-		return library.MutationResult[library.HistoryItemDTO]{}, err
+		return mutationresult.Result[library.HistoryItemDTO]{}, err
 	}
-	return library.MutationResult[library.HistoryItemDTO]{Body: result.Body, Replayed: result.Replayed}, nil
+	return mutationresult.Result[library.HistoryItemDTO]{Body: result.Body, Replayed: result.Replayed}, nil
 }

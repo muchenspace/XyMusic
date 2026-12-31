@@ -2,7 +2,6 @@
 import { useAdminServices } from "@/presentation/admin-services";
 import { CheckCircle2, UploadCloud } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ServiceFailure } from "@/shared/application/failure";
 import { UploadCancelled, type ArtworkUploadPhase } from "@/features/music/application/artwork-upload-use-case";
 import type { MediaUploadCompletion, MediaUploadPurpose } from "@/shared/domain/media-upload";
 
@@ -55,39 +54,45 @@ async function selected(event: Event): Promise<void> {
   element.value = "";
   if (!file) return;
   controller?.abort();
-  controller = new AbortController();
+  const request = new AbortController();
+  controller = request;
   uploading.value = true;
   completed.value = false;
   progress.value = 0;
   error.value = "";
   try {
     const result = await artworkUpload.execute(props.purpose, props.targetId, file, {
-      signal: controller.signal,
-      onPhase: (value) => { phase.value = value; },
-      onProgress: (value) => { progress.value = value; },
+      signal: request.signal,
+      onPhase: (value) => { if (controller === request) phase.value = value; },
+      onProgress: (value) => { if (controller === request) progress.value = value; },
     });
+    if (controller !== request) return;
     completed.value = true;
     emit("completed", result);
   } catch (cause) {
-    if (!(cause instanceof UploadCancelled) && !(cause instanceof DOMException && cause.name === "AbortError")) {
-      error.value = cause instanceof ServiceFailure || cause instanceof Error ? cause.message : `${props.noun}上传失败`;
+    if (controller === request && !(cause instanceof UploadCancelled)) {
+      error.value = cause instanceof Error ? cause.message : `${props.noun}上传失败`;
     }
   } finally {
-    uploading.value = false;
-    controller = undefined;
+    if (controller === request) {
+      uploading.value = false;
+      controller = undefined;
+    }
   }
 }
 
-watch(() => props.targetId, () => {
-  controller?.abort();
+function cancelUpload(): void {
+  const request = controller;
   controller = undefined;
+  request?.abort();
   uploading.value = false;
   completed.value = false;
   progress.value = 0;
   error.value = "";
-});
+}
 
-onBeforeUnmount(() => controller?.abort());
+watch([() => props.targetId, () => props.purpose], cancelUpload, { flush: "sync" });
+onBeforeUnmount(cancelUpload);
 </script>
 
 <template>

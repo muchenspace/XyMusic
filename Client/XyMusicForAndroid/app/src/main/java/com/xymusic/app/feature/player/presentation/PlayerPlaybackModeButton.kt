@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
 import com.xymusic.app.core.ui.component.pressScale
+import com.xymusic.app.core.ui.component.stateChangeScale
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 
 @Composable
@@ -68,7 +69,7 @@ internal fun PlayerPlaybackModeButton(
             Icon(
                 imageVector = visual.icon,
                 contentDescription = null,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(17.dp).stateChangeScale(visual.icon),
                 tint = PlayerPrimaryContent,
             )
             Text(

@@ -5,9 +5,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.model.player.PlaybackEvent
 import com.xymusic.app.feature.player.domain.PlaybackCheckpoint
 import com.xymusic.app.feature.player.domain.PlaybackEventSink
-import com.xymusic.app.feature.player.domain.PlaybackEventType
 import com.xymusic.app.feature.player.domain.PlaybackModePreference
 import com.xymusic.app.feature.player.domain.PlaybackModeStore
 import com.xymusic.app.feature.player.domain.PlaybackQueueStore
@@ -166,11 +166,11 @@ class PlaybackPersistenceControllerTest {
         }
         advanceUntilIdle()
         assertThat(snapshots.first().first).containsExactly(TRACK_1, TRACK_2).inOrder()
-        assertThat(snapshots.first().third.event).isEqualTo(PlaybackEventType.STARTED)
+        assertThat(snapshots.first().third.event).isEqualTo(PlaybackEvent.STARTED)
         assertThat(snapshots[1].first).containsExactly(TRACK_2, TRACK_1).inOrder()
         assertThat(snapshots[1].second).isEqualTo(1)
         assertThat(snapshots.last().third.positionMs).isEqualTo(9_300L)
-        assertThat(snapshots.last().third.event).isEqualTo(PlaybackEventType.PAUSED)
+        assertThat(snapshots.last().third.event).isEqualTo(PlaybackEvent.PAUSED)
         assertThat(pauseIds.take(2)).containsExactly(null, null)
         assertThat(pauseIds.last()).isNotNull()
         assertThat(snapshots).hasSize(3)
@@ -186,7 +186,7 @@ class PlaybackPersistenceControllerTest {
         advanceUntilIdle()
         assertThat(snapshots).hasSize(3)
         assertThat(events.map { it.event })
-            .containsExactly(PlaybackEventType.STARTED, PlaybackEventType.PAUSED)
+            .containsExactly(PlaybackEvent.STARTED, PlaybackEvent.PAUSED)
             .inOrder()
         assertThat(store.items.single().resumePositionMs).isEqualTo(12_000L)
     }

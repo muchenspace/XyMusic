@@ -3,6 +3,7 @@ package com.xymusic.app.feature.search.domain.model
 import com.xymusic.app.core.model.media.Album
 import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.Track
+import com.xymusic.app.core.model.search.SearchScope
 import java.text.Normalizer
 import java.util.Locale
 
@@ -31,7 +32,5 @@ data class SearchOverview(
     val artists: List<Artist>,
     val albums: List<Album>,
 )
-
-typealias SearchScope = com.xymusic.app.core.model.search.SearchScope
 
 data class SearchHistoryItem(val query: SearchQuery, val scope: SearchScope, val searchedAtEpochMillis: Long)

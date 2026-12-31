@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"regexp"
 	"time"
 
 	"github.com/google/uuid"
 
 	"xymusic/server/internal/shared/apperror"
-	"xymusic/server/internal/shared/clock"
+	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
@@ -66,14 +65,8 @@ func NewService(
 	if dependencies.Inspector == nil {
 		return nil, errors.New("admin media inspector is required")
 	}
-	if dependencies.Clock == nil {
-		dependencies.Clock = systemClock{}
-	}
-	if dependencies.Sleeper == nil {
-		dependencies.Sleeper = contextSleeper{}
-	}
-	if dependencies.IDGenerator == nil {
-		dependencies.IDGenerator = uuid.NewString
+	if dependencies.Clock == nil || dependencies.Sleeper == nil || dependencies.IDGenerator == nil {
+		return nil, errors.New("upload clock, sleeper and identifier generator are required")
 	}
 	uploadURLTTL := time.Duration(uploadURLTTLSeconds) * time.Second
 	if uploadURLTTL <= 0 {
@@ -106,7 +99,7 @@ func (s *Service) CreateUpload(
 	}
 	return s.idempotency.ExecuteReservation(
 		ctx,
-		IdempotencyInput{
+		idempotencyport.Input{
 			ActorID: actorID,
 			Scope:   "admin.media.upload",
 			Key:     idempotencyKey,
@@ -116,7 +109,7 @@ func (s *Service) CreateUpload(
 			uploadID := s.newID()
 			now := s.clock.Now().UTC()
 			expiresAt := now.Add(s.uploadURLTTL)
-			relStoragePath := filepath.ToSlash(filepath.Join("temp", fmt.Sprintf("upload_%s.partial", uploadID)))
+			relStoragePath := fmt.Sprintf("temp/upload_%s.partial", uploadID)
 
 			var trackID *string
 			if input.Purpose == PurposeTrackSource {
@@ -195,7 +188,7 @@ func (s *Service) UploadDirect(
 		)
 	}
 
-	attemptRelPath := filepath.ToSlash(filepath.Join("temp", fmt.Sprintf("upload_%s_%s.partial", uploadID, uuid.NewString())))
+	attemptRelPath := fmt.Sprintf("temp/upload_%s_%s.partial", uploadID, s.newID())
 	attemptAbsPath, err := s.localMedia.ResolveAssetPath(attemptRelPath)
 	if err != nil {
 		return err
@@ -240,7 +233,7 @@ func (s *Service) CompleteUpload(
 ) (UploadCompletionDTO, bool, error) {
 	return s.idempotency.ExecuteCompletion(
 		ctx,
-		IdempotencyInput{
+		idempotencyport.Input{
 			ActorID: actorID,
 			Scope:   "admin.media.complete:" + uploadID,
 			Key:     idempotencyKey,
@@ -410,19 +403,4 @@ func validateCreateUploadInput(input CreateUploadInput, maxBytes int64) error {
 
 func formatTime(value time.Time) string {
 	return timeformat.Timestamp(value)
-}
-
-type systemClock = clock.System
-
-type contextSleeper struct{}
-
-func (contextSleeper) Sleep(ctx context.Context, duration time.Duration) error {
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }

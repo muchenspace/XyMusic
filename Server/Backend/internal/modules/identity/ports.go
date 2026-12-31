@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 var (
@@ -37,7 +39,7 @@ type CreateUserParams struct {
 
 type CreateSessionParams struct {
 	UserID                string
-	Device                DeviceInfoInput
+	Device                identitycontract.DeviceInfoInput
 	RefreshTokenHash      string
 	RefreshTokenFamilyID  string
 	RefreshTokenExpiresAt time.Time

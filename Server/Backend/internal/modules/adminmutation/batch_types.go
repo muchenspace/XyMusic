@@ -16,38 +16,20 @@ type BatchTrackMutationInput struct {
 	Items []BatchTrackItemInput `json:"items"`
 }
 
-type BatchRestoreItemRecord struct {
-	TrackID string
-	Status  string
-	Version int
-}
-
-type BatchRestoreItemDTO struct {
+type TrackTransition struct {
 	TrackID string `json:"trackId"`
 	Status  string `json:"status"`
 	Version int    `json:"version"`
 }
 
 type BatchRestoreDTO struct {
-	Restored int                   `json:"restored"`
-	Items    []BatchRestoreItemDTO `json:"items"`
-}
-
-type BatchArchiveItemRecord struct {
-	TrackID string
-	Status  string
-	Version int
-}
-
-type BatchArchiveItemDTO struct {
-	TrackID string `json:"trackId"`
-	Status  string `json:"status"`
-	Version int    `json:"version"`
+	Restored int               `json:"restored"`
+	Items    []TrackTransition `json:"items"`
 }
 
 type BatchArchiveDTO struct {
-	Archived int                   `json:"archived"`
-	Items    []BatchArchiveItemDTO `json:"items"`
+	Archived int               `json:"archived"`
+	Items    []TrackTransition `json:"items"`
 }
 
 type DeleteBatchStatus string

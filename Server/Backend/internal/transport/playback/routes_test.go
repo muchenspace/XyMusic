@@ -42,7 +42,7 @@ func TestCreatePlaybackGrantRouteReturnsServiceGrant(t *testing.T) {
 		SourceKind:     "LOCAL_MUSIC",
 	}
 
-	service, _ := playback.NewService(&mockResolver{source: source, exists: true}, signer, 15*time.Minute)
+	service, _ := playback.NewService(&mockResolver{source: source, exists: true}, signer, 15*time.Minute, time.Now)
 	routes, _ := NewRoutes(service, signer, &dummyUserCtx{userID: userID}, playbackadapter.NewOSAssetOpener())
 
 	engine := gin.New()
@@ -69,7 +69,7 @@ func TestCreatePlaybackGrantRouteRejectsRemovedQualitySelectors(t *testing.T) {
 	service, _ := playback.NewService(&mockResolver{
 		source: &playback.ResolvedAudioSource{TrackID: trackID, SourcePath: "sample.mp3", DurationMs: 1000, Bitrate: 128000},
 		exists: true,
-	}, signer, 15*time.Minute)
+	}, signer, 15*time.Minute, time.Now)
 	routes, _ := NewRoutes(service, signer, &dummyUserCtx{userID: uuid.NewString()}, playbackadapter.NewOSAssetOpener())
 	engine := gin.New()
 	routes.Register(engine)
@@ -108,7 +108,7 @@ func TestStreamRouteWithTicketVerificationAndRange(t *testing.T) {
 	}
 
 	signer, _ := playbackadapter.NewTicketSigner("01234567890123456789012345678901")
-	service, _ := playback.NewService(&mockResolver{source: source, exists: true}, signer, 15*time.Minute)
+	service, _ := playback.NewService(&mockResolver{source: source, exists: true}, signer, 15*time.Minute, time.Now)
 	routes, _ := NewRoutes(service, signer, &dummyUserCtx{userID: userID}, playbackadapter.NewOSAssetOpener())
 
 	engine := gin.New()

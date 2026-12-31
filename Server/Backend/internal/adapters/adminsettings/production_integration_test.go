@@ -2,6 +2,7 @@ package adminsettingsadapter
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,11 +11,12 @@ import (
 	"xymusic/server/internal/adapters/setup"
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminsettings"
-	"xymusic/server/internal/modules/setup"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/runtimemetrics"
 	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/runtimeinfo"
 )
 
 func TestProductionSettingsReadAndDependencyProbes(t *testing.T) {
@@ -30,7 +32,7 @@ func TestProductionSettingsReadAndDependencyProbes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved, err := config.ResolveRuntime(cfg, filepath.Dir(absolute))
+	resolved, err := (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestProductionSettingsReadAndDependencyProbes(t *testing.T) {
 	}
 	runtime := &productionSettingsRuntime{
 		config: cfg,
-		status: setup.RuntimeSnapshot{Phase: setup.RuntimePhaseReady, Source: setup.RuntimeSourceManaged, Generation: 1},
+		status: runtimeinfo.Status{Phase: runtimeinfo.PhaseReady, Source: runtimeinfo.SourceManaged, Generation: 1},
 	}
 	metrics, err := runtimemetrics.New(runtimemetrics.Options{})
 	if err != nil {
@@ -59,8 +61,8 @@ func TestProductionSettingsReadAndDependencyProbes(t *testing.T) {
 		Runtime:   runtime, Store: NewRepository(pool), Configuration: productionNoopStore{},
 		Storage: ProductionMediaStorageFactory{}, MediaTool: setupadapter.CommandMediaTool{}, Worker: monitor,
 		Metrics:        metrics,
-		DirectoryProbe: ProductionDirectoryProbe{},
-		RootDirectory:  filepath.Dir(absolute), ConfigurationPath: absolute,
+		DirectoryProbe: libraryfs.Probe{}, Paths: configstore.Paths{}, Host: configstore.Host(), Now: time.Now, DataDirectory: filepath.Dir(absolute),
+		RootDirectory: filepath.Dir(absolute), ConfigurationPath: absolute,
 		Listener: adminsettings.ListenerDTO{
 			IPv4: adminsettings.ListenerAddressDTO{Host: cfg.HTTP.IPv4Host, Port: cfg.HTTP.IPv4Port},
 			IPv6: adminsettings.ListenerAddressDTO{Host: cfg.HTTP.IPv6Host, Port: cfg.HTTP.IPv6Port},
@@ -92,18 +94,22 @@ func TestProductionSettingsReadAndDependencyProbes(t *testing.T) {
 
 type productionSettingsRuntime struct {
 	config config.Config
-	status setup.RuntimeSnapshot
+	status runtimeinfo.Status
 }
 
-func (runtime *productionSettingsRuntime) Status() setup.RuntimeSnapshot { return runtime.status }
-
-func (runtime *productionSettingsRuntime) ActiveConfig() (config.Config, bool) {
-	return runtime.config, true
+func (runtime *productionSettingsRuntime) ActiveConfig() (config.Config, runtimeinfo.Status, bool) {
+	return runtime.config, runtime.status, true
 }
 
-func (runtime *productionSettingsRuntime) Initialize(_ context.Context, candidate config.Config, source string) error {
+func (runtime *productionSettingsRuntime) ApplySettings(_ context.Context, candidate config.Config, expected int, save func(config.Config) error) error {
+	if runtime.status.Generation != expected {
+		return errors.New("stale revision")
+	}
+	if err := save(candidate); err != nil {
+		return err
+	}
 	runtime.config = candidate
-	runtime.status.Source = source
+	runtime.status.Source = runtimeinfo.SourceManaged
 	runtime.status.Generation++
 	return nil
 }

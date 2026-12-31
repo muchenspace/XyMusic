@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"xymusic/server/internal/modules/catalog"
-	"xymusic/server/internal/shared/requestdto"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 type UserRole string
@@ -24,16 +23,16 @@ const (
 )
 
 type UserDTO struct {
-	ID          string              `json:"id"`
-	Username    string              `json:"username"`
-	DisplayName string              `json:"displayName"`
-	Bio         *string             `json:"bio"`
-	Role        UserRole            `json:"role"`
-	Status      UserStatus          `json:"status"`
-	Version     int                 `json:"version"`
-	CreatedAt   string              `json:"createdAt"`
-	UpdatedAt   string              `json:"updatedAt"`
-	Avatar      *catalog.ArtworkDTO `json:"avatar"`
+	ID          string               `json:"id"`
+	Username    string               `json:"username"`
+	DisplayName string               `json:"displayName"`
+	Bio         *string              `json:"bio"`
+	Role        UserRole             `json:"role"`
+	Status      UserStatus           `json:"status"`
+	Version     int                  `json:"version"`
+	CreatedAt   string               `json:"createdAt"`
+	UpdatedAt   string               `json:"updatedAt"`
+	Avatar      *mediadto.ArtworkDTO `json:"avatar"`
 }
 
 type SessionDTO struct {
@@ -166,8 +165,6 @@ type PasswordInput struct {
 	ExpectedVersion int    `json:"expectedVersion"`
 	Password        string `json:"password"`
 }
-
-type VersionInput = requestdto.VersionInput
 
 type UpdatedDTO struct {
 	Updated bool `json:"updated"`

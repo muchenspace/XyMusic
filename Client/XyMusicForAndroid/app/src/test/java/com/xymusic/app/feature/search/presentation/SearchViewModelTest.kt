@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.model.media.Album
 import com.xymusic.app.core.model.media.Artist
 import com.xymusic.app.core.model.media.Track
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.feature.search.adapter.paging.SearchPages
 import com.xymusic.app.feature.search.domain.SearchRepository
 import com.xymusic.app.feature.search.domain.SearchResult
@@ -13,7 +14,6 @@ import com.xymusic.app.feature.search.domain.SearchUseCases
 import com.xymusic.app.feature.search.domain.model.SearchHistoryItem
 import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.support.MainDispatcherRule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -33,10 +33,13 @@ class SearchViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
+    private fun searchViewModel(repository: FakeSearchRepository) =
+        SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle(), mainDispatcherRule.dispatcher)
+
     @Test
     fun automaticSearchDebouncesNormalizesAndDoesNotRecordHistory() = runTest {
         val repository = FakeSearchRepository()
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("  First   Track  ")
         advanceTimeBy(349)
@@ -53,7 +56,7 @@ class SearchViewModelTest {
     @Test
     fun explicitSubmitBypassesDebounceAndRecordsOnlyOnce() = runTest {
         val repository = FakeSearchRepository()
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("First Track")
         viewModel.submit()
@@ -68,7 +71,7 @@ class SearchViewModelTest {
     @Test
     fun typingTheSameQueryAfterClearingStartsANewAutomaticSearch() = runTest {
         val repository = FakeSearchRepository()
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("First Track")
         advanceUntilIdle()
@@ -88,7 +91,7 @@ class SearchViewModelTest {
     fun debounceDoesNotCancelASlowExplicitOverviewRefreshForTheSameQuery() = runTest {
         val repository = FakeSearchRepository()
         val refresh = repository.blockRefresh("First Track")
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("  First   Track  ")
         viewModel.submit()
@@ -113,7 +116,7 @@ class SearchViewModelTest {
     fun aDifferentDebouncedQueryCancelsThePreviousRefresh() = runTest {
         val repository = FakeSearchRepository()
         repository.blockRefresh("First Track")
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("First Track")
         viewModel.submit()
@@ -133,7 +136,7 @@ class SearchViewModelTest {
     fun clearingCancelsThePendingDebounceAndTheInFlightRefresh() = runTest {
         val repository = FakeSearchRepository()
         val refresh = repository.blockRefresh("First Track")
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("First Track")
         viewModel.submit()
@@ -157,7 +160,7 @@ class SearchViewModelTest {
     @Test
     fun explicitOverviewRefreshStartsWithoutWaitingForHistoryWrite() = runTest {
         val repository = FakeSearchRepository().apply { blockRecord = true }
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("First Track")
         viewModel.submit()
@@ -173,7 +176,7 @@ class SearchViewModelTest {
     @Test
     fun aBlockedHistoryWriteDoesNotBlockTheNextExplicitSearch() = runTest {
         val repository = FakeSearchRepository().apply { blockRecord = true }
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("First Track")
         viewModel.submit()
@@ -193,7 +196,7 @@ class SearchViewModelTest {
     @Test
     fun overlyLongInputIsRejectedBeforeSearch() = runTest {
         val repository = FakeSearchRepository()
-        val viewModel = SearchViewModel(SearchUseCases(repository), repository, SavedStateHandle())
+        val viewModel = searchViewModel(repository)
 
         viewModel.onQueryChanged("x".repeat(201))
         viewModel.submit()

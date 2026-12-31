@@ -3,7 +3,7 @@ import { useAdminServices } from "@/presentation/admin-services";
 import { artworkThumbnailUrl } from "@/shared/presentation/artwork-thumbnail";
 import { ArrowLeft, Disc3, FileAudio, GitMerge, RefreshCw } from "lucide-vue-next";
 import { useQuery } from "@tanstack/vue-query";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AlbumMergeDialog from "@/components/AlbumMergeDialog.vue";
 import AppButton from "@/components/AppButton.vue";
@@ -12,22 +12,20 @@ import AudioStatusBadge from "@/components/AudioStatusBadge.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import VirtualTable from "@/components/VirtualTable.vue";
-import { invalidateAdminMusicQueries } from "@/app/query-client";
-import type { AlbumMergeResult, AlbumSummary } from "@/features/music/domain/models";
+import type { AlbumMergeResult } from "@/features/music/domain/models";
 import { DEFAULT_CATALOG_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
+import { useAlbumMerge } from "@/features/music/presentation/use-album-merge";
 import { musicQueryKeys } from "@/features/music/presentation/query-keys";
 import { useUiStore } from "@/stores/ui";
 import { formatDuration } from "@/utils/format";
 
 const route = useRoute();
 const router = useRouter();
-const { musicAdmin } = useAdminServices();
+const { musicAdmin, cache } = useAdminServices();
 const ui = useUiStore();
 const albumId = computed(() => String(route.params.id));
-const mergeOpen = ref(false);
-const mergeRequest = ref<AbortController>();
-const mergeCandidates = ref<AlbumSummary[]>([]);
+const { mergeOpen, mergeCandidates, selectedDuplicateLoading, loadMerge, clearMerge } = useAlbumMerge(musicAdmin, ui.notify);
 const { page: trackPage, pageSize: trackPageSize, cursor: trackCursor, changePage: changeTrackPage, changePageSize: changeTrackPageSize } = useCursorPagination({
   initialPageSize: DEFAULT_CATALOG_PAGE_SIZE,
   isFetching: () => query.isFetching.value,
@@ -38,38 +36,14 @@ const query = useQuery({
   queryKey: computed(() => musicQueryKeys.album(albumId.value, { page: trackPage.value, pageSize: trackPageSize.value, cursor: trackCursor.value })),
   queryFn: ({ signal, queryKey: [, , id, params] }) => musicAdmin.getAlbum(id, { ...params, cursor: params.cursor || undefined }, signal),
 });
-function clearMerge(): void {
-  mergeRequest.value?.abort();
-  mergeRequest.value = undefined;
-  mergeCandidates.value = [];
-  mergeOpen.value = false;
-}
 watch(albumId, clearMerge, { flush: "sync" });
-onBeforeUnmount(clearMerge);
 
-async function openMerge(): Promise<void> {
-  if (mergeRequest.value) return;
-  const request = new AbortController();
-  mergeRequest.value = request;
-  try {
-    const group = await musicAdmin.getCompleteAlbumDuplicateGroup(albumId.value, request.signal);
-    if (request.signal.aborted) return;
-    if (!group) {
-      ui.notify("info", "当前没有可合并的同名专辑");
-      return;
-    }
-    mergeCandidates.value = group.albums;
-    mergeOpen.value = true;
-  } catch (error) {
-    if (request.signal.aborted) return;
-    ui.notify("error", error instanceof Error ? error.message : "无法完整加载同名专辑组");
-  } finally {
-    if (mergeRequest.value === request) mergeRequest.value = undefined;
-  }
+function openMerge(): Promise<void> {
+  return loadMerge(albumId.value, { kind: "album" });
 }
 
 async function merged(result: AlbumMergeResult): Promise<void> {
-  await invalidateAdminMusicQueries({ removedAlbumId: result.targetAlbumId !== albumId.value ? albumId.value : undefined });
+  await cache.refreshMusic({ removedAlbumId: result.targetAlbumId !== albumId.value ? albumId.value : undefined });
   if (result.targetAlbumId !== albumId.value) {
     await router.replace({ name: "album-detail", params: { id: result.targetAlbumId } });
   }
@@ -91,7 +65,7 @@ function trackPosition(discNumber: number, trackNumber: number | null): string {
     <PageHeader :title="query.data.value?.title ?? '专辑详情'" description="查看专辑资料及全部曲目。">
       <template #eyebrow>音乐资料库</template>
       <template #actions>
-        <AppButton :loading="Boolean(mergeRequest)" @click="openMerge">
+        <AppButton :loading="selectedDuplicateLoading" @click="openMerge">
           <template #icon><GitMerge :size="16" /></template>合并同名专辑
         </AppButton>
         <AppButton :loading="query.isFetching.value" @click="query.refetch()">

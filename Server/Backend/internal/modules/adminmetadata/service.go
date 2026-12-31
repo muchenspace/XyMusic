@@ -8,11 +8,11 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"xymusic/server/internal/modules/adminjobs"
 	"xymusic/server/internal/shared/apperror"
 	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/pagination"
+	"xymusic/server/internal/shared/requestdto"
 	"xymusic/server/internal/shared/tagwriteback"
 	"xymusic/server/internal/shared/timeformat"
 )
@@ -48,11 +48,8 @@ func (service *Service) Update(
 	if input.ExpectedVersion < 1 {
 		return MetadataDTO{}, apperror.Validation("expectedVersion is invalid")
 	}
-	patch, err := metatags.NormalizeMetadataPatch(input.Patch)
+	patch, err := metatags.UpdateMetadataOverrides(nil, input.Patch)
 	if err != nil {
-		return MetadataDTO{}, err
-	}
-	if _, err := metatags.UpdateMetadataOverrides(metatags.MetadataOverrides{}, patch); err != nil {
 		return MetadataDTO{}, err
 	}
 	if err := service.store.EnsureMetadata(ctx, []string{trackID}); err != nil {
@@ -81,11 +78,8 @@ func (service *Service) BatchUpdate(
 			return BatchUpdateDTO{}, apperror.Validation("Batch lyric edits are limited to 20 tracks")
 		}
 	}
-	patch, err := metatags.NormalizeMetadataPatch(input.Patch)
+	patch, err := metatags.UpdateMetadataOverrides(nil, input.Patch)
 	if err != nil {
-		return BatchUpdateDTO{}, err
-	}
-	if _, err := metatags.UpdateMetadataOverrides(metatags.MetadataOverrides{}, patch); err != nil {
 		return BatchUpdateDTO{}, err
 	}
 	trackIDs := make([]string, 0, len(input.Items))
@@ -94,11 +88,12 @@ func (service *Service) BatchUpdate(
 		if item.TrackID == "" || item.ExpectedVersion < 1 {
 			return BatchUpdateDTO{}, apperror.Validation("expectedVersion is invalid")
 		}
-		if _, duplicate := seen[item.TrackID]; duplicate {
+		id := strings.ToLower(item.TrackID)
+		if _, duplicate := seen[id]; duplicate {
 			return BatchUpdateDTO{}, apperror.Validation("Batch track IDs must be unique")
 		}
-		seen[item.TrackID] = struct{}{}
-		trackIDs = append(trackIDs, item.TrackID)
+		seen[id] = struct{}{}
+		trackIDs = append(trackIDs, id)
 	}
 	if err := service.store.EnsureMetadata(ctx, trackIDs); err != nil {
 		return BatchUpdateDTO{}, err
@@ -216,7 +211,7 @@ func (service *Service) RetryWriteback(
 func (service *Service) CancelWriteback(
 	ctx context.Context,
 	jobID string,
-	input VersionInput,
+	input requestdto.VersionInput,
 ) (WritebackJobDTO, error) {
 	if input.ExpectedVersion < 1 {
 		return WritebackJobDTO{}, apperror.Validation("expectedVersion is invalid")
@@ -228,50 +223,8 @@ func (service *Service) CancelWriteback(
 	return presentWriteback(job), nil
 }
 
-type AdminJobsAdapter struct {
-	service *Service
-}
-
-var _ adminjobs.MetadataMutator = (*AdminJobsAdapter)(nil)
-
-func NewAdminJobsAdapter(service *Service) (*AdminJobsAdapter, error) {
-	if service == nil {
-		return nil, errors.New("admin metadata service is required")
-	}
-	return &AdminJobsAdapter{service: service}, nil
-}
-
-func (adapter *AdminJobsAdapter) Retry(
-	ctx context.Context,
-	actorID, jobID string,
-	input adminjobs.MetadataMutationInput,
-) error {
-	_, err := adapter.service.RetryWriteback(ctx, actorID, jobID, VersionReasonInput{
-		ExpectedVersion: input.ExpectedVersion,
-		Reason:          input.Reason,
-	})
-	return err
-}
-
-func (adapter *AdminJobsAdapter) Cancel(
-	ctx context.Context,
-	jobID string,
-	input adminjobs.MetadataCancelInput,
-) error {
-	_, err := adapter.service.CancelWriteback(ctx, jobID, VersionInput{ExpectedVersion: input.ExpectedVersion})
-	return err
-}
-
 func PresentMetadata(record MetadataRecord) (MetadataDTO, error) {
-	raw, err := metatags.DecodeSnapshot(record.Raw)
-	if err != nil {
-		return MetadataDTO{}, err
-	}
-	overrides, err := metatags.DecodeOverrides(record.Overrides)
-	if err != nil {
-		return MetadataDTO{}, err
-	}
-	effective, err := metatags.ApplyMetadataOverrides(raw, overrides)
+	document, err := metatags.DecodeDocument(record.Raw, record.Overrides)
 	if err != nil {
 		return MetadataDTO{}, err
 	}
@@ -302,8 +255,8 @@ func PresentMetadata(record MetadataRecord) (MetadataDTO, error) {
 		}
 	}
 	return MetadataDTO{
-		TrackID: record.TrackID, Raw: raw, Overrides: overrides, Effective: effective,
-		OverriddenFields: metatags.SortedOverrideFields(overrides), Source: source,
+		TrackID: record.TrackID, Raw: document.Raw, Overrides: document.Overrides, Effective: document.Effective,
+		OverriddenFields: metatags.SortedOverrideFields(document.Overrides), Source: source,
 		Version: record.Version, LastScannedAt: formatOptionalTimestamp(record.LastScannedAt),
 		UpdatedBy: record.UpdatedBy, CreatedAt: formatTimestamp(record.CreatedAt),
 		UpdatedAt: formatTimestamp(record.UpdatedAt),

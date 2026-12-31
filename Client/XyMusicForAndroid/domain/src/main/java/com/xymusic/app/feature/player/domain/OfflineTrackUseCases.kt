@@ -1,7 +1,13 @@
 package com.xymusic.app.feature.player.domain
 
-class OfflineTrackUseCases(private val repository: OfflineTrackRepository) {
-    fun observeAll() = repository.observeAll()
+import kotlinx.coroutines.flow.Flow
+
+fun interface DownloadedTracks {
+    fun observeAll(): Flow<List<OfflineTrack>>
+}
+
+class OfflineTrackUseCases(private val repository: OfflineTrackRepository) : DownloadedTracks {
+    override fun observeAll() = repository.observeAll()
 
     fun observeDownloaded(trackId: String) = repository.observeDownloaded(trackId)
 

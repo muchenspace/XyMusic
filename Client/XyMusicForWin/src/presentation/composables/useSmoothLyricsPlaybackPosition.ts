@@ -8,11 +8,7 @@ import {
   type LyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
 import { sampleLyricCorrection } from "../../shared/lyrics/transition";
-import {
-  cancelAnimationOrTimeoutFrame,
-  monotonicNow,
-  requestAnimationOrTimeoutFrame,
-} from "../../ui/frameClock";
+import { createPaintCadence } from "../../ui/frameClock";
 
 interface PlaybackSource {
   currentTime: () => number;
@@ -21,6 +17,8 @@ interface PlaybackSource {
   discontinuityToken?: () => unknown;
   renderPlan?: (positionSeconds: number) => LyricPlaybackRenderPlan;
   renderPlanDependencies?: () => readonly unknown[];
+  /** Give the surface transition priority over per-glyph repaints during its entrance. */
+  transitioning?: () => boolean;
 }
 
 type ReanchorSources = readonly [number, boolean, readonly unknown[], unknown] | false;
@@ -34,18 +32,24 @@ export function useSmoothLyricsPlaybackPosition(source: PlaybackSource) {
   const pageVisible = ref(document.visibilityState !== "hidden");
   const isActive = () => pageVisible.value && (source.isActive?.() ?? true);
   const displayedPosition = ref(normalizePosition(source.currentTime()));
-  let lastKnownNow = monotonicNow();
+  let lastKnownNow = performance.now();
   let clock: LyricPlaybackClock = createClock(source, now());
   let animationFrame: number | null = null;
   let wakeTimer: number | null = null;
   let scheduleGeneration = 0;
   let disposed = false;
   let lastUpdateAt = 0;
+  const highlightCadence = createPaintCadence(TRANSITION_HIGHLIGHT_HZ);
   let correction: PlaybackPositionCorrection | null = null;
 
   const update = (frameTimestamp?: number) => {
     if (!canUpdate()) return;
     const nowMs = now(frameTimestamp);
+    if (!source.transitioning?.()) highlightCadence.reset();
+    else if (!highlightCadence.due(nowMs)) {
+      scheduleFrame();
+      return;
+    }
     const positionSeconds = renderedPositionAt(nowMs);
     const plan = source.renderPlan?.(positionSeconds);
 
@@ -69,7 +73,7 @@ export function useSmoothLyricsPlaybackPosition(source: PlaybackSource) {
   const scheduleFrame = () => {
     if (animationFrame !== null) return;
     const generation = scheduleGeneration;
-    animationFrame = requestFrame((timestamp) => {
+    animationFrame = window.requestAnimationFrame((timestamp) => {
       // Cancellation can race a callback that was already selected for delivery.
       if (generation !== scheduleGeneration) return;
       animationFrame = null;
@@ -79,11 +83,12 @@ export function useSmoothLyricsPlaybackPosition(source: PlaybackSource) {
 
   const stop = () => {
     scheduleGeneration += 1;
-    if (animationFrame !== null) cancelFrame(animationFrame);
+    if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
     animationFrame = null;
     if (wakeTimer !== null) window.clearTimeout(wakeTimer);
     wakeTimer = null;
     lastUpdateAt = 0;
+    highlightCadence.reset();
   };
 
   const start = () => {
@@ -196,7 +201,7 @@ export function useSmoothLyricsPlaybackPosition(source: PlaybackSource) {
   }
 
   function now(frameTimestamp?: number): number {
-    const candidate = Number.isFinite(frameTimestamp) ? frameTimestamp! : monotonicNow();
+    const candidate = frameTimestamp ?? performance.now();
     lastKnownNow = Math.max(lastKnownNow, candidate);
     return lastKnownNow;
   }
@@ -214,6 +219,9 @@ function normalizePosition(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
+// Glyph clipping is painted, while the cover and sheet transform independently
+// on the compositor. Sample text only during their short overlap.
+const TRANSITION_HIGHLIGHT_HZ = 30;
 const LYRICS_UPDATE_INTERVAL_MS = 1_000 / 30;
 const MIN_WAKE_DELAY_MS = 4;
 const EMPTY_RENDER_PLAN_DEPENDENCIES: readonly unknown[] = [];
@@ -224,12 +232,4 @@ function areRenderPlanDependenciesEqual(
 ): boolean {
   return current.length === previous.length
     && current.every((dependency, index) => Object.is(dependency, previous[index]));
-}
-
-function requestFrame(callback: FrameRequestCallback): number {
-  return requestAnimationOrTimeoutFrame(callback, LYRICS_UPDATE_INTERVAL_MS);
-}
-
-function cancelFrame(handle: number): void {
-  cancelAnimationOrTimeoutFrame(handle);
 }

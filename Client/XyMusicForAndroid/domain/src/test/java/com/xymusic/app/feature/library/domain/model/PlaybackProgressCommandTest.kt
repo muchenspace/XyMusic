@@ -1,6 +1,7 @@
 package com.xymusic.app.feature.library.domain.model
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.core.model.player.PlaybackEvent
 import java.util.UUID
 import org.junit.Assert.assertThrows
 import org.junit.Test

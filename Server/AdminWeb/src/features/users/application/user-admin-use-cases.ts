@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type { UserAdminGateway } from "@/features/users/application/user-admin-gateway";
 import type { CreateUserInput, UpdateUserInput, UserDetail, UserListQuery, UserPage } from "@/features/users/domain/models";
 import type { UserSaveCommand } from "@/features/users/application/user-editor";
@@ -5,11 +6,11 @@ import type { UserSaveCommand } from "@/features/users/application/user-editor";
 export class UserAdminUseCases {
   constructor(private readonly gateway: UserAdminGateway) {}
 
-  list(query: UserListQuery, signal?: AbortSignal): Promise<UserPage> {
+  list(query: UserListQuery, signal?: CancellationSignal): Promise<UserPage> {
     return this.gateway.list(query, signal);
   }
 
-  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<UserDetail> {
+  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: CancellationSignal): Promise<UserDetail> {
     return this.gateway.detail(userId, query, signal);
   }
 

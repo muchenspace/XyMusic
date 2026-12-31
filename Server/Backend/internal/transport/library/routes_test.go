@@ -11,10 +11,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/modules/library"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
+	"xymusic/server/internal/shared/mutationresult"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestRoutesRegisterFavoritesAndHistoryEndpoints(t *testing.T) {
@@ -146,7 +147,7 @@ func TestPlaybackSnapshotRoutesUseAuthenticatedDevice(t *testing.T) {
 	api.snapshotResponse.Snapshot = &library.PlaybackSnapshotDTO{
 		Revision: 3, SourcePlatform: "WINDOWS", QueueID: api.snapshotInput.QueueID,
 		State: library.SnapshotPaused, PauseID: api.snapshotInput.PauseID,
-		Tracks:     []catalog.TrackSummaryDTO{testTrack(api.snapshotInput.TrackIDs[0], false)},
+		Tracks:     []mediadto.TrackSummaryDTO{testTrack(api.snapshotInput.TrackIDs[0], false)},
 		PositionMS: 321, OccurredAt: api.snapshotInput.OccurredAt,
 	}
 	read := call(http.MethodGet, "", http.StatusOK)
@@ -404,7 +405,7 @@ func (api *libraryAPIStub) AddFavorite(_ context.Context, userID, trackID string
 	api.calls["addFavorite"]++
 	api.userID = userID
 	api.trackID = trackID
-	return library.FavoriteItemDTO{Track: catalog.TrackSummaryDTO{ID: trackID, Artists: []catalog.ArtistReferenceDTO{}}}, nil
+	return library.FavoriteItemDTO{Track: mediadto.TrackSummaryDTO{ID: trackID, Artists: []mediadto.ArtistReferenceDTO{}}}, nil
 }
 
 func (api *libraryAPIStub) RemoveFavorite(_ context.Context, userID, trackID string) error {
@@ -425,14 +426,14 @@ func (api *libraryAPIStub) RecordPlayback(
 	_ context.Context,
 	userID, trackID, key string,
 	input library.RecordPlaybackInput,
-) (library.MutationResult[library.HistoryItemDTO], error) {
+) (mutationresult.Result[library.HistoryItemDTO], error) {
 	api.calls["recordPlayback"]++
 	api.userID = userID
 	api.trackID = trackID
 	api.idempotencyKey = key
 	api.playbackInput = input
-	return library.MutationResult[library.HistoryItemDTO]{
-		Body:     library.HistoryItemDTO{Track: catalog.TrackSummaryDTO{ID: trackID, Artists: []catalog.ArtistReferenceDTO{}}},
+	return mutationresult.Result[library.HistoryItemDTO]{
+		Body:     library.HistoryItemDTO{Track: mediadto.TrackSummaryDTO{ID: trackID, Artists: []mediadto.ArtistReferenceDTO{}}},
 		Replayed: true,
 	}, nil
 }

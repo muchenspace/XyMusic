@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.settings.data
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -7,23 +8,37 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import androidx.core.net.toUri
+import com.xymusic.app.core.common.IoDispatcher
 import com.xymusic.app.feature.settings.domain.AvatarImageException
 import com.xymusic.app.feature.settings.domain.AvatarImageNormalizer
 import com.xymusic.app.feature.settings.domain.AvatarImageSource
 import com.xymusic.app.feature.settings.domain.AvatarImageTooLargeException
 import com.xymusic.app.feature.settings.domain.InvalidAvatarImageException
 import com.xymusic.app.feature.settings.domain.model.AvatarUploadCommand
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.CancellationException
 import javax.inject.Inject
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 
-class AndroidAvatarImageNormalizer @Inject constructor() : AvatarImageNormalizer {
+class AndroidAvatarImageNormalizer
+@Inject
+constructor(
+    @ApplicationContext context: Context,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+) : AvatarImageNormalizer {
+    private val contentResolver = context.contentResolver
     private val normalizer = AvatarImageNormalizerCore()
 
-    override fun normalize(source: AvatarImageSource): AvatarUploadCommand = normalizer.normalize(source)
+    override suspend fun normalize(source: AvatarImageSource): AvatarUploadCommand = withContext(ioDispatcher) {
+        val uri = source.reference.toUri()
+        normalizer.normalize { contentResolver.openInputStream(uri) }
+    }
 }
 
 internal class AvatarImageNormalizerCore(private val maxOutputBytes: Int = AvatarUploadCommand.MAX_BYTES) {
@@ -31,7 +46,7 @@ internal class AvatarImageNormalizerCore(private val maxOutputBytes: Int = Avata
         require(maxOutputBytes in 1..AvatarUploadCommand.MAX_BYTES)
     }
 
-    fun normalize(source: AvatarImageSource): AvatarUploadCommand = try {
+    fun normalize(source: () -> InputStream?): AvatarUploadCommand = try {
         normalizeImage(source)
     } catch (error: CancellationException) {
         throw error
@@ -43,7 +58,7 @@ internal class AvatarImageNormalizerCore(private val maxOutputBytes: Int = Avata
         throw InvalidAvatarImageException(error)
     }
 
-    private fun normalizeImage(source: AvatarImageSource): AvatarUploadCommand {
+    private fun normalizeImage(source: () -> InputStream?): AvatarUploadCommand {
         val bounds = readBounds(source)
         val decoded = decode(source, bounds)
         var scaled: Bitmap? = null
@@ -66,7 +81,7 @@ internal class AvatarImageNormalizerCore(private val maxOutputBytes: Int = Avata
         }
     }
 
-    private fun readBounds(source: AvatarImageSource): ImageBounds {
+    private fun readBounds(source: () -> InputStream?): ImageBounds {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open(source).use { input -> BitmapFactory.decodeStream(input, null, options) }
         if (options.outWidth <= 0 || options.outHeight <= 0) {
@@ -75,7 +90,7 @@ internal class AvatarImageNormalizerCore(private val maxOutputBytes: Int = Avata
         return ImageBounds(options.outWidth, options.outHeight)
     }
 
-    private fun decode(source: AvatarImageSource, bounds: ImageBounds): Bitmap {
+    private fun decode(source: () -> InputStream?, bounds: ImageBounds): Bitmap {
         val options =
             BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -91,8 +106,8 @@ internal class AvatarImageNormalizerCore(private val maxOutputBytes: Int = Avata
         }
     }
 
-    private fun open(source: AvatarImageSource): InputStream = try {
-        source.openInputStream() ?: throw InvalidAvatarImageException()
+    private fun open(source: () -> InputStream?): InputStream = try {
+        source() ?: throw InvalidAvatarImageException()
     } catch (error: CancellationException) {
         throw error
     } catch (error: AvatarImageException) {

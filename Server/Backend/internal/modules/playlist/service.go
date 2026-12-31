@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
@@ -50,7 +50,7 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 		return nil, errors.New("playlist user presenter is required")
 	}
 	if dependencies.Clock == nil {
-		dependencies.Clock = SystemClock{}
+		return nil, errors.New("clock is required")
 	}
 	return &Service{
 		repository: dependencies.Repository,
@@ -158,7 +158,7 @@ func (service *Service) Get(ctx context.Context, ownerID, playlistID string, inp
 	if err != nil {
 		return DetailDTO{}, err
 	}
-	trackByID := make(map[string]catalog.TrackSummaryDTO, len(tracks))
+	trackByID := make(map[string]mediadto.TrackSummaryDTO, len(tracks))
 	for _, track := range tracks {
 		trackByID[track.ID] = track
 	}
@@ -377,7 +377,7 @@ func (service *Service) presentSummaries(ctx context.Context, records []Playlist
 		if !exists {
 			return nil, fmt.Errorf("playlist owner %s was not presented", record.OwnerID)
 		}
-		var cover *ArtworkDTO
+		var cover *mediadto.ArtworkDTO
 		if record.CoverAssetID != nil {
 			if artwork, exists := artworks[*record.CoverAssetID]; exists {
 				copy := artwork

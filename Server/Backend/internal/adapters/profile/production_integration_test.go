@@ -16,13 +16,14 @@ import (
 	"github.com/google/uuid"
 
 	"xymusic/server/internal/adapters/identity"
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/modules/profile"
+	"xymusic/server/internal/platform/clock"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	platformidempotency "xymusic/server/internal/platform/idempotency"
 	"xymusic/server/internal/platform/localmedia"
+	"xymusic/server/internal/platform/mediaexec"
 	platformsecurity "xymusic/server/internal/platform/security"
 	"xymusic/server/internal/testsupport"
 )
@@ -41,7 +42,7 @@ func TestProfileProductionAvatarLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absoluteEnvironmentPath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absoluteEnvironmentPath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +70,7 @@ func TestProfileProductionAvatarLifecycle(t *testing.T) {
 		localMedia,
 		cfg.Media.FFprobePath,
 		cfg.Media.FFmpegPath,
+		mediaexec.OSCommandRunner{},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +82,7 @@ func TestProfileProductionAvatarLifecycle(t *testing.T) {
 		cfg.Security.RefreshTokenTTLSeconds,
 		cfg.Registration.Enabled,
 		identity.ServiceDependencies{
+			Clock: clock.System{}, IDGenerator: uuid.NewString,
 			Repository:   identityStore,
 			AccessTokens: accessTokens,
 			Idempotency:  identityadapter.NewPersistentRefreshIdempotency(platformIdempotency),
@@ -97,6 +100,8 @@ func TestProfileProductionAvatarLifecycle(t *testing.T) {
 		cfg.MediaStorage.UploadTTLSeconds,
 		cfg.MediaStorage.MaxUploadBytes,
 		profile.ServiceDependencies{
+			Clock: clock.System{}, IDGenerator: uuid.NewString,
+			Sleeper:      clock.System{},
 			Repository:   profileStore,
 			CurrentUsers: identityService,
 			Idempotency:  idempotencyService,

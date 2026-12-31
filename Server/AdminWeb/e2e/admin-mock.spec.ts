@@ -567,6 +567,35 @@ test.describe("administrator browser contract", () => {
     await expect(page.getByRole("heading", { name: "页面不存在" })).toBeVisible();
   });
 
+  test("collapsed navigation never captures focus and the drawer supports rapid reversal", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium-mobile", "mobile drawer");
+    await installMockApi(page, true);
+    await page.goto("./dashboard");
+    const trigger = page.getByRole("button", { name: "打开导航" });
+    const close = page.getByRole("button", { name: "关闭导航" });
+    const drawer = page.locator("#admin-drawer");
+    await expect(drawer).toHaveJSProperty("inert", true);
+    await trigger.click();
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("button", { name: "退出登录" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    const group = page.getByRole("button", { name: "音乐资料库" });
+    await group.click();
+    await expect(page.locator("#catalog-links")).toHaveJSProperty("inert", true);
+    await group.click();
+    await expect(page.locator("#catalog-links")).toHaveJSProperty("inert", false);
+    await page.setViewportSize({ width: 1300, height: 840 });
+    await expect(drawer).toHaveJSProperty("inert", false);
+    await expect(page.getByRole("main")).toBeVisible();
+    await page.setViewportSize({ width: 412, height: 850 });
+    await expect(drawer).toHaveJSProperty("inert", true);
+  });
+
   test("mobile sidebar navigation remains usable", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium-mobile", "mobile-only browser coverage");
     await installMockApi(page, true);

@@ -142,7 +142,11 @@ unsafe extern "system" fn main_window_foreground_subclass_proc(
 ) -> LRESULT {
     if msg == WM_NCDESTROY {
         let _ = unsafe {
-            RemoveWindowSubclass(hwnd, Some(main_window_foreground_subclass_proc), uid_subclass)
+            RemoveWindowSubclass(
+                hwnd,
+                Some(main_window_foreground_subclass_proc),
+                uid_subclass,
+            )
         };
         if dw_ref_data != 0 {
             unsafe {
@@ -319,7 +323,10 @@ fn apply_mini_window(window: &WebviewWindow, was_maximized: bool) -> Result<(), 
         .map_err(|error| error.to_string())
 }
 
-fn restore_window_from_mini(window: &WebviewWindow, previous: WindowSnapshot) -> Result<(), String> {
+fn restore_window_from_mini(
+    window: &WebviewWindow,
+    previous: WindowSnapshot,
+) -> Result<(), String> {
     window
         .set_always_on_top(false)
         .map_err(|error| error.to_string())?;
@@ -367,7 +374,7 @@ pub fn set_mini_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
                 let outcome = (|| {
                     if target.is_fullscreen().map_err(|error| error.to_string())? {
                         return Err(
-                            "mini mode cannot change while true fullscreen is active".to_string(),
+                            "mini mode cannot change while true fullscreen is active".to_string()
                         );
                     }
                     let previous = WindowSnapshot {

@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
@@ -304,7 +304,7 @@ func (service *Service) RevokeSession(
 	return RevokedDTO{Revoked: true}, nil
 }
 
-func (service *Service) presentArtworks(ctx context.Context, users []UserRecord) (map[string]catalog.ArtworkDTO, error) {
+func (service *Service) presentArtworks(ctx context.Context, users []UserRecord) (map[string]mediadto.ArtworkDTO, error) {
 	assetIDs := make([]string, 0, len(users))
 	for _, user := range users {
 		if user.AvatarAssetID != nil {
@@ -314,8 +314,8 @@ func (service *Service) presentArtworks(ctx context.Context, users []UserRecord)
 	return service.artworks.Artworks(ctx, assetIDs)
 }
 
-func presentUser(record UserRecord, artworks map[string]catalog.ArtworkDTO) UserDTO {
-	var avatar *catalog.ArtworkDTO
+func presentUser(record UserRecord, artworks map[string]mediadto.ArtworkDTO) UserDTO {
+	var avatar *mediadto.ArtworkDTO
 	if record.AvatarAssetID != nil {
 		if value, exists := artworks[*record.AvatarAssetID]; exists {
 			copy := value

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/modules/admintagscraping"
+	"xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/shared/tagwriteback"
 )
 
@@ -64,17 +65,13 @@ func (values *trackMetadataRowValues) scanTargets() []any {
 }
 
 func (values *trackMetadataRowValues) build() (admintagscraping.TrackMetadata, error) {
-	raw, overrides, err := decodeMetadataDocuments(values.rawJSON, values.overridesJSON)
-	if err != nil {
-		return admintagscraping.TrackMetadata{}, err
-	}
-	effective, err := applyOverrides(raw, overrides)
+	document, err := metadata.DecodeDocument(values.rawJSON, values.overridesJSON)
 	if err != nil {
 		return admintagscraping.TrackMetadata{}, err
 	}
 	result := admintagscraping.TrackMetadata{
-		TrackID: values.trackID, Raw: raw, Overrides: overrides, Effective: effective,
-		OverriddenFields: sortedMapKeys(overrides), TrackStatus: pointerValue(values.trackStatus),
+		TrackID: values.trackID, Raw: document.Raw, Overrides: document.Overrides, Effective: document.Effective,
+		OverriddenFields: sortedMapKeys(document.Overrides), TrackStatus: pointerValue(values.trackStatus),
 		LastScannedAt: admintagscraping.OptionalTimestamp(values.lastScannedAt),
 		CreatedAt:     admintagscraping.FormatTimestamp(values.createdAt), UpdatedAt: admintagscraping.FormatTimestamp(values.updatedAt),
 	}

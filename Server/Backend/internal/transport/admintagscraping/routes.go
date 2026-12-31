@@ -9,18 +9,19 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/admintagscraping"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/identifiers"
+	"xymusic/server/internal/shared/identitycontract"
 	"xymusic/server/internal/shared/textlength"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type ArtistArtworkBatchAPI interface {
@@ -34,16 +35,16 @@ type Routes struct {
 	scraping             admintagscraping.ScrapingAPI
 	batches              admintagscraping.BatchAPI
 	artistArtworkBatches ArtistArtworkBatchAPI
-	identity             adminauth.Identity
-	idempotency          admintagscraping.Idempotency
+	identity             adminsession.Authenticator
+	idempotency          idempotencyport.Executor
 }
 
 func NewRoutes(
 	scraping admintagscraping.ScrapingAPI,
 	batches admintagscraping.BatchAPI,
 	artistArtworkBatches ArtistArtworkBatchAPI,
-	identity adminauth.Identity,
-	idempotency admintagscraping.Idempotency,
+	identity adminsession.Authenticator,
+	idempotency idempotencyport.Executor,
 ) (*Routes, error) {
 	if scraping == nil {
 		return nil, errors.New("admin tag scraping service is required")
@@ -85,7 +86,7 @@ func (routes *Routes) Register(router gin.IRouter) {
 }
 
 func (routes *Routes) search(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	var input admintagscraping.SearchInput
@@ -105,7 +106,7 @@ func (routes *Routes) search(c *gin.Context) error {
 }
 
 func (routes *Routes) candidateDetails(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	var input admintagscraping.CandidateDetailsInput
@@ -125,7 +126,7 @@ func (routes *Routes) candidateDetails(c *gin.Context) error {
 }
 
 func (routes *Routes) apply(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -147,7 +148,7 @@ func (routes *Routes) apply(c *gin.Context) error {
 }
 
 func (routes *Routes) artwork(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	value, exists := lastQueryValue(c.Request.URL.Query(), "url")
@@ -166,7 +167,7 @@ func (routes *Routes) artwork(c *gin.Context) error {
 }
 
 func (routes *Routes) createBatch(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -184,7 +185,7 @@ func (routes *Routes) createBatch(c *gin.Context) error {
 }
 
 func (routes *Routes) getBatch(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	jobID, err := contractUUID(c.Param("id"))
@@ -247,7 +248,7 @@ func (routes *Routes) mutate(
 	status int,
 	operation func(string) (any, error),
 ) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -256,7 +257,7 @@ func (routes *Routes) mutate(
 
 func (routes *Routes) mutateWithActor(
 	c *gin.Context,
-	actor identity.AuthenticatedActor,
+	actor identitycontract.AuthenticatedActor,
 	scope string,
 	payload any,
 	status int,
@@ -266,21 +267,21 @@ func (routes *Routes) mutateWithActor(
 	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
-	result, err := routes.idempotency.Execute(c.Request.Context(), admintagscraping.IdempotencyInput{
+	result, err := routes.idempotency.Execute(c.Request.Context(), idempotencyport.Input{
 		ActorID: actor.UserID,
 		Scope:   scope,
 		Key:     key,
 		Payload: payload,
-	}, func() (admintagscraping.IdempotencyResponse, error) {
+	}, func() (idempotencyport.Response, error) {
 		body, operationErr := operation(actor.UserID)
 		if operationErr != nil {
-			return admintagscraping.IdempotencyResponse{}, operationErr
+			return idempotencyport.Response{}, operationErr
 		}
 		encoded, encodeErr := json.Marshal(body)
 		if encodeErr != nil {
-			return admintagscraping.IdempotencyResponse{}, encodeErr
+			return idempotencyport.Response{}, encodeErr
 		}
-		return admintagscraping.IdempotencyResponse{Status: status, Body: encoded}, nil
+		return idempotencyport.Response{Status: status, Body: encoded}, nil
 	})
 	if err != nil {
 		return err
@@ -414,10 +415,11 @@ func validateBatchInput(input admintagscraping.CreateBatchInput, shape map[strin
 		if !identifiers.IsUUID(item.TrackID) || item.ExpectedVersion < 1 {
 			return contractError()
 		}
-		if _, duplicate := seenTracks[item.TrackID]; duplicate {
+		id := strings.ToLower(item.TrackID)
+		if _, duplicate := seenTracks[id]; duplicate {
 			return contractError()
 		}
-		seenTracks[item.TrackID] = struct{}{}
+		seenTracks[id] = struct{}{}
 	}
 	if err := requireNestedKeys(shape["options"], "sources", "matchMode", "missingFields", "fields"); err != nil {
 		return err
@@ -514,7 +516,7 @@ func contractUUID(value string) (string, error) {
 	if !identifiers.IsUUID(value) {
 		return "", contractError()
 	}
-	return value, nil
+	return strings.ToLower(value), nil
 }
 
 func contractStringLength(value string, minimum, maximum int) bool {

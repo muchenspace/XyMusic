@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/testsupport"
 )
@@ -31,7 +30,7 @@ func TestPostgresRetentionPoliciesAgainstConfiguredDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}

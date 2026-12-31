@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type { PlaybackEvent, PlaybackRepository } from "../../application/ports/PlaybackRepository";
 import type { HandoffProgress, PlaybackSnapshot, PlaybackSnapshotRepository, PlaybackSnapshotWrite } from "../../application/ports/PlaybackSnapshotRepository";
 import type { PlaybackGrant } from "../../domain/music";
@@ -12,7 +13,7 @@ type SnapshotDto = Omit<PlaybackSnapshot, "tracks"> & { tracks: TrackDto[] };
 export class HttpPlaybackRepository implements PlaybackRepository, PlaybackSnapshotRepository {
   constructor(private readonly api: ApiClient) {}
 
-  async readSnapshot(signal: AbortSignal, progress: HandoffProgress): Promise<PlaybackSnapshot | null> {
+  async readSnapshot(signal: CancellationSignal, progress: HandoffProgress): Promise<PlaybackSnapshot | null> {
     const filters = new URLSearchParams();
     if (Number.isSafeInteger(progress.handledRevision) && progress.handledRevision > 0) {
       filters.set("afterRevision", String(progress.handledRevision));
@@ -40,14 +41,14 @@ export class HttpPlaybackRepository implements PlaybackRepository, PlaybackSnaps
     return { ...snapshot, tracks: snapshot.tracks.map(mapTrack) };
   }
 
-  async confirmPlayback(snapshot: PlaybackSnapshot, claim: boolean, signal: AbortSignal): Promise<boolean> {
+  async confirmPlayback(snapshot: PlaybackSnapshot, claim: boolean, signal: CancellationSignal): Promise<boolean> {
     const result = await this.api.request<{ valid: boolean }>(`${SNAPSHOT_PATH}/confirm`, {
       method: "POST", signal, body: JSON.stringify({ pauseId: snapshot.pauseId, revision: snapshot.revision, claim }),
     });
     return result.valid === true;
   }
 
-  async writeSnapshot(snapshot: PlaybackSnapshotWrite, signal: AbortSignal): Promise<"saved" | "queue-conflict"> {
+  async writeSnapshot(snapshot: PlaybackSnapshotWrite, signal: CancellationSignal): Promise<"saved" | "queue-conflict"> {
     try {
       await this.api.request(SNAPSHOT_PATH, { method: "PUT", signal, body: JSON.stringify(snapshot) });
       return "saved";
@@ -59,7 +60,7 @@ export class HttpPlaybackRepository implements PlaybackRepository, PlaybackSnaps
 
   getPlaybackGrant(
     trackId: string,
-    signal?: AbortSignal,
+    signal?: CancellationSignal,
   ): Promise<PlaybackGrant> {
     return this.api.request(`api/v1/tracks/${encodeURIComponent(trackId)}/playback`, {
       method: "POST",

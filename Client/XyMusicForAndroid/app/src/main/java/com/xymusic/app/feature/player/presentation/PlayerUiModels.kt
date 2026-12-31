@@ -7,11 +7,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import com.xymusic.app.core.model.media.LyricsTiming
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.domain.settings.ActiveSecondaryLyricsTrack
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.ui.theme.AmbientBackdropPath

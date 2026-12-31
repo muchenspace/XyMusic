@@ -1,13 +1,14 @@
 package config
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
+var testHost = Host{Platform: "linux", Processors: 4}
+
 func TestProductionRequiresSecurityMaterial(t *testing.T) {
-	_, err := Parse(map[string]string{
+	_, err := testHost.Parse(map[string]string{
 		"APP_ENV":      "production",
 		"DATABASE_URL": "postgres://user:pass@localhost/xymusic",
 	})
@@ -17,7 +18,7 @@ func TestProductionRequiresSecurityMaterial(t *testing.T) {
 }
 
 func TestDevelopmentDefaultsAreCompatible(t *testing.T) {
-	cfg, err := Parse(map[string]string{})
+	cfg, err := testHost.Parse(map[string]string{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func TestDevelopmentDefaultsAreCompatible(t *testing.T) {
 }
 
 func TestPerformanceWorkerLimitsAreConfigurable(t *testing.T) {
-	cfg, err := Parse(map[string]string{
+	cfg, err := testHost.Parse(map[string]string{
 		"LOCAL_MUSIC_SCAN_COMMIT_WORKERS":    "3",
 		"LOCAL_MUSIC_SCAN_COMMIT_BATCH_SIZE": "11",
 		"LOCAL_MUSIC_SCAN_PROBE_WORKERS":     "5",
@@ -69,7 +70,7 @@ func TestPerformanceWorkerLimitsAreConfigurable(t *testing.T) {
 		cfg.Scraping.BatchWorkers != 4 || cfg.Scraping.BatchClaimWindow != 17 || cfg.Scraping.ArtworkWorkers != 3 || cfg.Scraping.ArtworkClaimWindow != 13 || cfg.Scraping.WritebackWorkers != 4 {
 		t.Fatalf("performance limits = %#v/%#v", cfg.LocalLibrary, cfg.Scraping)
 	}
-	environment := ToEnvironment(cfg)
+	environment := testHost.ToEnvironment(cfg)
 	if environment["LOCAL_MUSIC_SCAN_COMMIT_WORKERS"] != "3" || environment["LOCAL_MUSIC_SCAN_COMMIT_BATCH_SIZE"] != "11" ||
 		environment["LOCAL_MUSIC_SCAN_PROBE_WORKERS"] != "5" ||
 		environment["TAG_SCRAPING_WORKERS"] != "4" || environment["TAG_SCRAPING_CLAIM_WINDOW"] != "17" ||
@@ -79,7 +80,7 @@ func TestPerformanceWorkerLimitsAreConfigurable(t *testing.T) {
 }
 
 func TestDatabaseConnectionDefaultFollowsConfiguredWorkerBudget(t *testing.T) {
-	cfg, err := Parse(map[string]string{
+	cfg, err := testHost.Parse(map[string]string{
 		"LOCAL_MUSIC_SCAN_COMMIT_WORKERS": "12",
 		"TAG_SCRAPING_WORKERS":            "20",
 		"TAG_SCRAPING_ARTWORK_WORKERS":    "4",
@@ -92,7 +93,7 @@ func TestDatabaseConnectionDefaultFollowsConfiguredWorkerBudget(t *testing.T) {
 		t.Fatalf("default database connections=%d want %d", cfg.Database.MaxConnections, want)
 	}
 
-	cfg, err = Parse(map[string]string{
+	cfg, err = testHost.Parse(map[string]string{
 		"DATABASE_MAX_CONNECTIONS":        "9",
 		"LOCAL_MUSIC_SCAN_COMMIT_WORKERS": "12",
 	})
@@ -105,7 +106,7 @@ func TestDatabaseConnectionDefaultFollowsConfiguredWorkerBudget(t *testing.T) {
 }
 
 func TestHTTPListenersSupportSeparateAddressFamilies(t *testing.T) {
-	cfg, err := Parse(map[string]string{
+	cfg, err := testHost.Parse(map[string]string{
 		"HTTP_IPV4_HOST": "192.0.2.10",
 		"HTTP_IPV4_PORT": "3100",
 		"HTTP_IPV6_HOST": "2001:db8::10",
@@ -125,7 +126,7 @@ func TestHTTPListenersRejectMismatchedAddressFamilies(t *testing.T) {
 		"IPv4 in IPv6 field": {"HTTP_IPV6_HOST": "0.0.0.0"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Parse(environment); err == nil {
+			if _, err := testHost.Parse(environment); err == nil {
 				t.Fatal("expected listener address family validation error")
 			}
 		})
@@ -133,58 +134,18 @@ func TestHTTPListenersRejectMismatchedAddressFamilies(t *testing.T) {
 }
 
 func TestUnknownEnvironmentKeysAreIgnored(t *testing.T) {
-	cfg, err := Parse(map[string]string{"HTTP_CORS_ORIGINS": "https://example.com"})
+	cfg, err := testHost.Parse(map[string]string{"HTTP_CORS_ORIGINS": "https://example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := ToEnvironment(cfg)["HTTP_CORS_ORIGINS"]; exists {
+	if _, exists := testHost.ToEnvironment(cfg)["HTTP_CORS_ORIGINS"]; exists {
 		t.Fatal("unknown key HTTP_CORS_ORIGINS was written back to managed configuration")
 	}
 }
 
 func TestUploadLimitIsCapped(t *testing.T) {
-	_, err := Parse(map[string]string{"MEDIA_MAX_UPLOAD_BYTES": "1073741825"})
+	_, err := testHost.Parse(map[string]string{"MEDIA_MAX_UPLOAD_BYTES": "1073741825"})
 	if err == nil || !strings.Contains(err.Error(), "MEDIA_MAX_UPLOAD_BYTES") {
 		t.Fatalf("expected cap error, got %v", err)
-	}
-}
-
-func TestRelativePathsAreResolvedAtRuntime(t *testing.T) {
-	cfg, err := Parse(map[string]string{"LOCAL_MUSIC_DIRECTORY": "library"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Paths.LocalMusicDirectory != "library" {
-		t.Fatalf("parse changed relative path: %s", cfg.Paths.LocalMusicDirectory)
-	}
-	root := t.TempDir()
-	resolved, err := ResolveRuntime(cfg, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved.Paths.LocalMusicDirectory != filepath.Join(root, "library") {
-		t.Fatalf("unexpected resolved path: %s", resolved.Paths.LocalMusicDirectory)
-	}
-}
-
-func TestMediaExecutablesSupportPathAbsoluteAndRelativeValues(t *testing.T) {
-	root := t.TempDir()
-	cfg, err := Parse(map[string]string{
-		"MEDIA_TOOLS_MODE": "ADVANCED",
-		"FFMPEG_PATH":      "",
-		"FFPROBE_PATH":     filepath.Join("tools", executableName("ffprobe")),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := ResolveRuntime(cfg, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved.Media.FFmpegPath != "ffmpeg" {
-		t.Fatalf("blank FFmpeg path did not use PATH: %q", resolved.Media.FFmpegPath)
-	}
-	if resolved.Media.FFprobePath != filepath.Join(root, "tools", executableName("ffprobe")) {
-		t.Fatalf("relative FFprobe path was not rooted: %q", resolved.Media.FFprobePath)
 	}
 }

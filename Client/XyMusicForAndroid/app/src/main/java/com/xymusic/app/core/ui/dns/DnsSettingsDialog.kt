@@ -36,8 +36,8 @@ import com.xymusic.app.core.ui.component.GlassDialog
 import com.xymusic.app.core.ui.component.GlassTextField
 import com.xymusic.app.core.ui.component.glassButtonColors
 import com.xymusic.app.core.ui.component.glassSwitchColors
+import com.xymusic.app.domain.server.isIpAddress
 import com.xymusic.app.domain.settings.DnsSettings
-import com.xymusic.app.domain.settings.isIpAddress
 
 object DnsSettingsTestTags {
     const val Dialog = "dns_settings_dialog"

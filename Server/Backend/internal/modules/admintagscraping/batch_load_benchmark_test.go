@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	metatags "xymusic/server/internal/shared/metadata"
 )
 
 func BenchmarkBatchServiceLoad(b *testing.B) {
@@ -21,7 +23,7 @@ func BenchmarkBatchServiceLoad(b *testing.B) {
 				for iteration := 0; iteration < b.N; iteration++ {
 					store := newBatchLoadStore(itemCount)
 					processor := &batchLoadProcessor{}
-					service, err := NewBatchService(BatchServiceDependencies{
+					service, err := newTestBatchService(BatchServiceDependencies{
 						Store: store, Processor: processor, WorkerID: "benchmark-worker",
 						Workers: workers, Heartbeat: time.Hour, Lease: 2 * time.Hour,
 					})
@@ -188,8 +190,8 @@ func (store *batchLoadStore) ClaimBatchItems(
 
 func benchmarkBatchClaim(itemID, trackID string, position int, attemptID string, now time.Time) ClaimedBatchItem {
 	jobActor := "benchmark-admin"
-	metadata := TrackMetadata{TrackID: trackID, Version: 1, Effective: MetadataSnapshot{
-		Title: "Song", Credits: []MetadataCredit{{Name: "Artist", Role: "PRIMARY"}},
+	metadata := TrackMetadata{TrackID: trackID, Version: 1, Effective: metatags.MetadataSnapshot{
+		Title: "Song", Credits: []metatags.MetadataCredit{{Name: "Artist", Role: "PRIMARY"}},
 	}}
 	return ClaimedBatchItem{
 		Job: BatchJobRecord{ID: "benchmark-job", RequestedBy: &jobActor, Status: JobRunning,
@@ -246,16 +248,16 @@ type batchLoadProcessor struct {
 }
 
 func (*batchLoadProcessor) TrackMetadata(context.Context, string) (TrackMetadata, error) {
-	return TrackMetadata{Version: 1, Effective: MetadataSnapshot{
-		Title: "Song", Credits: []MetadataCredit{{Name: "Artist", Role: "PRIMARY"}},
+	return TrackMetadata{Version: 1, Effective: metatags.MetadataSnapshot{
+		Title: "Song", Credits: []metatags.MetadataCredit{{Name: "Artist", Role: "PRIMARY"}},
 	}}, nil
 }
 
 func (*batchLoadProcessor) TrackMetadataBatch(_ context.Context, trackIDs []string) (map[string]TrackMetadata, error) {
 	result := make(map[string]TrackMetadata, len(trackIDs))
 	for _, trackID := range trackIDs {
-		result[trackID] = TrackMetadata{TrackID: trackID, Version: 1, Effective: MetadataSnapshot{
-			Title: "Song", Credits: []MetadataCredit{{Name: "Artist", Role: "PRIMARY"}},
+		result[trackID] = TrackMetadata{TrackID: trackID, Version: 1, Effective: metatags.MetadataSnapshot{
+			Title: "Song", Credits: []metatags.MetadataCredit{{Name: "Artist", Role: "PRIMARY"}},
 		}}
 	}
 	return result, nil

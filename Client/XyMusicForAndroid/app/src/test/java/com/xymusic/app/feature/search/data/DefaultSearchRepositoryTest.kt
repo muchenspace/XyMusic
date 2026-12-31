@@ -11,6 +11,7 @@ import com.xymusic.app.core.data.media.remote.ArtistSummaryDto
 import com.xymusic.app.core.data.media.remote.RemotePage
 import com.xymusic.app.core.data.media.remote.TrackSummaryDto
 import com.xymusic.app.core.database.XyMusicDatabase
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.session.SessionMutationCoordinator
 import com.xymusic.app.domain.session.AppSessionProvider
@@ -20,7 +21,6 @@ import com.xymusic.app.feature.search.data.remote.SearchRemoteDataSource
 import com.xymusic.app.feature.search.domain.SearchResult
 import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

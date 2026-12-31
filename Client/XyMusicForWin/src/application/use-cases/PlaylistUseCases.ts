@@ -1,6 +1,6 @@
 import type { Playlist, PlaylistDetail, PlaylistMetadata } from "../../domain/music";
 import type { PlaylistSort } from "../../domain/pagination";
-import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken, CancellationSignal } from "../ports/Cancellation";
 import type { PlaylistRepository } from "../ports/PlaylistRepository";
 
 export type PlaylistPickerOutcome =
@@ -17,9 +17,9 @@ export class PlaylistUseCases {
     private readonly repository: PlaylistRepository,
   ) {}
 
-  list(sort: PlaylistSort, cursor?: string, limit = 50, signal?: AbortSignal) { return this.repository.list(sort, cursor, limit, signal); }
-  get(playlistId: string, signal?: AbortSignal) { return this.repository.get(playlistId, signal); }
-  getPage(playlistId: string, cursor?: string, limit = 100, signal?: AbortSignal) { return this.repository.getPage(playlistId, cursor, limit, signal); }
+  list(sort: PlaylistSort, cursor?: string, limit = 50, signal?: CancellationSignal) { return this.repository.list(sort, cursor, limit, signal); }
+  get(playlistId: string, signal?: CancellationSignal) { return this.repository.get(playlistId, signal); }
+  getPage(playlistId: string, cursor?: string, limit = 100, signal?: CancellationSignal) { return this.repository.getPage(playlistId, cursor, limit, signal); }
   create(name: string, description: string) {
     return this.repository.create(name, description);
   }

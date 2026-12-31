@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), onBeforeRouteLeave: vi.fn() }));
 vi.mock("@/presentation/admin-services", () => ({
-  useAdminServices: () => ({ musicAdmin: mocks.gateway, trackMetadataSave: { execute: mocks.save } }),
+  useAdminServices: () => ({ cache: { tracks: trackCachePort, refreshMusic: invalidateAdminMusicQueries }, musicAdmin: mocks.gateway, trackMetadataSave: { execute: mocks.save } }),
 }));
 vi.mock("@/stores/ui", () => ({ useUiStore: () => ({ notify: mocks.notify }) }));
 

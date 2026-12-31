@@ -3,6 +3,7 @@ import type { ApiRequestInit } from "../src/infrastructure/http/ApiClient";
 import { ApiError } from "../src/infrastructure/http/ApiError";
 import { ApiClient } from "../src/infrastructure/http/ApiClient";
 import type { Playlist, PlaylistDetail } from "../src/domain/music";
+import { buildLyrics, type LyricsDecoder } from "../src/infrastructure/lyrics/LyricsParser";
 import { HttpCatalogRepository } from "../src/infrastructure/repositories/HttpCatalogRepository";
 import { HttpLibraryRepository } from "../src/infrastructure/repositories/HttpLibraryRepository";
 import { HttpPlaybackRepository } from "../src/infrastructure/repositories/HttpPlaybackRepository";
@@ -16,12 +17,14 @@ import type {
   TrackDto,
 } from "../src/infrastructure/http/musicDtos";
 
+const decodeLyrics: LyricsDecoder = async (id, resource) => buildLyrics(id, resource);
+
 describe("desktop catalog API contract", () => {
   it("requests one lyric resource without lyric pagination", async () => {
     const detail = { ...trackDetailDto() } as unknown as Record<string, unknown>;
     const api = new RecordingApi([detail]);
 
-    const lyrics = await new HttpCatalogRepository(api.client).getLyrics("track/1");
+    const lyrics = await new HttpCatalogRepository(api.client, decodeLyrics).getLyrics("track/1");
 
     expect(api.paths()).toEqual(["api/v1/tracks/track%2F1"]);
     expect(lyrics).toMatchObject({ trackId: "track/1", timing: "LINE" });
@@ -38,7 +41,7 @@ describe("desktop catalog API contract", () => {
       trackDetailDto(),
       { items: [albumDto()], nextCursor: null },
     ]);
-    const repository = new HttpCatalogRepository(api.client);
+    const repository = new HttpCatalogRepository(api.client, decodeLyrics);
 
     const tracks = await repository.listPublishedTracks("TITLE_ASC", "next/value", 25);
     const search = await repository.search("rock & roll");
@@ -65,7 +68,7 @@ describe("desktop catalog API contract", () => {
   it("accepts a track detail without lyrics when the server returns lyric null", async () => {
     const api = new RecordingApi([trackDetailDto({ lyric: null })]);
 
-    await expect(new HttpCatalogRepository(api.client).getLyrics("track/1")).resolves.toBeNull();
+    await expect(new HttpCatalogRepository(api.client, decodeLyrics).getLyrics("track/1")).resolves.toBeNull();
     expect(api.paths()).toEqual(["api/v1/tracks/track%2F1"]);
   });
 
@@ -74,7 +77,7 @@ describe("desktop catalog API contract", () => {
       lyric: lyricDto({ timing: unsafeWireTiming("UNKNOWN") }),
     })]);
 
-    await expect(new HttpCatalogRepository(api.client).getLyrics("track/1"))
+    await expect(new HttpCatalogRepository(api.client, decodeLyrics).getLyrics("track/1"))
       .rejects.toMatchObject<ApiError>({ code: "INVALID_PAGINATION" });
   });
 
@@ -83,7 +86,7 @@ describe("desktop catalog API contract", () => {
     Reflect.deleteProperty(lyric, "timing");
     const api = new RecordingApi([trackDetailDto({ lyric })]);
 
-    await expect(new HttpCatalogRepository(api.client).getLyrics("track/1"))
+    await expect(new HttpCatalogRepository(api.client, decodeLyrics).getLyrics("track/1"))
       .rejects.toMatchObject<ApiError>({ code: "INVALID_PAGINATION" });
   });
 
@@ -96,7 +99,7 @@ describe("desktop catalog API contract", () => {
         romanization: "[00:01.234]A",
       }),
     })]);
-    const lyrics = await new HttpCatalogRepository(api.client).getLyrics("track/1");
+    const lyrics = await new HttpCatalogRepository(api.client, decodeLyrics).getLyrics("track/1");
     const line = lyrics?.lines[0];
     expect(line).toMatchObject({ text: "A", translation: "译文", romanization: "A" });
     expect(line?.time).toBeCloseTo(502.034, 6);
@@ -111,7 +114,7 @@ describe("desktop catalog API contract", () => {
       trackDetailDto({ lyric: missing }),
       trackDetailDto({ lyric: lyricDto({ offsetTenths: 1.2 }) }),
     ]);
-    const repository = new HttpCatalogRepository(api.client);
+    const repository = new HttpCatalogRepository(api.client, decodeLyrics);
     await expect(repository.getLyrics("track/1")).rejects.toThrow("Lyrics offset is invalid");
     await expect(repository.getLyrics("track/1")).rejects.toThrow("Lyrics offset is invalid");
   });
@@ -125,7 +128,7 @@ describe("desktop catalog API contract", () => {
         lyric: { ...lyricDto(), translation: 123 as unknown as string },
       }),
     ]);
-    const repository = new HttpCatalogRepository(api.client);
+    const repository = new HttpCatalogRepository(api.client, decodeLyrics);
 
     await expect(repository.getLyrics("track/1")).resolves.toMatchObject({
       lines: [{ time: 1, text: "Hello", translation: "你好" }],
@@ -141,7 +144,7 @@ describe("desktop catalog API contract", () => {
       { albums: { items: [albumDto()], nextCursor: "albums-next" } },
       { tracks: null },
     ]);
-    const repository = new HttpCatalogRepository(api.client);
+    const repository = new HttpCatalogRepository(api.client, decodeLyrics);
 
     await expect(repository.searchTracks("needle", "cursor/1", 200)).resolves.toMatchObject({ nextCursor: "tracks-next" });
     await expect(repository.searchArtists("needle", "cursor/2", 0)).resolves.toMatchObject({ nextCursor: "artists-next" });
@@ -166,7 +169,7 @@ describe("desktop catalog API contract", () => {
       { items: [albumDto()] },
       { items: [trackDto()] },
     ]);
-    const repository = new HttpCatalogRepository(api.client);
+    const repository = new HttpCatalogRepository(api.client, decodeLyrics);
 
     await expect(repository.getAlbumTracks("album/1")).resolves.toHaveLength(2);
     await expect(repository.getArtistTracks("artist/1")).resolves.toHaveLength(1);

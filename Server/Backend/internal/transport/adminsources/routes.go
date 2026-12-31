@@ -14,15 +14,16 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/adminsources"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/identifiers"
+	"xymusic/server/internal/shared/libraryroot"
 	"xymusic/server/internal/shared/pagination"
-	"xymusic/server/internal/shared/sse"
 	"xymusic/server/internal/shared/textlength"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
+	"xymusic/server/internal/transport/sse"
 )
 
 type API interface {
@@ -42,15 +43,15 @@ type API interface {
 
 type Routes struct {
 	service     API
-	identity    adminauth.Identity
-	idempotency adminsources.Idempotency
+	identity    adminsession.Authenticator
+	idempotency idempotencyport.Executor
 	events      *sse.Broadcaster
 }
 
 func NewRoutes(
 	service API,
-	identity adminauth.Identity,
-	idempotency adminsources.Idempotency,
+	identity adminsession.Authenticator,
+	idempotency idempotencyport.Executor,
 	events *sse.Broadcaster,
 ) (*Routes, error) {
 	if service == nil {
@@ -94,7 +95,7 @@ func (routes *Routes) browse(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.Browse(c.Request.Context(), path, page)
@@ -110,7 +111,7 @@ func (routes *Routes) listRoots(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.ListRoots(c.Request.Context(), page)
@@ -139,7 +140,7 @@ func (routes *Routes) root(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.Root(c.Request.Context(), rootID)
@@ -193,7 +194,7 @@ func (routes *Routes) listFiles(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.ListFiles(c.Request.Context(), rootID, query)
@@ -209,7 +210,7 @@ func (routes *Routes) processingSummary(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.ProcessingSummary(c.Request.Context(), rootID)
@@ -229,7 +230,7 @@ func (routes *Routes) listRuns(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.ListRuns(c.Request.Context(), rootID, query)
@@ -274,7 +275,7 @@ func (routes *Routes) scanRun(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.ScanRun(c.Request.Context(), rootID, runID)
@@ -305,62 +306,21 @@ func (routes *Routes) scanEvents(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
-	flusher, supported := c.Writer.(http.Flusher)
-	if !supported {
-		return errors.New("HTTP response writer does not support streaming")
-	}
-	subscription, err := routes.events.Subscribe(c.Request.Context(), rootID+":"+runID, sse.TopicOptions{
-		Load: func(ctx context.Context) (any, error) {
-			return routes.service.ScanRun(ctx, rootID, runID)
+	return routes.events.Stream(c.Request.Context(), c.Writer, rootID+":"+runID, sse.TopicOptions{
+		Load: func(ctx context.Context) (sse.Snapshot, error) {
+			run, err := routes.service.ScanRun(ctx, rootID, runID)
+			terminal := run.Status == adminsources.ScanStatusCompleted || run.Status == adminsources.ScanStatusFailed || run.Status == adminsources.ScanStatusCancelled
+			return sse.Snapshot{Payload: run, Terminal: terminal}, err
 		},
-		Fingerprint: func(value any) string {
-			encoded, _ := json.Marshal(value.(adminsources.ScanRunDTO))
-			return string(encoded)
-		},
-		Payload: func(value any) any { return value },
-		Event:   "progress",
-		Terminal: func(value any) bool {
-			status := value.(adminsources.ScanRunDTO).Status
-			return status == adminsources.ScanStatusCompleted || status == adminsources.ScanStatusFailed || status == adminsources.ScanStatusCancelled
-		},
+		Event:        "progress",
 		PollInterval: 2 * time.Second,
-	})
-	if err != nil {
+	}, func() error {
+		_, err := adminsession.RequireAdmin(c, routes.identity, false)
 		return err
-	}
-	defer subscription.Close()
-	c.Header("Content-Type", "text/event-stream; charset=utf-8")
-	c.Header("Cache-Control", "no-cache, no-transform")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-	c.Status(http.StatusOK)
-	if _, err := c.Writer.Write(routes.events.RetryFrame()); err != nil {
-		return nil
-	}
-	flusher.Flush()
-	authTicker := time.NewTicker(15 * time.Second)
-	defer authTicker.Stop()
-	for {
-		select {
-		case <-c.Request.Context().Done():
-			return nil
-		case <-authTicker.C:
-			if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
-				return nil
-			}
-		case frame, open := <-subscription.Frames():
-			if !open {
-				return nil
-			}
-			if _, err := c.Writer.Write(frame); err != nil {
-				return nil
-			}
-			flusher.Flush()
-		}
-	}
+	})
 }
 
 func mutate[T any](
@@ -371,7 +331,7 @@ func mutate[T any](
 	status int,
 	operation func(string) (T, error),
 ) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -379,18 +339,18 @@ func mutate[T any](
 	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
-	result, err := routes.idempotency.Execute(c.Request.Context(), adminsources.IdempotencyInput{
+	result, err := routes.idempotency.Execute(c.Request.Context(), idempotencyport.Input{
 		ActorID: actor.UserID, Scope: scope, Key: key, Payload: payload,
-	}, func() (adminsources.IdempotencyResponse, error) {
+	}, func() (idempotencyport.Response, error) {
 		body, err := operation(actor.UserID)
 		if err != nil {
-			return adminsources.IdempotencyResponse{}, err
+			return idempotencyport.Response{}, err
 		}
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return adminsources.IdempotencyResponse{}, errors.New("encode administrator source response: " + err.Error())
+			return idempotencyport.Response{}, errors.New("encode administrator source response: " + err.Error())
 		}
-		return adminsources.IdempotencyResponse{Status: status, Body: encoded}, nil
+		return idempotencyport.Response{Status: status, Body: encoded}, nil
 	})
 	if err != nil {
 		return err
@@ -608,8 +568,8 @@ func routeUUID(value string) (string, error) {
 	return value, nil
 }
 
-func validMode(mode adminsources.RootMode) bool {
-	return mode == adminsources.RootModeReadOnly || mode == adminsources.RootModeReadWrite
+func validMode(mode libraryroot.Mode) bool {
+	return mode == libraryroot.ReadOnly || mode == libraryroot.ReadWrite
 }
 
 func validInterval(value *int) bool { return value == nil || (*value >= 5 && *value <= 10080) }

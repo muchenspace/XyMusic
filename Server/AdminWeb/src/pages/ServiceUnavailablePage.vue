@@ -4,8 +4,7 @@ import { CloudOff, RefreshCw } from "lucide-vue-next";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { cacheSetupState, SETUP_STATUS_STALE_MS } from "@/app/setup-status";
-import { appQueryKeys } from "@/app/query-keys";
+import { appQueryKeys, SETUP_STATUS_STALE_MS } from "@/presentation/query-keys";
 import AppButton from "@/components/AppButton.vue";
 import xymusicIcon from "@/assets/xymusic.png";
 import { useAuthStore } from "@/stores/auth";
@@ -36,7 +35,6 @@ watch(() => statusQuery.dataUpdatedAt.value, async (updatedAt) => {
   const status = statusQuery.data.value;
   if (updatedAt <= 0 || !status || navigating.value) return;
   navigating.value = true;
-  cacheSetupState(status);
   try {
     if (!status.setupRequired) {
       await auth.ensureSession(true);

@@ -11,7 +11,7 @@ import (
 
 func (repository *Repository) ListArtists(
 	ctx context.Context,
-	query admincatalog.ArtistQuery,
+	query admincatalog.CollectionQuery,
 ) ([]admincatalog.ArtistRecord, int, error) {
 	arguments := make([]any, 0, 5)
 	conditions := []string{adminArtistHasActiveTracksSQL}

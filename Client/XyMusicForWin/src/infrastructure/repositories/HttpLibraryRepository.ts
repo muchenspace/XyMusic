@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type { LibraryRepository } from "../../application/ports/LibraryRepository";
 import type { Track } from "../../domain/music";
 import type { CursorPage, FavoriteSort } from "../../domain/pagination";
@@ -9,14 +10,14 @@ import type { TrackDto } from "../http/musicDtos";
 export class HttpLibraryRepository implements LibraryRepository {
   constructor(private readonly api: ApiClient) {}
 
-  async setFavorite(trackId: string, favorite: boolean, signal?: AbortSignal): Promise<void> {
+  async setFavorite(trackId: string, favorite: boolean, signal?: CancellationSignal): Promise<void> {
     await this.api.request(`api/v1/library/favorites/${encodeURIComponent(trackId)}`, {
       method: favorite ? "PUT" : "DELETE",
       signal,
     });
   }
 
-  async getFavoriteTracks(sort: FavoriteSort, cursor?: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Track>> {
+  async getFavoriteTracks(sort: FavoriteSort, cursor?: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Track>> {
     const params = new URLSearchParams({ sort, limit: String(normalizePageLimit(limit)) });
     if (cursor) params.set("cursor", cursor);
     const page = await this.api.request<{ items: Array<{ track: TrackDto }>; nextCursor?: string | null }>(`api/v1/library/favorites?${params}`, { signal });
@@ -26,7 +27,7 @@ export class HttpLibraryRepository implements LibraryRepository {
     }, "收藏分页响应缺少数据列表");
   }
 
-  async getHistoryTracks(cursor?: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Track>> {
+  async getHistoryTracks(cursor?: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Track>> {
     const params = new URLSearchParams({ limit: String(normalizePageLimit(limit)) });
     if (cursor) params.set("cursor", cursor);
     const page = await this.api.request<{ items: Array<{ track: TrackDto }>; nextCursor?: string | null }>(`api/v1/library/history?${params}`, { signal });

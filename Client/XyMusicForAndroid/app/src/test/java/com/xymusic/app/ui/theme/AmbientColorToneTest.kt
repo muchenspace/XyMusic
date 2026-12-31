@@ -99,8 +99,13 @@ class AmbientColorToneTest {
             return requireNotNull(analyzeArtwork(pixels, 10))
         }
         val mint = bands(
-            0xa8e6dc to 26, 0x9edfd5 to 24, 0xb2ebe1 to 20, 0xe8dfd3 to 12,
-            0x2b3a42 to 10, 0xa64b2a to 5, 0xe5b293 to 3,
+            0xa8e6dc to 26,
+            0x9edfd5 to 24,
+            0xb2ebe1 to 20,
+            0xe8dfd3 to 12,
+            0x2b3a42 to 10,
+            0xa64b2a to 5,
+            0xe5b293 to 3,
         )
         val navy = bands(0x1b2434 to 50, 0x141518 to 38, 0xe62e3d to 12)
         val lavender = bands(0xf8f8f8 to 73, 0xb89cc8 to 18, 0x39e639 to 9)

@@ -1,6 +1,6 @@
 import { adminServices } from "@/app/bootstrap";
 import { adminServicesKey } from "@/presentation/admin-services";
-import { createPinia } from "pinia";
+import { createPinia, disposePinia } from "pinia";
 import { createApp } from "vue";
 import App from "@/App.vue";
 import { queryClient, vueQueryPluginOptions } from "@/app/query-client";
@@ -12,14 +12,16 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 const stopAuthObserver = observeAdminAuthChange(handleExternalAuthChange);
 const app = createApp(App);
 app.provide(adminServicesKey, adminServices);
-app.use(createPinia());
+const pinia = createPinia();
+app.use(pinia);
 app.use(VueQueryPlugin, vueQueryPluginOptions);
 app.use(router);
 app.mount("#app");
 
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {
-    stopAuthObserver();
-    queryClient.clear();
-  });
-}
+app.onUnmount(() => {
+  stopAuthObserver();
+  disposePinia(pinia);
+  queryClient.clear();
+});
+
+if (import.meta.hot) import.meta.hot.dispose(() => app.unmount());

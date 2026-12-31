@@ -1,7 +1,9 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import { ApiError } from "./ApiError";
 import { ServerClock } from "./ServerClock";
 
-export interface ApiRequestInit extends RequestInit {
+export interface ApiRequestInit extends Omit<RequestInit, "signal"> {
+  signal?: CancellationSignal | null;
   timeoutMs?: number;
 }
 
@@ -122,7 +124,7 @@ export function normalizeTimeout(value: number): number {
   return Number.isFinite(value) && value > 0 ? Math.max(1, Math.round(value)) : DEFAULT_TIMEOUT_MS;
 }
 
-export function throwIfAborted(signal?: AbortSignal | null): void {
+export function throwIfAborted(signal?: CancellationSignal | null): void {
   if (signal?.aborted) throw signal.reason ?? abortError();
 }
 

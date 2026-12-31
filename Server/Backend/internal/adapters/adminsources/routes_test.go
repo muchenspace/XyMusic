@@ -12,15 +12,16 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminsources"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/shared/sse"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
 	"xymusic/server/internal/transport/adminsources"
+	"xymusic/server/internal/transport/sse"
 )
 
 func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &sourceAPIStub{calls: make(map[string]int)}
-	identityService := &sourceIdentityStub{actor: identity.AuthenticatedActor{UserID: testRootID, Role: identity.RoleAdmin}}
+	identityService := &sourceIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: testRootID, Role: identitycontract.RoleAdmin}}
 	idempotency := &sourceIdempotencyStub{}
 	events := sse.MustNew(sse.Options{})
 	defer events.Close()
@@ -95,7 +96,7 @@ func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
 func TestScanRouteBindsEmptyCleanupConfirmationToIdempotencyPayload(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &sourceAPIStub{calls: make(map[string]int)}
-	identityService := &sourceIdentityStub{actor: identity.AuthenticatedActor{UserID: testRootID, Role: identity.RoleAdmin}}
+	identityService := &sourceIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: testRootID, Role: identitycontract.RoleAdmin}}
 	idempotency := &sourceIdempotencyStub{}
 	events := sse.MustNew(sse.Options{})
 	defer events.Close()
@@ -123,7 +124,7 @@ func TestScanRouteBindsEmptyCleanupConfirmationToIdempotencyPayload(t *testing.T
 func TestRouteValidationPrecedesAuthenticationAndEnforcesBounds(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &sourceAPIStub{calls: make(map[string]int)}
-	identityService := &sourceIdentityStub{actor: identity.AuthenticatedActor{UserID: testRootID, Role: identity.RoleAdmin}}
+	identityService := &sourceIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: testRootID, Role: identitycontract.RoleAdmin}}
 	events := sse.MustNew(sse.Options{})
 	defer events.Close()
 	routes, _ := adminsourceshttp.NewRoutes(api, identityService, &sourceIdempotencyStub{}, events)
@@ -231,30 +232,30 @@ func (stub *sourceAPIStub) CancelScan(context.Context, string, string) (adminsou
 }
 
 type sourceIdentityStub struct {
-	actor identity.AuthenticatedActor
+	actor identitycontract.AuthenticatedActor
 	err   error
 	calls int
 }
 
-func (stub *sourceIdentityStub) Authenticate(context.Context, string) (identity.AuthenticatedActor, error) {
+func (stub *sourceIdentityStub) Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error) {
 	stub.calls++
 	return stub.actor, stub.err
 }
 
-func (*sourceIdentityStub) Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error) {
-	return identity.AuthSessionDTO{}, errors.New("unexpected Login call")
+func (*sourceIdentityStub) Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
+	return identitycontract.AuthSessionDTO{}, errors.New("unexpected Login call")
 }
 
-func (*sourceIdentityStub) Refresh(context.Context, string, string) (identity.RefreshResult, error) {
-	return identity.RefreshResult{}, errors.New("unexpected Refresh call")
+func (*sourceIdentityStub) Refresh(context.Context, string, string) (identitycontract.RefreshResult, error) {
+	return identitycontract.RefreshResult{}, errors.New("unexpected Refresh call")
 }
 
-func (*sourceIdentityStub) Logout(context.Context, identity.AuthenticatedActor) error {
+func (*sourceIdentityStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
 	return errors.New("unexpected Logout call")
 }
 
-func (*sourceIdentityStub) GetAuthenticatedUser(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
-	return identity.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
+func (*sourceIdentityStub) GetAuthenticatedUser(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
+	return identitycontract.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
 }
 
 type sourceIdempotencyStub struct {
@@ -265,15 +266,15 @@ type sourceIdempotencyStub struct {
 
 func (stub *sourceIdempotencyStub) Execute(
 	_ context.Context,
-	input adminsources.IdempotencyInput,
-	operation func() (adminsources.IdempotencyResponse, error),
-) (adminsources.IdempotencyResult, error) {
+	input idempotencyport.Input,
+	operation func() (idempotencyport.Response, error),
+) (idempotencyport.Result, error) {
 	stub.calls++
 	encoded, _ := json.Marshal(input.Payload)
 	stub.lastPayload = string(encoded)
 	stub.payloadHadUnknown = stub.payloadHadUnknown || strings.Contains(stub.lastPayload, "ignored")
 	response, err := operation()
-	return adminsources.IdempotencyResult{Status: response.Status, Body: response.Body}, err
+	return idempotencyport.Result{Status: response.Status, Body: response.Body}, err
 }
 
 const (

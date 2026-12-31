@@ -19,14 +19,9 @@ const theme = useThemeStore();
 const windowControls = useDesktopWindowStore();
 const maximized = computed(() => windowControls.maximized);
 
-function minimizeWindow() { void windowControls.minimize().catch(() => undefined); }
-async function toggleMaximizeWindow() {
-  if (props.fullscreen) return;
-  try {
-    await windowControls.toggleMaximize();
-  } catch { /* Browser and test environments do not expose a native window. */ }
+function toggleMaximizeWindow(): void {
+  if (!props.fullscreen) void windowControls.toggleMaximize();
 }
-function closeWindow() { void windowControls.close().catch(() => undefined); }
 </script>
 
 <template>
@@ -52,9 +47,9 @@ function closeWindow() { void windowControls.close().catch(() => undefined); }
     </div>
 
     <div v-if="!props.fullscreen" class="window-controls" aria-label="窗口控制">
-      <button type="button" class="window-control" title="最小化" aria-label="最小化" @click="minimizeWindow"><Minus :size="17" /></button>
+      <button type="button" class="window-control" title="最小化" aria-label="最小化" @click="windowControls.minimize"><Minus :size="17" /></button>
       <button type="button" class="window-control" :title="maximized ? '还原' : '最大化'" :aria-label="maximized ? '还原' : '最大化'" @click="toggleMaximizeWindow"><Copy v-if="maximized" :size="13" /><Square v-else :size="13" /></button>
-      <button type="button" class="window-control close" title="关闭" aria-label="关闭" @click="closeWindow"><X :size="18" /></button>
+      <button type="button" class="window-control close" title="关闭" aria-label="关闭" @click="windowControls.close"><X :size="18" /></button>
     </div>
   </header>
 </template>

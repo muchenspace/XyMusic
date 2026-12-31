@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 func TestCreatePermanentDeleteBatchPresentsAtomicRepositoryResultWithoutSecondRead(t *testing.T) {
@@ -87,8 +87,8 @@ func newBatchServiceForTest(t *testing.T, store Store) *Service {
 
 type batchArtworkPresenterStub struct{}
 
-func (batchArtworkPresenterStub) Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error) {
-	return map[string]catalog.ArtworkDTO{}, nil
+func (batchArtworkPresenterStub) Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error) {
+	return map[string]mediadto.ArtworkDTO{}, nil
 }
 
 type batchServiceStoreStub struct {
@@ -120,7 +120,7 @@ func (store *batchServiceStoreStub) FindPermanentDeleteBatch(
 func (store *batchServiceStoreStub) RestoreTracksBatch(
 	context.Context,
 	[]BatchTrackItemInput,
-) ([]BatchRestoreItemRecord, error) {
+) ([]TrackTransition, error) {
 	store.restoreCalls++
 	return nil, nil
 }

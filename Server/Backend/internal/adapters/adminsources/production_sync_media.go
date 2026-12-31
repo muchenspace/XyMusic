@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
 	metatags "xymusic/server/internal/shared/metadata"
 )
@@ -26,7 +26,7 @@ func readSidecarLyrics(audioPath string) ([]scannedLyric, error) {
 
 func readSidecarLyricsCached(snapshot *sourceScanSnapshot, audioPath string) ([]scannedLyric, error) {
 	directory := filepath.Dir(audioPath)
-	stem := adminsources.SourcePathKey(strings.TrimSuffix(filepath.Base(audioPath), filepath.Ext(audioPath)))
+	stem := libraryfs.SourcePathKey(strings.TrimSuffix(filepath.Base(audioPath), filepath.Ext(audioPath)))
 	var names []string
 	if snapshot != nil {
 		var err error
@@ -58,12 +58,12 @@ func readSidecarLyricsCached(snapshot *sourceScanSnapshot, audioPath string) ([]
 			continue
 		}
 		rawStem := strings.TrimSuffix(name, filepath.Ext(name))
-		candidateStem := adminsources.SourcePathKey(rawStem)
+		candidateStem := libraryfs.SourcePathKey(rawStem)
 		language := "und"
 		base := candidateStem == stem
 		if !base {
 			separator := strings.LastIndex(rawStem, ".")
-			if separator < 1 || adminsources.SourcePathKey(rawStem[:separator]) != stem {
+			if separator < 1 || libraryfs.SourcePathKey(rawStem[:separator]) != stem {
 				continue
 			}
 			language = normalizeLyricLanguage(rawStem[separator+1:])

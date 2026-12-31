@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   AlbumDetail,
   AlbumDuplicateQuery,
@@ -56,21 +57,21 @@ export interface UpdateArtistCommand {
 }
 
 export interface MusicAdminGateway {
-  listTracks(query: TrackListQuery, signal?: AbortSignal): Promise<MusicPage<TrackSummary>>;
-  getTrackMetadata(trackId: string, signal?: AbortSignal): Promise<TrackMetadataRecord>;
+  listTracks(query: TrackListQuery, signal?: CancellationSignal): Promise<MusicPage<TrackSummary>>;
+  getTrackMetadata(trackId: string, signal?: CancellationSignal): Promise<TrackMetadataRecord>;
   updateTrackMetadata(trackId: string, command: UpdateTrackMetadataCommand): Promise<TrackMetadataRecord>;
   setTrackState(trackId: string, expectedVersion: number, action: "publish" | "archive" | "restore"): Promise<void>;
   batchRestoreTracks(items: TrackMutationTarget[]): Promise<BatchRestoreTracksResult>;
   batchArchiveTracks(items: TrackMutationTarget[]): Promise<BatchArchiveTracksResult>;
   createPermanentDeleteTracksJob(items: TrackMutationTarget[]): Promise<PermanentDeleteTracksJob>;
-  getPermanentDeleteTracksJob(jobId: string, signal?: AbortSignal): Promise<PermanentDeleteTracksJob>;
+  getPermanentDeleteTracksJob(jobId: string, signal?: CancellationSignal): Promise<PermanentDeleteTracksJob>;
   writeTrackMetadata(trackId: string, expectedVersion: number, reason?: string): Promise<void>;
   batchUpdateTrackMetadata(command: BatchUpdateTrackMetadataCommand): Promise<BatchUpdateTrackMetadataResult>;
-  listAlbums(query: MusicListQuery, signal?: AbortSignal): Promise<MusicPage<AlbumSummary>>;
-  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<AlbumDetail>;
-  getAlbumDuplicates(query: AlbumDuplicateQuery, signal?: AbortSignal): Promise<AlbumDuplicateSummary>;
+  listAlbums(query: MusicListQuery, signal?: CancellationSignal): Promise<MusicPage<AlbumSummary>>;
+  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor">, signal?: CancellationSignal): Promise<AlbumDetail>;
+  getAlbumDuplicates(query: AlbumDuplicateQuery, signal?: CancellationSignal): Promise<AlbumDuplicateSummary>;
   updateAlbum(albumId: string, command: UpdateAlbumCommand): Promise<void>;
   mergeAlbums(command: MergeAlbumsCommand): Promise<AlbumMergeResult>;
-  listArtists(query: MusicListQuery, signal?: AbortSignal): Promise<MusicPage<ArtistSummary>>;
+  listArtists(query: MusicListQuery, signal?: CancellationSignal): Promise<MusicPage<ArtistSummary>>;
   updateArtist(artistId: string, command: UpdateArtistCommand): Promise<void>;
 }

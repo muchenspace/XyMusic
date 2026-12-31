@@ -20,8 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xymusic.app.R
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.ui.component.TabIndicator
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.ui.theme.spacing
 
 private fun SearchScope.labelRes(): Int = when (this) {

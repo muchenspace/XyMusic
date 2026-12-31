@@ -6,6 +6,7 @@ import (
 
 	"xymusic/server/internal/modules/identity"
 	platformidempotency "xymusic/server/internal/platform/idempotency"
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 // PersistentRefreshIdempotency adapts the shared encrypted PostgreSQL
@@ -24,24 +25,24 @@ func (p *PersistentRefreshIdempotency) ExecuteRefresh(
 	ctx context.Context,
 	input identity.RefreshIdempotencyInput,
 	operation identity.RefreshOperation,
-) (identity.AuthSessionDTO, bool, error) {
+) (identitycontract.AuthSessionDTO, bool, error) {
 	if p == nil || p.service == nil {
-		return identity.AuthSessionDTO{}, false, errors.New("persistent refresh idempotency service is required")
+		return identitycontract.AuthSessionDTO{}, false, errors.New("persistent refresh idempotency service is required")
 	}
 	result, err := platformidempotency.Execute(ctx, p.service, platformidempotency.Input{
 		ActorID: input.ActorID,
 		Scope:   input.Scope,
 		Key:     input.Key,
 		Payload: input.Payload,
-	}, func() (platformidempotency.HTTPResult[identity.AuthSessionDTO], error) {
+	}, func() (platformidempotency.HTTPResult[identitycontract.AuthSessionDTO], error) {
 		session, err := operation(ctx)
 		if err != nil {
-			return platformidempotency.HTTPResult[identity.AuthSessionDTO]{}, err
+			return platformidempotency.HTTPResult[identitycontract.AuthSessionDTO]{}, err
 		}
-		return platformidempotency.HTTPResult[identity.AuthSessionDTO]{Status: 200, Body: session}, nil
+		return platformidempotency.HTTPResult[identitycontract.AuthSessionDTO]{Status: 200, Body: session}, nil
 	})
 	if err != nil {
-		return identity.AuthSessionDTO{}, false, err
+		return identitycontract.AuthSessionDTO{}, false, err
 	}
 	return result.Body, result.Replayed, nil
 }

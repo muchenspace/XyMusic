@@ -10,8 +10,8 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {

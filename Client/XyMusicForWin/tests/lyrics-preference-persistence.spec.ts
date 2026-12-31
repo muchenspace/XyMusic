@@ -51,6 +51,21 @@ describe("lyrics preference persistence", () => {
     expect(preferences.writeLyricsFontScale).toHaveBeenCalledTimes(1);
   });
 
+  it("flushes once and unsubscribes the page listener when the app closes", () => {
+    vi.useFakeTimers();
+    const remove = vi.fn();
+    const preferences = createPreferences();
+    const persistence = new LyricsPreferencePersistence(preferences, timerScheduler(), { onPageHide: () => remove });
+    persistence.queueFontScale(1.2);
+    persistence.dispose();
+    persistence.dispose();
+    persistence.queueFontScale(1.3);
+    vi.runAllTimers();
+    expect(preferences.writeLyricsFontScale).toHaveBeenCalledExactlyOnceWith(1.2);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("flushes pending writes when the page lifecycle reports a hide", () => {
     const preferences = createPreferences();
     let pageHideListener: (() => void) | undefined;

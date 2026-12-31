@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { adminApi } from "@/api/admin";
 import type { SettingsAdminGateway } from "@/features/settings/application/settings-admin-gateway";
 import type {
@@ -11,11 +12,11 @@ import type {
 import type { MediaToolsConfig } from "@/shared/domain/runtime-config";
 
 export class HttpSettingsAdminGateway implements SettingsAdminGateway {
-  settings(signal?: AbortSignal): Promise<RuntimeSettings> {
+  settings(signal?: CancellationSignal): Promise<RuntimeSettings> {
     return adminApi.settings(signal);
   }
 
-  systemInformation(signal?: AbortSignal): Promise<SystemInformation> {
+  systemInformation(signal?: CancellationSignal): Promise<SystemInformation> {
     return adminApi.systemInformation(signal);
   }
 

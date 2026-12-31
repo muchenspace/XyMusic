@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/app"
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
 	"xymusic/server/internal/platform/localmedia"
@@ -34,7 +33,7 @@ func TestProductionDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load production configuration: %v", err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absoluteEnvironmentPath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absoluteEnvironmentPath))
 	if err != nil {
 		t.Fatalf("resolve production configuration: %v", err)
 	}

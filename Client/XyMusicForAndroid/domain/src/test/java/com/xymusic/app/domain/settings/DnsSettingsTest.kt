@@ -1,6 +1,7 @@
 package com.xymusic.app.domain.settings
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.domain.server.isIpAddress
 import org.junit.Test
 
 class DnsSettingsTest {

@@ -3,6 +3,8 @@ package adminsources
 import (
 	"testing"
 	"time"
+
+	"xymusic/server/internal/shared/libraryroot"
 )
 
 func TestPresentRootUsesLatestScanAsStatusAuthority(t *testing.T) {
@@ -10,8 +12,8 @@ func TestPresentRootUsesLatestScanAsStatusAuthority(t *testing.T) {
 	staleError := "stale root error"
 	view := RootView{
 		Root: Root{
-			ID: "root", Name: "Music", Path: "music", Mode: RootModeReadWrite,
-			Enabled: true, Status: RootStatusScanning, LastError: &staleError, Version: 4,
+			ID: "root", Name: "Music", Path: "music", Mode: libraryroot.ReadWrite,
+			Enabled: true, Status: libraryroot.StatusScanning, LastError: &staleError, Version: 4,
 			CreatedAt: completedAt.Add(-time.Hour), UpdatedAt: completedAt.Add(-time.Minute),
 		},
 		LatestRun: &ScanRun{
@@ -20,13 +22,13 @@ func TestPresentRootUsesLatestScanAsStatusAuthority(t *testing.T) {
 		},
 	}
 	dto := PresentRoot(view)
-	if dto.Status != RootStatusReady || dto.LastError != nil || dto.LastScanAt == nil || *dto.LastScanAt != formatTimestamp(completedAt) {
+	if dto.Status != libraryroot.StatusReady || dto.LastError != nil || dto.LastScanAt == nil || *dto.LastScanAt != formatTimestamp(completedAt) {
 		t.Fatalf("completed root presentation = %#v", dto)
 	}
 
 	view.LatestRun.RootVersion = 3
 	dto = PresentRoot(view)
-	if dto.Status != RootStatusUnknown || dto.LastError != nil {
+	if dto.Status != libraryroot.StatusUnknown || dto.LastError != nil {
 		t.Fatalf("stale completed root presentation = %#v", dto)
 	}
 }
@@ -38,8 +40,8 @@ func TestPresentRootNeverLeavesTerminalScanAsScanning(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			dto := PresentRoot(RootView{
 				Root: Root{
-					ID: "root", Name: "Music", Path: "music", Mode: RootModeReadWrite,
-					Enabled: true, Status: RootStatusScanning, LastScanAt: &lastScanAt, Version: 2,
+					ID: "root", Name: "Music", Path: "music", Mode: libraryroot.ReadWrite,
+					Enabled: true, Status: libraryroot.StatusScanning, LastScanAt: &lastScanAt, Version: 2,
 					CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
 				},
 				LatestRun: &ScanRun{
@@ -47,7 +49,7 @@ func TestPresentRootNeverLeavesTerminalScanAsScanning(t *testing.T) {
 					CreatedAt: now.Add(-time.Minute), UpdatedAt: now,
 				},
 			})
-			if dto.Status != RootStatusReady {
+			if dto.Status != libraryroot.StatusReady {
 				t.Fatalf("%s root status = %s", status, dto.Status)
 			}
 		})
@@ -59,8 +61,8 @@ func TestPresentRootKeepsActualActiveScanAboveTerminalLatestRun(t *testing.T) {
 	lastScanAt := now.Add(-time.Hour)
 	dto := PresentRoot(RootView{
 		Root: Root{
-			ID: "root", Name: "Music", Path: "music", Mode: RootModeReadWrite,
-			Enabled: true, Status: RootStatusScanning, LastScanAt: &lastScanAt, Version: 3,
+			ID: "root", Name: "Music", Path: "music", Mode: libraryroot.ReadWrite,
+			Enabled: true, Status: libraryroot.StatusScanning, LastScanAt: &lastScanAt, Version: 3,
 			CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now,
 		},
 		LatestRun: &ScanRun{
@@ -69,7 +71,7 @@ func TestPresentRootKeepsActualActiveScanAboveTerminalLatestRun(t *testing.T) {
 		},
 		ScanActive: true,
 	})
-	if dto.Status != RootStatusScanning || dto.LastError != nil {
+	if dto.Status != libraryroot.StatusScanning || dto.LastError != nil {
 		t.Fatalf("active scan root presentation = %#v", dto)
 	}
 }
@@ -78,8 +80,8 @@ func TestPresentRootTreatsQueuedScanAsActive(t *testing.T) {
 	now := time.Date(2026, 8, 26, 4, 5, 6, 0, time.UTC)
 	dto := PresentRoot(RootView{
 		Root: Root{
-			ID: "root", Name: "Music", Path: "music", Mode: RootModeReadWrite,
-			Enabled: true, Status: RootStatusReady, Version: 2,
+			ID: "root", Name: "Music", Path: "music", Mode: libraryroot.ReadWrite,
+			Enabled: true, Status: libraryroot.StatusReady, Version: 2,
 			CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
 		},
 		LatestRun: &ScanRun{
@@ -88,7 +90,7 @@ func TestPresentRootTreatsQueuedScanAsActive(t *testing.T) {
 		},
 		ScanActive: true,
 	})
-	if dto.Status != RootStatusScanning {
+	if dto.Status != libraryroot.StatusScanning {
 		t.Fatalf("queued scan root status = %s", dto.Status)
 	}
 }

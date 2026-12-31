@@ -291,6 +291,7 @@ fun MainNavigation(
             }
 
         MainNavigationLayout(
+            modifier = Modifier.behindPlayer(playerVisible),
             config = layoutConfig,
             chromeState = chromeState,
             backdrop = backdrop,

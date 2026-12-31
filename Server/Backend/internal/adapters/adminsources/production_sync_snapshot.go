@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 )
 
 type sourceScanSnapshot struct {
@@ -261,7 +261,7 @@ func (snapshot *sourceScanSnapshot) sidecarNamesForStem(directory string, stem s
 		return nil, errors.New("snapshot is required")
 	}
 	directory = filepath.Clean(directory)
-	stem = adminsources.SourcePathKey(stem)
+	stem = libraryfs.SourcePathKey(stem)
 	snapshot.sidecarsMu.Lock()
 	state, exists := snapshot.sidecarsByDir[directory]
 	if !exists {
@@ -284,7 +284,7 @@ func (snapshot *sourceScanSnapshot) sidecarNamesForStem(directory string, stem s
 			name := entry.Name()
 			ext := strings.ToLower(filepath.Ext(name))
 			if ext == ".lrc" || ext == ".txt" {
-				fileStem := adminsources.SourcePathKey(strings.TrimSuffix(name, filepath.Ext(name)))
+				fileStem := libraryfs.SourcePathKey(strings.TrimSuffix(name, filepath.Ext(name)))
 				byStem[fileStem] = append(byStem[fileStem], name)
 				// A localized sidecar is named <audio-stem>.<language>.<ext>.
 				// Index it under the base stem too, otherwise the snapshot fast

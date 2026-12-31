@@ -14,6 +14,8 @@ import (
 	"xymusic/server/internal/modules/adminsources"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/platform/libraryfs"
+	"xymusic/server/internal/shared/libraryroot"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
 	metatags "xymusic/server/internal/shared/metadata"
 	"xymusic/server/internal/testsupport"
@@ -40,7 +42,7 @@ func TestScanKeepsDistinctNormalizedUnicodePathsSeparate(t *testing.T) {
 		var id, trackID, storedPath string
 		err := tx.QueryRow(ctx, `SELECT source.id, mapping.track_id, source.source_path
 			FROM local_music_sources source JOIN local_music_source_tracks mapping ON mapping.source_id=source.id
-			WHERE source.root_id=$1 AND source.normalized_source_path=$2`, rootID, adminsources.SourcePathKey(relativePath)).Scan(&id, &trackID, &storedPath)
+			WHERE source.root_id=$1 AND source.normalized_source_path=$2`, rootID, libraryfs.SourcePathKey(relativePath)).Scan(&id, &trackID, &storedPath)
 		if err != nil || storedPath != relativePath {
 			t.Fatalf("source for %q = %q/%q at %q, err = %v", relativePath, id, trackID, storedPath, err)
 		}
@@ -178,8 +180,8 @@ func newScanReconciliationFixture(t *testing.T) (context.Context, pgx.Tx, string
 	}
 	t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(ctx)) })
 	dir := t.TempDir()
-	rootInput, err := adminsources.ValidateRootInput(dir, OSRootProbe{}, adminsources.RootMutation{
-		Name: "Scan reconciliation", Path: dir, Mode: adminsources.RootModeReadOnly, Enabled: true,
+	rootInput, err := libraryroot.Validate(dir, libraryfs.Probe{}, libraryroot.Spec{
+		Name: "Scan reconciliation", Path: dir, Mode: libraryroot.ReadOnly, Enabled: true,
 		IncludePatterns: []string{}, ExcludePatterns: []string{},
 	})
 	if err != nil {

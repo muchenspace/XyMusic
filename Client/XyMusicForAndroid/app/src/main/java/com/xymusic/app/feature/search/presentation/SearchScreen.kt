@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.xymusic.app.R
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.core.ui.component.GlassDialog
 import com.xymusic.app.core.ui.component.glassFieldColors
 import com.xymusic.app.core.ui.layout.isWideLandscape
@@ -58,7 +59,6 @@ import com.xymusic.app.core.ui.media.CatalogArtistUi
 import com.xymusic.app.core.ui.media.CatalogPagedList
 import com.xymusic.app.core.ui.media.CatalogTrackRow
 import com.xymusic.app.core.ui.media.CatalogTrackUi
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import com.xymusic.app.ui.theme.screenContainerColor
 import com.xymusic.app.ui.theme.spacing
 import kotlinx.coroutines.flow.Flow

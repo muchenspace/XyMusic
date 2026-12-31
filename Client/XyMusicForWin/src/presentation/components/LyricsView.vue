@@ -7,23 +7,19 @@ import {
   resolveLyricLineIndex,
   resolveLyricPlaybackRenderPlan,
 } from "../../domain/lyricsTimeline";
-import { formatDurationSeconds } from "../../shared/formatTime";
-import {
-  cancelAnimationOrTimeoutFrame,
-  monotonicNow,
-  requestAnimationOrTimeoutFrame,
-} from "../../ui/frameClock";
 import type { PlayerBackdrop } from "../composables/usePlaybackBackdrop";
+import { useLyricsSurface } from "../composables/useLyricsSurface";
 import { useLyricRows } from "../composables/useLyricRows";
 import { useSmoothLyricsPlaybackPosition } from "../composables/useSmoothLyricsPlaybackPosition";
 import { useLyricsStore } from "../stores/lyricsStore";
 import { usePlayerStore } from "../stores/playerStore";
 import { useDesktopWindowStore } from "../stores/desktopWindowStore";
 import { trackSubtitle } from "../utils/trackSubtitle";
-import LyricsLineContent from "./LyricsLineContent.vue";
+import LyricsRows from "./LyricsRows.vue";
 import AlbumBackdropLayers from "./ui/AlbumBackdropLayers.vue";
 import { lyricsPlaybackPositionKey } from "./lyricsPlaybackPosition";
 import {
+  DENSE_LYRIC_TIME_GAP_MS,
   LYRIC_BASELINE_MAX_FRAME_COUNT,
   LYRIC_LAYOUT_STABILITY_EPSILON_PX,
   LYRIC_REQUIRED_STABLE_FRAMES,
@@ -54,74 +50,12 @@ const props = withDefaults(defineProps<{
 });
 const emit = defineEmits<{ "update:opaque": [opaque: boolean] }>();
 const lyricsStore = useLyricsStore();
-const surfacePhase = ref<"closed" | "fading" | "open">("closed");
-const surfaceOpaque = computed(() => Boolean(player.currentTrack) && player.lyricsOpen && surfacePhase.value === "open");
-watch(surfaceOpaque, (opaque) => emit("update:opaque", opaque), { immediate: true });
-const lyricsDeferred = ref(false);
-let closeFallbackTimer = 0;
-
-function clearCloseFallbackTimer(): void {
-  if (closeFallbackTimer !== 0) window.clearTimeout(closeFallbackTimer);
-  closeFallbackTimer = 0;
-}
-
-function settleSurfacePhase(event?: TransitionEvent): void {
-  if (event?.propertyName && event.propertyName !== "opacity") return;
-  clearCloseFallbackTimer();
-  surfacePhase.value = player.lyricsOpen ? "open" : "closed";
-}
-
-const showContent = computed(() => player.lyricsOpen && !props.handoffOpening && !lyricsDeferred.value);
-const followLyrics = computed(() => showContent.value && !lyricsStore.loading);
-watch([() => player.lyricsOpen, () => props.handoffOpening], ([open, handoff], [wasOpen, wasHandoff], cleanup) => {
-  clearCloseFallbackTimer();
-  lyricsDeferred.value = false;
-  if (handoff) {
-    surfacePhase.value = "fading";
-    return;
-  }
-  const instant = document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (open) {
-    if (instant || wasHandoff || wasOpen === undefined) surfacePhase.value = "open";
-    // A cold response can land before the first paint. Give the cover that paint,
-    // then mount the latest result. A handoff has already painted its reveal.
-    if (!instant && (wasHandoff || lyricsStore.loading)) {
-      lyricsDeferred.value = true;
-      const reveal = () => { lyricsDeferred.value = false; };
-      let frame = window.requestAnimationFrame(wasHandoff ? reveal : () => {
-        frame = window.requestAnimationFrame(reveal);
-      });
-      cleanup(() => window.cancelAnimationFrame(frame));
-    }
-    return;
-  }
-  if (surfacePhase.value === "closed") return;
-  if (instant || wasHandoff) {
-    surfacePhase.value = "closed";
-    return;
-  }
-  // Guarantee teardown even if WebView2 drops transitionend/transitioncancel.
-  closeFallbackTimer = window.setTimeout(() => {
-    closeFallbackTimer = 0;
-    if (!player.lyricsOpen) surfacePhase.value = "closed";
-  }, SURFACE_CLOSE_FALLBACK_MS);
-}, { immediate: true });
-
-// Keep the last painted lyrics through the exit fade. A late response still
-// populates the store for the next open or the independent desktop window.
-function readSurfaceContent() {
-  return {
-    lyrics: lyricsStore.lyrics,
-    loading: lyricsStore.loading,
-    error: lyricsStore.error,
-    secondary: lyricsStore.activeSecondaryTrack,
-  };
-}
-const surfaceContent = computed<ReturnType<typeof readSurfaceContent> | null>((previous) => {
-  if (player.lyricsOpen) return showContent.value ? readSurfaceContent() : null;
-  return surfacePhase.value !== "closed" ? previous ?? null : null;
-});
-const surfaceMounted = computed(() => Boolean(player.currentTrack) && (player.lyricsOpen || surfacePhase.value !== "closed"));
+const lyricsScrollElement = ref<HTMLElement | null>(null);
+const {
+  surfacePhase, surfaceOpaque, surfaceContent, surfaceMounted, followLyrics, motion,
+  settleSurfacePhase, handleSurfaceCancellation,
+} = useLyricsSurface(() => props.handoffOpening, lyricsScrollElement);
+watch(surfaceOpaque, opaque => emit("update:opaque", opaque), { immediate: true });
 const usesDefaultDarkLyricText = computed(
   () => lyricsStore.colors.dark.textColor.toLowerCase() === DEFAULT_PLAYBACK_LYRICS_COLORS.dark.textColor,
 );
@@ -155,6 +89,9 @@ const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
   currentTime: () => player.currentTime,
   isPlaying: () => player.isPlaying && !player.loading,
   isActive: () => followLyrics.value,
+  // Short syllables must retain their audio cadence even while the sheet opens.
+  transitioning: () => surfacePhase.value === "fading"
+    && !lineTransitionActive.value && (indexedEnd - indexedStart) * 1_000 > DENSE_LYRIC_TIME_GAP_MS,
   discontinuityToken: () => `${player.positionDiscontinuityVersion}:${player.currentTrack?.id ?? ""}`,
   renderPlan: (positionSeconds) => {
     const lyrics = lyricsStore.lyrics;
@@ -168,16 +105,23 @@ const displayedPlaybackTime = useSmoothLyricsPlaybackPosition({
 provide(lyricsPlaybackPositionKey, displayedPlaybackTime);
 const windowControls = useDesktopWindowStore();
 const lyricsPanel = ref<HTMLElement | null>(null);
-const lyricsScrollElement = ref<HTMLElement | null>(null);
-const lineElements: Array<HTMLElement | undefined> = [];
+const lineElements = new Map<number, HTMLElement>();
 const lyricRows = useLyricRows(
-  () => surfaceContent.value?.lyrics?.lines,
+  () => surfaceContent.value?.lyrics,
+  () => surfaceOpaque.value,
   lyricsPanel,
   lyricsScrollElement,
-  index => lineElements[index],
+  index => lineElements.get(index),
   shiftLyricCoordinates,
 );
-const lineEmphasisStates: Ref<number>[] = [];
+const lineEmphasisStates = new Map<number, Ref<number>>();
+// Vue renders the replacement row before it clears the outgoing template ref.
+// Discard unmounted rows only once both callbacks have run.
+watch(lyricRows.rows, () => {
+  for (const index of lineEmphasisStates.keys()) {
+    if (!lineElements.has(index)) lineEmphasisStates.delete(index);
+  }
+}, { flush: "post" });
 const lyricsMenuElement = ref<HTMLElement | null>(null);
 const lyricsMenu = ref({ open: false, x: 0, y: 0 });
 const activeIndex = ref(-1);
@@ -287,7 +231,7 @@ const focusableSelector = [
 
 function toggleMaximizeWindow(): void {
   if (props.fullscreen) return;
-  void windowControls.toggleMaximize().catch(() => undefined);
+  void windowControls.toggleMaximize();
 }
 
 function syncLineTimeline(lyrics: Lyrics | null): void {
@@ -307,8 +251,8 @@ function syncLineTimeline(lyrics: Lyrics | null): void {
   ) return;
 
   resetLineTransitionState();
-  lineElements.length = 0;
-  lineEmphasisStates.length = 0;
+  lineElements.clear();
+  lineEmphasisStates.clear();
   activeLineIndex = -1;
   // A different timeline needs a new baseline even if the active index is unchanged.
   lineTimelineRevision.value += 1;
@@ -344,8 +288,8 @@ function commitActiveLineIndex(nextActiveLineIndex: number): boolean {
       settledLinePosition = nextActiveLineIndex;
       if (nextActiveLineIndex >= 0) setLineEmphasis(nextActiveLineIndex, 1);
     }
-    setLineElementActivity(lineElements[previousActiveLineIndex], false);
-    setLineElementActivity(lineElements[nextActiveLineIndex], true);
+    setLineElementActivity(lineElements.get(previousActiveLineIndex), false);
+    setLineElementActivity(lineElements.get(nextActiveLineIndex), true);
   }
   if (activeIndex.value === nextActiveLineIndex) return false;
   activeIndex.value = nextActiveLineIndex;
@@ -367,30 +311,31 @@ function visualIndexAfterPendingSeek(currentIndex: number): number | null {
     void beginExplicitSeekLayoutStabilization(baselineIndex);
     return baselineIndex;
   }
-  if (monotonicNow() - request.requestedAtMs < LYRIC_SEEK_ACK_TIMEOUT_MS) return null;
+  if (performance.now() - request.requestedAtMs < LYRIC_SEEK_ACK_TIMEOUT_MS) return null;
   clearPendingLyricSeek();
   return currentIndex;
 }
 
 function emphasisStateForLine(index: number): Readonly<Ref<number>> {
-  let emphasisState = lineEmphasisStates[index];
+  let emphasisState = lineEmphasisStates.get(index);
   if (!emphasisState) {
     const initial = index === activeLineIndex && sharedTransition === null
       ? 1
       : lyricLineTransitionEmphasis(emphasisPhase, index, emphasisTransition);
     emphasisState = ref(initial);
-    lineEmphasisStates[index] = emphasisState;
+    lineEmphasisStates.set(index, emphasisState);
   }
   return emphasisState;
 }
 
 function setLineElement(index: number, element: unknown): void {
-  const lineElement = element instanceof HTMLElement ? element : undefined;
-  lineElements[index] = lineElement;
-  if (lineElement) {
-    setLineElementActivity(lineElement, index === activeLineIndex);
-    applyLineElementEmphasis(lineElement, emphasisStateForLine(index).value);
+  if (!(element instanceof HTMLElement)) {
+    lineElements.delete(index);
+    return;
   }
+  lineElements.set(index, element);
+  setLineElementActivity(element, index === activeLineIndex);
+  applyLineElementEmphasis(element, emphasisStateForLine(index).value);
 }
 
 function shiftLyricCoordinates(delta: number): void {
@@ -413,21 +358,19 @@ function setLineElementActivity(element: HTMLElement | undefined, active: boolea
 function setLineEmphasis(index: number, emphasis: number): void {
   if (index < 0) return;
   const value = Math.max(0, Math.min(1, Number.isFinite(emphasis) ? emphasis : 0));
-  let state = lineEmphasisStates[index];
-  if (!state) {
-    state = ref(value);
-    lineEmphasisStates[index] = state;
-  } else {
+  const state = lineEmphasisStates.get(index);
+  if (state) {
     if (state.value === value && (value === 0 || emphasizedLineIndices.has(index))) return;
     state.value = value;
   }
-  const element = lineElements[index];
+  const element = lineElements.get(index);
   if (element) applyLineElementEmphasis(element, value);
   if (value > 0) emphasizedLineIndices.add(index);
   else emphasizedLineIndices.delete(index);
 }
 
 function applyLineElementEmphasis(element: HTMLElement, emphasis: number): void {
+  element.classList.toggle("emphasized", emphasis > 0);
   if (emphasis > 0) element.style.setProperty("--lyric-line-emphasis", String(emphasis));
   else element.style.removeProperty("--lyric-line-emphasis");
 }
@@ -454,16 +397,15 @@ async function scrollToActiveLine(index = activeIndex.value, forceAnimation = fa
   if (!followLyrics.value || index !== activeIndex.value) return;
   if (explicitLyricSeek || lyricLayoutStabilization) return;
   const scroll = lyricsScrollElement.value;
-  const lineElement = lineElements[index];
+  const lineElement = lineElements.get(index);
   if (!scroll || !lineElement) {
     snapLineTransition(index, null);
     return;
   }
-  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const previousIndex = lastAutoFollowLineIndex;
   const previousTime = previousIndex === null ? null : lyricsStore.lyrics?.lines[previousIndex]?.time ?? null;
   const nextTime = lyricsStore.lyrics?.lines[index]?.time ?? null;
-  const mode: LyricTransitionMode = reducedMotion
+  const mode: LyricTransitionMode = motion.matches
     ? "snap"
     : forceAnimation
       ? "animate"
@@ -525,7 +467,7 @@ function scheduleLyricLineTransition(index: number, targetTop: number | null): v
   alignmentCorrection = null;
   sharedTransition = {
     generation,
-    startedAt: monotonicNow(),
+    startedAt: performance.now(),
     lastFrameAt: null,
     durationMs,
     startEmphasisPhase: emphasisTransition.startPhase,
@@ -543,7 +485,7 @@ function scheduleLyricLineTransition(index: number, targetTop: number | null): v
 
 function requestSharedTransitionFrame(generation: number): void {
   if (lyricFollowAnimationFrame !== null) return;
-  lyricFollowAnimationFrame = requestLyricFollowFrame((timestamp) => runSharedTransitionFrame(generation, timestamp));
+  lyricFollowAnimationFrame = window.requestAnimationFrame((timestamp) => runSharedTransitionFrame(generation, timestamp));
 }
 
 function runSharedTransitionFrame(generation: number, timestamp: number): void {
@@ -632,7 +574,7 @@ function startAlignmentCorrection(
   pass = 0,
 ): void {
   const scroll = lyricsScrollElement.value;
-  const line = lineElements[targetIndex];
+  const line = lineElements.get(targetIndex);
   if (!scroll || !line || autoFollowPaused || pass >= LYRIC_LAYOUT_CORRECTION_MAX_PASSES) {
     refreshLineTransitionActivity();
     finishExplicitSeekTransition(targetIndex, generation);
@@ -686,7 +628,7 @@ function runAlignmentCorrectionFrame(correction: AlignmentCorrection, timestamp:
 
 function cancelLyricFollowFrameOnly(): void {
   if (lyricFollowAnimationFrame !== null) {
-    cancelLyricFollowFrame(lyricFollowAnimationFrame);
+    window.cancelAnimationFrame(lyricFollowAnimationFrame);
     lyricFollowAnimationFrame = null;
   }
 }
@@ -720,7 +662,7 @@ function startLyricLayoutStabilization(stabilization: LyricLayoutStabilization):
 function requestLyricLayoutStabilizationFrame(stabilization: LyricLayoutStabilization): void {
   if (lyricLayoutStabilizationFrame !== null || lyricLayoutStabilization !== stabilization) return;
   const generation = stabilization.generation;
-  lyricLayoutStabilizationFrame = requestLyricFollowFrame(() => {
+  lyricLayoutStabilizationFrame = window.requestAnimationFrame(() => {
     if (
       generation !== lyricLayoutStabilizationGeneration
       || lyricLayoutStabilization !== stabilization
@@ -751,7 +693,7 @@ function runLyricLayoutStabilizationFrame(stabilization: LyricLayoutStabilizatio
 
 function centeredLyricDelta(targetLineIndex: number): number | null {
   const scroll = lyricsScrollElement.value;
-  const line = lineElements[targetLineIndex];
+  const line = lineElements.get(targetLineIndex);
   if (!scroll || !line) return null;
   const scrollRect = scroll.getBoundingClientRect();
   const lineRect = line.getBoundingClientRect();
@@ -778,7 +720,7 @@ function finishLyricLayoutStabilization(stabilization: LyricLayoutStabilization)
 function cancelLyricLayoutStabilization(): void {
   lyricLayoutStabilizationGeneration += 1;
   if (lyricLayoutStabilizationFrame !== null) {
-    cancelLyricFollowFrame(lyricLayoutStabilizationFrame);
+    window.cancelAnimationFrame(lyricLayoutStabilizationFrame);
     lyricLayoutStabilizationFrame = null;
   }
   lyricLayoutStabilization = null;
@@ -809,14 +751,13 @@ async function beginExplicitSeekLayoutStabilization(targetIndex: number): Promis
 function startExplicitSeekTransition(seek: ExplicitLyricSeek): void {
   if (explicitLyricSeek !== seek || seek.phase !== "stabilizing") return;
   const scroll = lyricsScrollElement.value;
-  const line = lineElements[seek.targetIndex];
+  const line = lineElements.get(seek.targetIndex);
   if (!scroll || !line) {
     snapLineTransition(seek.targetIndex, null);
     finishExplicitSeekTransition(seek.targetIndex, lyricFollowAnimationGeneration);
     return;
   }
   const targetTop = centeredLyricScrollTop(scroll, line);
-  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const alreadySettled = Math.abs(targetTop - scroll.scrollTop) <= LYRIC_LAYOUT_STABILITY_EPSILON_PX
     && lyricTransitionIsSettled(
       animatedLinePosition,
@@ -824,7 +765,7 @@ function startExplicitSeekTransition(seek: ExplicitLyricSeek): void {
       seek.targetIndex,
       emphasisTransition,
     );
-  if (reducedMotion || alreadySettled) {
+  if (motion.matches || alreadySettled) {
     snapLineTransition(seek.targetIndex, targetTop);
     lastAutoFollowLineIndex = seek.targetIndex;
     finishExplicitSeekTransition(seek.targetIndex, lyricFollowAnimationGeneration);
@@ -843,14 +784,6 @@ function finishExplicitSeekTransition(targetIndex: number, generation: number): 
   updateActivePosition();
 }
 
-function requestLyricFollowFrame(callback: FrameRequestCallback): number {
-  return requestAnimationOrTimeoutFrame(callback, LYRIC_FOLLOW_FRAME_INTERVAL_MS);
-}
-
-function cancelLyricFollowFrame(handle: number): void {
-  cancelAnimationOrTimeoutFrame(handle);
-}
-
 function markSeekForAutoFollow(targetIndex: number): void {
   explicitLyricSeek = null;
   cancelLyricFollowAnimation();
@@ -859,7 +792,7 @@ function markSeekForAutoFollow(targetIndex: number): void {
   pendingLyricSeek = {
     sourceIndex: activeLineIndex >= 0 ? activeLineIndex : targetIndex,
     targetIndex,
-    requestedAtMs: monotonicNow(),
+    requestedAtMs: performance.now(),
   };
   pendingLyricSeekTimer = window.setTimeout(() => {
     pendingLyricSeekTimer = 0;
@@ -1138,7 +1071,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   emit("update:opaque", false);
-  clearCloseFallbackTimer();
   lyricsStore.flushPreferences();
   window.removeEventListener("keydown", closeOnEscape);
   window.removeEventListener("pointerdown", closeLyricsMenuFromOutside);
@@ -1149,9 +1081,7 @@ onBeforeUnmount(() => {
 
 const AUTO_FOLLOW_RESUME_MS = 4_000;
 const DRAG_THRESHOLD_PX = 4;
-const LYRIC_FOLLOW_FRAME_INTERVAL_MS = 16;
 const LYRIC_LAYOUT_CORRECTION_MAX_PASSES = 4;
-const SURFACE_CLOSE_FALLBACK_MS = 520;
 </script>
 
 <template>
@@ -1161,7 +1091,7 @@ const SURFACE_CLOSE_FALLBACK_MS = 520;
     :inert="!player.lyricsOpen || undefined"
     @transitionstart.self="surfacePhase = 'fading'"
     @transitionend.self="settleSurfacePhase"
-    @transitioncancel.self="settleSurfacePhase"
+    @transitioncancel.self="handleSurfaceCancellation"
   >
     <section
       v-if="surfaceMounted"
@@ -1183,8 +1113,10 @@ const SURFACE_CLOSE_FALLBACK_MS = 520;
         <div class="lyrics-content">
           <div class="lyrics-album">
             <slot />
-            <h2>{{ player.currentTrack!.title }}</h2>
-            <span>{{ trackSubtitle(player.currentTrack!, true) }}</span>
+            <div class="lyrics-caption">
+              <h2>{{ player.currentTrack!.title }}</h2>
+              <span>{{ trackSubtitle(player.currentTrack!, true) }}</span>
+            </div>
           </div>
 
           <div ref="lyricsPanel" class="lyrics-panel">
@@ -1220,28 +1152,15 @@ const SURFACE_CLOSE_FALLBACK_MS = 520;
                 @pointerdown="beginManualScroll"
                 @contextmenu.capture.prevent="openLyricsMenu"
               >
-                <div v-if="lyricRows.before.value" aria-hidden="true" :style="{ height: `${lyricRows.before.value}px` }"></div>
-                <button
-                  v-for="{ line, index } in lyricRows.rows.value"
-                  :key="`${surfaceContent.lyrics.trackId}-${line.time ?? 'plain'}-${index}`"
-                  :ref="(element) => setLineElement(index, element)"
-                  type="button"
-                  class="lyric-line"
-                  :data-line-index="index"
-                  :disabled="line.time === null"
-                  :aria-label="line.time === null ? line.text : `${line.text}，跳转到${formatDurationSeconds(line.time)}`"
-                  @focus="lyricRows.onFocus(index)"
-                  @click="seek(line, index, $event)"
-                >
-                  <LyricsLineContent
-                    :line-emphasis-state="emphasisStateForLine(index)"
-                    :line="line"
-                    :next-line-time="surfaceContent.lyrics.lines[index + 1]?.time"
-                    :active-secondary-track="surfaceContent.secondary"
-                    :timing="surfaceContent.lyrics.timing"
-                  />
-                </button>
-                <div v-if="lyricRows.after.value" aria-hidden="true" :style="{ height: `${lyricRows.after.value}px` }"></div>
+                <LyricsRows
+                  :lyrics="surfaceContent.lyrics"
+                  :secondary="surfaceContent.secondary"
+                  :lyric-rows="lyricRows"
+                  :line-timeline-revision="lineTimelineRevision"
+                  :set-line-element="setLineElement"
+                  :emphasis-state-for-line="emphasisStateForLine"
+                  @seek="seek"
+                />
               </div>
             </div>
             <div v-else-if="surfaceContent" class="lyrics-empty" role="status"><Languages :size="30" /><p>{{ surfaceContent.error || "这首歌曲暂无歌词" }}</p></div>

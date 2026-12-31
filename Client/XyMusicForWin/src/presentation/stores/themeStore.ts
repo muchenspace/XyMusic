@@ -2,12 +2,14 @@ import { nextTick, onScopeDispose, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import type { PlayerBackdropMode, ThemePreference } from "../../application/ports/UserInterfacePreferences";
 import { useApplicationServices } from "../services";
+import { useToastStore } from "./toastStore";
 
 export type Theme = "dark" | "light";
 export type { ThemePreference } from "../../application/ports/UserInterfacePreferences";
 
 export const useThemeStore = defineStore("theme", () => {
   const services = useApplicationServices();
+  const toast = useToastStore();
   const desktopWindowController = services.desktopWindowController;
   const uiPreferences = services.uiPreferences;
   const theme = ref<Theme>("dark");
@@ -31,7 +33,10 @@ export const useThemeStore = defineStore("theme", () => {
   function applyTheme() {
     document.documentElement.dataset.theme = theme.value;
     document.documentElement.style.colorScheme = theme.value;
-    void desktopWindowController.setTheme(theme.value).catch(() => undefined);
+    const requested = theme.value;
+    void desktopWindowController.setTheme(requested).catch(() => {
+      if (initialized && requested === theme.value) toast.show("窗口主题同步失败", "warning");
+    });
   }
 
   function toggle() {
@@ -86,7 +91,11 @@ export const useThemeStore = defineStore("theme", () => {
   // Apply theme changes in the same turn so first paint and native chrome agree.
   watch(theme, applyTheme, { flush: "sync" });
 
-  onScopeDispose(() => mediaQuery?.removeEventListener("change", syncSystemTheme));
+  onScopeDispose(() => {
+    initialized = false;
+    mediaQuery?.removeEventListener("change", syncSystemTheme);
+    mediaQuery = null;
+  });
 
   return {
     theme, preference, windowBackdropEnabled, playerBarBackdropEnabled, playerBackdropMode,

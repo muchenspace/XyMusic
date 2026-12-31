@@ -43,8 +43,6 @@ import com.xymusic.app.feature.auth.domain.AuthResult
 import com.xymusic.app.feature.auth.domain.AuthUseCases
 import com.xymusic.app.feature.auth.domain.model.LoginCommand
 import com.xymusic.app.feature.auth.domain.model.RegisterCommand
-import com.xymusic.app.feature.settings.domain.AvatarImageNormalizer
-import com.xymusic.app.feature.settings.domain.AvatarImageSource
 import com.xymusic.app.feature.settings.domain.ProfileRepository
 import com.xymusic.app.feature.settings.domain.ProfileUseCases
 import com.xymusic.app.feature.settings.domain.SettingsResult
@@ -57,7 +55,6 @@ import com.xymusic.app.testing.ComposeTestApplication
 import com.xymusic.app.ui.theme.XyMusicTheme
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
@@ -422,18 +419,15 @@ class SettingsScreenComposeTest {
     ) {
         val viewModel =
             SettingsViewModel(
-                profileUseCases = ProfileUseCases(FakeProfileRepository(profile())),
-                appSettingsUseCases = AppSettingsUseCases(settingsRepository),
-                authUseCases = AuthUseCases(SuccessAuthRepository()),
-                ioDispatcher = Dispatchers.Unconfined,
-                avatarImageNormalizer =
-                object : AvatarImageNormalizer {
-                    override fun normalize(source: AvatarImageSource): AvatarUploadCommand = AvatarUploadCommand(
+                profileUseCases = ProfileUseCases(FakeProfileRepository(profile())) {
+                    AvatarUploadCommand(
                         fileName = "avatar.jpg",
                         contentType = "image/jpeg",
                         content = byteArrayOf(1),
                     )
                 },
+                appSettingsUseCases = AppSettingsUseCases(settingsRepository),
+                authUseCases = AuthUseCases(SuccessAuthRepository()),
             )
         setContent {
             XyMusicTheme(darkTheme = false) {

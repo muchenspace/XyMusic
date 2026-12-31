@@ -28,7 +28,7 @@ class HomeProfileViewModelTest {
     @Test
     fun loadsProfileOnceAndExposesAvatarIdentity() = runTest {
         val repository = FakeProfileRepository()
-        val viewModel = HomeProfileViewModel(ProfileUseCases(repository))
+        val viewModel = HomeProfileViewModel(ProfileUseCases(repository) { error("Unexpected avatar selection") })
 
         viewModel.uiState.test {
             assertThat(awaitItem()).isEqualTo(HomeProfileUiState())

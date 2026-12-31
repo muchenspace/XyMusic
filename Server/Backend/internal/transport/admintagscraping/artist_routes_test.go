@@ -9,13 +9,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/identity"
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 func TestArtistArtworkRouteContractsRejectMalformedInputsAfterAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin", Role: identity.RoleAdmin,
+	identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin", Role: identitycontract.RoleAdmin,
 	}}
 	routes, _ := NewRoutes(
 		&scrapingAPIStub{}, &batchAPIStub{}, &artistArtworkBatchAPIStub{}, identityService, &scrapingIdempotencyStub{},
@@ -54,8 +54,8 @@ func TestArtistArtworkRouteContractsRejectMalformedInputsAfterAuthentication(t *
 
 func TestArtistArtworkApplyStripsUnknownFieldsFromIdempotencyPayload(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	identityService := &scrapingIdentityStub{actor: identity.AuthenticatedActor{
-		UserID: "admin", Role: identity.RoleAdmin,
+	identityService := &scrapingIdentityStub{actor: identitycontract.AuthenticatedActor{
+		UserID: "admin", Role: identitycontract.RoleAdmin,
 	}}
 	idempotency := &scrapingIdempotencyStub{}
 	scraping := &scrapingAPIStub{}

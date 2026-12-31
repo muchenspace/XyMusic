@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type { LyricLine, LyricTiming, LyricWord, Lyrics } from "../../domain/music";
 import { resolveLyricWordEnd } from "../../domain/lyricsTimeline";
 
@@ -10,6 +11,8 @@ export interface LyricResource {
   translation?: string | null;
   romanization?: string | null;
 }
+
+export type LyricsDecoder = (trackId: string, resource: LyricResource, signal?: CancellationSignal) => Promise<Lyrics | null>;
 
 interface ParsedResource {
   language: string;

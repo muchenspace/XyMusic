@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import com.google.common.truth.Truth.assertThat
-import com.xymusic.app.feature.settings.domain.AvatarImageSource
 import com.xymusic.app.feature.settings.domain.AvatarImageTooLargeException
 import com.xymusic.app.feature.settings.domain.InvalidAvatarImageException
 import com.xymusic.app.feature.settings.domain.model.AvatarUploadCommand
@@ -83,7 +82,7 @@ class AvatarImageNormalizerTest {
 
     private fun normalizer() = AvatarImageNormalizerCore()
 
-    private fun sourceInput(content: ByteArray) = AvatarImageSource { ByteArrayInputStream(content) }
+    private fun sourceInput(content: ByteArray) = { ByteArrayInputStream(content) }
 
     private fun png(width: Int, height: Int): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

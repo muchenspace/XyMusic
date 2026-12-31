@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminjobs"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
@@ -32,7 +31,7 @@ func TestRepositoryRunsJobProjectionAndMutationsInConfiguredDatabase(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		t.Fatal(err)
 	}

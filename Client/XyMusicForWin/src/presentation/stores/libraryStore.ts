@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import { computed, onScopeDispose, ref } from "vue";
 import { defineStore } from "pinia";
 import type { Album, Artist, Playlist, PlaylistDetail, PlaylistEntry, Track } from "../../domain/music";
@@ -302,7 +303,7 @@ export const useLibraryStore = defineStore("library-view", () => {
     return true;
   }
 
-  async function loadTrackCollection(title: string, source: { kind: "album" | "artist"; id: string }, loader: (signal: AbortSignal) => Promise<{ items: Track[]; nextCursor: string | null }>) {
+  async function loadTrackCollection(title: string, source: { kind: "album" | "artist"; id: string }, loader: (signal: CancellationSignal) => Promise<{ items: Track[]; nextCursor: string | null }>) {
     loadingMore.value = false;
     detailLoadingMore.value = false;
     detailOpen.value = true;
@@ -330,7 +331,7 @@ export const useLibraryStore = defineStore("library-view", () => {
     });
   }
 
-  async function loadLibraryPage(view: LibraryView, cursor: string | undefined, signal: AbortSignal): Promise<LibraryPageResult> {
+  async function loadLibraryPage(view: LibraryView, cursor: string | undefined, signal: CancellationSignal): Promise<LibraryPageResult> {
     if (view === "recent") {
       const page = await library.history(cursor, PAGE_SIZE, signal);
       return { tracks: page.items, playlists: null, nextCursor: page.nextCursor };
@@ -366,7 +367,7 @@ export const useLibraryStore = defineStore("library-view", () => {
   async function loadCollectionPage(
     source: { kind: "album" | "artist" | "playlist"; id: string },
     cursor: string,
-    signal: AbortSignal,
+    signal: CancellationSignal,
   ): Promise<CollectionPage> {
     if (source.kind === "album") {
       const page = await catalog.albumTracksPage(source.id, cursor, DETAIL_PAGE_SIZE, signal);

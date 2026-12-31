@@ -1,5 +1,6 @@
 package com.xymusic.app.app.navigation
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
@@ -10,8 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.google.common.truth.Truth.assertThat
@@ -33,6 +36,28 @@ import org.robolectric.annotation.Config
 class PlayerTransitionOverlayComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun coveredLibraryRetainsLayoutButLosesInputAndSemanticsUntilDismissed() {
+        val covered = mutableStateOf(false)
+        var clicks = 0
+        composeRule.setContent {
+            Box(Modifier.fillMaxSize().behindPlayer(covered.value)) {
+                Box(Modifier.fillMaxSize().testTag("miniPlayer").clickable { clicks++ })
+            }
+        }
+
+        composeRule.onNodeWithTag("miniPlayer").assertExists()
+        composeRule.runOnIdle { covered.value = true }
+        composeRule.onNodeWithTag("miniPlayer").assertDoesNotExist()
+        composeRule.onRoot().performTouchInput { click() }
+        composeRule.runOnIdle {
+            assertThat(clicks).isEqualTo(0)
+            covered.value = false
+        }
+        composeRule.onNodeWithTag("miniPlayer").performTouchInput { click() }
+        composeRule.runOnIdle { assertThat(clicks).isEqualTo(1) }
+    }
 
     @Test
     fun openingOverlayEntersFromBelowTheScreenWithoutReversing() {

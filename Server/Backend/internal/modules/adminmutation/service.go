@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
 	sharedlyrics "xymusic/server/internal/shared/lyrics"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/textlength"
 	"xymusic/server/internal/shared/timeformat"
 )
@@ -276,13 +276,7 @@ func (service *Service) ArchiveTracksBatch(
 	if err != nil {
 		return BatchArchiveDTO{}, TranslateMutationError(err)
 	}
-	items := make([]BatchArchiveItemDTO, 0, len(records))
-	for _, record := range records {
-		items = append(items, BatchArchiveItemDTO{
-			TrackID: record.TrackID, Status: record.Status, Version: record.Version,
-		})
-	}
-	return BatchArchiveDTO{Archived: len(items), Items: items}, nil
+	return BatchArchiveDTO{Archived: len(records), Items: records}, nil
 }
 
 func (service *Service) RestoreTrack(ctx context.Context, id string, expectedVersion int) (TrackDTO, error) {
@@ -306,13 +300,7 @@ func (service *Service) RestoreTracksBatch(
 	if err != nil {
 		return BatchRestoreDTO{}, TranslateMutationError(err)
 	}
-	items := make([]BatchRestoreItemDTO, 0, len(records))
-	for _, record := range records {
-		items = append(items, BatchRestoreItemDTO{
-			TrackID: record.TrackID, Status: record.Status, Version: record.Version,
-		})
-	}
-	return BatchRestoreDTO{Restored: len(items), Items: items}, nil
+	return BatchRestoreDTO{Restored: len(records), Items: records}, nil
 }
 
 func (service *Service) CreatePermanentDeleteBatch(
@@ -570,9 +558,9 @@ func (service *Service) track(ctx context.Context, id string) (TrackDTO, error) 
 	if err != nil {
 		return TrackDTO{}, err
 	}
-	var album *AlbumReferenceDTO
+	var album *mediadto.AlbumReferenceDTO
 	if record.AlbumID != nil && record.AlbumTitle != nil {
-		album = &AlbumReferenceDTO{ID: *record.AlbumID, Title: *record.AlbumTitle}
+		album = &mediadto.AlbumReferenceDTO{ID: *record.AlbumID, Title: *record.AlbumTitle}
 	}
 	var duration *int64
 	if record.DurationMS > 0 {
@@ -589,7 +577,7 @@ func (service *Service) track(ctx context.Context, id string) (TrackDTO, error) 
 func creditsDTO(records []CreditRecord) []CreditDTO {
 	result := make([]CreditDTO, 0, len(records))
 	for _, r := range records {
-		result = append(result, CreditDTO{Artist: catalog.ArtistReferenceDTO{ID: r.ArtistID, Name: r.ArtistName}, Role: r.Role, SortOrder: r.SortOrder})
+		result = append(result, CreditDTO{Artist: mediadto.ArtistReferenceDTO{ID: r.ArtistID, Name: r.ArtistName}, Role: r.Role, SortOrder: r.SortOrder})
 	}
 	return result
 }
@@ -601,7 +589,7 @@ func optionalID(id *string) []string {
 	return []string{*id}
 }
 
-func artwork(items map[string]catalog.ArtworkDTO, id *string) *catalog.ArtworkDTO {
+func artwork(items map[string]mediadto.ArtworkDTO, id *string) *mediadto.ArtworkDTO {
 	if id == nil {
 		return nil
 	}

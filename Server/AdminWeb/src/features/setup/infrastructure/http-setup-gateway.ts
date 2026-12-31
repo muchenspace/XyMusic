@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { apiRequest } from "@/api/transport";
 import type { SetupGateway } from "@/features/setup/application/setup-gateway";
 import type {
@@ -50,7 +51,7 @@ export function normalizeMediaConfig(input: SetupMediaConfig): {
 }
 
 export class HttpSetupGateway implements SetupGateway {
-  status(signal?: AbortSignal): Promise<SetupStatus> {
+  status(signal?: CancellationSignal): Promise<SetupStatus> {
     return apiRequest<SetupStatus>("/api/setup/status", { signal });
   }
 

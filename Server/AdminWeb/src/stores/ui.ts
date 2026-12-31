@@ -1,6 +1,5 @@
-import { ref } from "vue";
+import { onScopeDispose, ref } from "vue";
 import { defineStore } from "pinia";
-import { randomUuid } from "@/utils/browser-crypto";
 
 export type ToastKind = "success" | "error" | "info" | "warning";
 
@@ -17,6 +16,7 @@ export const useUiStore = defineStore("ui", () => {
   const sidebarOpen = ref(false);
   const routePending = ref(false);
   const toasts = ref<ToastMessage[]>([]);
+  let sequence = 0;
   const timers = new Map<string, number>();
 
   function clearTimer(id: string): void {
@@ -51,7 +51,7 @@ export const useUiStore = defineStore("ui", () => {
       dismiss(oldest.id);
     }
 
-    const id = randomUuid();
+    const id = String(++sequence);
     const message: ToastMessage = normalizedDetail ? { id, kind, title, detail: normalizedDetail } : { id, kind, title };
     toasts.value.push(message);
     scheduleDismiss(id, kind);
@@ -70,5 +70,6 @@ export const useUiStore = defineStore("ui", () => {
     routePending.value = false;
   }
 
+  onScopeDispose(reset);
   return { sidebarOpen, routePending, toasts, notify, dismiss, reset };
 });

@@ -3,7 +3,6 @@ package adminsettingsadapter
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 
@@ -13,13 +12,6 @@ import (
 	platformidempotency "xymusic/server/internal/platform/idempotency"
 	"xymusic/server/internal/platform/security"
 )
-
-// ProductionDirectoryProbe implements DirectoryProbe with the os package.
-type ProductionDirectoryProbe struct{}
-
-func (ProductionDirectoryProbe) Stat(path string) (os.FileInfo, error) { return os.Stat(path) }
-
-func (ProductionDirectoryProbe) Open(path string) (io.Closer, error) { return os.Open(path) }
 
 type ProductionMediaStorageFactory struct{}
 

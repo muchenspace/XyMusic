@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onActivated, ref } from "vue";
 import { RefreshCw } from "@lucide/vue";
 import type { Album, Playlist, Track } from "../../domain/music";
 import AlbumRow from "../components/AlbumRow.vue";
@@ -7,8 +8,12 @@ import RandomTrackGrid from "../components/RandomTrackGrid.vue";
 import EmptyState from "../components/ui/EmptyState.vue";
 import LoadingSkeleton from "../components/ui/LoadingSkeleton.vue";
 
-const hour = new Date().getHours();
-const greeting = hour >= 5 && hour < 12 ? "早上好" : hour >= 12 && hour < 18 ? "下午好" : "晚上好";
+function greetingAt(hour: number): string {
+  return hour >= 5 && hour < 12 ? "早上好" : hour >= 12 && hour < 18 ? "下午好" : "晚上好";
+}
+
+const greeting = ref(greetingAt(new Date().getHours()));
+onActivated(() => { greeting.value = greetingAt(new Date().getHours()); });
 
 defineProps<{
   playlists: Playlist[];

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/scheduling"
 )
 
 const (
@@ -26,7 +27,7 @@ type ArtistArtworkBatchServiceDependencies struct {
 	WorkerID    string
 	Workers     int
 	ClaimWindow int
-	Clock       func() time.Time
+	Clock       scheduling.WorkerClock
 	Lease       time.Duration
 	Heartbeat   time.Duration
 	IdlePoll    time.Duration
@@ -43,7 +44,7 @@ type ArtistArtworkBatchService struct {
 	workerID    string
 	workers     int
 	claimWindow int
-	now         func() time.Time
+	clock       scheduling.WorkerClock
 	lease       time.Duration
 	heartbeat   time.Duration
 	idlePoll    time.Duration
@@ -88,7 +89,7 @@ func (checker *artistArtworkActivityChecker) Check(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	now := checker.service.now().UTC()
+	now := checker.service.clock.Now().UTC()
 	checker.mu.Lock()
 	if !checker.checkedAt.IsZero() && now.Sub(checker.checkedAt) < artistArtworkCancellationCacheWindow {
 		requested := checker.requested
@@ -125,7 +126,7 @@ func NewArtistArtworkBatchService(
 		dependencies.Logger = NoopLogger{}
 	}
 	if dependencies.WorkerID == "" {
-		dependencies.WorkerID = "artist-artwork-batch-" + uuid.NewString()
+		return nil, errors.New("worker ID is required")
 	}
 	if dependencies.Workers <= 0 {
 		dependencies.Workers = 1
@@ -140,7 +141,7 @@ func NewArtistArtworkBatchService(
 		return nil, errors.New("artist artwork batch claim window must be between worker count and 256")
 	}
 	if dependencies.Clock == nil {
-		dependencies.Clock = time.Now
+		return nil, errors.New("worker clock is required")
 	}
 	if dependencies.Lease <= 0 {
 		dependencies.Lease = defaultBatchLease
@@ -174,7 +175,7 @@ func NewArtistArtworkBatchService(
 	}
 	return &ArtistArtworkBatchService{
 		store: dependencies.Store, processor: dependencies.Processor, logger: dependencies.Logger,
-		workerID: dependencies.WorkerID, workers: dependencies.Workers, claimWindow: dependencies.ClaimWindow, now: dependencies.Clock,
+		workerID: dependencies.WorkerID, workers: dependencies.Workers, claimWindow: dependencies.ClaimWindow, clock: dependencies.Clock,
 		lease: dependencies.Lease, heartbeat: dependencies.Heartbeat,
 		idlePoll: dependencies.IdlePoll, workingPoll: dependencies.WorkingPoll,
 		maxAttempts: dependencies.MaxAttempts, retryBase: dependencies.RetryBase, retryMax: dependencies.RetryMax,
@@ -194,7 +195,7 @@ func (service *ArtistArtworkBatchService) Start(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := service.store.RecoverExpiredArtistArtworkBatchItems(ctx, service.now().UTC()); err != nil {
+	if err := service.store.RecoverExpiredArtistArtworkBatchItems(ctx, service.clock.Now().UTC()); err != nil {
 		return err
 	}
 	workerContext, cancel := context.WithCancel(ctx)
@@ -296,24 +297,7 @@ func (service *ArtistArtworkBatchService) Retry(
 func (service *ArtistArtworkBatchService) runWorkers(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	delay := time.Duration(0)
-	for {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-service.wake:
-				timer.Stop()
-			case <-timer.C:
-			}
-		} else {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-		}
+	for scheduling.Ready(ctx, service.clock, delay, service.wake) {
 		worked, err := service.processNext(ctx)
 		if err != nil {
 			service.logger.Error("artist_artwork.batch.poll_failed", map[string]any{
@@ -332,14 +316,14 @@ func (service *ArtistArtworkBatchService) runWorkers(ctx context.Context, done c
 
 func (service *ArtistArtworkBatchService) processNext(ctx context.Context) (bool, error) {
 	result, err := service.store.ClaimArtistArtworkBatchItems(
-		ctx, service.workerID, service.now().UTC(), service.lease, service.claimWindow,
+		ctx, service.workerID, service.clock.Now().UTC(), service.lease, service.claimWindow,
 	)
 	if err != nil {
 		return false, err
 	}
 	if result.FinishJobID != "" {
 		finished, err := service.store.FinishArtistArtworkBatch(
-			ctx, result.FinishJobID, service.now().UTC(),
+			ctx, result.FinishJobID, service.clock.Now().UTC(),
 		)
 		return finished, err
 	}
@@ -395,7 +379,7 @@ func (service *ArtistArtworkBatchService) processBatchItemsWithCompletion(
 		}
 		completedIDs, err := service.store.CompleteArtistArtworkBatchItems(
 			context.WithoutCancel(ctx), jobID, service.workerID,
-			completions, service.now().UTC(),
+			completions, service.clock.Now().UTC(),
 		)
 		if err != nil {
 			for _, result := range completed {
@@ -459,7 +443,7 @@ func (service *ArtistArtworkBatchService) processItemWithCompletion(
 	heartbeatDone := make(chan struct{})
 	go func() {
 		defer close(heartbeatDone)
-		ticker := time.NewTicker(service.heartbeat)
+		ticker := service.clock.Every(service.heartbeat)
 		defer ticker.Stop()
 		for {
 			select {
@@ -468,7 +452,7 @@ func (service *ArtistArtworkBatchService) processItemWithCompletion(
 			case <-ticker.C:
 				control, err := service.store.RenewArtistArtworkBatchItemLease(
 					itemContext, claim.Job.ID, claim.Item.ID, claim.AttemptID, service.workerID,
-					service.now().UTC().Add(service.lease),
+					service.clock.Now().UTC().Add(service.lease),
 				)
 				if itemContext.Err() != nil {
 					return
@@ -506,7 +490,7 @@ func (service *ArtistArtworkBatchService) processItemWithCompletion(
 	if workerContext.Err() != nil && execution.status != ItemSucceeded {
 		if err := service.store.ReleaseArtistArtworkBatchItem(
 			context.WithoutCancel(workerContext), claim.Item.ID, claim.AttemptID,
-			service.workerID, service.now().UTC(),
+			service.workerID, service.clock.Now().UTC(),
 		); err != nil && !errors.Is(err, ErrArtistArtworkBatchLeaseLost) {
 			service.logger.Warn("artist_artwork.batch.release_failed", map[string]any{
 				"jobId": claim.Job.ID, "itemId": claim.Item.ID, "message": messageOf(err),
@@ -523,7 +507,7 @@ func (service *ArtistArtworkBatchService) processItemWithCompletion(
 		control, err := service.store.RetryArtistArtworkBatchItem(
 			context.WithoutCancel(itemContext), claim.Job.ID, claim.Item.ID, claim.AttemptID,
 			service.workerID, execution.candidate, execution.message,
-			service.now().UTC().Add(delay), service.now().UTC(),
+			service.clock.Now().UTC().Add(delay), service.clock.Now().UTC(),
 		)
 		if err != nil {
 			if !errors.Is(err, ErrArtistArtworkBatchLeaseLost) {
@@ -570,7 +554,7 @@ func (service *ArtistArtworkBatchService) completeSingleItemResult(
 ) {
 	completedIDs, err := service.store.CompleteArtistArtworkBatchItems(
 		context.WithoutCancel(workerContext), claim.Job.ID, service.workerID,
-		[]ArtistArtworkBatchItemCompletion{completion}, service.now().UTC(),
+		[]ArtistArtworkBatchItemCompletion{completion}, service.clock.Now().UTC(),
 	)
 	if err != nil {
 		if !errors.Is(err, ErrArtistArtworkBatchLeaseLost) {

@@ -4,7 +4,19 @@ import {
   type SessionCoordinationPort,
 } from "@/features/auth/application/auth-session-coordinator";
 import { activateHttpSession, HttpAuthGateway } from "@/features/auth/infrastructure/http-auth-gateway";
-import { clearAdminQueryCache, trackCachePort } from "@/app/query-client";
+import {
+  applyAdminSettings,
+  clearAdminQueryCache,
+  invalidateAdminJobEventQueries,
+  invalidateAdminJobQueries,
+  invalidateAdminMusicQueries,
+  invalidateAdminSettingsDependents,
+  invalidateAdminUserQueries,
+  onBackgroundError,
+  scanCachePort,
+  trackCachePort,
+} from "@/app/query-client";
+import { invalidateSetupState } from "@/app/setup-status";
 import { LoadDashboard } from "@/features/dashboard/application/load-dashboard";
 import { HttpDashboardGateway } from "@/features/dashboard/infrastructure/http-dashboard-gateway";
 import { LoadServiceReadiness } from "@/features/health/application/load-service-readiness";
@@ -47,6 +59,20 @@ const sources = new SourceAdminUseCases(new HttpSourceAdminGateway());
 const users = new UserAdminUseCases(new HttpUserAdminGateway());
 
 export const adminServices: AdminServices = {
+  cache: {
+    tracks: trackCachePort,
+    scans: scanCachePort,
+    refreshMusic: invalidateAdminMusicQueries,
+    refreshJobs: invalidateAdminJobQueries,
+    refreshJobEvents: invalidateAdminJobEventQueries,
+    refreshUsers: invalidateAdminUserQueries,
+    async saveSettings(settings) {
+      applyAdminSettings(settings);
+      await invalidateAdminSettingsDependents();
+    },
+    invalidateSetup: invalidateSetupState,
+    onBackgroundError,
+  },
   createAuthSessionCoordinator: (state) => new AuthSessionCoordinator(auth, sessionCoordination, state),
   dashboard,
   health,

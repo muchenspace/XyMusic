@@ -28,6 +28,7 @@ import { WindowsMediaBridge } from "../infrastructure/windows/WindowsMediaBridge
 import { TauriDesktopWindow } from "../infrastructure/windows/TauriDesktopWindow";
 import { TauriDesktopLyrics } from "../infrastructure/windows/TauriDesktopLyrics";
 import { ApiClient } from "../infrastructure/http/ApiClient";
+import { decodeLyrics } from "../infrastructure/lyrics/decodeLyrics";
 import { HttpCatalogRepository } from "../infrastructure/repositories/HttpCatalogRepository";
 import { HttpLibraryRepository } from "../infrastructure/repositories/HttpLibraryRepository";
 import { HttpMemoriesRepository } from "../infrastructure/repositories/HttpMemoriesRepository";
@@ -46,7 +47,7 @@ import { BrowserSessionIdGenerator, createDesktopLyricsTransportEpoch } from "..
 
 export function createApplicationServices(): ApplicationServices {
   const api = new ApiClient();
-  const catalog = new HttpCatalogRepository(api);
+  const catalog = new HttpCatalogRepository(api, decodeLyrics);
   const library = new HttpLibraryRepository(api);
   const playlists = new HttpPlaylistRepository(api);
   const playback = new HttpPlaybackRepository(api);
@@ -73,7 +74,7 @@ export function createApplicationServices(): ApplicationServices {
     createCancellation,
     audio,
     playbackUseCases,
-    new PlaybackGrantCache(playbackUseCases, Date.now),
+    new PlaybackGrantCache(playbackUseCases, Date.now, createCancellation),
     playbackPersistence,
     new PlaybackPreferences(audio, playerPreferences, scheduler),
     desktopPlayback,
@@ -83,6 +84,7 @@ export function createApplicationServices(): ApplicationServices {
     pageLifecycle,
     sessionIds,
     presentFailure,
+    Math.random,
   );
   return {
     catalog: catalogUseCases,

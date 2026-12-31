@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { ArrowDown, ArrowUp, Clock3, GripVertical, Heart, ListPlus, Trash2 } from "@lucide/vue";
+import { computed, ref, shallowRef, watch } from "vue";
+import { useViewEffect } from "../composables/useViewEffect";
+import { Clock3, Trash2 } from "@lucide/vue";
 import type { PlaylistEntry, Track } from "../../domain/music";
-import { formatDurationSeconds } from "../../shared/formatTime";
+import { useRowMovement } from "../composables/useRowMovement";
 import { useVirtualRows } from "../composables/useVirtualRows";
-import ArtworkImage from "./ui/ArtworkImage.vue";
+import TrackTableRow from "./TrackTableRow.vue";
 import EmptyState from "./ui/EmptyState.vue";
-import TrackLabel from "./ui/TrackLabel.vue";
 
 const props = withDefaults(defineProps<{
   tracks: Track[];
@@ -57,12 +57,10 @@ let dragRowElement: HTMLElement | null = null;
 let dragOffsetValue = 0;
 let dragLastClientY = 0;
 const rowHeight = 64;
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let dragOffsetFrame: number | null = null;
 let dragSettleFrame: number | undefined;
 let dragSettleTimer: number | undefined;
 let pendingDragY: number | null = null;
-const moveAnimations = new Map<string, Animation>();
 const trackCount = computed(() => props.tracks.length);
 const playlistMode = computed(() => Boolean(props.entries));
 const allSelected = computed(() => Boolean(props.entries?.length) && selectedEntryIds.value.length === props.entries?.length);
@@ -86,7 +84,7 @@ function sourceIndexAt(index: number): number {
 }
 
 // Bound the first 50-track page as well as subsequent pages.
-const virtualRows = useVirtualRows(trackCount, rowGroup, { rowHeight, threshold: 36, overscan: 5 });
+const virtualRows = useVirtualRows(trackCount, rowGroup, { rowHeight, threshold: 36, overscan: 5, initialRows: 4 });
 const renderedTracks = computed<RenderedTrack[]>(() => {
   const rows: RenderedTrack[] = [];
   const end = Math.min(virtualRows.end.value, props.tracks.length);
@@ -101,6 +99,18 @@ const renderedTracks = computed<RenderedTrack[]>(() => {
     });
   }
   return rows;
+});
+
+watch(renderedTracks, (rows, previous) => {
+  if (playlistMode.value || !virtualRows.enabled.value) return;
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !rowGroup.value?.contains(focused)) return;
+  const index = Number(focused.closest("[aria-rowindex]")?.getAttribute("aria-rowindex")) - 2;
+  const original = previous.find(row => row.index === index);
+  if (!original || !rows.some(row => row.index === index && row.track.id === original.track.id)) {
+    // Never transfer keyboard activation to a different track recycled into this slot.
+    focused.blur();
+  }
 });
 
 const needsEntryOrder = computed(() => Boolean(dragPreview.value || selectedEntryIds.value.length));
@@ -118,28 +128,32 @@ watch(() => needsEntryOrder.value ? props.entries?.map((entry) => entry.id) ?? [
 watch(() => props.busy, (busy, wasBusy) => {
   if (wasBusy && !busy) dragPreview.value = null;
 });
-watch(renderedTracks, animateMovedRows, { flush: "post" });
-onMounted(() => window.addEventListener("blur", cancelActivePointerDrag));
-onBeforeUnmount(() => {
-  window.removeEventListener("blur", cancelActivePointerDrag);
-  removeWindowPointerListeners();
-  clearDragSettleWork();
-  clearDragDom();
-  for (const animation of moveAnimations.values()) animation.cancel();
-  moveAnimations.clear();
-  document.documentElement.classList.remove("track-reordering");
+const movement = useRowMovement(rowGroup, renderedTracks, {
+  height: rowHeight,
+  key: rowKey,
+  attribute: "data-entry-id",
+  enabled: () => playlistMode.value,
+  excluded: () => draggedEntryId.value,
 });
+useViewEffect(() => {
+  window.addEventListener("blur", cancelActivePointerDrag);
+  return () => {
+    window.removeEventListener("blur", cancelActivePointerDrag);
+    removeWindowPointerListeners();
+    clearDragSettleWork();
+    clearDragDom();
+    document.documentElement.classList.remove("track-reordering");
+  };
+});
+
+function navigateTrack(event: KeyboardEvent, index: number): void {
+  virtualRows.navigate(event, index, target => rowGroup.value?.querySelector<HTMLElement>(`[aria-rowindex="${target + 2}"]`));
+}
 
 function toggleTrack(row: RenderedTrack): void {
   const inQueue = row.entry ? props.currentEntryId === row.entry.id : row.current;
   if (inQueue) emit("toggle");
   else emit("play", row.track, row.index);
-}
-
-function handleRowClick(event: MouseEvent, row: RenderedTrack): void {
-  const target = event.target;
-  if (target instanceof Element && target.closest("button, input, select, textarea, a, [contenteditable='true']")) return;
-  toggleTrack(row);
 }
 
 function toggleEntry(entryId: string, checked: boolean): void {
@@ -173,8 +187,7 @@ function beginPointerDrag(event: PointerEvent, entryId: string, rowIndex: number
   if (handle instanceof HTMLElement) {
     dragHandle = handle;
     dragRowElement = handle.closest<HTMLElement>(".track-row");
-    moveAnimations.get(entryId)?.cancel();
-    moveAnimations.delete(entryId);
+    movement.cancel(entryId);
     dragOffsetValue = 0;
     applyDragOffset();
     handle.setPointerCapture?.(event.pointerId);
@@ -344,92 +357,15 @@ function clearDragSettleWork(): void {
   dragSettleTimer = undefined;
 }
 
-function rowMemo(row: RenderedTrack): unknown[] {
-  return [
-    row.track,
-    row.entry,
-    row.track.id,
-    row.track.title,
-    row.track.artist,
-    row.track.album,
-    row.track.coverUrl,
-    row.track.duration,
-    row.track.liked,
-    row.track.publishedAt,
-    row.entry?.id,
-    row.index,
-    row.current,
-    row.current && props.isPlaying,
-    row.selected,
-    row.index === props.tracks.length - 1,
-    props.busy,
-    props.reorderDisabled,
-    draggedEntryId.value === row.entry?.id,
-    dragSettling.value && draggedEntryId.value === row.entry?.id,
-    dragOverEntryId.value === row.entry?.id,
-  ];
-}
-
-function rowKey(row: RenderedTrack): string {
-  return row.entry?.id ?? row.track.id;
-}
-
-function animateMovedRows(rows: RenderedTrack[], previous: RenderedTrack[]): void {
-  if (!playlistMode.value || !rowGroup.value || reducedMotion.matches) {
-    if (!moveAnimations.size) return;
-    for (const animation of moveAnimations.values()) animation.cancel();
-    moveAnimations.clear();
-    return;
-  }
-  if (moveAnimations.size) {
-    const visibleIds = new Set(rows.map(rowKey));
-    for (const [id, animation] of moveAnimations) {
-      if (!visibleIds.has(id)) {
-        animation.cancel();
-        moveAnimations.delete(id);
-      }
-    }
-  }
-  const previousPositions = new Map(previous.map((row) => [rowKey(row), row.index]));
-  const moved = rows.filter((row) => {
-    const id = rowKey(row);
-    const before = previousPositions.get(id);
-    return before !== undefined && before !== row.index && id !== draggedEntryId.value;
-  });
-  if (!moved.length) return;
-  const elements = new Map(Array.from(rowGroup.value.querySelectorAll<HTMLElement>("[data-entry-id]"))
-    .map((element) => [element.dataset.entryId, element]));
-  const plans: Array<{ id: string; element: HTMLElement; existing?: Animation; shift: number }> = [];
-  for (const row of moved) {
-    const id = rowKey(row);
-    const element = elements.get(id);
-    if (!element || typeof element.animate !== "function") continue;
-    const existing = moveAnimations.get(id);
-    const transform = existing && existing.playState !== "finished" ? getComputedStyle(element).transform : "";
-    const currentY = transform && transform !== "none" ? new DOMMatrixReadOnly(transform).m42 : 0;
-    plans.push({ id, element, existing, shift: (previousPositions.get(id)! - row.index) * rowHeight + currentY });
-  }
-  for (const plan of plans) {
-    plan.existing?.cancel();
-    const animation = plan.element.animate({ transform: [`translateY(${plan.shift}px)`, "translateY(0)"] }, {
-      duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)",
-    });
-    moveAnimations.set(plan.id, animation);
-    animation.onfinish = () => {
-      if (moveAnimations.get(plan.id) === animation) moveAnimations.delete(plan.id);
-    };
-  }
-}
-
-function sameOrder(left: string[], right: string[]): boolean {
+function sameOrder(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((entryId, index) => entryId === right[index]);
 }
 
-const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
-function formatDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "未知" : dateFormat.format(date);
+function rowKey(row: RenderedTrack): string {
+  if (row.entry) return row.entry.id;
+  return virtualRows.enabled.value ? `slot-${virtualRows.slot(row.index)}` : `${row.index}-${row.track.id}`;
 }
+
 </script>
 
 <template>
@@ -453,45 +389,35 @@ function formatDate(value: string): string {
 
       <div ref="rowGroup" class="track-row-group" role="rowgroup" :data-virtualized="virtualRows.enabled.value || undefined">
         <div v-if="virtualRows.topSpacer.value" class="track-virtual-spacer" :style="{ height: `${virtualRows.topSpacer.value}px` }" aria-hidden="true"></div>
-        <div
+        <TrackTableRow
           v-for="row in renderedTracks"
           :key="rowKey(row)"
-          v-memo="rowMemo(row)"
-          class="track-row"
-          :class="{ current: row.current, dragging: draggedEntryId === row.entry?.id, settling: dragSettling && draggedEntryId === row.entry?.id, 'drag-over': dragOverEntryId === row.entry?.id }"
-          role="row"
-          :aria-rowindex="row.index + 2"
-          :aria-current="row.current ? 'true' : undefined"
-          :aria-grabbed="draggedEntryId === row.entry?.id || undefined"
-          :data-entry-id="row.entry?.id"
-          tabindex="0"
-          @click="handleRowClick($event, row)"
-          @keydown.enter.self="toggleTrack(row)"
-        >
-          <span class="track-index" role="cell">
-            <input v-if="row.entry" type="checkbox" :checked="row.selected" :disabled="busy" :aria-label="`选择《${row.track.title}》`" @click.stop @change="toggleEntry(row.entry.id, ($event.target as HTMLInputElement).checked)" />
-            <span v-else aria-hidden="true">{{ String(row.index + 1).padStart(2, "0") }}</span>
-          </span>
-          <span class="track-title" role="cell">
-            <ArtworkImage :src="row.track.coverUrl" :alt="`${row.track.title}封面`" kind="track" />
-            <TrackLabel :track="row.track" :current="row.current" :playing="isPlaying" />
-          </span>
-          <span class="track-album" role="cell" :title="row.track.album">{{ row.track.album || "未知专辑" }}</span>
-          <time role="cell" :datetime="row.track.publishedAt">{{ formatDate(row.track.publishedAt) }}</time>
-          <span role="cell">{{ formatDurationSeconds(row.track.duration) }}</span>
-          <span class="track-actions" role="cell">
-            <template v-if="row.entry">
-              <button type="button" :disabled="busy || reorderDisabled || row.index === 0" :title="reorderDisabled ? '加载完整歌单后可排序' : `上移《${row.track.title}》`" @click.stop="emit('move', row.entry.id, -1)"><ArrowUp :size="16" /></button>
-              <button type="button" :disabled="busy || reorderDisabled || row.index === tracks.length - 1" :title="reorderDisabled ? '加载完整歌单后可排序' : `下移《${row.track.title}》`" @click.stop="emit('move', row.entry.id, 1)"><ArrowDown :size="16" /></button>
-              <button type="button" class="danger-action" :disabled="busy" :title="`从歌单移除《${row.track.title}》`" @click.stop="emit('remove', row.entry.id)"><Trash2 :size="16" /></button>
-              <button type="button" class="drag-handle" :disabled="busy || reorderDisabled" :title="reorderDisabled ? '加载完整歌单后可排序' : `拖动《${row.track.title}》排序`" @click.stop.prevent @pointerdown.stop.prevent="beginPointerDrag($event, row.entry.id, row.index)" @pointermove.stop.prevent="movePointerDrag" @pointerup.stop.prevent="endPointerDrag" @pointercancel.stop.prevent="cancelPointerDrag" @lostpointercapture.stop="handleLostPointerCapture"><GripVertical :size="17" /></button>
-            </template>
-            <template v-else>
-              <button type="button" :class="{ liked: row.track.liked }" :title="row.track.liked ? `取消收藏《${row.track.title}》` : `收藏《${row.track.title}》`" :aria-pressed="row.track.liked" @click.stop="emit('favorite', row.track)"><Heart :size="17" :fill="row.track.liked ? 'currentColor' : 'none'" /></button>
-              <button type="button" :title="`添加《${row.track.title}》到歌单`" @click.stop="emit('add', row.track)"><ListPlus :size="17" /></button>
-            </template>
-          </span>
-        </div>
+          :track="row.track"
+          :entry="row.entry"
+          :index="row.index"
+          :current="row.current"
+          :is-playing="row.current && Boolean(isPlaying)"
+          :liked="row.track.liked"
+          :selected="row.selected"
+          :last="row.index === tracks.length - 1"
+          :busy="busy"
+          :reorder-disabled="reorderDisabled"
+          :dragging="draggedEntryId === row.entry?.id"
+          :settling="dragSettling && draggedEntryId === row.entry?.id"
+          :drag-over="dragOverEntryId === row.entry?.id"
+          @activate="toggleTrack(row)"
+          @navigate="navigateTrack"
+          @select="toggleEntry"
+          @move="(id, direction) => emit('move', id, direction)"
+          @remove="emit('remove', $event)"
+          @favorite="emit('favorite', $event)"
+          @add="emit('add', $event)"
+          @drag-start="beginPointerDrag"
+          @drag-move="movePointerDrag"
+          @drag-end="endPointerDrag"
+          @drag-cancel="cancelPointerDrag"
+          @capture-lost="handleLostPointerCapture"
+        />
         <div v-if="virtualRows.bottomSpacer.value" class="track-virtual-spacer" :style="{ height: `${virtualRows.bottomSpacer.value}px` }" aria-hidden="true"></div>
       </div>
 

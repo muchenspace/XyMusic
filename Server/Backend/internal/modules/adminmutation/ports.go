@@ -4,8 +4,7 @@ import (
 	"context"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
-	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 type Store interface {
@@ -21,8 +20,8 @@ type Store interface {
 	PublishTrack(context.Context, string, int) error
 	ArchiveTrack(context.Context, string, int) error
 	RestoreTrack(context.Context, string, int) error
-	ArchiveTracksBatch(context.Context, []BatchTrackItemInput) ([]BatchArchiveItemRecord, error)
-	RestoreTracksBatch(context.Context, []BatchTrackItemInput) ([]BatchRestoreItemRecord, error)
+	ArchiveTracksBatch(context.Context, []BatchTrackItemInput) ([]TrackTransition, error)
+	RestoreTracksBatch(context.Context, []BatchTrackItemInput) ([]TrackTransition, error)
 	DeleteTrackPermanently(context.Context, string, int, string) (DeleteResult, error)
 	CreatePermanentDeleteBatch(context.Context, []BatchTrackItemInput) (PermanentDeleteBatchRecord, []PermanentDeleteBatchItemRecord, error)
 	FindPermanentDeleteBatch(context.Context, string) (PermanentDeleteBatchRecord, []PermanentDeleteBatchItemRecord, error)
@@ -49,15 +48,5 @@ type PermanentTrackDeleter interface {
 }
 
 type ArtworkPresenter interface {
-	Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error)
-}
-
-type IdempotencyInput = idempotencyport.Input
-
-type IdempotencyResponse = idempotencyport.Response
-
-type IdempotencyResult = idempotencyport.Result
-
-type Idempotency interface {
-	Execute(context.Context, IdempotencyInput, func() (IdempotencyResponse, error)) (IdempotencyResult, error)
+	Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error)
 }

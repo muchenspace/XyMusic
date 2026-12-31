@@ -2,7 +2,6 @@ package adminsettings
 
 import (
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -100,10 +99,6 @@ func presentDatabase(database config.Database) (DatabaseDTO, error) {
 		SSLMode: sslMode, MaximumConnections: database.MaxConnections,
 		PasswordConfigured: passwordConfigured, LockedFields: []string{},
 	}, nil
-}
-
-func dataDirectory(configurationPath string) string {
-	return filepath.Dir(configurationPath)
 }
 
 func normalizedStrings(values []string) []string {

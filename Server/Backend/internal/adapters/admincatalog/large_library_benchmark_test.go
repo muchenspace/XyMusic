@@ -7,11 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/admincatalog"
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 )
 
@@ -35,7 +34,7 @@ func BenchmarkConfiguredLargeCatalogCursor(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	cfg, err = config.ResolveRuntime(cfg, filepath.Dir(absolutePath))
+	cfg, err = (configstore.Paths{}).ResolveRuntime(cfg, filepath.Dir(absolutePath))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -78,6 +77,6 @@ func BenchmarkConfiguredLargeCatalogCursor(b *testing.B) {
 
 type benchmarkArtworkPresenter struct{}
 
-func (benchmarkArtworkPresenter) Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error) {
-	return map[string]catalog.ArtworkDTO{}, nil
+func (benchmarkArtworkPresenter) Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error) {
+	return map[string]mediadto.ArtworkDTO{}, nil
 }

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
 	"xymusic/server/internal/shared/pagination"
 )
 
@@ -144,8 +144,8 @@ func (hasher managementHasher) Hash(string) (string, error) { return hasher.hash
 
 type managementArtworkStub struct{}
 
-func (managementArtworkStub) Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error) {
-	return map[string]catalog.ArtworkDTO{}, nil
+func (managementArtworkStub) Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error) {
+	return map[string]mediadto.ArtworkDTO{}, nil
 }
 
 type managementStoreStub struct {

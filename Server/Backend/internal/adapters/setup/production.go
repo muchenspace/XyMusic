@@ -7,18 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
@@ -72,16 +69,6 @@ func (repository *FileConfigurationRepository) Save(_ context.Context, candidate
 func (repository *FileConfigurationRepository) Clear(_ context.Context) error {
 	return repository.store.Clear()
 }
-
-// ProductionExecutableLocator resolves the running executable with os.Executable.
-type ProductionExecutableLocator struct{}
-
-func (ProductionExecutableLocator) Executable() (string, error) { return os.Executable() }
-
-// ProductionFileProbe inspects paths with os.Stat.
-type ProductionFileProbe struct{}
-
-func (ProductionFileProbe) Stat(path string) (os.FileInfo, error) { return os.Stat(path) }
 
 type ProductionDatabaseFactory struct{}
 
@@ -492,148 +479,6 @@ func (NetworkListenerProbe) Check(ctx context.Context, host string, port int) er
 		return err
 	}
 	return listener.Close()
-}
-
-type OSSourceValidator struct{}
-
-func (OSSourceValidator) Validate(_ context.Context, input setup.SourceInput, root string) (setup.ValidatedSource, error) {
-	name := strings.TrimSpace(input.Name)
-	if name == "" || utf8.RuneCountInString(name) > 120 {
-		return setup.ValidatedSource{}, apperror.Validation("Music source name is invalid")
-	}
-	if input.Mode != "READ_ONLY" && input.Mode != "READ_WRITE" {
-		return setup.ValidatedSource{}, apperror.Validation("Music source mode is invalid")
-	}
-	if input.Enabled == nil || input.SyncOnStartup == nil {
-		return setup.ValidatedSource{}, apperror.Validation("Music source flags are required")
-	}
-	if input.IncludePatterns == nil || input.ExcludePatterns == nil {
-		return setup.ValidatedSource{}, apperror.Validation("Music source patterns are required")
-	}
-	if input.ScanIntervalMinutes != nil && (*input.ScanIntervalMinutes < 5 || *input.ScanIntervalMinutes > 10080) {
-		return setup.ValidatedSource{}, apperror.Validation("Scan interval must be 5 to 10080 minutes")
-	}
-	directory := strings.TrimSpace(input.Directory)
-	if directory == "" || len(directory) > 4000 {
-		return setup.ValidatedSource{}, apperror.Validation("Music source path is invalid")
-	}
-	if !filepath.IsAbs(directory) {
-		directory = filepath.Join(root, directory)
-	}
-	directory = filepath.Clean(directory)
-	info, err := os.Stat(directory)
-	if err != nil || !info.IsDir() {
-		return setup.ValidatedSource{}, apperror.New(
-			apperror.CodeValidationError,
-			"Music source path is not a directory",
-			apperror.WithCause(err),
-		)
-	}
-	opened, err := os.Open(directory)
-	if err != nil {
-		return setup.ValidatedSource{}, apperror.New(
-			apperror.CodeValidationError,
-			"Music source path is not readable",
-			apperror.WithCause(err),
-		)
-	}
-	_, readErr := opened.Readdirnames(1)
-	closeErr := opened.Close()
-	if readErr != nil && !errors.Is(readErr, io.EOF) {
-		return setup.ValidatedSource{}, apperror.New(
-			apperror.CodeValidationError,
-			"Music source path is not readable",
-			apperror.WithCause(readErr),
-		)
-	}
-	if closeErr != nil {
-		return setup.ValidatedSource{}, apperror.New(
-			apperror.CodeValidationError,
-			"Music source path is not readable",
-			apperror.WithCause(closeErr),
-		)
-	}
-	if input.Mode == "READ_WRITE" {
-		probe, err := os.CreateTemp(directory, ".xymusic-write-probe-*")
-		if err != nil {
-			return setup.ValidatedSource{}, apperror.New(
-				apperror.CodeValidationError,
-				"Music source path is not readable and writable",
-				apperror.WithCause(err),
-			)
-		}
-		probePath := probe.Name()
-		closeErr := probe.Close()
-		removeErr := os.Remove(probePath)
-		if closeErr != nil || removeErr != nil {
-			return setup.ValidatedSource{}, apperror.New(
-				apperror.CodeValidationError,
-				"Music source path is not readable and writable",
-				apperror.WithCause(errors.Join(closeErr, removeErr)),
-			)
-		}
-	}
-	includePatterns, err := validateLibraryPatterns(input.IncludePatterns)
-	if err != nil {
-		return setup.ValidatedSource{}, err
-	}
-	excludePatterns, err := validateLibraryPatterns(input.ExcludePatterns)
-	if err != nil {
-		return setup.ValidatedSource{}, err
-	}
-	status := "UNKNOWN"
-	if !*input.Enabled {
-		status = "DISABLED"
-	}
-	return setup.ValidatedSource{
-		Name:                name,
-		Path:                directory,
-		NormalizedPath:      normalizedRootPath(directory),
-		Mode:                input.Mode,
-		Enabled:             *input.Enabled,
-		ScanOnStartup:       *input.SyncOnStartup,
-		ScanIntervalMinutes: setup.CloneInt(input.ScanIntervalMinutes),
-		IncludePatterns:     includePatterns,
-		ExcludePatterns:     excludePatterns,
-		Status:              status,
-	}, nil
-}
-
-func validateLibraryPatterns(patterns []string) ([]string, error) {
-	if len(patterns) > 100 {
-		return nil, apperror.Validation("A music source cannot contain more than 100 patterns")
-	}
-	seen := make(map[string]struct{}, len(patterns))
-	result := make([]string, 0, len(patterns))
-	for _, pattern := range patterns {
-		trimmed := strings.TrimSpace(pattern)
-		normalized := strings.ReplaceAll(norm.NFKC.String(trimmed), "\\", "/")
-		if normalized == "" || utf8.RuneCountInString(normalized) > 500 {
-			return nil, apperror.Validation("Music source pattern is invalid")
-		}
-		if _, exists := seen[trimmed]; exists {
-			continue
-		}
-		seen[trimmed] = struct{}{}
-		result = append(result, trimmed)
-	}
-	return result, nil
-}
-
-func normalizedRootPath(path string) string {
-	resolved, err := filepath.Abs(path)
-	if err != nil {
-		resolved = filepath.Clean(path)
-	}
-	portable := filepath.ToSlash(norm.NFKC.String(filepath.Clean(resolved)))
-	root := filepath.ToSlash(norm.NFKC.String(filepath.VolumeName(resolved) + string(filepath.Separator)))
-	if portable != root {
-		portable = strings.TrimSuffix(portable, "/")
-	}
-	if runtime.GOOS == "windows" {
-		portable = strings.ToLower(portable)
-	}
-	return portable
 }
 
 type SecurityPasswordHasher struct{}

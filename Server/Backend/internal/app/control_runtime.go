@@ -15,9 +15,12 @@ import (
 	"xymusic/server/internal/control"
 	"xymusic/server/internal/modules/setup"
 	"xymusic/server/internal/platform/configstore"
-	"xymusic/server/internal/platform/httpserver"
+	"xymusic/server/internal/platform/libraryfs"
+	"xymusic/server/internal/platform/webassets"
 	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/runtimeinfo"
 	"xymusic/server/internal/transport/adminweb"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 // ControlRuntimeOptions carries the already-resolved process inputs needed to
@@ -93,7 +96,7 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 	var manager *control.Manager
 	factory := control.RuntimeFactoryFunc(func(buildContext context.Context, candidate config.Config) (control.ManagedRuntime, error) {
 		runtime, err := Bootstrap(buildContext, candidate, Options{
-			RootDirectory: options.RootDirectory, StartBackground: false, ForwardedFromControl: true, Logger: logger,
+			RootDirectory: absoluteRoot, StartBackground: false, ForwardedFromControl: true, Logger: logger,
 			Administration: &AdministrationOptions{
 				Runtime: manager, Store: settingsStore, Worker: workerMonitor,
 				ConfigurationPath: configurationPath,
@@ -111,9 +114,9 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 			CloseFunc: runtime.CloseContext,
 		}, nil
 	})
-	source := setup.RuntimeSourceSetup
+	source := runtimeinfo.SourceSetup
 	if options.Configured {
-		source = setup.RuntimeSourceManaged
+		source = runtimeinfo.SourceManaged
 	}
 	manager, err = control.NewManager(control.ManagerOptions{Source: source, Factory: factory})
 	if err != nil {
@@ -130,8 +133,9 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 		}
 	}()
 	setupService, err := setup.NewService(setup.Options{
+		Now:            time.Now,
 		DatabaseErrors: setupadapter.DatabaseErrors{},
-		RootDirectory:  options.RootDirectory,
+		RootDirectory:  absoluteRoot,
 		ActualListener: setup.ActualListener{
 			IPv4: setup.ListenerAddress{Host: options.Listeners.IPv4Host, Port: options.Listeners.IPv4Port},
 			IPv6: setup.ListenerAddress{Host: options.Listeners.IPv6Host, Port: options.Listeners.IPv6Port},
@@ -143,20 +147,21 @@ func NewControlRuntime(options ControlRuntimeOptions) (*ControlRuntime, error) {
 		MediaStorage:        setupadapter.ProductionMediaStorageFactory{},
 		MediaTool:           setupadapter.CommandMediaTool{},
 		ListenerProbe:       setupadapter.NetworkListenerProbe{},
-		SourceValidator:     setupadapter.OSSourceValidator{},
+		SourceProbe:         libraryfs.Probe{},
 		Passwords:           setupadapter.SecurityPasswordHasher{},
 		SecretGenerator:     setupadapter.ProductionSecretGenerator,
-		Executables:         setupadapter.ProductionExecutableLocator{},
-		Files:               setupadapter.ProductionFileProbe{},
+		Host:                configstore.Host(),
+		Files:               setupadapter.InstallationFiles{},
 		MigrationProbe:      setupadapter.ProductionMigrationProbe{},
 	})
 	if err != nil {
 		return nil, &ControlRuntimeError{Operation: "create setup service", Err: err}
 	}
-	adminAssets, err := adminwebhttp.New(options.AdminWebDirectory)
+	files, err := webassets.New(options.AdminWebDirectory)
 	if err != nil {
 		return nil, &ControlRuntimeError{Operation: "configure admin web assets", Err: err}
 	}
+	adminAssets := adminwebhttp.Assets{Files: files}
 	handler, err := control.NewHandler(control.HandlerOptions{
 		Manager: manager, Setup: setupService, RegisterAdminRoutes: adminAssets.Register,
 		CORS: options.CORS, AdminCORS: options.AdminCORS, RequestLimits: httpserver.DefaultRequestLimits(), TrustedProxies: options.TrustedProxies,

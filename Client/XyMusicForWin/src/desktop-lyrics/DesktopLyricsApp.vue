@@ -29,11 +29,6 @@ import {
 } from "./timeline";
 import { sampleLyricCorrection } from "../shared/lyrics/transition";
 import {
-  cancelAnimationOrTimeoutFrame,
-  monotonicNow,
-  requestAnimationOrTimeoutFrame,
-} from "../ui/frameClock";
-import {
   LYRIC_PLAYBACK_POSITION_CORRECTION_EPSILON_SECONDS,
   LYRIC_PLAYBACK_POSITION_CORRECTION_MS,
   LYRIC_PLAYBACK_POSITION_SNAP_THRESHOLD_SECONDS,
@@ -230,7 +225,7 @@ function applyClock(payload: DesktopLyricsClockPayload): void {
 }
 
 function applyTimelineClock(nextClock: LocalDesktopLyricsClock, forceSnap = false): void {
-  const timestamp = monotonicNow();
+  const timestamp = performance.now();
   const previousClock = clock.value;
   const displayedPosition = previousClock
     ? renderedDesktopPlaybackSeconds(previousClock, timestamp)
@@ -343,14 +338,14 @@ function schedulePlaybackUpdate(reset = false, frameTimestamp?: number): void {
   if (animationFrame !== null || wakeTimer !== null || disposed
     || !renderActive.value || document.visibilityState === "hidden" || !clock.value) return;
 
-  const timestamp = Number.isFinite(frameTimestamp) ? frameTimestamp! : monotonicNow();
+  const timestamp = frameTimestamp ?? performance.now();
   const playbackSeconds = renderedDesktopPlaybackSeconds(clock.value, timestamp);
   displayedSeconds.value = playbackSeconds;
   if (!isPlaying.value || !matchedLyrics.value) return;
   const plan = resolveLyricPlaybackRenderPlan(matchedLyrics.value, playbackSeconds, activeIndex.value);
   if (plan.requiresAnimationFrame || playbackPositionCorrection !== null) {
     const generation = playbackScheduleGeneration;
-    animationFrame = requestPlaybackFrame((timestamp) => {
+    animationFrame = window.requestAnimationFrame((timestamp) => {
       if (generation !== playbackScheduleGeneration) return;
       animationFrame = null;
       if (!canRenderTimeline()) return;
@@ -372,7 +367,7 @@ function schedulePlaybackUpdate(reset = false, frameTimestamp?: number): void {
 function stopPlaybackUpdates(): void {
   playbackScheduleGeneration += 1;
   if (animationFrame !== null) {
-    cancelPlaybackFrame(animationFrame);
+    window.cancelAnimationFrame(animationFrame);
     animationFrame = null;
   }
   if (wakeTimer !== null) window.clearTimeout(wakeTimer);
@@ -436,7 +431,7 @@ function clamp(value: number, minimum: number, maximum: number): number {
 function localClock(clock: DesktopLyricsClockPayload): LocalDesktopLyricsClock {
   return {
     ...clock,
-    anchoredAtMs: monotonicNow(),
+    anchoredAtMs: performance.now(),
     sourceAnchoredAtMs: clock.anchoredAtMs,
   };
 }
@@ -484,14 +479,6 @@ function isSupportedStyle(
     && Number.isSafeInteger(value.revision) && value.revision > 0
     && typeof value.fontScale === "number" && Number.isFinite(value.fontScale)
     && typeof value.textColor === "string" && typeof value.highlightColor === "string";
-}
-
-function requestPlaybackFrame(callback: FrameRequestCallback): number {
-  return requestAnimationOrTimeoutFrame(callback);
-}
-
-function cancelPlaybackFrame(handle: number): void {
-  cancelAnimationOrTimeoutFrame(handle);
 }
 
 </script>

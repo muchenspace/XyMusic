@@ -12,10 +12,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminauth"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/platform/security"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestAdminAuthLoginRouteReturnsAdminSession(t *testing.T) {
@@ -31,7 +32,7 @@ func TestAdminAuthLoginRouteReturnsAdminSession(t *testing.T) {
 	}
 	if service.loginCalls != 1 || service.loginInput.Username != "administrator" || service.loginInput.Password != "secret" ||
 		service.loginInput.Device.InstallationID != "00000000-0000-4000-8000-000000000001" ||
-		service.loginInput.Device.Name != "Admin browser" || service.loginInput.Device.Platform != identity.DevicePlatformWeb ||
+		service.loginInput.Device.Name != "Admin browser" || service.loginInput.Device.Platform != identitycontract.DevicePlatformWeb ||
 		service.loginInput.Device.AppVersion != "admin-web/1" {
 		t.Fatalf("login calls/input=%d/%+v", service.loginCalls, service.loginInput)
 	}
@@ -52,7 +53,7 @@ func TestAdminAuthSessionRouteReturnsAuthenticatedUser(t *testing.T) {
 	csrf := "abcdefghijklmnop-session"
 	response := performAdminAuthHTTPRequest(engine, http.MethodGet, "/api/v1/admin/auth/session", "", map[string]string{
 		"Authorization": "Bearer session-access-token",
-		"Cookie":        CSRFCookie + "=" + csrf,
+		"Cookie":        adminsession.CSRFCookie + "=" + csrf,
 	})
 
 	if response.Code != http.StatusOK {
@@ -61,12 +62,12 @@ func TestAdminAuthSessionRouteReturnsAuthenticatedUser(t *testing.T) {
 	if len(service.authorizations) != 1 || service.authorizations[0] != "Bearer session-access-token" || service.getUserCalls != 1 {
 		t.Fatalf("authorizations/get-user=%v/%d", service.authorizations, service.getUserCalls)
 	}
-	if service.getUserActor.UserID != "admin-1" || service.getUserActor.Role != identity.RoleAdmin {
+	if service.getUserActor.UserID != "admin-1" || service.getUserActor.Role != identitycontract.RoleAdmin {
 		t.Fatalf("get-user actor=%+v", service.getUserActor)
 	}
 	var document struct {
-		User      identity.CurrentUserDTO `json:"user"`
-		CSRFToken string                  `json:"csrfToken"`
+		User      identitycontract.CurrentUserDTO `json:"user"`
+		CSRFToken string                          `json:"csrfToken"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
 		t.Fatal(err)
@@ -87,7 +88,7 @@ func TestAdminAuthRefreshRouteReplaysAndRejectsPayloadConflict(t *testing.T) {
 	csrf := "abcdefghijklmnop-refresh"
 	key := "admin-refresh-key-1"
 	headers := map[string]string{
-		"Cookie":          RefreshCookie + "=original-refresh-token; " + CSRFCookie + "=" + csrf,
+		"Cookie":          adminsession.RefreshCookie + "=original-refresh-token; " + adminsession.CSRFCookie + "=" + csrf,
 		"X-CSRF-Token":    csrf,
 		"Idempotency-Key": key,
 	}
@@ -104,7 +105,7 @@ func TestAdminAuthRefreshRouteReplaysAndRejectsPayloadConflict(t *testing.T) {
 	assertAdminAuthResponse(t, second, "admin-1", "refreshed-access-token", "refreshed-refresh-token")
 
 	conflictHeaders := map[string]string{
-		"Cookie":          RefreshCookie + "=different-refresh-token; " + CSRFCookie + "=" + csrf,
+		"Cookie":          adminsession.RefreshCookie + "=different-refresh-token; " + adminsession.CSRFCookie + "=" + csrf,
 		"X-CSRF-Token":    csrf,
 		"Idempotency-Key": key,
 	}
@@ -143,10 +144,10 @@ func TestAdminAuthLogoutRouteClearsSession(t *testing.T) {
 	if len(service.authorizations) != 1 || service.authorizations[0] != "Bearer logout-access-token" || len(service.logoutActors) != 1 {
 		t.Fatalf("authorizations/logout=%v/%+v", service.authorizations, service.logoutActors)
 	}
-	if service.logoutActors[0].UserID != "admin-1" || service.logoutActors[0].Role != identity.RoleAdmin {
+	if service.logoutActors[0].UserID != "admin-1" || service.logoutActors[0].Role != identitycontract.RoleAdmin {
 		t.Fatalf("logout actor=%+v", service.logoutActors[0])
 	}
-	for _, name := range []string{AccessCookie, RefreshCookie, CSRFCookie} {
+	for _, name := range []string{adminsession.AccessCookie, adminsession.RefreshCookie, adminsession.CSRFCookie} {
 		cookie := adminAuthResponseCookie(response, name)
 		if cookie == nil || cookie.Value != "" || cookie.MaxAge >= 0 {
 			t.Fatalf("cleared cookie %s=%+v", name, cookie)
@@ -166,17 +167,17 @@ type adminAuthHTTPRefreshCall struct {
 }
 
 type adminAuthHTTPIdentityStub struct {
-	actor          identity.AuthenticatedActor
-	loginSession   identity.AuthSessionDTO
-	refreshSession identity.AuthSessionDTO
-	currentUser    identity.CurrentUserDTO
+	actor          identitycontract.AuthenticatedActor
+	loginSession   identitycontract.AuthSessionDTO
+	refreshSession identitycontract.AuthSessionDTO
+	currentUser    identitycontract.CurrentUserDTO
 
 	loginCalls     int
-	loginInput     identity.LoginInput
+	loginInput     identitycontract.LoginInput
 	authorizations []string
 	getUserCalls   int
-	getUserActor   identity.AuthenticatedActor
-	logoutActors   []identity.AuthenticatedActor
+	getUserActor   identitycontract.AuthenticatedActor
+	logoutActors   []identitycontract.AuthenticatedActor
 
 	refreshCalls     []adminAuthHTTPRefreshCall
 	refreshRotations int
@@ -185,11 +186,11 @@ type adminAuthHTTPIdentityStub struct {
 
 type adminAuthHTTPRefreshRecord struct {
 	payloadHash string
-	session     identity.AuthSessionDTO
+	session     identitycontract.AuthSessionDTO
 }
 
 func newAdminAuthHTTPIdentityStub() *adminAuthHTTPIdentityStub {
-	actor := identity.AuthenticatedActor{UserID: "admin-1", SessionID: "session-1", Role: identity.RoleAdmin, AuthVersion: 3}
+	actor := identitycontract.AuthenticatedActor{UserID: "admin-1", SessionID: "session-1", Role: identitycontract.RoleAdmin, AuthVersion: 3}
 	return &adminAuthHTTPIdentityStub{
 		actor:          actor,
 		loginSession:   adminAuthHTTPSession("login-access-token", "login-refresh-token"),
@@ -199,41 +200,41 @@ func newAdminAuthHTTPIdentityStub() *adminAuthHTTPIdentityStub {
 	}
 }
 
-func (stub *adminAuthHTTPIdentityStub) Login(_ context.Context, input identity.LoginInput) (identity.AuthSessionDTO, error) {
+func (stub *adminAuthHTTPIdentityStub) Login(_ context.Context, input identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
 	stub.loginCalls++
 	stub.loginInput = input
 	return stub.loginSession, nil
 }
 
-func (stub *adminAuthHTTPIdentityStub) Refresh(_ context.Context, token, key string) (identity.RefreshResult, error) {
+func (stub *adminAuthHTTPIdentityStub) Refresh(_ context.Context, token, key string) (identitycontract.RefreshResult, error) {
 	payloadHash := security.HashSecret(token)
 	call := adminAuthHTTPRefreshCall{token: token, key: key, scope: "auth.refresh", payloadHash: payloadHash}
 	if record, exists := stub.refreshRecords[key]; exists {
 		if record.payloadHash != payloadHash {
 			stub.refreshCalls = append(stub.refreshCalls, call)
-			return identity.RefreshResult{}, apperror.Conflict(apperror.CodeIdempotencyKeyReused, "idempotency key payload changed", nil)
+			return identitycontract.RefreshResult{}, apperror.Conflict(apperror.CodeIdempotencyKeyReused, "idempotency key payload changed", nil)
 		}
 		call.replayed = true
 		stub.refreshCalls = append(stub.refreshCalls, call)
-		return identity.RefreshResult{Session: record.session, Replayed: true}, nil
+		return identitycontract.RefreshResult{Session: record.session, Replayed: true}, nil
 	}
 	stub.refreshRotations++
 	stub.refreshRecords[key] = adminAuthHTTPRefreshRecord{payloadHash: payloadHash, session: stub.refreshSession}
 	stub.refreshCalls = append(stub.refreshCalls, call)
-	return identity.RefreshResult{Session: stub.refreshSession}, nil
+	return identitycontract.RefreshResult{Session: stub.refreshSession}, nil
 }
 
-func (stub *adminAuthHTTPIdentityStub) Authenticate(_ context.Context, authorization string) (identity.AuthenticatedActor, error) {
+func (stub *adminAuthHTTPIdentityStub) Authenticate(_ context.Context, authorization string) (identitycontract.AuthenticatedActor, error) {
 	stub.authorizations = append(stub.authorizations, authorization)
 	return stub.actor, nil
 }
 
-func (stub *adminAuthHTTPIdentityStub) Logout(_ context.Context, actor identity.AuthenticatedActor) error {
+func (stub *adminAuthHTTPIdentityStub) Logout(_ context.Context, actor identitycontract.AuthenticatedActor) error {
 	stub.logoutActors = append(stub.logoutActors, actor)
 	return nil
 }
 
-func (stub *adminAuthHTTPIdentityStub) GetAuthenticatedUser(_ context.Context, actor identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
+func (stub *adminAuthHTTPIdentityStub) GetAuthenticatedUser(_ context.Context, actor identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
 	stub.getUserCalls++
 	stub.getUserActor = actor
 	return stub.currentUser, nil
@@ -287,8 +288,8 @@ func performAdminAuthHTTPRequest(engine http.Handler, method, path, body string,
 func assertAdminAuthResponse(t *testing.T, response *httptest.ResponseRecorder, userID, accessToken, refreshToken string) {
 	t.Helper()
 	var document struct {
-		User      identity.CurrentUserDTO `json:"user"`
-		CSRFToken string                  `json:"csrfToken"`
+		User      identitycontract.CurrentUserDTO `json:"user"`
+		CSRFToken string                          `json:"csrfToken"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
 		t.Fatal(err)
@@ -296,9 +297,9 @@ func assertAdminAuthResponse(t *testing.T, response *httptest.ResponseRecorder, 
 	if document.User.ID != userID || len(document.CSRFToken) < 16 {
 		t.Fatalf("document=%+v", document)
 	}
-	access := adminAuthResponseCookie(response, AccessCookie)
-	refresh := adminAuthResponseCookie(response, RefreshCookie)
-	csrf := adminAuthResponseCookie(response, CSRFCookie)
+	access := adminAuthResponseCookie(response, adminsession.AccessCookie)
+	refresh := adminAuthResponseCookie(response, adminsession.RefreshCookie)
+	csrf := adminAuthResponseCookie(response, adminsession.CSRFCookie)
 	if access == nil || access.Value != accessToken || access.Path != "/api/v1/admin" || !access.HttpOnly || access.MaxAge != 900 {
 		t.Fatalf("access cookie=%+v", access)
 	}
@@ -335,7 +336,7 @@ func TestSessionCookiesAlwaysUseSameSiteStrict(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			context, _ := gin.CreateTestContext(response)
-			appendSessionCookie(context, AccessCookie, "token", "/api/v1/admin", 900, true, test.secure)
+			appendSessionCookie(context, adminsession.AccessCookie, "token", "/api/v1/admin", 900, true, test.secure)
 			cookies := response.Result().Cookies()
 			if len(cookies) != 1 {
 				t.Fatalf("cookies = %#v", cookies)
@@ -348,11 +349,11 @@ func TestSessionCookiesAlwaysUseSameSiteStrict(t *testing.T) {
 	}
 }
 
-func adminAuthHTTPSession(accessToken, refreshToken string) identity.AuthSessionDTO {
-	return identity.AuthSessionDTO{
+func adminAuthHTTPSession(accessToken, refreshToken string) identitycontract.AuthSessionDTO {
+	return identitycontract.AuthSessionDTO{
 		User:    adminAuthHTTPUser(),
-		Session: identity.SessionDTO{ID: "session-1", DeviceName: "Admin browser", CreatedAt: "2026-07-16T08:00:00.000Z"},
-		Tokens: identity.TokensDTO{
+		Session: identitycontract.SessionDTO{ID: "session-1", DeviceName: "Admin browser", CreatedAt: "2026-07-16T08:00:00.000Z"},
+		Tokens: identitycontract.TokensDTO{
 			TokenType:             "Bearer",
 			AccessToken:           accessToken,
 			AccessTokenExpiresAt:  "2026-07-16T08:15:00.000Z",
@@ -362,13 +363,13 @@ func adminAuthHTTPSession(accessToken, refreshToken string) identity.AuthSession
 	}
 }
 
-func adminAuthHTTPUser() identity.CurrentUserDTO {
-	return identity.CurrentUserDTO{
+func adminAuthHTTPUser() identitycontract.CurrentUserDTO {
+	return identitycontract.CurrentUserDTO{
 		ID:          "admin-1",
 		Username:    "administrator",
 		DisplayName: "Administrator",
-		Role:        identity.RoleAdmin,
-		Status:      identity.UserStatusActive,
+		Role:        identitycontract.RoleAdmin,
+		Status:      identitycontract.UserStatusActive,
 		Version:     3,
 		CreatedAt:   "2026-07-16T07:00:00.000Z",
 		UpdatedAt:   "2026-07-16T08:00:00.000Z",

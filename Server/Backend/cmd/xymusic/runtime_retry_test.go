@@ -12,14 +12,14 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/control"
-	"xymusic/server/internal/modules/setup"
+	"xymusic/server/internal/shared/runtimeinfo"
 )
 
 func TestRetryManagedRuntimeRecoversAfterTransientInitializationFailure(t *testing.T) {
 	var available atomic.Bool
 	var builds atomic.Int32
 	manager, err := control.NewManager(control.ManagerOptions{
-		Source: setup.RuntimeSourceManaged,
+		Source: runtimeinfo.SourceManaged,
 		Factory: control.RuntimeFactoryFunc(func(context.Context, config.Config) (control.ManagedRuntime, error) {
 			builds.Add(1)
 			if !available.Load() {
@@ -37,7 +37,7 @@ func TestRetryManagedRuntimeRecoversAfterTransientInitializationFailure(t *testi
 		t.Fatal(err)
 	}
 
-	if err := manager.Initialize(context.Background(), config.Config{}, setup.RuntimeSourceManaged); err == nil {
+	if err := manager.Initialize(context.Background(), config.Config{}, runtimeinfo.SourceManaged); err == nil {
 		t.Fatal("expected initial runtime initialization to fail")
 	}
 	if status := manager.Status(); status.Phase != control.RuntimePhaseFailed {

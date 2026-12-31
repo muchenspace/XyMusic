@@ -14,8 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -118,13 +118,7 @@ internal class PlaybackHandoffTransition(val offer: PlaybackHandoffOffer) {
             }
         }
 
-    private fun DrawScope.drawReveal(
-        color: Color,
-        time: Float,
-        growX: Float,
-        growY: Float,
-        page: GraphicsLayer?,
-    ) {
+    private fun DrawScope.drawReveal(color: Color, time: Float, growX: Float, growY: Float, page: GraphicsLayer?) {
         if (page != null) page.alpha = fadeIn(CONTENT_START, CONTENT_OPAQUE)
         if (capsule.isEmpty) {
             if (page != null && time > CONTENT_START) {

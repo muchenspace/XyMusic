@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type { PlaylistRepository } from "../../application/ports/PlaylistRepository";
 import type { Playlist, PlaylistDetail, PlaylistMetadata } from "../../domain/music";
 import type { CursorPage, PlaylistSort } from "../../domain/pagination";
@@ -9,14 +10,14 @@ import type { PageDto, PlaylistDetailDto, PlaylistDto } from "../http/musicDtos"
 export class HttpPlaylistRepository implements PlaylistRepository {
   constructor(private readonly api: ApiClient) {}
 
-  async list(sort: PlaylistSort, cursor?: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Playlist>> {
+  async list(sort: PlaylistSort, cursor?: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Playlist>> {
     const params = new URLSearchParams({ sort, limit: String(normalizePageLimit(limit)) });
     if (cursor) params.set("cursor", cursor);
     const page = await this.api.request<PageDto<PlaylistDto>>(`api/v1/playlists?${params}`, { signal });
     return mapCursorPage(page, mapPlaylist, "歌单分页响应缺少数据列表");
   }
 
-  async get(playlistId: string, signal?: AbortSignal): Promise<PlaylistDetail> {
+  async get(playlistId: string, signal?: CancellationSignal): Promise<PlaylistDetail> {
     const path = `api/v1/playlists/${encodeURIComponent(playlistId)}?limit=100`;
     const first = await this.api.request<PlaylistDetailDto>(path, { signal });
     if (!Array.isArray(first.entries)) throw paginationError("歌单详情缺少曲目列表");
@@ -37,7 +38,7 @@ export class HttpPlaylistRepository implements PlaylistRepository {
     };
   }
 
-  async getPage(playlistId: string, cursor?: string, limit = 100, signal?: AbortSignal): Promise<PlaylistDetail> {
+  async getPage(playlistId: string, cursor?: string, limit = 100, signal?: CancellationSignal): Promise<PlaylistDetail> {
     const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(100, Math.round(limit)))) });
     if (cursor) params.set("cursor", cursor);
     const page = await this.api.request<PlaylistDetailDto>(`api/v1/playlists/${encodeURIComponent(playlistId)}?${params}`, { signal });

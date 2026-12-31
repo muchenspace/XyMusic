@@ -148,7 +148,9 @@
 .track-row-group { position: relative; }
 .track-virtual-spacer { width: 100%; pointer-events: none; }
 
-.track-row { position: relative; display: grid; height: 64px; min-height: 64px; grid-template-columns: 36px minmax(210px, 1.55fr) minmax(120px, 0.9fr) 100px 56px 112px; align-items: center; padding: 0 11px; isolation: isolate; border-radius: var(--radius-md); color: var(--text-muted); font-size: 13px; scale: 1; transform-origin: center; transition: scale 120ms var(--ease-standard), background 120ms var(--ease-standard), color 120ms var(--ease-standard), opacity 120ms var(--ease-standard); }
+.track-row { position: relative; display: grid; height: 64px; min-height: 64px; grid-template-columns: 36px minmax(210px, 1.55fr) minmax(120px, 0.9fr) 100px 56px 112px; align-items: center; padding: 0 11px; isolation: isolate; border-radius: var(--radius-md); color: var(--text-muted); font-size: 13px; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
+.track-row-group[data-virtualized] .track-row { contain: layout style; }
+.track-row[data-entry-id] { scale: 1; transition-property: background-color, color, scale, opacity; }
 .track-row:not(.track-header) { cursor: pointer; }
 .track-row:last-of-type { border-bottom: 0; }
 .track-row:not(.track-header):is(:hover, :focus-visible, :has(:focus-visible)) { background: var(--surface-hover); }

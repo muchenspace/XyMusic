@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
 import com.xymusic.app.R
+import com.xymusic.app.core.common.DefaultDispatcher
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.core.ui.paging.mapPagedItems
 import com.xymusic.app.feature.catalog.adapter.paging.CatalogPages
@@ -17,6 +18,7 @@ import com.xymusic.app.feature.catalog.domain.model.TrackSort
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -163,6 +165,7 @@ constructor(
     savedStateHandle: SavedStateHandle,
     private val useCases: CatalogUseCases,
     pages: CatalogPages,
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val albumId: String = savedStateHandle.requiredId(CatalogRouteArgs.AlbumId)
     private val isRefreshing = MutableStateFlow(false)
@@ -193,7 +196,7 @@ constructor(
                     albumId = albumId,
                     sort = TrackSort.ALBUM_ORDER_ASC,
                 ),
-            ).mapPagedItems { it.toUi() }
+            ).mapPagedItems(defaultDispatcher) { it.toUi() }
             .cachedIn(viewModelScope)
 
     init {
@@ -231,6 +234,7 @@ constructor(
     savedStateHandle: SavedStateHandle,
     private val useCases: CatalogUseCases,
     pages: CatalogPages,
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val artistId: String = savedStateHandle.requiredId(CatalogRouteArgs.ArtistId)
     private val isRefreshing = MutableStateFlow(false)
@@ -261,7 +265,7 @@ constructor(
                     artistId = artistId,
                     sort = AlbumSort.RELEASE_DATE_DESC,
                 ),
-            ).mapPagedItems { it.toUi() }
+            ).mapPagedItems(defaultDispatcher) { it.toUi() }
             .cachedIn(viewModelScope)
 
     val tracks =
@@ -271,7 +275,7 @@ constructor(
                     artistId = artistId,
                     sort = TrackSort.PUBLISHED_DESC,
                 ),
-            ).mapPagedItems { it.toUi() }
+            ).mapPagedItems(defaultDispatcher) { it.toUi() }
             .cachedIn(viewModelScope)
 
     init {

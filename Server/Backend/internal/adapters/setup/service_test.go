@@ -10,13 +10,17 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
+	"xymusic/server/internal/platform/configstore"
 	"xymusic/server/internal/platform/database"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/runtimeinfo"
 	"xymusic/server/internal/testsupport/setupfixture"
 )
 
@@ -215,7 +219,7 @@ func TestCompleteRunsProbesMigrationsProvisioningRuntimeAndAtomicConfiguration(t
 		t.Fatalf("setup probes must be disabled after completion, got %v", err)
 	}
 	status := service.Status()
-	if status.SetupRequired || !status.Configured || status.ConfigurationSource != setup.RuntimeSourceManaged {
+	if status.SetupRequired || !status.Configured || status.ConfigurationSource != runtimeinfo.SourceManaged {
 		t.Fatalf("unexpected post-setup status: %#v", status)
 	}
 }
@@ -337,7 +341,7 @@ func TestCompleteRejectsRuntimeThatDidNotActivateCandidate(t *testing.T) {
 
 func TestConfiguredRuntimeDisablesEverySetupOperation(t *testing.T) {
 	runtime := newFakeRuntime()
-	runtime.snapshot = setup.RuntimeSnapshot{Phase: setup.RuntimePhaseReady, Source: setup.RuntimeSourceManaged, Generation: 1}
+	runtime.snapshot = runtimeinfo.Status{Phase: runtimeinfo.PhaseReady, Source: runtimeinfo.SourceManaged, Generation: 1}
 	service := mustService(t, setup.Options{
 		RootDirectory:   prepareSetupRoot(t),
 		Runtime:         runtime,
@@ -654,7 +658,7 @@ func prepareSetupRoot(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(root, "admin", "index.html"), []byte("<!doctype html>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range []string{"ffmpeg.exe", "ffprobe.exe"} {
+	for _, tool := range []string{(configstore.Paths{}).ToolPath("", "ffmpeg"), (configstore.Paths{}).ToolPath("", "ffprobe")} {
 		if err := os.WriteFile(filepath.Join(root, "tools", tool), []byte("test"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -682,8 +686,8 @@ func mustService(t *testing.T, options setup.Options) *setup.Service {
 	if options.ListenerProbe == nil {
 		options.ListenerProbe = &fakeListener{}
 	}
-	if options.SourceValidator == nil {
-		options.SourceValidator = OSSourceValidator{}
+	if options.SourceProbe == nil {
+		options.SourceProbe = libraryfs.Probe{}
 	}
 	if options.Passwords == nil {
 		options.Passwords = fakePasswords{}
@@ -691,12 +695,9 @@ func mustService(t *testing.T, options setup.Options) *setup.Service {
 	if options.SecretGenerator == nil {
 		options.SecretGenerator = fixedSecret
 	}
-	if options.Executables == nil {
-		options.Executables = testExecutableLocator{}
-	}
-	if options.Files == nil {
-		options.Files = testFileProbe{}
-	}
+	options.Now = time.Now
+	options.Host = configstore.Host()
+	options.Files = InstallationFiles{}
 	if options.MigrationProbe == nil {
 		options.MigrationProbe = testMigrationProbe{}
 	}
@@ -707,16 +708,6 @@ func mustService(t *testing.T, options setup.Options) *setup.Service {
 	}
 	return service
 }
-
-type testExecutableLocator struct{}
-
-func (testExecutableLocator) Executable() (string, error) {
-	return "", errors.New("setup test executable locator was called without an explicit root directory")
-}
-
-type testFileProbe struct{}
-
-func (testFileProbe) Stat(path string) (os.FileInfo, error) { return os.Stat(path) }
 
 type testMigrationProbe struct{}
 
@@ -769,14 +760,14 @@ func assertEventOrder(t *testing.T, actual, expected []string) {
 
 type fakeRuntime struct {
 	mu       sync.Mutex
-	snapshot setup.RuntimeSnapshot
+	snapshot runtimeinfo.Status
 	events   *eventLog
 }
 
 type nonActivatingRuntime struct{ closed bool }
 
-func (*nonActivatingRuntime) Status() setup.RuntimeSnapshot {
-	return setup.RuntimeSnapshot{Phase: "SETUP_REQUIRED", Source: setup.RuntimeSourceSetup}
+func (*nonActivatingRuntime) Status() runtimeinfo.Status {
+	return runtimeinfo.Status{Phase: "SETUP_REQUIRED", Source: runtimeinfo.SourceSetup}
 }
 
 func (*nonActivatingRuntime) Initialize(context.Context, config.Config, string) error { return nil }
@@ -787,10 +778,10 @@ func (runtime *nonActivatingRuntime) Close(context.Context) error {
 }
 
 func newFakeRuntime() *fakeRuntime {
-	return &fakeRuntime{snapshot: setup.RuntimeSnapshot{Phase: "SETUP_REQUIRED", Source: setup.RuntimeSourceSetup}}
+	return &fakeRuntime{snapshot: runtimeinfo.Status{Phase: "SETUP_REQUIRED", Source: runtimeinfo.SourceSetup}}
 }
 
-func (runtime *fakeRuntime) Status() setup.RuntimeSnapshot {
+func (runtime *fakeRuntime) Status() runtimeinfo.Status {
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
 	return runtime.snapshot
@@ -799,7 +790,7 @@ func (runtime *fakeRuntime) Status() setup.RuntimeSnapshot {
 func (runtime *fakeRuntime) Initialize(_ context.Context, _ config.Config, source string) error {
 	runtime.events.add("runtime.initialize")
 	runtime.mu.Lock()
-	runtime.snapshot.Phase = setup.RuntimePhaseReady
+	runtime.snapshot.Phase = runtimeinfo.PhaseReady
 	runtime.snapshot.Source = source
 	runtime.snapshot.Generation++
 	runtime.mu.Unlock()
@@ -809,7 +800,7 @@ func (runtime *fakeRuntime) Initialize(_ context.Context, _ config.Config, sourc
 func (runtime *fakeRuntime) Close(context.Context) error {
 	runtime.events.add("runtime.close")
 	runtime.mu.Lock()
-	runtime.snapshot = setup.RuntimeSnapshot{Phase: "SETUP_REQUIRED", Source: setup.RuntimeSourceSetup}
+	runtime.snapshot = runtimeinfo.Status{Phase: "SETUP_REQUIRED", Source: runtimeinfo.SourceSetup}
 	runtime.mu.Unlock()
 	return nil
 }

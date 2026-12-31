@@ -68,7 +68,7 @@ async function enterMiniMode(): Promise<void> {
         :aria-pressed="player.currentTrack.liked"
         @click="$emit('favorite', player.currentTrack)"
       >
-        <Heart :size="19" :fill="player.currentTrack.liked ? 'currentColor' : 'none'" />
+        <Heart :size="19" class="favorite-mark" fill="currentColor" />
       </button>
     </div>
 

@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { adminApi } from "@/api/admin";
 import { isRecord } from "@/api/http-core";
 import type {
@@ -15,14 +16,14 @@ import type {
   StartSourceScanInput,
 } from "@/features/sources/domain/models";
 
-const SCAN_STATUSES = new Set<SourceScan["status"]>(["PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]);
+const SCAN_STATUSES = new Set<string>(["PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]);
 
 function isSourceScan(value: unknown): value is SourceScan {
   return isRecord(value)
     && typeof value.id === "string"
     && typeof value.rootId === "string"
     && typeof value.status === "string"
-    && SCAN_STATUSES.has(value.status as SourceScan["status"])
+    && SCAN_STATUSES.has(value.status)
     && typeof value.discoveredFiles === "number"
     && typeof value.processedFiles === "number"
     && typeof value.failedFiles === "number"
@@ -32,7 +33,7 @@ function isSourceScan(value: unknown): value is SourceScan {
 }
 
 export class HttpSourceAdminGateway implements SourceAdminGateway {
-  list(query: SourcePageQuery, signal?: AbortSignal): Promise<SourcePage> {
+  list(query: SourcePageQuery, signal?: CancellationSignal): Promise<SourcePage> {
     return adminApi.sources(query, signal);
   }
 
@@ -48,7 +49,7 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
     await adminApi.deleteSource(sourceId, expectedVersion);
   }
 
-  browse(path: string, query: SourcePageQuery, signal?: AbortSignal): Promise<DirectoryListing> {
+  browse(path: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<DirectoryListing> {
     return adminApi.browseSourceDirectories(path, query, signal);
   }
 
@@ -56,7 +57,7 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
     return adminApi.scanSource(sourceId, input);
   }
 
-  listScans(sourceId: string, query: SourcePageQuery, signal?: AbortSignal): Promise<SourceScanPage> {
+  listScans(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<SourceScanPage> {
     return adminApi.scans(sourceId, query, signal);
   }
 
@@ -76,16 +77,18 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
         onError();
         return;
       }
+      let payload: unknown;
       try {
-        const payload: unknown = JSON.parse(event.data);
-        if (!isSourceScan(payload)) {
-          onError();
-          return;
-        }
-        onProgress(payload);
+        payload = JSON.parse(event.data);
       } catch {
         onError();
+        return;
       }
+      if (!isSourceScan(payload) || payload.id !== scanId || payload.rootId !== sourceId) {
+        onError();
+        return;
+      }
+      onProgress(payload);
     };
     events.addEventListener("progress", progress);
     events.onerror = onError;

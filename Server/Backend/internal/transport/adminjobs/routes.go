@@ -13,15 +13,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/adminjobs"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/idempotencyport"
 	"xymusic/server/internal/shared/identifiers"
 	"xymusic/server/internal/shared/pagination"
-	"xymusic/server/internal/shared/sse"
 	"xymusic/server/internal/shared/textlength"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
+	"xymusic/server/internal/transport/sse"
 )
 
 type API interface {
@@ -34,15 +34,15 @@ type API interface {
 
 type Routes struct {
 	service     API
-	identity    adminauth.Identity
-	idempotency adminjobs.Idempotency
+	identity    adminsession.Authenticator
+	idempotency idempotencyport.Executor
 	events      *sse.Broadcaster
 }
 
 func NewRoutes(
 	service API,
-	identity adminauth.Identity,
-	idempotency adminjobs.Idempotency,
+	identity adminsession.Authenticator,
+	idempotency idempotencyport.Executor,
 	events *sse.Broadcaster,
 ) (*Routes, error) {
 	if service == nil {
@@ -74,7 +74,7 @@ func (routes *Routes) list(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.List(c.Request.Context(), input)
@@ -86,58 +86,19 @@ func (routes *Routes) list(c *gin.Context) error {
 }
 
 func (routes *Routes) eventsStream(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
-	flusher, supported := c.Writer.(http.Flusher)
-	if !supported {
-		return errors.New("HTTP response writer does not support streaming")
-	}
-	subscription, err := routes.events.Subscribe(c.Request.Context(), "jobs", sse.TopicOptions{
-		Load: func(ctx context.Context) (any, error) {
-			return routes.service.EventState(ctx)
-		},
-		Fingerprint: func(value any) string {
-			return value.(adminjobs.EventStateDTO).Fingerprint
-		},
-		Payload: func(value any) any {
-			return value.(adminjobs.EventStateDTO)
+	return routes.events.Stream(c.Request.Context(), c.Writer, "jobs", sse.TopicOptions{
+		Load: func(ctx context.Context) (sse.Snapshot, error) {
+			state, err := routes.service.EventState(ctx)
+			return sse.Snapshot{Payload: state, Fingerprint: state.Fingerprint}, err
 		},
 		PollInterval: 5 * time.Second,
-	})
-	if err != nil {
+	}, func() error {
+		_, err := adminsession.RequireAdmin(c, routes.identity, false)
 		return err
-	}
-	defer subscription.Close()
-	c.Header("Content-Type", "text/event-stream; charset=utf-8")
-	c.Header("Cache-Control", "no-cache, no-transform")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-	c.Status(http.StatusOK)
-	if _, err := c.Writer.Write(routes.events.RetryFrame()); err != nil {
-		return nil
-	}
-	flusher.Flush()
-	authTicker := time.NewTicker(15 * time.Second)
-	defer authTicker.Stop()
-	for {
-		select {
-		case <-c.Request.Context().Done():
-			return nil
-		case <-authTicker.C:
-			if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
-				return nil
-			}
-		case frame, open := <-subscription.Frames():
-			if !open {
-				return nil
-			}
-			if _, err := c.Writer.Write(frame); err != nil {
-				return nil
-			}
-			flusher.Flush()
-		}
-	}
+	})
 }
 
 func (routes *Routes) job(c *gin.Context) error {
@@ -145,7 +106,7 @@ func (routes *Routes) job(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.Job(c.Request.Context(), jobID)
@@ -186,7 +147,7 @@ func (routes *Routes) mutate(
 	payload any,
 	operation func(actorID string) (adminjobs.JobDetailDTO, error),
 ) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -194,18 +155,18 @@ func (routes *Routes) mutate(
 	if !identifiers.IsIdempotencyKey(key) {
 		return apperror.Validation("Idempotency-Key is invalid")
 	}
-	result, err := routes.idempotency.Execute(c.Request.Context(), adminjobs.IdempotencyInput{
+	result, err := routes.idempotency.Execute(c.Request.Context(), idempotencyport.Input{
 		ActorID: actor.UserID, Scope: scope, Key: key, Payload: payload,
-	}, func() (adminjobs.IdempotencyResponse, error) {
+	}, func() (idempotencyport.Response, error) {
 		body, err := operation(actor.UserID)
 		if err != nil {
-			return adminjobs.IdempotencyResponse{}, err
+			return idempotencyport.Response{}, err
 		}
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return adminjobs.IdempotencyResponse{}, errors.New("encode administrator job response: " + err.Error())
+			return idempotencyport.Response{}, errors.New("encode administrator job response: " + err.Error())
 		}
-		return adminjobs.IdempotencyResponse{Status: http.StatusOK, Body: encoded}, nil
+		return idempotencyport.Response{Status: http.StatusOK, Body: encoded}, nil
 	})
 	if err != nil {
 		return err

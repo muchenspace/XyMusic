@@ -5,9 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/modules/profile"
 	platformidempotency "xymusic/server/internal/platform/idempotency"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/mutationresult"
 )
 
 // PersistentIdempotency reuses the encrypted PostgreSQL idempotency store and
@@ -24,12 +26,12 @@ func NewPersistentIdempotency(service *platformidempotency.Service) *PersistentI
 
 func (adapter *PersistentIdempotency) ExecuteCurrentUser(
 	ctx context.Context,
-	input profile.IdempotencyInput,
+	input idempotencyport.Input,
 	status int,
-	operation func() (identity.CurrentUserDTO, error),
-) (profile.MutationResult[identity.CurrentUserDTO], error) {
+	operation func() (identitycontract.CurrentUserDTO, error),
+) (mutationresult.Result[identitycontract.CurrentUserDTO], error) {
 	if adapter == nil || adapter.service == nil {
-		return profile.MutationResult[identity.CurrentUserDTO]{}, errors.New("profile idempotency service is required")
+		return mutationresult.Result[identitycontract.CurrentUserDTO]{}, errors.New("profile idempotency service is required")
 	}
 	result, err := platformidempotency.Execute(ctx, adapter.service, platformidempotency.Input{
 		ActorID: input.ActorID,
@@ -37,24 +39,24 @@ func (adapter *PersistentIdempotency) ExecuteCurrentUser(
 		Key:     input.Key,
 		Payload: input.Payload,
 		TTL:     24 * time.Hour,
-	}, func() (platformidempotency.HTTPResult[identity.CurrentUserDTO], error) {
+	}, func() (platformidempotency.HTTPResult[identitycontract.CurrentUserDTO], error) {
 		body, err := operation()
-		return platformidempotency.HTTPResult[identity.CurrentUserDTO]{Status: status, Body: body}, err
+		return platformidempotency.HTTPResult[identitycontract.CurrentUserDTO]{Status: status, Body: body}, err
 	})
 	if err != nil {
-		return profile.MutationResult[identity.CurrentUserDTO]{}, err
+		return mutationresult.Result[identitycontract.CurrentUserDTO]{}, err
 	}
-	return profile.MutationResult[identity.CurrentUserDTO]{Body: result.Body, Replayed: result.Replayed}, nil
+	return mutationresult.Result[identitycontract.CurrentUserDTO]{Body: result.Body, Replayed: result.Replayed}, nil
 }
 
 func (adapter *PersistentIdempotency) ExecuteAvatarUpload(
 	ctx context.Context,
-	input profile.IdempotencyInput,
+	input idempotencyport.Input,
 	status int,
 	operation func() (profile.AvatarUploadDTO, error),
-) (profile.MutationResult[profile.AvatarUploadDTO], error) {
+) (mutationresult.Result[profile.AvatarUploadDTO], error) {
 	if adapter == nil || adapter.service == nil {
-		return profile.MutationResult[profile.AvatarUploadDTO]{}, errors.New("profile idempotency service is required")
+		return mutationresult.Result[profile.AvatarUploadDTO]{}, errors.New("profile idempotency service is required")
 	}
 	result, err := platformidempotency.Execute(ctx, adapter.service, platformidempotency.Input{
 		ActorID: input.ActorID,
@@ -67,7 +69,7 @@ func (adapter *PersistentIdempotency) ExecuteAvatarUpload(
 		return platformidempotency.HTTPResult[profile.AvatarUploadDTO]{Status: status, Body: body}, err
 	})
 	if err != nil {
-		return profile.MutationResult[profile.AvatarUploadDTO]{}, err
+		return mutationresult.Result[profile.AvatarUploadDTO]{}, err
 	}
-	return profile.MutationResult[profile.AvatarUploadDTO]{Body: result.Body, Replayed: result.Replayed}, nil
+	return mutationresult.Result[profile.AvatarUploadDTO]{Body: result.Body, Replayed: result.Replayed}, nil
 }

@@ -11,12 +11,12 @@ import com.xymusic.app.core.database.entity.PendingSyncOperationEntity
 import com.xymusic.app.core.database.model.SyncOperationStatus
 import com.xymusic.app.core.database.model.SyncOperationType
 import com.xymusic.app.core.database.model.SyncTargetType
+import com.xymusic.app.core.model.player.PlaybackEvent
 import com.xymusic.app.core.sync.PendingSyncScheduler
 import com.xymusic.app.feature.library.data.remote.HistoryItemDto
 import com.xymusic.app.feature.library.data.remote.LibraryRemoteDataSource
 import com.xymusic.app.feature.library.data.sync.PlaybackPendingPayload
 import com.xymusic.app.feature.library.domain.LibraryResult
-import com.xymusic.app.feature.library.domain.model.PlaybackEvent
 import com.xymusic.app.feature.library.domain.model.PlaybackProgressCommand
 import java.time.Clock
 import java.time.Instant

@@ -33,7 +33,7 @@ describe("source architecture boundaries", () => {
 
   it("keeps domain and application logic independent of host objects and external libraries", () => {
     const violations = sourceModules.filter((module) => /^(?:features\/[^/]+|shared)\/(?:domain|application)\//u.test(module.path))
-      .filter((module) => /\b(?:File|FileList|Blob|DOMException|XMLHttpRequest|AbortController|localStorage|sessionStorage|csrfToken)\b|\b(?:window|document|navigator|crypto)\.|\bfetch\s*\(|\.status\s*[!=<>]+\s*[45]\d\d\b/u.test(module.source)
+      .filter((module) => /\b(?:File|FileList|Blob|DOMException|XMLHttpRequest|AbortController|AbortSignal|localStorage|sessionStorage|csrfToken)\b|\b(?:window|document|navigator|crypto)\.|\bfetch\s*\(|\.status\s*[!=<>]+\s*[45]\d\d\b/u.test(module.source)
         || module.imports.some(({ resolved }) => !resolved || /\/(?:presentation|infrastructure)\//u.test(resolved)))
       .map((module) => module.path);
     expect(violations).toEqual([]);
@@ -160,6 +160,17 @@ describe("source architecture boundaries", () => {
     }
 
     expect(findImportCycles(graph)).toEqual([]);
+  });
+
+  it("isolates all UI and stores from composition roots and concrete adapters", () => {
+    const violations = sourceModules
+      .filter(({ path }) => path === "App.vue" || /^(?:pages|components|layouts|stores|presentation)\//u.test(path)
+        || featureLayerOf(path)?.layer === "presentation")
+      .flatMap((module) => module.imports
+        .filter(({ resolved }) => resolved && (/^(?:api|app)\//u.test(resolved)
+          || featureLayerOf(resolved)?.layer === "infrastructure"))
+        .map(({ specifier }) => `${module.path} -> ${specifier}`));
+    expect(violations).toEqual([]);
   });
 
   it("keeps pages and components from mutating the query cache directly", () => {

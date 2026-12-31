@@ -21,14 +21,13 @@ import {
   settingsMediaToolsPayload,
   type SettingsEditableSnapshot,
 } from "@/features/settings/application/settings-editor";
-import { appQueryKeys } from "@/app/query-keys";
-import { applyAdminSettings, invalidateAdminSettingsDependents } from "@/app/query-client";
+import { appQueryKeys } from "@/presentation/query-keys";
 import { useUiStore } from "@/stores/ui";
 import { formatBytes, formatDuration } from "@/utils/format";
 
 type Tab = "database" | "storage" | "media" | "library" | "access" | "system";
 const ui = useUiStore();
-const { settingsAdmin } = useAdminServices();
+const { settingsAdmin, cache } = useAdminServices();
 const confirmDialog = useConfirmDialog();
 const tab = ref<Tab>("database");
 const actionError = ref("");
@@ -137,7 +136,7 @@ async function testCurrent(): Promise<void> {
 function payload() {
   return buildRuntimeSettingsUpdate(editorState(), baseline.value);
 }
-const saveMutation = useMutation({ mutationFn: () => settingsAdmin.update(payload()), onSuccess: async (settings) => { applySettings(settings); applyAdminSettings(settings); if (settings.restartRequiredFields.length) ui.notify("warning", "设置已保存，监听地址需重启生效", `当前仍监听 IPv4 ${settings.actualListener.ipv4.host}:${settings.actualListener.ipv4.port}，IPv6 [${settings.actualListener.ipv6.host}]:${settings.actualListener.ipv6.port}`); else ui.notify("success", "系统设置已应用", "Server 已切换配置，Worker 将自动安全重载"); await invalidateAdminSettingsDependents(); }, onError: (error) => { actionError.value = detailedApiError(error, "设置保存失败，服务继续使用原配置"); } });
+const saveMutation = useMutation({ mutationFn: () => settingsAdmin.update(payload()), onSuccess: async (settings) => { applySettings(settings); if (settings.restartRequiredFields.length) ui.notify("warning", "设置已保存，监听地址需重启生效", `当前仍监听 IPv4 ${settings.actualListener.ipv4.host}:${settings.actualListener.ipv4.port}，IPv6 [${settings.actualListener.ipv6.host}]:${settings.actualListener.ipv6.port}`); else ui.notify("success", "系统设置已应用", "Server 已切换配置，Worker 将自动安全重载"); await cache.saveSettings(settings); }, onError: (error) => { actionError.value = detailedApiError(error, "设置保存失败，服务继续使用原配置"); } });
 
 function save(): void {
   resetMessages();

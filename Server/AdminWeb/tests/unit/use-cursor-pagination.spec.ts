@@ -103,3 +103,19 @@ describe("useCursorPagination", () => {
     expect(changes).toBe(1);
   });
 });
+
+it("rejects skipped pages and non-advancing cursor responses", () => {
+  const { pagination, setNextCursor } = createPagination();
+  setNextCursor("second");
+  pagination.changePage(9);
+  expect(pagination.page.value).toBe(1);
+  pagination.changePage(2);
+  pagination.changePage(3);
+  expect(pagination.page.value).toBe(2);
+  setNextCursor("third");
+  pagination.changePage(3);
+  pagination.changePage(1);
+  expect(pagination.cursor.value).toBe("");
+  pagination.changePage(3);
+  expect(pagination.page.value).toBe(1);
+});

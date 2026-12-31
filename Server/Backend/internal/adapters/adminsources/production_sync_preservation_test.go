@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/mediafile"
 )
 
@@ -76,7 +77,7 @@ func TestPartitionPreparedBatchItemsKeepsExactBatchableFilesTogether(t *testing.
 			File: f0,
 			Prepared: &preparedStandardFile{
 				Metadata: i0, Probed: probed, ExistingFound: true,
-				Existing: localSourceRecord{NormalizedPath: adminsources.SourcePathKey(f0.RelativePath)},
+				Existing: localSourceRecord{NormalizedPath: libraryfs.SourcePathKey(f0.RelativePath)},
 			},
 		},
 		{
@@ -96,7 +97,7 @@ func TestPartitionPreparedBatchItemsKeepsExactBatchableFilesTogether(t *testing.
 			File: f3,
 			Prepared: &preparedStandardFile{
 				Metadata: i3, UnchangedReady: true, ExistingFound: true,
-				Existing: localSourceRecord{NormalizedPath: adminsources.SourcePathKey(f3.RelativePath)},
+				Existing: localSourceRecord{NormalizedPath: libraryfs.SourcePathKey(f3.RelativePath)},
 			},
 		},
 	}

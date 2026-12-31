@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"xymusic/server/internal/shared/apperror"
+	metatags "xymusic/server/internal/shared/metadata"
+	"xymusic/server/internal/shared/scheduling"
 )
 
 func TestBatchServiceUsesImmediateSuccessfulWindowPollingByDefault(t *testing.T) {
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: &storeStub{}, Processor: &batchProcessorStub{},
 	})
 	if err != nil {
@@ -42,7 +44,7 @@ func TestCreateBatchAllowsMixedSelectionForPerItemWriteback(t *testing.T) {
 		"track-writable":  metadataFixture(1),
 		"track-read-only": metadataFixture(2),
 	}}
-	service, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,10 +71,38 @@ func TestCreateBatchAllowsMixedSelectionForPerItemWriteback(t *testing.T) {
 	}
 }
 
+func TestBatchResolvesUppercaseUUIDsAndRejectsCaseOnlyDuplicates(t *testing.T) {
+	const lower = "a50af77a-4a5d-4dbf-9056-7e2b525d8eaa"
+	const upper = "A50AF77A-4A5D-4DBF-9056-7E2B525D8EAA"
+	store := &storeStub{createBatchID: "job"}
+	processor := &batchProcessorStub{metadataByTrack: map[string]TrackMetadata{lower: metadataFixture(1)}}
+	service, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := CreateBatchInput{
+		Items:   []BatchItemInput{{TrackID: upper, ExpectedVersion: 1}},
+		Options: BatchOptions{Sources: []Source{SourceQMusic}, MatchMode: MatchStrict, Fields: ApplyFields{Title: true}, Reason: "mixed-case request"},
+	}
+	if _, err := service.Create(t.Context(), "admin", input); err != nil {
+		t.Fatal(err)
+	}
+	if input.Items[0].TrackID != upper {
+		t.Fatal("mutated caller input")
+	}
+	input.Items = append(input.Items, BatchItemInput{TrackID: lower, ExpectedVersion: 1})
+	if _, err := service.Create(t.Context(), "admin", input); !apperror.IsCode(err, apperror.CodeValidationError) {
+		t.Fatalf("duplicate accepted: %v", err)
+	}
+	if store.createBatchCalls != 1 {
+		t.Fatal("duplicate batch reached persistence")
+	}
+}
+
 func TestCreateBatchValidatesItemsBeforeMissingFieldPrefilter(t *testing.T) {
 	processor := &batchProcessorStub{}
 	store := &storeStub{}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	_, err := service.Create(context.Background(), "admin", CreateBatchInput{
 		Items: []BatchItemInput{},
 		Options: BatchOptions{
@@ -107,7 +137,7 @@ func TestCreateBatchValidationAllowsMoreThanFiveThousandTracks(t *testing.T) {
 }
 
 func TestCreateBatchRejectsUnsupportedVerbatimSources(t *testing.T) {
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: &batchProcessorStub{}})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: &batchProcessorStub{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +155,7 @@ func TestCreateBatchRejectsUnsupportedVerbatimSources(t *testing.T) {
 
 func TestCreateBatchPrefiltersMissingFieldsBeforeWritebackAndPersistence(t *testing.T) {
 	present := metadataFixture(11)
-	present.Effective.Lyrics = &MetadataLyrics{Content: "already present", Format: "PLAIN", Language: "und", Timing: "LINE"}
+	present.Effective.Lyrics = &metatags.MetadataLyrics{Content: "already present", Format: "PLAIN", Language: "und", Timing: "LINE"}
 	missingFirst := metadataFixture(7)
 	missingSecond := metadataFixture(13)
 	processor := &batchProcessorStub{metadataByTrack: map[string]TrackMetadata{
@@ -137,7 +167,7 @@ func TestCreateBatchPrefiltersMissingFieldsBeforeWritebackAndPersistence(t *test
 		createBatchID: "job-eligible",
 		batchJob:      BatchJobRecord{ID: "job-eligible", CreatedAt: time.Now(), UpdatedAt: time.Now()},
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,10 +205,10 @@ func TestCreateBatchPrefiltersMissingFieldsBeforeWritebackAndPersistence(t *test
 
 func TestCreateBatchRejectsWhenEveryTrackAlreadyContainsMissingFields(t *testing.T) {
 	metadata := metadataFixture(3)
-	metadata.Effective.Lyrics = &MetadataLyrics{Content: "already present", Format: "PLAIN", Language: "und", Timing: "LINE"}
+	metadata.Effective.Lyrics = &metatags.MetadataLyrics{Content: "already present", Format: "PLAIN", Language: "und", Timing: "LINE"}
 	processor := &batchProcessorStub{metadataByTrack: map[string]TrackMetadata{"track": metadata}}
 	store := &storeStub{}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	_, err := service.Create(context.Background(), "admin", CreateBatchInput{
 		Items: []BatchItemInput{{TrackID: "track", ExpectedVersion: 3}},
 		Options: BatchOptions{
@@ -200,7 +230,7 @@ func TestCreateBatchRejectsWhenEveryTrackAlreadyContainsMissingFields(t *testing
 func TestCreateBatchRejectsStaleMetadataVersionDuringPrefilter(t *testing.T) {
 	processor := &batchProcessorStub{metadataByTrack: map[string]TrackMetadata{"track": metadataFixture(4)}}
 	store := &storeStub{}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	_, err := service.Create(context.Background(), "admin", CreateBatchInput{
 		Items: []BatchItemInput{{TrackID: "track", ExpectedVersion: 3}},
 		Options: BatchOptions{
@@ -223,7 +253,7 @@ func TestCreateBatchRejectsStaleMetadataVersionDuringPrefilter(t *testing.T) {
 func TestCreateBatchAlwaysRejectsStaleMetadataVersion(t *testing.T) {
 	processor := &batchProcessorStub{metadataByTrack: map[string]TrackMetadata{"track": metadataFixture(4)}}
 	store := &storeStub{}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	_, err := service.Create(context.Background(), "admin", CreateBatchInput{
 		Items: []BatchItemInput{{TrackID: "track", ExpectedVersion: 3}},
 		Options: BatchOptions{
@@ -250,7 +280,7 @@ func TestCreateBatchRejectsEntireSelectionWhenAnyTrackIsArchived(t *testing.T) {
 		"track-archived": archived,
 	}}
 	store := &storeStub{}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	_, err := service.Create(context.Background(), "admin", CreateBatchInput{
 		Items: []BatchItemInput{
 			{TrackID: "track-ready", ExpectedVersion: 1},
@@ -281,7 +311,7 @@ func TestBatchItemAppliesFirstReliableCandidate(t *testing.T) {
 		}},
 		applyResult: ApplyResult{Warnings: []string{"cover skipped"}},
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +334,7 @@ func TestBatchItemAppliesFirstReliableCandidate(t *testing.T) {
 func TestBatchItemOmitsUnknownArtistFromSearchCriteria(t *testing.T) {
 	metadata := metadataFixture(1)
 	metadata.Effective.Title = "Song"
-	metadata.Effective.Credits = []MetadataCredit{{Name: "Unknown Artist", Role: "PRIMARY"}}
+	metadata.Effective.Credits = []metatags.MetadataCredit{{Name: "Unknown Artist", Role: "PRIMARY"}}
 	processor := &batchProcessorStub{
 		metadata: metadata,
 		matches: []Candidate{{
@@ -312,7 +342,7 @@ func TestBatchItemOmitsUnknownArtistFromSearchCriteria(t *testing.T) {
 			TitleScore: FloatPointer(2), Score: FloatPointer(4),
 		}},
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +372,7 @@ func TestBatchItemLooseMatchAppliesCandidateBelowStrictThreshold(t *testing.T) {
 			TitleScore: FloatPointer(1), Score: FloatPointer(1),
 		}},
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +398,7 @@ func TestBatchItemLooseMatchAppliesHighestScoringCandidateAcrossSources(t *testi
 			SourceKugou:   {{ID: "kugou", Name: "Song", Source: SourceKugou, TitleScore: FloatPointer(2), Score: FloatPointer(4)}},
 		},
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +422,7 @@ func TestBatchItemLooseMatchSkipsOnlyWhenAllSourcesHaveNoResults(t *testing.T) {
 	processor := &batchProcessorStub{metadata: metadataFixture(1), matchesBySource: map[Source][]Candidate{
 		SourceQMusic: nil, SourceNetease: {},
 	}}
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +444,7 @@ func TestBatchItemStrictMatchStillSkipsWithoutReliableCandidate(t *testing.T) {
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
 		TitleScore: FloatPointer(1), Score: FloatPointer(2),
 	}}}
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +470,7 @@ func TestBatchItemUsesMetadataAttachedToClaim(t *testing.T) {
 			TitleScore: FloatPointer(2), Score: FloatPointer(4),
 		}},
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +499,7 @@ func TestBatchItemSkipsWritebackForNonWritableSource(t *testing.T) {
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
 		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
-	service, err := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +538,7 @@ func TestBatchWorkerUsesBatchedClaimWindow(t *testing.T) {
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
 		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
-	service, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor, Workers: 4})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor, Workers: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +574,7 @@ func TestBatchWorkerClaimWindowDoesNotIncreaseProcessingConcurrency(t *testing.T
 		storeStub: &storeStub{}, claims: claims,
 	}
 	processor := &parallelFallbackProcessor{}
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, Workers: workers, ClaimWindow: claimWindow,
 	})
 	if err != nil {
@@ -579,7 +609,7 @@ func TestBatchWorkerUsesBatchedCompletionWindow(t *testing.T) {
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
 		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, Workers: 4,
 	})
 	if err != nil {
@@ -627,7 +657,7 @@ func TestBatchWorkerFallsBackToSingleItemCompletionOnMultiItemError(t *testing.T
 		ID: "candidate", Name: "Song", Source: SourceQMusic,
 		TitleScore: FloatPointer(2), Score: FloatPointer(4),
 	}}}
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, Workers: 2, ClaimWindow: 2,
 	})
 	if err != nil {
@@ -645,7 +675,7 @@ func TestBatchWorkerFallsBackToSingleItemCompletionOnMultiItemError(t *testing.T
 
 func TestBatchItemSearchesFallbackSourcesConcurrentlyInConfiguredOrder(t *testing.T) {
 	processor := &parallelFallbackProcessor{}
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: &storeStub{}, Processor: processor,
 	})
 	if err != nil {
@@ -669,9 +699,9 @@ func TestBatchItemSearchesFallbackSourcesConcurrentlyInConfiguredOrder(t *testin
 
 func TestBatchItemSkipsWhenMissingFieldConditionDoesNotMatch(t *testing.T) {
 	metadata := metadataFixture(1)
-	metadata.Effective.Lyrics = &MetadataLyrics{Content: "present", Format: "PLAIN", Language: "und", Timing: "LINE"}
+	metadata.Effective.Lyrics = &metatags.MetadataLyrics{Content: "present", Format: "PLAIN", Language: "und", Timing: "LINE"}
 	processor := &batchProcessorStub{metadata: metadata}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	actor := "admin"
 	status, candidate, _ := service.executeItem(context.Background(), ClaimedBatchItem{
 		Job: BatchJobRecord{ID: "job", RequestedBy: &actor, Options: BatchOptions{
@@ -689,7 +719,7 @@ func TestBatchItemSkipsWhenTrackWasArchivedAfterQueueing(t *testing.T) {
 	metadata := metadataFixture(1)
 	metadata.TrackStatus = ArchivedTrackStatus
 	processor := &batchProcessorStub{metadata: metadata}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	actor := "admin"
 	status, candidate, message := service.executeItem(context.Background(), ClaimedBatchItem{
 		Job: BatchJobRecord{ID: "job", RequestedBy: &actor, Options: BatchOptions{
@@ -715,7 +745,7 @@ func TestBatchItemSkipsWhenApplyDetectsArchivedTrackRace(t *testing.T) {
 		}},
 		applyErr: ArchivedTrackError("track"),
 	}
-	service, _ := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: processor})
 	actor := "admin"
 	status, candidate, message := service.executeItem(context.Background(), ClaimedBatchItem{
 		Job: BatchJobRecord{ID: "job", RequestedBy: &actor, Options: BatchOptions{
@@ -730,7 +760,7 @@ func TestBatchItemSkipsWhenApplyDetectsArchivedTrackRace(t *testing.T) {
 }
 
 func TestBatchItemDoesNotSkipUnrelatedInvalidStateTransition(t *testing.T) {
-	service, _ := NewBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: &batchProcessorStub{}})
+	service, _ := newTestBatchService(BatchServiceDependencies{Store: &storeStub{}, Processor: &batchProcessorStub{}})
 	err := apperror.Conflict(apperror.CodeInvalidStateTransition, "Another state transition is invalid", map[string]any{
 		"reason": "ANOTHER_STATE",
 	})
@@ -750,8 +780,8 @@ func TestBatchItemRequeuesTransientUpstreamFailureWithBackoff(t *testing.T) {
 		metadata:  metadataFixture(1),
 		searchErr: apperror.DependencyUnavailable("music provider unavailable"),
 	}
-	service, err := NewBatchService(BatchServiceDependencies{
-		Store: store, Processor: processor, Clock: func() time.Time { return now },
+	service, err := newTestBatchService(BatchServiceDependencies{
+		Store: store, Processor: processor, Clock: batchClock(func() time.Time { return now }),
 		RetryBase: 10 * time.Second, RetryMax: time.Minute,
 	})
 	if err != nil {
@@ -794,8 +824,8 @@ func TestBatchItemRequeuesTransientCoverFailureBeforeMetadataMutation(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewBatchService(BatchServiceDependencies{
-		Store: store, Processor: processor, Clock: func() time.Time { return now },
+	service, err := newTestBatchService(BatchServiceDependencies{
+		Store: store, Processor: processor, Clock: batchClock(func() time.Time { return now }),
 		RetryBase: 10 * time.Second, RetryMax: time.Minute,
 	})
 	if err != nil {
@@ -818,7 +848,7 @@ func TestBatchItemCompletesTransientFailureAfterRetryExhaustion(t *testing.T) {
 		metadata:  metadataFixture(1),
 		searchErr: apperror.RateLimited(1),
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -843,7 +873,7 @@ func TestBatchItemCompletesAsSkippedWhenCancellationWinsRetryRace(t *testing.T) 
 		metadata:  metadataFixture(1),
 		searchErr: apperror.DependencyUnavailable("music provider unavailable"),
 	}
-	service, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	service, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -859,7 +889,7 @@ func TestBatchItemCompletesAsSkippedWhenCancellationWinsRetryRace(t *testing.T) 
 func TestBatchLifecycleRecoversLeasesAndCancelInterruptsActiveItem(t *testing.T) {
 	store := &storeStub{batchJob: BatchJobRecord{ID: "job", CreatedAt: time.Now(), UpdatedAt: time.Now()}}
 	processor := &batchProcessorStub{}
-	service, _ := NewBatchService(BatchServiceDependencies{
+	service, _ := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, IdlePoll: time.Hour, WorkingPoll: time.Hour,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -891,7 +921,7 @@ func TestBatchLifecycleRecoversLeasesAndCancelInterruptsActiveItem(t *testing.T)
 }
 
 func TestBatchCancelInterruptsEveryActiveItemInTheSameJob(t *testing.T) {
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: &storeStub{}, Processor: &batchProcessorStub{}, Workers: 2,
 	})
 	if err != nil {
@@ -917,7 +947,7 @@ func TestBatchCancelInterruptsEveryActiveItemInTheSameJob(t *testing.T) {
 func TestBatchWorkerLogsPollFailure(t *testing.T) {
 	pollErr := errors.New("claim database unavailable")
 	logger := newBatchLogRecorder()
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: &storeStub{claimErr: pollErr}, Processor: &batchProcessorStub{},
 		Logger: logger, WorkerID: "worker-log", IdlePoll: time.Hour,
 	})
@@ -942,7 +972,7 @@ func TestBatchWorkerLogsLeaseRenewalFailure(t *testing.T) {
 	logger := newBatchLogRecorder()
 	store := &batchFaultStore{storeStub: &storeStub{}, renewErr: renewErr}
 	processor := newBlockingBatchProcessor(true)
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, Logger: logger, WorkerID: "worker-log",
 		Lease: 200 * time.Millisecond, Heartbeat: 20 * time.Millisecond,
 	})
@@ -966,7 +996,7 @@ func TestBatchWorkerLogsCompletionFailure(t *testing.T) {
 	completeErr := errors.New("completion database unavailable")
 	logger := newBatchLogRecorder()
 	store := &batchFaultStore{storeStub: &storeStub{}, completeErr: completeErr}
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: &batchProcessorStub{}, Logger: logger, WorkerID: "worker-log",
 	})
 	if err != nil {
@@ -984,7 +1014,7 @@ func TestBatchWorkerLogsReleaseFailure(t *testing.T) {
 	releaseErr := errors.New("release database unavailable")
 	logger := newBatchLogRecorder()
 	store := &batchFaultStore{storeStub: &storeStub{}, releaseErr: releaseErr}
-	service, err := NewBatchService(BatchServiceDependencies{
+	service, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: &batchProcessorStub{}, Logger: logger, WorkerID: "worker-log",
 	})
 	if err != nil {
@@ -1003,14 +1033,14 @@ func TestBatchWorkerLogsReleaseFailure(t *testing.T) {
 func TestSeparateBatchInstancesObservePersistentCancellationAfterSearch(t *testing.T) {
 	store := newSplitCancellationStore()
 	processor := newBlockingBatchProcessor(false)
-	worker, err := NewBatchService(BatchServiceDependencies{
+	worker, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, WorkerID: "worker-instance",
 		Lease: 2 * time.Hour, Heartbeat: time.Hour,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	api, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	api, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1032,14 +1062,14 @@ func TestSeparateBatchInstancesObservePersistentCancellationAfterSearch(t *testi
 func TestSeparateBatchInstancesCancelActiveSearchDuringLeaseRenewal(t *testing.T) {
 	store := newSplitCancellationStore()
 	processor := newBlockingBatchProcessor(true)
-	worker, err := NewBatchService(BatchServiceDependencies{
+	worker, err := newTestBatchService(BatchServiceDependencies{
 		Store: store, Processor: processor, WorkerID: "worker-instance",
 		Lease: time.Second, Heartbeat: 10 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	api, err := NewBatchService(BatchServiceDependencies{Store: store, Processor: processor})
+	api, err := newTestBatchService(BatchServiceDependencies{Store: store, Processor: processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1455,6 +1485,8 @@ func waitForStatus(t *testing.T, statuses <-chan ItemStatus) ItemStatus {
 }
 
 func (stub *batchProcessorStub) TrackMetadata(_ context.Context, trackID string) (TrackMetadata, error) {
+	stub.mu.Lock()
+	defer stub.mu.Unlock()
 	stub.metadataTrackIDs = append(stub.metadataTrackIDs, trackID)
 	if metadata, ok := stub.metadataByTrack[trackID]; ok {
 		return metadata, nil
@@ -1495,6 +1527,8 @@ func (stub *batchProcessorStub) searchCallInputs() []SearchInput {
 }
 
 func (stub *batchProcessorStub) Apply(_ context.Context, _, _ string, input ApplyInput) (ApplyResult, error) {
+	stub.mu.Lock()
+	defer stub.mu.Unlock()
 	stub.applyCalls++
 	stub.applyInput = input
 	return stub.applyResult, stub.applyErr
@@ -1532,4 +1566,26 @@ func runSingleBatchClaim(ctx context.Context, service *BatchService, claim Claim
 	if execution.shouldComplete {
 		service.completeSingleItem(ctx, execution)
 	}
+}
+
+func newTestBatchService(dependencies BatchServiceDependencies) (*BatchService, error) {
+	if dependencies.WorkerID == "" {
+		dependencies.WorkerID = "test-scrape"
+	}
+	if dependencies.Clock == nil {
+		dependencies.Clock = batchClock(time.Now)
+	}
+	return NewBatchService(dependencies)
+}
+
+type batchClock func() time.Time
+
+func (c batchClock) Now() time.Time { return c() }
+func (c batchClock) After(delay time.Duration) scheduling.Signal {
+	timer := time.NewTimer(delay)
+	return scheduling.Signal{C: timer.C, Stop: func() { timer.Stop() }}
+}
+func (c batchClock) Every(period time.Duration) scheduling.Signal {
+	ticker := time.NewTicker(period)
+	return scheduling.Signal{C: ticker.C, Stop: ticker.Stop}
 }

@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/mediadto"
+	"xymusic/server/internal/shared/mutationresult"
 	"xymusic/server/internal/shared/pagination"
 )
 
@@ -38,7 +39,7 @@ func TestListFavoritesPreservesSortCursorAndTrackPresenterShape(t *testing.T) {
 			return []FavoriteRecord{}, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{
+	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"track-1": testTrack("track-1", true),
 		"track-2": testTrack("track-2", true),
 	}}
@@ -93,7 +94,7 @@ func TestListFavoritesFavoritedDescCursorUsesTimestampAndDescendingTieBreaker(t 
 			return []FavoriteRecord{tiedFavorite}, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{
+	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"track-2": testTrack("track-2", true),
 		"track-1": testTrack("track-1", true),
 	}}
@@ -136,7 +137,7 @@ func TestAddAndRemoveFavoriteIdempotencyAndNotFoundRules(t *testing.T) {
 			return nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{"track-1": testTrack("track-1", true)}}
+	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", true)}}
 	service := newLibraryTestService(t, store, presenter, &passthroughIdempotency{})
 	for attempt := 0; attempt < 2; attempt++ {
 		item, err := service.AddFavorite(context.Background(), "user-1", "track-1")
@@ -190,7 +191,7 @@ func TestListHistoryPaginatesByStoredRowsAndOmitsUnpresentableTracks(t *testing.
 			}, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{
+	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"track-visible": testTrack("track-visible", false),
 		"track-after":   testTrack("track-after", false),
 	}}
@@ -253,7 +254,7 @@ func TestLibraryTimeCursorsRoundTripTimestamps(t *testing.T) {
 func TestRecordPlaybackPreservesEventOrderingPlayCountAndCompleted(t *testing.T) {
 	now := time.Date(2026, 7, 16, 8, 0, 0, 0, time.UTC)
 	store := newPlaybackStateStore()
-	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
+	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
 	idempotency := &passthroughIdempotency{}
 	service := newLibraryTestServiceAt(t, store, presenter, idempotency, now)
 	sessionOne := "00000000-0000-0000-0000-000000000001"
@@ -309,7 +310,7 @@ func TestRecordPlaybackPreservesEventOrderingPlayCountAndCompleted(t *testing.T)
 
 func TestRecordPlaybackReturnsIdempotentReplayWithoutRepeatingSideEffect(t *testing.T) {
 	store := newPlaybackStateStore()
-	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
+	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
 	idempotency := &replayIdempotency{body: HistoryItemDTO{Track: testTrack("track-1", false), PlayCount: 7}}
 	service := newLibraryTestService(t, store, presenter, idempotency)
 	result, err := service.RecordPlayback(context.Background(), "user-1", "track-1", "replay-key", RecordPlaybackInput{})
@@ -340,7 +341,7 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 			return stored, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]catalog.TrackSummaryDTO{
+	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"a": testTrack("a", true),
 		"b": testTrack("b", false),
 	}}
@@ -381,7 +382,7 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 	if snapshot == nil || snapshot.CurrentIndex != 2 || snapshot.SourcePlatform != "WINDOWS" ||
 		snapshot.QueueID != "queue" || snapshot.Revision != 42 || snapshot.PositionMS != 75 ||
 		snapshot.OccurredAt != "2026-07-16T08:00:00.123Z" || snapshot.State != SnapshotPaused || snapshot.PauseID != stored.PauseID ||
-		!reflect.DeepEqual(snapshot.Tracks, []catalog.TrackSummaryDTO{testTrack("a", true), testTrack("b", false), testTrack("a", true)}) {
+		!reflect.DeepEqual(snapshot.Tracks, []mediadto.TrackSummaryDTO{testTrack("a", true), testTrack("b", false), testTrack("a", true)}) {
 		t.Fatalf("projected snapshot = %#v", snapshot)
 	}
 	current = false
@@ -462,6 +463,7 @@ func newLibraryTestServiceAt(
 ) *Service {
 	t.Helper()
 	service, err := NewService(ServiceDependencies{
+		LocateZone:  time.LoadLocation,
 		Repository:  store,
 		Cursors:     pagination.NewCursorCodec("library-test-cursor-secret"),
 		Tracks:      tracks,
@@ -479,7 +481,7 @@ type fixedLibraryClock struct{ now time.Time }
 func (clock fixedLibraryClock) Now() time.Time { return clock.now }
 
 type trackPresenterStub struct {
-	summaries map[string]catalog.TrackSummaryDTO
+	summaries map[string]mediadto.TrackSummaryDTO
 	err       error
 	calls     int
 	lastIDs   []string
@@ -489,13 +491,13 @@ func (presenter *trackPresenterStub) TrackSummaries(
 	_ context.Context,
 	_ string,
 	trackIDs []string,
-) ([]catalog.TrackSummaryDTO, error) {
+) ([]mediadto.TrackSummaryDTO, error) {
 	presenter.calls++
 	presenter.lastIDs = append([]string(nil), trackIDs...)
 	if presenter.err != nil {
 		return nil, presenter.err
 	}
-	result := make([]catalog.TrackSummaryDTO, 0, len(trackIDs))
+	result := make([]mediadto.TrackSummaryDTO, 0, len(trackIDs))
 	for _, id := range trackIDs {
 		if item, found := presenter.summaries[id]; found {
 			result = append(result, item)
@@ -512,10 +514,10 @@ func (adapter *passthroughIdempotency) ExecutePlayback(
 	_ context.Context,
 	input IdempotencyInput,
 	operation func() (HistoryItemDTO, error),
-) (MutationResult[HistoryItemDTO], error) {
+) (mutationresult.Result[HistoryItemDTO], error) {
 	adapter.lastInput = input
 	body, err := operation()
-	return MutationResult[HistoryItemDTO]{Body: body}, err
+	return mutationresult.Result[HistoryItemDTO]{Body: body}, err
 }
 
 type replayIdempotency struct{ body HistoryItemDTO }
@@ -524,8 +526,8 @@ func (adapter *replayIdempotency) ExecutePlayback(
 	context.Context,
 	IdempotencyInput,
 	func() (HistoryItemDTO, error),
-) (MutationResult[HistoryItemDTO], error) {
-	return MutationResult[HistoryItemDTO]{Body: adapter.body, Replayed: true}, nil
+) (mutationresult.Result[HistoryItemDTO], error) {
+	return mutationresult.Result[HistoryItemDTO]{Body: adapter.body, Replayed: true}, nil
 }
 
 type libraryStoreStub struct {
@@ -652,9 +654,9 @@ func (store *playbackStateStore) writePlayback(_ context.Context, input Playback
 	return *store.history, nil
 }
 
-func testTrack(id string, favorite bool) catalog.TrackSummaryDTO {
-	return catalog.TrackSummaryDTO{
-		ID: id, Title: "Title " + id, Artists: []catalog.ArtistReferenceDTO{},
+func testTrack(id string, favorite bool) mediadto.TrackSummaryDTO {
+	return mediadto.TrackSummaryDTO{
+		ID: id, Title: "Title " + id, Artists: []mediadto.ArtistReferenceDTO{},
 		DurationMS: 123, DiscNumber: 1, IsFavorite: favorite,
 		PublishedAt: "2026-07-01T00:00:00.000Z",
 	}

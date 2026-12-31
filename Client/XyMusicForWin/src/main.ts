@@ -28,6 +28,10 @@ async function bootstrap(): Promise<void> {
     app.onUnmount(() => {
       releaseContextMenuGuard();
       disposePinia(pinia);
+      services.queueLoading.cancel();
+      services.playbackHandoff.detach();
+      services.lyricsCache.clear();
+      services.lyricsPreferencePersistence.dispose();
       services.artworkPalette.dispose();
       services.playbackSession.dispose();
       services.desktopLyricsController.dispose();

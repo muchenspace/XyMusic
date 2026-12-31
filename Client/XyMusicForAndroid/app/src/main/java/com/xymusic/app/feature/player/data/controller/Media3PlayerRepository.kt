@@ -14,6 +14,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.xymusic.app.core.common.DefaultDispatcher
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.feature.player.adapter.media3.MAX_SLEEP_TIMER_DURATION_MS
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaMetadata
 import com.xymusic.app.feature.player.adapter.media3.PlaybackMediaUri
@@ -23,7 +24,6 @@ import com.xymusic.app.feature.player.adapter.media3.globalPlaybackPositionMs
 import com.xymusic.app.feature.player.adapter.media3.playbackMetadataDurationMs
 import com.xymusic.app.feature.player.domain.PlaybackSnapshot
 import com.xymusic.app.feature.player.domain.PlaybackSnapshotTarget
-import com.xymusic.app.feature.player.domain.PlayerEvent
 import com.xymusic.app.feature.player.domain.PlayerRepository
 import com.xymusic.app.feature.player.domain.PlayerResult
 import com.xymusic.app.feature.player.domain.SnapshotState
@@ -32,7 +32,6 @@ import com.xymusic.app.feature.player.domain.model.PlaybackStartAction
 import com.xymusic.app.feature.player.domain.model.PlaybackState
 import com.xymusic.app.feature.player.domain.model.PlayerConnectionState
 import com.xymusic.app.feature.player.domain.model.PlayerFailure
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import com.xymusic.app.feature.player.domain.model.PlayerState
 import com.xymusic.app.feature.player.domain.model.RepeatMode
 import com.xymusic.app.feature.player.domain.resolveQueueStartPositionMs
@@ -44,18 +43,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,12 +71,11 @@ constructor(
     private val localChanges = MutableStateFlow(0L)
     override val localPlaybackChanges = localChanges.asStateFlow()
     override val state: StateFlow<PlayerState> = mutableState.asStateFlow()
-    private val mutableEvents = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 8)
-    override val events = mutableEvents.asSharedFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var attachedController: MediaController? = null
     private var foreground = false
     private var positionUpdateJob: Job? = null
+    private val queueMutations = Mutex()
     private var queueMappingJob: Job? = null
     private var queueMappingGeneration = 0L
     private val sleepTimer = ControllerSleepTimer(scope) { remaining ->
@@ -199,6 +198,7 @@ constructor(
             }
             pendingRestoredMediaItemSeek.cancel()
             controller.installSnapshot(items, snapshot.currentIndex, position, playWhenReady)
+            PlayerResult.Success(Unit)
         }
         return result is PlayerResult.Success
     }
@@ -234,6 +234,7 @@ constructor(
             } ?: return PlayerResult.Failure(PlayerFailure.InvalidQueue)
         val (mediaItems, startIndex, resolvedStartPositionMs) = prepared
         return withController(
+            changesLocalPlayback = false,
             rebuildQueueAfterCommand = true,
             positionDiscontinuity = { true },
         ) { controller ->
@@ -245,6 +246,7 @@ constructor(
                 controller.prepare()
                 controller.playWhenReady = playWhenReady
             }
+            PlayerResult.Success(Unit)
         }
     }
 
@@ -261,70 +263,68 @@ constructor(
                 }
             } ?: return PlayerResult.Failure(PlayerFailure.InvalidQueue)
         val (mediaItems, candidateIds) = prepared
-        return withController(rebuildQueueAfterCommand = true) { controller ->
+        return withController(changesLocalPlayback = false, rebuildQueueAfterCommand = true) { controller ->
             pendingRestoredMediaItemSeek.cancel()
-            if (hasAnyQueueItemId(controller, candidateIds)) {
-                return@withController invalidQueue()
+            withQueueIndex(controller, candidateIds::contains) { duplicate ->
+                if (duplicate >= 0) return@withQueueIndex invalidQueue()
+                controller.addMediaItems(mediaItems)
+                PlayerResult.Success(Unit)
             }
-            controller.addMediaItems(mediaItems)
         }
     }
 
-    private suspend fun hasAnyQueueItemId(controller: MediaController, candidateIds: Set<String>): Boolean {
-        val timeline = controller.currentTimeline
-        val count = timeline.windowCount
-        if (count == 0) return false
-        if (count <= SYNC_QUEUE_MAP_THRESHOLD) {
-            for (index in 0 until count) {
-                if (controller.getMediaItemAt(index).mediaId in candidateIds) return true
-            }
-            return false
-        }
-        val duplicateInSnapshot = withContext(defaultDispatcher) {
-            val window = Timeline.Window()
-            for (index in 0 until count) {
-                if (timeline.getWindow(index, window).mediaItem.mediaId in candidateIds) return@withContext true
-            }
-            false
-        }
-        if (duplicateInSnapshot || controller.currentTimeline === timeline) return duplicateInSnapshot
-        // Rare concurrent timeline mutation while checking on worker: re-verify against the live queue.
-        for (index in 0 until controller.mediaItemCount) {
-            if (controller.getMediaItemAt(index).mediaId in candidateIds) return true
-        }
-        return false
+    // Media3 timelines are immutable. A result for a replaced queue must
+    // never be applied at the same numerical position in its successor.
+    private suspend fun withQueueIndex(
+        controller: MediaController,
+        matches: (String) -> Boolean,
+        command: suspend (Int) -> PlayerResult<Unit>,
+    ): PlayerResult<Unit> {
+        val snapshot = controller.currentTimeline
+        val generation = queueMappingGeneration
+        val window = Timeline.Window()
+        val index = findQueueIndex(
+            count = snapshot.windowCount,
+            dispatcher = defaultDispatcher,
+            idAt = { snapshot.getWindow(it, window).mediaItem.mediaId },
+            matches = matches,
+        )
+        if (connection.current() !== controller) return PlayerResult.Failure(PlayerFailure.ConnectionUnavailable)
+        if (generation != queueMappingGeneration && controller.currentTimeline !== snapshot) return invalidQueue()
+        return command(index)
     }
 
     override suspend fun removeFromQueue(queueItemId: String): PlayerResult<Unit> =
-        withController(rebuildQueueAfterCommand = true) {
+        withController(rebuildQueueAfterCommand = true) { controller ->
             pendingRestoredMediaItemSeek.cancel()
-            val index = indexOf(it, queueItemId)
-            if (index < 0) return@withController invalidQueue()
-            it.removeMediaItem(index)
-            PlayerResult.Success(Unit)
+            withQueueIndex(controller, queueItemId::equals) { index ->
+                if (index < 0) return@withQueueIndex invalidQueue()
+                controller.removeMediaItem(index)
+                PlayerResult.Success(Unit)
+            }
         }
 
     override suspend fun moveQueueItem(queueItemId: String, newIndex: Int): PlayerResult<Unit> =
-        withController(rebuildQueueAfterCommand = true) {
+        withController(rebuildQueueAfterCommand = true) { controller ->
             pendingRestoredMediaItemSeek.cancel()
-            val oldIndex = indexOf(it, queueItemId)
-            if (oldIndex < 0 || newIndex !in 0 until it.mediaItemCount) {
-                return@withController invalidQueue()
+            withQueueIndex(controller, queueItemId::equals) { oldIndex ->
+                if (oldIndex < 0 || newIndex !in 0 until controller.mediaItemCount) return@withQueueIndex invalidQueue()
+                controller.moveMediaItem(oldIndex, newIndex)
+                PlayerResult.Success(Unit)
             }
-            it.moveMediaItem(oldIndex, newIndex)
-            PlayerResult.Success(Unit)
         }
 
     override suspend fun clearQueue(): PlayerResult<Unit> = withController(rebuildQueueAfterCommand = true) {
         pendingRestoredMediaItemSeek.cancel()
         it.clearMediaItems()
+        PlayerResult.Success(Unit)
     }
 
-    override suspend fun play(): PlayerResult<Unit> = withController { it.startPlayback() }
+    override suspend fun play(): PlayerResult<Unit> = playbackCommand { it.startPlayback() }
 
-    override suspend fun pause(): PlayerResult<Unit> = withController { it.pause() }
+    override suspend fun pause(): PlayerResult<Unit> = playbackCommand { it.pause() }
 
-    override suspend fun togglePlayback(): PlayerResult<Unit> = withController { it.togglePlaybackIntent() }
+    override suspend fun togglePlayback(): PlayerResult<Unit> = playbackCommand { it.togglePlaybackIntent() }
 
     override suspend fun seekTo(positionMs: Long): PlayerResult<Unit> {
         if (positionMs < 0) return invalidQueue()
@@ -363,14 +363,13 @@ constructor(
             publishedPositionMs = { publishedPositionMs },
         ) { controller ->
             pendingRestoredMediaItemSeek.cancel()
-            val index = indexOf(controller, queueItemId)
-            if (index < 0) return@withController invalidQueue()
-            didChangePosition =
-                index != controller.currentMediaItemIndex ||
-                mutableState.value.positionMs != positionMs
-            sendGlobalSeek(controller, queueItemId, positionMs).also { result ->
-                if (result is PlayerResult.Success) {
-                    publishedPositionMs = positionMs
+            withQueueIndex(controller, queueItemId::equals) { index ->
+                if (index < 0) return@withQueueIndex invalidQueue()
+                didChangePosition =
+                    index != controller.currentMediaItemIndex ||
+                    mutableState.value.positionMs != positionMs
+                sendGlobalSeek(controller, queueItemId, positionMs).also { result ->
+                    if (result is PlayerResult.Success) publishedPositionMs = positionMs
                 }
             }
         }
@@ -384,6 +383,7 @@ constructor(
                 didChangePosition = true
                 controller.seekToNextMediaItem()
             }
+            PlayerResult.Success(Unit)
         }
     }
 
@@ -405,6 +405,7 @@ constructor(
                     if (seekResult is PlayerResult.Failure) return@withController seekResult
                 }
             }
+            PlayerResult.Success(Unit)
         }
     }
 
@@ -415,14 +416,15 @@ constructor(
                     RepeatMode.ONE -> Player.REPEAT_MODE_ONE
                     RepeatMode.ALL -> Player.REPEAT_MODE_ALL
                 }
+            PlayerResult.Success(Unit)
         }
 
     override suspend fun setShuffleEnabled(enabled: Boolean): PlayerResult<Unit> =
-        withController(changesLocalPlayback = false) { it.shuffleModeEnabled = enabled }
+        playbackCommand(changesLocalPlayback = false) { it.shuffleModeEnabled = enabled }
 
     override suspend fun setPlaybackSpeed(speed: Float): PlayerResult<Unit> {
         if (speed !in MIN_PLAYBACK_SPEED..MAX_PLAYBACK_SPEED) return invalidQueue()
-        return withController(changesLocalPlayback = false) { it.setPlaybackSpeed(speed) }
+        return playbackCommand(changesLocalPlayback = false) { it.setPlaybackSpeed(speed) }
     }
 
     override suspend fun setSleepTimer(durationMs: Long?): PlayerResult<Unit> {
@@ -455,7 +457,26 @@ constructor(
             sleepTimer.update(
                 PlaybackSessionCommands.sleepTimerDeadline(result.extras),
             )
+            PlayerResult.Success(Unit)
         }
+    }
+
+    private suspend fun playbackCommand(
+        changesLocalPlayback: Boolean = true,
+        command: (MediaController) -> Unit,
+    ): PlayerResult<Unit> = withController(changesLocalPlayback = changesLocalPlayback) {
+        command(it)
+        PlayerResult.Success(Unit)
+    }
+
+    private suspend fun runQueueMutation(
+        controller: MediaController,
+        command: suspend (MediaController) -> PlayerResult<Unit>,
+    ): PlayerResult<Unit> = queueMutations.withLock {
+        if (connection.current() !== controller) {
+            return@withLock PlayerResult.Failure(PlayerFailure.ConnectionUnavailable)
+        }
+        command(controller)
     }
 
     private suspend fun withController(
@@ -463,19 +484,21 @@ constructor(
         rebuildQueueAfterCommand: Boolean = false,
         positionDiscontinuity: () -> Boolean = { false },
         publishedPositionMs: () -> Long? = { null },
-        command: suspend (MediaController) -> Any?,
+        command: suspend (MediaController) -> PlayerResult<Unit>,
     ): PlayerResult<Unit> = withContext(Dispatchers.Main.immediate) {
         if (changesLocalPlayback) localChanges.update { it + 1 }
-        val controller =
-            connection.current() ?: run {
-                when (connect()) {
-                    is PlayerResult.Success -> connection.current()
-                    is PlayerResult.Failure -> null
-                }
-            } ?: return@withContext PlayerResult.Failure(PlayerFailure.ConnectionUnavailable)
+        if (connection.current() == null) {
+            val connected = connect()
+            if (connected is PlayerResult.Failure) return@withContext connected
+        }
+        val controller = connection.current()
+            ?: return@withContext PlayerResult.Failure(PlayerFailure.ConnectionUnavailable)
         try {
-            val result = command(controller)
-            val commandSucceeded = result !is PlayerResult.Failure
+            val result = if (rebuildQueueAfterCommand) runQueueMutation(controller, command) else command(controller)
+            if (connection.current() !== controller) {
+                return@withContext PlayerResult.Failure(PlayerFailure.ConnectionUnavailable)
+            }
+            val commandSucceeded = result is PlayerResult.Success
             updateState(
                 player = controller,
                 rebuildQueue = rebuildQueueAfterCommand,
@@ -486,7 +509,7 @@ constructor(
                 ),
                 publishedPositionMs = publishedPositionMs().takeIf { commandSucceeded },
             )
-            if (result is PlayerResult.Failure) result else PlayerResult.Success(Unit)
+            result
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -696,10 +719,6 @@ constructor(
         positionUpdateJob = null
     }
 
-    private fun indexOf(player: Player, queueItemId: String): Int = (0 until player.mediaItemCount).firstOrNull {
-        player.getMediaItemAt(it).mediaId == queueItemId
-    } ?: -1
-
     private fun Player.resolvedDurationMs(item: MediaItem?): Long {
         val mediaDurationMs = duration.takeUnless { it == C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
         return item?.globalPlaybackDurationMs(mediaDurationMs) ?: mediaDurationMs
@@ -716,6 +735,23 @@ constructor(
 }
 
 internal const val SYNC_QUEUE_MAP_THRESHOLD = 200
+
+internal suspend fun findQueueIndex(
+    count: Int,
+    dispatcher: CoroutineDispatcher,
+    idAt: (Int) -> String,
+    matches: (String) -> Boolean,
+): Int {
+    suspend fun scan(): Int {
+        val context = currentCoroutineContext()
+        for (index in 0 until count) {
+            context.ensureActive()
+            if (matches(idAt(index))) return index
+        }
+        return -1
+    }
+    return if (count <= SYNC_QUEUE_MAP_THRESHOLD) scan() else withContext(dispatcher) { scan() }
+}
 
 internal fun resolveQueueSnapshot(
     mediaItemCount: Int,

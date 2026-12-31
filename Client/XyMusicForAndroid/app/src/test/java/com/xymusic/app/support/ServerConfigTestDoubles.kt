@@ -11,6 +11,8 @@ class InMemoryServerConfigRepository(initialEndpoint: ServerEndpoint?) : ServerC
     private val mutableEndpoint = MutableStateFlow(initialEndpoint)
     override val endpoint: StateFlow<ServerEndpoint?> = mutableEndpoint
 
+    override suspend fun load() = Unit
+
     override fun currentEndpoint(): ServerEndpoint? = mutableEndpoint.value
 
     override suspend fun update(endpoint: ServerEndpoint) {

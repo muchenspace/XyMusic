@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type { CatalogRepository } from "../../application/ports/CatalogRepository";
 import type { Album, Artist, Lyrics, SearchResults, Track } from "../../domain/music";
 import type { AlbumSort, CursorPage, TrackSort } from "../../domain/pagination";
@@ -6,17 +7,17 @@ import { ApiClient } from "../http/ApiClient";
 import { collectPages, paginationError } from "../http/cursorPagination";
 import { mapAlbum, mapArtist, mapTrack } from "../http/musicMappers";
 import type { AlbumDto, PageDto, RandomResponseDto, SearchResponseDto, TrackDetailDto, TrackDto } from "../http/musicDtos";
-import { buildLyrics } from "../lyrics/LyricsParser";
+import type { LyricsDecoder } from "../lyrics/LyricsParser";
 
 export class HttpCatalogRepository implements CatalogRepository {
-  constructor(private readonly api: ApiClient) {}
+  constructor(private readonly api: ApiClient, private readonly decodeLyrics: LyricsDecoder) {}
 
-  async listPublishedTracks(sort: TrackSort, cursor?: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Track>> {
+  async listPublishedTracks(sort: TrackSort, cursor?: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Track>> {
     const page = await this.api.request<PageDto<TrackDto>>(pagePath("api/v1/tracks", { sort, cursor, limit }), { signal });
     return mapPage(page, mapTrack);
   }
 
-  async search(query: string, signal?: AbortSignal): Promise<SearchResults> {
+  async search(query: string, signal?: CancellationSignal): Promise<SearchResults> {
     const params = new URLSearchParams({ q: query, scope: "ALL", limit: "20" });
     const response = await this.api.request<SearchResponseDto>(`api/v1/search?${params}`, { signal });
     const tracks = mapOptionalPage(response.tracks, mapTrack);
@@ -30,43 +31,44 @@ export class HttpCatalogRepository implements CatalogRepository {
     };
   }
 
-  searchTracks(query: string, cursor: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Track>> {
+  searchTracks(query: string, cursor: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Track>> {
     return this.searchPage(query, "TRACKS", cursor, limit, (response) => response.tracks, mapTrack, signal);
   }
 
-  searchArtists(query: string, cursor: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Artist>> {
+  searchArtists(query: string, cursor: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Artist>> {
     return this.searchPage(query, "ARTISTS", cursor, limit, (response) => response.artists, mapArtist, signal);
   }
 
-  searchAlbums(query: string, cursor: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Album>> {
+  searchAlbums(query: string, cursor: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Album>> {
     return this.searchPage(query, "ALBUMS", cursor, limit, (response) => response.albums, mapAlbum, signal);
   }
 
-  async getLyrics(trackId: string, signal?: AbortSignal): Promise<Lyrics | null> {
+  async getLyrics(trackId: string, signal?: CancellationSignal): Promise<Lyrics | null> {
     const detail = await this.api.request<TrackDetailDto>(
       `api/v1/tracks/${encodeURIComponent(trackId)}`,
       { signal },
     );
-    return buildLyrics(trackId, validateLyricDetail(detail, trackId));
+    const resource = validateLyricDetail(detail, trackId);
+    return resource ? this.decodeLyrics(trackId, resource, signal) : null;
   }
 
-  getAlbumTracks(albumId: string, signal?: AbortSignal): Promise<Track[]> {
+  getAlbumTracks(albumId: string, signal?: CancellationSignal): Promise<Track[]> {
     return this.trackPages(`api/v1/tracks?sort=ALBUM_ORDER_ASC&limit=100&albumId=${encodeURIComponent(albumId)}`, signal);
   }
 
-  getArtistTracks(artistId: string, signal?: AbortSignal): Promise<Track[]> {
+  getArtistTracks(artistId: string, signal?: CancellationSignal): Promise<Track[]> {
     return this.trackPages(`api/v1/tracks?sort=PUBLISHED_DESC&limit=100&artistId=${encodeURIComponent(artistId)}`, signal);
   }
 
-  async getAlbumTracksPage(albumId: string, cursor?: string, limit = 100, signal?: AbortSignal): Promise<CursorPage<Track>> {
+  async getAlbumTracksPage(albumId: string, cursor?: string, limit = 100, signal?: CancellationSignal): Promise<CursorPage<Track>> {
     return this.trackPage(trackFilterPath("ALBUM_ORDER_ASC", "albumId", albumId, cursor, limit), signal);
   }
 
-  async getArtistTracksPage(artistId: string, cursor?: string, limit = 100, signal?: AbortSignal): Promise<CursorPage<Track>> {
+  async getArtistTracksPage(artistId: string, cursor?: string, limit = 100, signal?: CancellationSignal): Promise<CursorPage<Track>> {
     return this.trackPage(trackFilterPath("PUBLISHED_DESC", "artistId", artistId, cursor, limit), signal);
   }
 
-  async getRandomAlbums(limit: number, signal?: AbortSignal): Promise<Album[]> {
+  async getRandomAlbums(limit: number, signal?: CancellationSignal): Promise<Album[]> {
     const response = await this.api.request<RandomResponseDto<AlbumDto>>("api/v1/albums/random", {
       method: "POST", body: JSON.stringify({ limit: randomLimit(limit) }), signal,
     });
@@ -74,7 +76,7 @@ export class HttpCatalogRepository implements CatalogRepository {
     return response.items.map(mapAlbum);
   }
 
-  async getRandomTracks(limit: number, signal?: AbortSignal): Promise<Track[]> {
+  async getRandomTracks(limit: number, signal?: CancellationSignal): Promise<Track[]> {
     const response = await this.api.request<RandomResponseDto<TrackDto>>("api/v1/tracks/random", {
       method: "POST", body: JSON.stringify({ limit: randomLimit(limit) }), signal,
     });
@@ -82,16 +84,16 @@ export class HttpCatalogRepository implements CatalogRepository {
     return response.items.map(mapTrack);
   }
 
-  async listAlbums(sort: AlbumSort, cursor?: string, limit = 50, signal?: AbortSignal): Promise<CursorPage<Album>> {
+  async listAlbums(sort: AlbumSort, cursor?: string, limit = 50, signal?: CancellationSignal): Promise<CursorPage<Album>> {
     const page = await this.api.request<PageDto<AlbumDto>>(pagePath("api/v1/albums", { sort, cursor, limit }), { signal });
     return mapPage(page, mapAlbum);
   }
 
-  private async trackPages(path: string, signal?: AbortSignal): Promise<Track[]> {
+  private async trackPages(path: string, signal?: CancellationSignal): Promise<Track[]> {
     return (await collectPages<TrackDto>(path, (nextPath) => this.api.request<PageDto<TrackDto>>(nextPath, { signal }), signal)).map(mapTrack);
   }
 
-  private async trackPage(path: string, signal?: AbortSignal): Promise<CursorPage<Track>> {
+  private async trackPage(path: string, signal?: CancellationSignal): Promise<CursorPage<Track>> {
     const page = await this.api.request<PageDto<TrackDto>>(path, { signal });
     return mapPage(page, mapTrack);
   }
@@ -103,7 +105,7 @@ export class HttpCatalogRepository implements CatalogRepository {
     limit: number,
     select: (response: SearchResponseDto) => PageDto<TDto> | null | undefined,
     mapper: (value: TDto, index: number) => TDomain,
-    signal?: AbortSignal,
+    signal?: CancellationSignal,
   ): Promise<CursorPage<TDomain>> {
     const params = new URLSearchParams({ q: query, scope, limit: String(Math.max(1, Math.min(100, Math.round(limit)))), cursor });
     const response = await this.api.request<SearchResponseDto>(`api/v1/search?${params}`, { signal });

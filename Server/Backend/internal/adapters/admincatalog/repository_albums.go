@@ -11,7 +11,7 @@ import (
 
 func (repository *Repository) ListAlbums(
 	ctx context.Context,
-	query admincatalog.AlbumQuery,
+	query admincatalog.CollectionQuery,
 ) ([]admincatalog.AlbumRecord, int, error) {
 	arguments := make([]any, 0, 5)
 	conditions := []string{adminAlbumHasActiveTracksSQL}

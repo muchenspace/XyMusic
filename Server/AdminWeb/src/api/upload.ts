@@ -1,10 +1,11 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { HttpConnectionError, HttpResponseError } from "@/api/response-errors";
 import { buildApiUrl, problemDetailsFromPayload, UPLOAD_TIMEOUT_MS } from "@/api/http-core";
 import { csrfToken, refreshAdminSession, setCsrfToken } from "@/api/auth-session";
 
 export interface BinaryUploadOptions {
   contentType: string;
-  signal?: AbortSignal;
+  signal?: CancellationSignal;
   onProgress?: (percentage: number) => void;
 }
 

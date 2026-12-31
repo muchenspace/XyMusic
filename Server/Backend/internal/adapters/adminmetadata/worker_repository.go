@@ -680,22 +680,14 @@ func assertWritebackContextUnchanged(
 	if contextRecord.Metadata.SourceID == nil || *contextRecord.Metadata.SourceID != contextRecord.Source.ID {
 		return metatags.NewWritebackError("METADATA_CHANGED", "The track is now linked to a different source file")
 	}
-	raw, err := metatags.DecodeSnapshot(contextRecord.Metadata.Raw)
-	if err != nil {
-		return err
-	}
-	overrides, err := metatags.DecodeOverrides(contextRecord.Metadata.Overrides)
-	if err != nil {
-		return err
-	}
-	effective, err := metatags.ApplyMetadataOverrides(raw, overrides)
+	document, err := metatags.DecodeDocument(contextRecord.Metadata.Raw, contextRecord.Metadata.Overrides)
 	if err != nil {
 		return err
 	}
 	// hasArtwork reflects the physical source after the worker has injected a
 	// ready album cover; it is not an administrator-editable metadata field.
-	expected.HasArtwork = effective.HasArtwork
-	if !metatags.MetadataSnapshotsEqual(effective, expected) {
+	expected.HasArtwork = document.Effective.HasArtwork
+	if !metatags.MetadataSnapshotsEqual(document.Effective, expected) {
 		return metatags.NewWritebackError("METADATA_CHANGED", "Track metadata changed after the writeback was queued")
 	}
 	return nil

@@ -1,10 +1,10 @@
 package com.xymusic.app.feature.search.domain
 
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.domain.error.DomainError
 import com.xymusic.app.feature.search.domain.model.SearchHistoryItem
 import com.xymusic.app.feature.search.domain.model.SearchOverview
 import com.xymusic.app.feature.search.domain.model.SearchQuery
-import com.xymusic.app.feature.search.domain.model.SearchScope
 import kotlinx.coroutines.flow.Flow
 
 interface SearchRepository {

@@ -7,7 +7,6 @@ import { refDebounced } from "@vueuse/core";
 import { computed, defineAsyncComponent, reactive, ref } from "vue";
 import { apiErrorMessage } from "@/shared/presentation/error-message";
 import { ServiceFailure } from "@/shared/application/failure";
-import { invalidateAdminUserQueries } from "@/app/query-client";
 import AppButton from "@/components/AppButton.vue";
 import AppPagination from "@/components/AppPagination.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
@@ -28,7 +27,7 @@ import { formatDate, formatRelative } from "@/utils/format";
 
 const auth = useAuthStore();
 const ui = useUiStore();
-const { userAdmin } = useAdminServices();
+const { userAdmin, cache } = useAdminServices();
 const search = ref("");
 const debouncedSearch = refDebounced(search, 300);
 const status = ref("");
@@ -102,7 +101,7 @@ function validateEditor(): boolean {
 }
 
 async function refreshUsers(): Promise<void> {
-  await invalidateAdminUserQueries();
+  await cache.refreshUsers();
 }
 async function avatarCompleted(): Promise<void> {
   const userId = selected.value?.id;

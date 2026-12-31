@@ -6,9 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/scheduling"
 )
 
 const (
@@ -39,7 +38,7 @@ type PermanentDeleteBatchWorkerDependencies struct {
 	LibraryDirectory string
 	Logger           PermanentDeleteBatchLogger
 	WorkerID         string
-	Clock            func() time.Time
+	Clock            scheduling.HeartbeatClock
 	Lease            time.Duration
 	Heartbeat        time.Duration
 	RetryBackoff     func(int) time.Duration
@@ -51,7 +50,7 @@ type PermanentDeleteBatchWorker struct {
 	libraryDirectory string
 	logger           PermanentDeleteBatchLogger
 	workerID         string
-	now              func() time.Time
+	clock            scheduling.HeartbeatClock
 	lease            time.Duration
 	heartbeat        time.Duration
 	retryBackoff     func(int) time.Duration
@@ -70,10 +69,10 @@ func NewPermanentDeleteBatchWorker(
 		dependencies.Logger = noopPermanentDeleteBatchLogger{}
 	}
 	if strings.TrimSpace(dependencies.WorkerID) == "" {
-		dependencies.WorkerID = "track-delete-" + uuid.NewString()
+		return nil, errors.New("worker ID is required")
 	}
 	if dependencies.Clock == nil {
-		dependencies.Clock = time.Now
+		return nil, errors.New("worker clock is required")
 	}
 	if dependencies.Lease <= 0 {
 		dependencies.Lease = defaultPermanentDeleteLease
@@ -91,13 +90,13 @@ func NewPermanentDeleteBatchWorker(
 		store: dependencies.Store, deleter: dependencies.Deleter,
 		libraryDirectory: dependencies.LibraryDirectory,
 		logger:           dependencies.Logger, workerID: dependencies.WorkerID,
-		now: dependencies.Clock, lease: dependencies.Lease,
+		clock: dependencies.Clock, lease: dependencies.Lease,
 		heartbeat: dependencies.Heartbeat, retryBackoff: dependencies.RetryBackoff,
 	}, nil
 }
 
 func (worker *PermanentDeleteBatchWorker) Initialize(ctx context.Context) error {
-	return worker.store.InitializePermanentDeleteBatches(ctx, worker.now().UTC())
+	return worker.store.InitializePermanentDeleteBatches(ctx, worker.clock.Now().UTC())
 }
 
 func (worker *PermanentDeleteBatchWorker) RunNext(ctx context.Context) (bool, error) {
@@ -105,7 +104,7 @@ func (worker *PermanentDeleteBatchWorker) RunNext(ctx context.Context) (bool, er
 		return false, nil
 	}
 	claim, err := worker.store.ClaimPermanentDeleteBatchItem(
-		ctx, worker.workerID, worker.now().UTC(), worker.lease,
+		ctx, worker.workerID, worker.clock.Now().UTC(), worker.lease,
 	)
 	if err != nil {
 		return false, err
@@ -152,7 +151,7 @@ func (worker *PermanentDeleteBatchWorker) RunNext(ctx context.Context) (bool, er
 	defer completionCancel()
 	if processErr == nil {
 		if err := worker.store.CompletePermanentDeleteBatchItemSuccess(
-			completionContext, *claim, worker.workerID, result, nil, worker.now().UTC(),
+			completionContext, *claim, worker.workerID, result, nil, worker.clock.Now().UTC(),
 		); err != nil {
 			return true, err
 		}
@@ -162,7 +161,7 @@ func (worker *PermanentDeleteBatchWorker) RunNext(ctx context.Context) (bool, er
 	if apperror.IsCode(processErr, apperror.CodeResourceNotFound) {
 		message := "Track was already permanently deleted; the retried item was completed idempotently"
 		if err := worker.store.CompletePermanentDeleteBatchItemSuccess(
-			completionContext, *claim, worker.workerID, DeleteResult{}, &message, worker.now().UTC(),
+			completionContext, *claim, worker.workerID, DeleteResult{}, &message, worker.clock.Now().UTC(),
 		); err != nil {
 			return true, err
 		}
@@ -171,10 +170,10 @@ func (worker *PermanentDeleteBatchWorker) RunNext(ctx context.Context) (bool, er
 	}
 	code, message := permanentDeleteError(processErr)
 	if isMetadataWritebackConflict(processErr) {
-		nextAttemptAt := worker.now().UTC().Add(worker.retryBackoff(claim.Item.Attempts))
+		nextAttemptAt := worker.clock.Now().UTC().Add(worker.retryBackoff(claim.Item.Attempts))
 		if err := worker.store.RetryPermanentDeleteBatchItem(
 			completionContext, claim.Item.ID, attemptID, worker.workerID,
-			code, message, nextAttemptAt, worker.now().UTC(),
+			code, message, nextAttemptAt, worker.clock.Now().UTC(),
 		); err != nil {
 			return true, err
 		}
@@ -182,7 +181,7 @@ func (worker *PermanentDeleteBatchWorker) RunNext(ctx context.Context) (bool, er
 		return true, nil
 	}
 	if err := worker.store.CompletePermanentDeleteBatchItemFailure(
-		completionContext, *claim, worker.workerID, code, message, worker.now().UTC(),
+		completionContext, *claim, worker.workerID, code, message, worker.clock.Now().UTC(),
 	); err != nil {
 		return true, err
 	}
@@ -198,7 +197,7 @@ func (worker *PermanentDeleteBatchWorker) maintainLease(
 	itemID string,
 	attemptID string,
 ) error {
-	ticker := time.NewTicker(worker.heartbeat)
+	ticker := worker.clock.Every(worker.heartbeat)
 	defer ticker.Stop()
 	for {
 		select {
@@ -231,7 +230,7 @@ func (worker *PermanentDeleteBatchWorker) releaseInterruptedClaim(itemID, attemp
 	ctx, cancel := context.WithTimeout(context.Background(), permanentDeleteStateSaveTimeout)
 	defer cancel()
 	err := worker.store.ReleasePermanentDeleteBatchItem(
-		ctx, itemID, attemptID, worker.workerID, worker.now().UTC(),
+		ctx, itemID, attemptID, worker.workerID, worker.clock.Now().UTC(),
 	)
 	if errors.Is(err, ErrPermanentDeleteLeaseLost) {
 		return nil

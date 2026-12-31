@@ -106,7 +106,10 @@ func (repository *Repository) CreateBatch(ctx context.Context, actorID string, i
 	}
 	defer tx.Rollback(ctx)
 	jobID := uuid.NewString()
-	optionsJSON, _ := json.Marshal(input.Options)
+	optionsJSON, err := json.Marshal(input.Options)
+	if err != nil {
+		return "", fmt.Errorf("encode tag scraping batch options: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO tag_scraping_jobs (id, requested_by, options, total)
 		VALUES ($1, $2, $3::jsonb, $4)`, jobID, actorID, optionsJSON, len(input.Items)); err != nil {

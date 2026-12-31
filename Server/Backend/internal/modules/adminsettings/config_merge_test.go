@@ -3,12 +3,16 @@ package adminsettings
 import (
 	"encoding/json"
 	"reflect"
-	"runtime"
 	"testing"
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/shared/apperror"
 )
+
+var testPolicy = settingsPolicy{
+	host:     config.Host{Platform: "linux", Processors: 4},
+	toolPath: func(directory, name string) string { return directory + "/" + name },
+}
 
 func TestMergeSettingsAppliesSelectedFields(t *testing.T) {
 	current := settingsTestConfig(t)
@@ -29,7 +33,7 @@ func TestMergeSettingsAppliesSelectedFields(t *testing.T) {
 	accessTTL := 1200
 	httpPort := 3100
 	proxies := []string{"127.0.0.1", "::1"}
-	candidate, err := mergeSettings(current, UpdateInput{
+	candidate, err := testPolicy.mergeSettings(current, UpdateInput{
 		ExpectedVersion: 1,
 		Database: &DatabaseInput{
 			Host: &host, Port: &port, Database: &databaseName, MaximumConnections: &maximumConnections,
@@ -55,9 +59,6 @@ func TestMergeSettingsAppliesSelectedFields(t *testing.T) {
 		t.Fatalf("media = %#v paths=%#v", candidate.Media, candidate.Paths)
 	}
 	wantFFmpeg := "new-tools/ffmpeg"
-	if runtime.GOOS == "windows" {
-		wantFFmpeg = `new-tools\ffmpeg.exe`
-	}
 	if candidate.Media.FFmpegPath != wantFFmpeg {
 		t.Fatalf("ffmpeg path = %q, want %q", candidate.Media.FFmpegPath, wantFFmpeg)
 	}
@@ -91,7 +92,7 @@ func TestMergeSettingsPreservesCredentialsWhenRedactedFieldsAreOmittedFromJSON(t
 	if decoded.Database != nil || decoded.Storage != nil {
 		t.Fatalf("redacted sections unexpectedly appeared in payload: %#v", decoded)
 	}
-	candidate, err := mergeSettings(current, decoded)
+	candidate, err := testPolicy.mergeSettings(current, decoded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestMergeSettingsLocalLibraryOnlyPreservesExternalDependencies(t *testing.T
 	syncOnStartup := false
 	include := []string{"**/*.flac"}
 	exclude := []string{"**/tmp/**"}
-	candidate, err := mergeSettings(current, UpdateInput{
+	candidate, err := testPolicy.mergeSettings(current, UpdateInput{
 		ExpectedVersion: 1,
 		LocalLibrary: &LocalLibraryInput{
 			Name: &name, Directory: &directory, Mode: &mode, Enabled: &enabled,
@@ -190,7 +191,7 @@ func TestMergeSettingsEverySectionPreservesExternalCredentials(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			candidate, err := mergeSettings(current, testCase.input())
+			candidate, err := testPolicy.mergeSettings(current, testCase.input())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -204,16 +205,16 @@ func TestMergeSettingsEverySectionPreservesExternalCredentials(t *testing.T) {
 func TestMergeSettingsValidatesBoundsAndNullableFields(t *testing.T) {
 	current := settingsTestConfig(t)
 	invalidPort := 0
-	_, err := mergeSettings(current, UpdateInput{HTTP: &HTTPInput{IPv4Port: &invalidPort}})
+	_, err := testPolicy.mergeSettings(current, UpdateInput{HTTP: &HTTPInput{IPv4Port: &invalidPort}})
 	if !apperror.IsCode(err, apperror.CodeValidationError) {
 		t.Fatalf("invalid port error = %v", err)
 	}
-	_, err = mergeSettings(current, UpdateInput{Registration: &RegistrationInput{}})
+	_, err = testPolicy.mergeSettings(current, UpdateInput{Registration: &RegistrationInput{}})
 	if !apperror.IsCode(err, apperror.CodeValidationError) {
 		t.Fatalf("missing registration error = %v", err)
 	}
 	invalidTTL := 10
-	_, err = mergeStorage(current, StorageInput{UploadTTLSeconds: &invalidTTL})
+	_, err = testPolicy.mergeStorage(current, StorageInput{UploadTTLSeconds: &invalidTTL})
 	if !apperror.IsCode(err, apperror.CodeValidationError) {
 		t.Fatalf("invalid upload TTL error = %v", err)
 	}
@@ -222,7 +223,7 @@ func TestMergeSettingsValidatesBoundsAndNullableFields(t *testing.T) {
 func TestMergeMediaToolsAllowsBlankPathsForSystemPath(t *testing.T) {
 	current := settingsTestConfig(t)
 	empty := ""
-	candidate, err := mergeMediaTools(current, MediaToolsInput{FFmpegPath: &empty, FFprobePath: &empty})
+	candidate, err := testPolicy.mergeMediaTools(current, MediaToolsInput{FFmpegPath: &empty, FFprobePath: &empty})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +235,7 @@ func TestMergeMediaToolsAllowsBlankPathsForSystemPath(t *testing.T) {
 func TestMergeMediaToolsAllowsBlankDirectoryForSystemPath(t *testing.T) {
 	current := settingsTestConfig(t)
 	empty := ""
-	candidate, err := mergeMediaTools(current, MediaToolsInput{Directory: &empty})
+	candidate, err := testPolicy.mergeMediaTools(current, MediaToolsInput{Directory: &empty})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +247,7 @@ func TestMergeMediaToolsAllowsBlankDirectoryForSystemPath(t *testing.T) {
 func TestMergeStorageUpdatesMaxUploadBytesStandaloneAndCombined(t *testing.T) {
 	current := settingsTestConfig(t)
 	nextLimit := int64(64 * 1024 * 1024)
-	candidate, err := mergeSettings(current, UpdateInput{
+	candidate, err := testPolicy.mergeSettings(current, UpdateInput{
 		ExpectedVersion: 1,
 		Storage:         &StorageInput{MaxUploadBytes: &nextLimit},
 	})
@@ -283,7 +284,7 @@ func TestPresentSettingsHidesSecretsAndReportsRestartFields(t *testing.T) {
 
 func settingsTestConfig(t *testing.T) config.Config {
 	t.Helper()
-	cfg, err := config.Parse(map[string]string{
+	cfg, err := testPolicy.host.Parse(map[string]string{
 		"APP_ENV": "production", "DATABASE_URL": "postgres://xymusic:password@127.0.0.1:5432/xymusic?sslmode=disable",
 		"DATABASE_MAX_CONNECTIONS": "10", "ACCESS_TOKEN_SECRET": "12345678901234567890123456789012",
 		"IDEMPOTENCY_ENCRYPTION_SECRET": "22345678901234567890123456789012",

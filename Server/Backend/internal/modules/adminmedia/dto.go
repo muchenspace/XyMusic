@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+
+	"xymusic/server/internal/shared/artworkcompletion"
 )
 
 // OptionalString preserves whether an optional JSON property was supplied.
@@ -31,7 +33,7 @@ type CreateUploadInput struct {
 }
 
 type CompleteUploadInput struct {
-	CompletionFence CompletionFence `json:"-"`
+	CompletionFence artworkcompletion.Fence `json:"-"`
 }
 
 type UploadReservationDTO struct {

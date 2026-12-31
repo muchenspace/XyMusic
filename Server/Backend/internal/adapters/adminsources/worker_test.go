@@ -9,18 +9,22 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/clock"
+	"xymusic/server/internal/platform/libraryfs"
+	"xymusic/server/internal/shared/libraryroot"
 )
 
 func TestWorkerInitializesDefaultAndStartupSources(t *testing.T) {
 	directory := t.TempDir()
 	store := &workerStoreStub{startupIDs: []string{testRootID}}
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		WorkerID: "scan-test", Clock: clock.System{},
 		Store: store, Scanner: scannerFunc(func(context.Context, adminsources.ScanInput) (adminsources.ScanResult, error) {
 			return adminsources.ScanResult{}, nil
 		}),
-		RootDirectory: directory, RootProbe: OSRootProbe{},
+		RootDirectory: directory, RootProbe: libraryfs.Probe{},
 		DefaultRoot: config.LocalLibrary{
-			Name: "Local", Directory: directory, Mode: string(adminsources.RootModeReadOnly), Enabled: true,
+			Name: "Local", Directory: directory, Mode: string(libraryroot.ReadOnly), Enabled: true,
 			SyncOnStartup: true, IncludePatterns: []string{}, ExcludePatterns: []string{},
 		},
 	})
@@ -30,7 +34,7 @@ func TestWorkerInitializesDefaultAndStartupSources(t *testing.T) {
 	if err := worker.Initialize(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if store.initializeCalls != 1 || store.ensureCalls != 1 || store.defaultMutation.Path != directory || store.defaultMutation.Status != adminsources.RootStatusUnknown {
+	if store.initializeCalls != 1 || store.ensureCalls != 1 || store.defaultMutation.Path != directory || store.defaultMutation.Status != libraryroot.StatusUnknown {
 		t.Fatalf("initialization=%d ensure=%d mutation=%+v", store.initializeCalls, store.ensureCalls, store.defaultMutation)
 	}
 	if len(store.enqueued) != 1 || store.enqueued[0].RootID != testRootID || !store.enqueued[0].Deduplicate {
@@ -42,16 +46,17 @@ func TestWorkerInitializeSkipsDismissedDefaultRootEvenWhenDirectoryIsMissing(t *
 	rootDirectory := t.TempDir()
 	missingDirectory := filepath.Join(rootDirectory, "deleted-music")
 	store := &workerStoreStub{
-		dismissedPaths: map[string]bool{adminsources.NormalizeRootPath(missingDirectory): true},
+		dismissedPaths: map[string]bool{libraryfs.RootKey(missingDirectory): true},
 		startupIDs:     []string{testRootID},
 	}
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		WorkerID: "scan-test", Clock: clock.System{},
 		Store: store, Scanner: scannerFunc(func(context.Context, adminsources.ScanInput) (adminsources.ScanResult, error) {
 			return adminsources.ScanResult{}, nil
 		}),
-		RootDirectory: rootDirectory, RootProbe: OSRootProbe{},
+		RootDirectory: rootDirectory, RootProbe: libraryfs.Probe{},
 		DefaultRoot: config.LocalLibrary{
-			Name: "Local", Directory: "deleted-music", Mode: string(adminsources.RootModeReadOnly), Enabled: true,
+			Name: "Local", Directory: "deleted-music", Mode: string(libraryroot.ReadOnly), Enabled: true,
 			SyncOnStartup: true, IncludePatterns: []string{}, ExcludePatterns: []string{},
 		},
 	})
@@ -73,12 +78,13 @@ func TestWorkerInitializeTreatsErrDefaultRootDismissedAsNoOp(t *testing.T) {
 	directory := t.TempDir()
 	store := &workerStoreStub{ensureErr: adminsources.ErrDefaultRootDismissed}
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		WorkerID: "scan-test", Clock: clock.System{},
 		Store: store, Scanner: scannerFunc(func(context.Context, adminsources.ScanInput) (adminsources.ScanResult, error) {
 			return adminsources.ScanResult{}, nil
 		}),
-		RootDirectory: directory, RootProbe: OSRootProbe{},
+		RootDirectory: directory, RootProbe: libraryfs.Probe{},
 		DefaultRoot: config.LocalLibrary{
-			Name: "Local", Directory: directory, Mode: string(adminsources.RootModeReadOnly), Enabled: true,
+			Name: "Local", Directory: directory, Mode: string(libraryroot.ReadOnly), Enabled: true,
 			SyncOnStartup: true, IncludePatterns: []string{}, ExcludePatterns: []string{},
 		},
 	})
@@ -114,10 +120,10 @@ func TestWorkerExecutesClaimWithProgressAndFencing(t *testing.T) {
 		return adminsources.ScanResult{DiscoveredFiles: 3, ProcessedFiles: 3, FailedFiles: 1, DeletedFiles: 2}, nil
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: OSRootProbe{},
+		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{},
 		WorkerID: "worker-test", Lease: time.Second, Heartbeat: 100 * time.Millisecond,
-		ProgressWrite: 0, Now: func() time.Time { return now },
-		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(adminsources.RootModeReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
+		ProgressWrite: 0, Clock: fixedScanClock{now: now},
+		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -148,9 +154,10 @@ func TestWorkerFinalizesRequestedCancellation(t *testing.T) {
 		return adminsources.ScanResult{}, adminsources.ErrScanCancelled
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: OSRootProbe{}, WorkerID: "worker-test",
+		Clock: clock.System{},
+		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
 		Lease: time.Second, Heartbeat: 100 * time.Millisecond,
-		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(adminsources.RootModeReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
+		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -182,9 +189,10 @@ func TestWorkerStopsScannerWhenHeartbeatFails(t *testing.T) {
 		}
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: OSRootProbe{}, WorkerID: "worker-test",
+		Clock: clock.System{},
+		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
 		Lease: time.Second, Heartbeat: 10 * time.Millisecond,
-		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(adminsources.RootModeReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
+		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -216,9 +224,10 @@ func TestWorkerStopsScannerWhenScanOwnershipIsLost(t *testing.T) {
 		return adminsources.ScanResult{}, adminsources.ErrScanCancelled
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: OSRootProbe{}, WorkerID: "worker-test",
+		Clock: clock.System{},
+		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
 		Lease: time.Second, Heartbeat: 100 * time.Millisecond,
-		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(adminsources.RootModeReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
+		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +251,7 @@ type workerStoreStub struct {
 	initializeCalls  int
 	ensureCalls      int
 	scheduleCalls    int
-	defaultMutation  adminsources.RootMutation
+	defaultMutation  libraryroot.Spec
 	dismissedPaths   map[string]bool
 	ensureErr        error
 	startupIDs       []string
@@ -267,7 +276,7 @@ func (stub *workerStoreStub) IsDefaultRootDismissed(_ context.Context, normalize
 	return stub.dismissedPaths[normalizedPath], nil
 }
 
-func (stub *workerStoreStub) EnsureDefaultRoot(_ context.Context, mutation adminsources.RootMutation) (adminsources.Root, error) {
+func (stub *workerStoreStub) EnsureDefaultRoot(_ context.Context, mutation libraryroot.Spec) (adminsources.Root, error) {
 	stub.ensureCalls++
 	stub.defaultMutation = mutation
 	if stub.ensureErr != nil {
@@ -328,3 +337,10 @@ func (stub *workerStoreStub) FinalizeScanFailure(_ context.Context, _ adminsourc
 	stub.finalStatus, stub.finalError = status, failure
 	return stub.owned, nil
 }
+
+type fixedScanClock struct {
+	clock.System
+	now time.Time
+}
+
+func (c fixedScanClock) Now() time.Time { return c.now }

@@ -2,7 +2,7 @@ import type { Playlist, PlaylistDetail, PlaylistEntry, Track } from "../../domai
 import type { LibraryView } from "../navigation";
 import type { FavoriteSort, PlaylistSort } from "../../domain/pagination";
 import type { PlaylistUseCases } from "../use-cases/PlaylistUseCases";
-import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken, CancellationSignal } from "../ports/Cancellation";
 import { isConnectionFailure } from "../errors/RequestFailure";
 
 export interface LibraryListSnapshot {
@@ -18,7 +18,7 @@ export interface LibraryPageRequest {
 
 export interface LibraryPageOptions<T> {
   abortPrevious: boolean;
-  load(signal: AbortSignal): Promise<T>;
+  load(signal: CancellationSignal): Promise<T>;
   apply(value: T): void;
   onError(cause: unknown): void;
   retry: () => Promise<void>;

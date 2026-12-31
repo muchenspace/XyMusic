@@ -3,13 +3,13 @@ package admincatalog
 import (
 	"context"
 
-	"xymusic/server/internal/modules/catalog"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 type Store interface {
-	ListArtists(context.Context, ArtistQuery) ([]ArtistRecord, int, error)
+	ListArtists(context.Context, CollectionQuery) ([]ArtistRecord, int, error)
 	FindArtist(context.Context, string) (ArtistRecord, error)
-	ListAlbums(context.Context, AlbumQuery) ([]AlbumRecord, int, error)
+	ListAlbums(context.Context, CollectionQuery) ([]AlbumRecord, int, error)
 	FindDuplicateAlbums(context.Context, DuplicateAlbumQuery) (DuplicateAlbumPage, error)
 	FindAlbum(context.Context, string, int, *AlbumTrackCursor, *int) (AlbumRecord, []TrackRecord, int, error)
 	ListTracks(context.Context, TrackQuery) ([]TrackRecord, int, error)
@@ -17,5 +17,5 @@ type Store interface {
 }
 
 type ArtworkPresenter interface {
-	Artworks(context.Context, []string) (map[string]catalog.ArtworkDTO, error)
+	Artworks(context.Context, []string) (map[string]mediadto.ArtworkDTO, error)
 }

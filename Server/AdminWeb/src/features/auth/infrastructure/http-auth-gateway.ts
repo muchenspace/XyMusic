@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { setCsrfToken } from "@/api/auth-session";
 import { apiRequest } from "@/api/transport";
 import type { AuthGateway } from "@/features/auth/application/auth-gateway";
@@ -27,7 +28,7 @@ export function activateHttpSession(session: HttpSession | null): void {
 }
 
 export class HttpAuthGateway implements AuthGateway {
-  session(signal?: AbortSignal): Promise<AdminSession> {
+  session(signal?: CancellationSignal): Promise<AdminSession> {
     return apiRequest<HttpSession>("/api/v1/admin/auth/session", { signal });
   }
 

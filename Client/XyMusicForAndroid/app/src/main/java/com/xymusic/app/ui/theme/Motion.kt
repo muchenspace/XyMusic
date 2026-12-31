@@ -1,6 +1,5 @@
 package com.xymusic.app.ui.theme
 
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
@@ -8,7 +7,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 
 object XyMotion {
     const val Instant = 0
@@ -51,6 +53,8 @@ object XyMotion {
             stiffness = Spring.StiffnessMedium,
         )
 
+    val IconCompress = tween<Float>(durationMillis = 65, easing = EaseOutQuart)
+
     val PressSpring =
         spring<Float>(
             dampingRatio = 0.82f,
@@ -66,19 +70,46 @@ object XyMotion {
     val ShimmerSpec = tween<Float>(durationMillis = 1400, easing = EaseInOutQuart)
 }
 
-// Route transitions stay alpha-only so navigation never remeasures the active page per frame.
-fun AnimatedContentTransitionScope<*>.fadeInto() = fadeIn(
-    animationSpec = tween(XyMotion.Quick, easing = XyMotion.NavigationEasing),
-)
+/** Peer tabs share a plane. Detail navigation moves along the reading direction. */
+internal enum class RouteMotion {
+    Peer,
+    Forward,
+    Back,
+    ;
 
-fun AnimatedContentTransitionScope<*>.fadeOutOf() = fadeOut(
-    animationSpec = tween(XyMotion.Quick, easing = XyMotion.NavigationEasing),
-)
+    private fun offset(width: Int, layout: LayoutDirection, entering: Boolean): Int {
+        val direction = if (layout == LayoutDirection.Ltr) 1 else -1
+        val distance = when (this) {
+            Peer -> 0
+            Forward -> if (entering) width / 10 else -width / 24
+            Back -> if (entering) -width / 24 else width / 10
+        }
+        return distance * direction
+    }
 
-fun AnimatedContentTransitionScope<*>.fadeBackInto() = fadeIn(
-    animationSpec = tween(XyMotion.Quick, easing = XyMotion.NavigationEasing),
-)
+    fun enter(layout: LayoutDirection) = fadeIn(
+        animationSpec = tween(XyMotion.Quick, easing = XyMotion.NavigationEasing),
+    ).let { fade ->
+        if (this == Peer) {
+            fade
+        } else {
+            fade + slideInHorizontally(
+                animationSpec = tween(XyMotion.Standard, easing = XyMotion.NavigationEasing),
+                initialOffsetX = { width -> offset(width, layout, entering = true) },
+            )
+        }
+    }
 
-fun AnimatedContentTransitionScope<*>.fadeBackOutOf() = fadeOut(
-    animationSpec = tween(XyMotion.Quick, easing = XyMotion.NavigationEasing),
-)
+    fun exit(layout: LayoutDirection) = fadeOut(
+        animationSpec = tween(XyMotion.Fast, easing = XyMotion.NavigationEasing),
+    ).let { fade ->
+        if (this == Peer) {
+            fade
+        } else {
+            fade + slideOutHorizontally(
+                animationSpec = tween(XyMotion.Quick, easing = XyMotion.NavigationEasing),
+                targetOffsetX = { width -> offset(width, layout, entering = false) },
+            )
+        }
+    }
+}

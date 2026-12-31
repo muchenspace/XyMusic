@@ -196,7 +196,7 @@ func TestArtistArtworkBatchProcessItemRetriesTransientFailureThenFailsAtLimit(t 
 					return nil, apperror.DependencyUnavailable("artist provider unavailable")
 				},
 			}, ArtistArtworkBatchServiceDependencies{
-				Clock: func() time.Time { return now }, RetryBase: 10 * time.Second,
+				Clock: batchClock(func() time.Time { return now }), RetryBase: 10 * time.Second,
 				RetryMax: time.Minute, Heartbeat: time.Hour, Lease: 2 * time.Hour,
 			})
 			service.processItemWithCompletion(context.Background(), artistArtworkBatchClaim(
@@ -454,6 +454,12 @@ func newArtistArtworkBatchTestServiceWith(
 	overrides ArtistArtworkBatchServiceDependencies,
 ) *ArtistArtworkBatchService {
 	t.Helper()
+	if overrides.WorkerID == "" {
+		overrides.WorkerID = "test-artwork"
+	}
+	if overrides.Clock == nil {
+		overrides.Clock = batchClock(time.Now)
+	}
 	overrides.Store = store
 	overrides.Processor = processor
 	service, err := NewArtistArtworkBatchService(overrides)

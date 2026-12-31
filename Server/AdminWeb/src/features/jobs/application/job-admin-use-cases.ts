@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   JobAdminGateway,
   JobEventSubscription,
@@ -14,11 +15,11 @@ import type {
 export class JobAdminUseCases {
   constructor(private readonly gateway: JobAdminGateway) {}
 
-  list(query: JobListQuery, signal?: AbortSignal): Promise<JobPage<JobSummary>> {
+  list(query: JobListQuery, signal?: CancellationSignal): Promise<JobPage<JobSummary>> {
     return this.gateway.list(query, signal);
   }
 
-  detail(jobId: string, signal?: AbortSignal): Promise<JobDetail> {
+  detail(jobId: string, signal?: CancellationSignal): Promise<JobDetail> {
     return this.gateway.detail(jobId, signal);
   }
 
@@ -30,7 +31,7 @@ export class JobAdminUseCases {
     return this.gateway.cancel(jobId);
   }
 
-  listWritebacks(query: WritebackListQuery, signal?: AbortSignal): Promise<JobPage<MetadataWritebackJob>> {
+  listWritebacks(query: WritebackListQuery, signal?: CancellationSignal): Promise<JobPage<MetadataWritebackJob>> {
     return this.gateway.listWritebacks(query, signal);
   }
 

@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../ports/Cancellation";
 import type { Note, NoteWrite } from "../../domain/memories";
 import type { Track } from "../../domain/music";
 import type { MemoriesRepository } from "../ports/MemoriesRepository";
@@ -33,10 +34,10 @@ export class MemoriesUseCases {
       this.playback.seekTo(positionMs / 1000);
     }
   }
-  report(date: string, zone: string, signal: AbortSignal) {
+  report(date: string, zone: string, signal: CancellationSignal) {
     return this.repository.report(date, zone, signal);
   }
-  notes(query: string, cursor: string | null, signal: AbortSignal) {
+  notes(query: string, cursor: string | null, signal: CancellationSignal) {
     return this.repository.notes(query.trim(), cursor, signal);
   }
   async save(note: NoteWrite) {

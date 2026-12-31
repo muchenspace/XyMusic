@@ -24,11 +24,6 @@ var _ admintagscraping.Store = (*Repository)(nil)
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-var metadataFields = []string{
-	"title", "credits", "albumArtists", "album", "releaseDate", "trackNumber", "trackTotal",
-	"discNumber", "discTotal", "genres", "bpm", "isrc", "comment", "copyright", "lyrics",
-}
-
 const batchJobSelect = `
 	SELECT id, requested_by, options, status::text, total, processed, succeeded, failed,
 	       cancel_requested, started_at, completed_at, created_at, updated_at

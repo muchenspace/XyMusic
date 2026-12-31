@@ -1,7 +1,7 @@
 package com.xymusic.app.feature.search.domain
 
+import com.xymusic.app.core.model.search.SearchScope
 import com.xymusic.app.feature.search.domain.model.SearchQuery
-import com.xymusic.app.feature.search.domain.model.SearchScope
 
 class SearchUseCases(private val repository: SearchRepository) {
     fun observeOverview(query: SearchQuery) = repository.observeOverview(query)

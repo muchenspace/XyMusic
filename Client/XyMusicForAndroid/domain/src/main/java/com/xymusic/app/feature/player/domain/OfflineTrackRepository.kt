@@ -1,6 +1,6 @@
 package com.xymusic.app.feature.player.domain
 
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import kotlinx.coroutines.flow.Flow
 
 data class OfflineTrack(

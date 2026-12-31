@@ -3,21 +3,20 @@ package adminsettings
 import (
 	"context"
 	"errors"
-	"fmt"
-	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"xymusic/server/internal/config"
-	"xymusic/server/internal/modules/setup"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/runtimeinfo"
 	"xymusic/server/internal/shared/workerinfo"
 )
 
 type ServiceDependencies struct {
+	Host               config.Host
+	Paths              RuntimePaths
+	DataDirectory      string
 	Databases          DatabaseFactory
 	Runtime            RuntimeController
 	Store              Store
@@ -36,6 +35,9 @@ type ServiceDependencies struct {
 }
 
 type Service struct {
+	policy             settingsPolicy
+	paths              RuntimePaths
+	dataDirectory      string
 	databases          DatabaseFactory
 	runtime            RuntimeController
 	store              Store
@@ -51,28 +53,18 @@ type Service struct {
 	applicationVersion string
 	startedAt          time.Time
 	now                func() time.Time
-	transition         sync.Mutex
 }
 
 func NewService(dependencies ServiceDependencies) (*Service, error) {
 	if dependencies.Databases == nil || dependencies.Runtime == nil ||
 		dependencies.Store == nil || dependencies.Configuration == nil ||
 		dependencies.Storage == nil || dependencies.MediaTool == nil || dependencies.Worker == nil ||
-		dependencies.Metrics == nil || dependencies.DirectoryProbe == nil {
+		dependencies.Metrics == nil || dependencies.DirectoryProbe == nil ||
+		dependencies.Paths == nil || dependencies.Now == nil || dependencies.Host.Processors < 1 ||
+		dependencies.RootDirectory == "" || dependencies.ConfigurationPath == "" || dependencies.DataDirectory == "" {
 		return nil, errors.New("admin settings dependencies are required")
 	}
-	root, err := filepath.Abs(dependencies.RootDirectory)
-	if err != nil {
-		return nil, fmt.Errorf("resolve admin settings root: %w", err)
-	}
-	configurationPath, err := filepath.Abs(dependencies.ConfigurationPath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve admin settings configuration path: %w", err)
-	}
 	now := dependencies.Now
-	if now == nil {
-		now = time.Now
-	}
 	startedAt := dependencies.StartedAt
 	if startedAt.IsZero() {
 		startedAt = now()
@@ -82,13 +74,16 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 		version = "development"
 	}
 	return &Service{
-		databases: dependencies.Databases,
-		runtime:   dependencies.Runtime, store: dependencies.Store,
+		policy:        settingsPolicy{host: dependencies.Host, toolPath: dependencies.Paths.ToolPath},
+		paths:         dependencies.Paths,
+		dataDirectory: dependencies.DataDirectory,
+		databases:     dependencies.Databases,
+		runtime:       dependencies.Runtime, store: dependencies.Store,
 		configuration: dependencies.Configuration,
 		storage:       dependencies.Storage, mediaTool: dependencies.MediaTool, worker: dependencies.Worker,
 		metrics:        dependencies.Metrics,
 		directoryProbe: dependencies.DirectoryProbe,
-		rootDirectory:  root, configurationPath: configurationPath, listener: dependencies.Listener,
+		rootDirectory:  dependencies.RootDirectory, configurationPath: dependencies.ConfigurationPath, listener: dependencies.Listener,
 		applicationVersion: version, startedAt: startedAt, now: now,
 	}, nil
 }
@@ -106,7 +101,7 @@ func (service *Service) TestDatabase(ctx context.Context, input DatabaseInput) (
 	if err != nil {
 		return TestResponse{}, err
 	}
-	candidate, err := mergeDatabase(current, input)
+	candidate, err := service.policy.mergeDatabase(current, input)
 	if err != nil {
 		return TestResponse{}, err
 	}
@@ -125,12 +120,16 @@ func (service *Service) TestStorage(ctx context.Context, input StorageInput) (St
 	if err != nil {
 		return StorageTestResponse{}, err
 	}
-	candidate, err := mergeStorage(current, input)
+	candidate, err := service.policy.mergeStorage(current, input)
 	if err != nil {
 		return StorageTestResponse{}, err
 	}
 	started := service.now()
-	mediaStorage, err := service.storage.Open(candidate.MediaStorage)
+	resolved, err := service.paths.ResolveRuntime(candidate, service.rootDirectory)
+	if err != nil {
+		return StorageTestResponse{}, validation(err.Error())
+	}
+	mediaStorage, err := service.storage.Open(resolved.MediaStorage)
 	if err != nil {
 		return StorageTestResponse{}, err
 	}
@@ -154,11 +153,11 @@ func (service *Service) TestMediaTools(ctx context.Context, input MediaToolsInpu
 	if err != nil {
 		return TestResponse{}, err
 	}
-	candidate, err := mergeMediaTools(current, input)
+	candidate, err := service.policy.mergeMediaTools(current, input)
 	if err != nil {
 		return TestResponse{}, err
 	}
-	resolved, err := config.ResolveRuntime(candidate, service.rootDirectory)
+	resolved, err := service.paths.ResolveRuntime(candidate, service.rootDirectory)
 	if err != nil {
 		return TestResponse{}, validation(err.Error())
 	}
@@ -189,10 +188,7 @@ func (service *Service) TestLocalLibrary(_ context.Context, directory *string) (
 	if err != nil {
 		return LocalLibraryTestResponse{}, err
 	}
-	if !filepath.IsAbs(value) {
-		value = filepath.Join(service.rootDirectory, value)
-	}
-	value = filepath.Clean(value)
+	value = service.paths.Resolve(service.rootDirectory, value)
 	if err := service.requireDirectory(value); err != nil {
 		return LocalLibraryTestResponse{}, err
 	}
@@ -204,11 +200,11 @@ func (service *Service) ApplyIdempotently(
 	actorID, key string,
 	input UpdateInput,
 ) (IdempotentSettingsResult, error) {
-	current, _, err := service.activeConfig()
+	current, status, err := service.activeConfig()
 	if err != nil {
 		return IdempotentSettingsResult{}, err
 	}
-	candidate, err := mergeSettings(current, input)
+	candidate, err := service.policy.mergeSettings(current, input)
 	if err != nil {
 		return IdempotentSettingsResult{}, err
 	}
@@ -220,11 +216,11 @@ func (service *Service) ApplyIdempotently(
 	if err := candidatePool.RequireAdministrator(ctx, actorID); err != nil {
 		return IdempotentSettingsResult{}, err
 	}
+	resolved, err := service.paths.ResolveRuntime(candidate, service.rootDirectory)
+	if err != nil {
+		return IdempotentSettingsResult{}, validation(err.Error())
+	}
 	if !reflect.DeepEqual(current.Database, candidate.Database) {
-		resolved, resolveErr := config.ResolveRuntime(candidate, service.rootDirectory)
-		if resolveErr != nil {
-			return IdempotentSettingsResult{}, validation(resolveErr.Error())
-		}
 		if err := candidatePool.Migrate(ctx, resolved.Paths.MigrationsDirectory); err != nil {
 			return IdempotentSettingsResult{}, normalizeConfigurationError(err)
 		}
@@ -235,7 +231,7 @@ func (service *Service) ApplyIdempotently(
 	}
 	result, err := idempotency.Execute(ctx, actorID, "admin.system.settings.apply", key, input,
 		func() (SettingsDTO, error) {
-			return service.Apply(ctx, actorID, input)
+			return service.apply(ctx, current, candidate, resolved, status, input.ExpectedVersion)
 		})
 	if err != nil {
 		return IdempotentSettingsResult{}, err
@@ -243,75 +239,25 @@ func (service *Service) ApplyIdempotently(
 	return IdempotentSettingsResult{Status: result.Status, Body: result.Body, Replayed: result.Replayed}, nil
 }
 
-func (service *Service) Apply(ctx context.Context, actorID string, input UpdateInput) (SettingsDTO, error) {
-	service.transition.Lock()
-	defer service.transition.Unlock()
-	previous, status, err := service.activeConfig()
-	if err != nil {
-		return SettingsDTO{}, err
-	}
-	if input.ExpectedVersion < 1 || input.ExpectedVersion != status.Generation {
+func (service *Service) apply(ctx context.Context, previous, candidate, resolved config.Config, status runtimeinfo.Status, expected int) (SettingsDTO, error) {
+	if expected < 1 || expected != status.Generation {
 		return SettingsDTO{}, apperror.Conflict(apperror.CodeVersionConflict, "System settings version is stale", map[string]any{
-			"expectedVersion": input.ExpectedVersion, "currentVersion": status.Generation,
+			"expectedVersion": expected, "currentVersion": status.Generation,
 		})
-	}
-	candidate, err := mergeSettings(previous, input)
-	if err != nil {
-		return SettingsDTO{}, err
 	}
 	changed := changedFields(previous, candidate)
 	if len(changed) == 0 {
 		return SettingsDTO{}, validation("At least one system setting must change")
 	}
-	candidatePool, err := service.databases.Open(ctx, candidate.Database)
+	result, err := presentSettings(candidate, expected+1, runtimeinfo.SourceManaged, service.listener)
 	if err != nil {
 		return SettingsDTO{}, normalizeConfigurationError(err)
 	}
-	defer candidatePool.Close()
-	if err := candidatePool.RequireAdministrator(ctx, actorID); err != nil {
-		return SettingsDTO{}, err
+	if err := service.validateAffectedDependencies(ctx, previous, candidate, resolved); err != nil {
+		return SettingsDTO{}, normalizeConfigurationError(err)
 	}
-	resolvedCandidate, err := config.ResolveRuntime(candidate, service.rootDirectory)
-	if err != nil {
-		return SettingsDTO{}, validation(err.Error())
-	}
-	if hasPrefix(changed, "database.") {
-		if err := candidatePool.Migrate(ctx, resolvedCandidate.Paths.MigrationsDirectory); err != nil {
-			return SettingsDTO{}, normalizeConfigurationError(err)
-		}
-	}
-	failure := func(cause error) (SettingsDTO, error) {
-		active, ok := service.runtime.ActiveConfig()
-		if ok && reflect.DeepEqual(active, candidate) {
-			_ = service.runtime.Initialize(context.WithoutCancel(ctx), previous, status.Source)
-			_ = service.configuration.Save(previous)
-		}
-		return SettingsDTO{}, normalizeConfigurationError(cause)
-	}
-	if err := service.validateAffectedDependencies(ctx, previous, candidate, resolvedCandidate); err != nil {
-		return failure(err)
-	}
-	if !reflect.DeepEqual(previous.MediaStorage, candidate.MediaStorage) {
-		mediaStorage, openErr := service.storage.Open(candidate.MediaStorage)
-		if openErr != nil {
-			return failure(openErr)
-		}
-		ensureErr := mediaStorage.EnsureDirectories(ctx)
-		mediaStorage.Close()
-		if ensureErr != nil {
-			return failure(ensureErr)
-		}
-	}
-	if err := service.runtime.Initialize(ctx, candidate, setup.RuntimeSourceManaged); err != nil {
-		return failure(err)
-	}
-	if err := service.configuration.Save(candidate); err != nil {
-		return failure(err)
-	}
-	newStatus := service.runtime.Status()
-	result, err := presentSettings(candidate, newStatus.Generation, setup.RuntimeSourceManaged, service.listener)
-	if err != nil {
-		return failure(err)
+	if err := service.runtime.ApplySettings(ctx, candidate, expected, service.configuration.Save); err != nil {
+		return SettingsDTO{}, normalizeConfigurationError(err)
 	}
 	result.AppliedFields = changed
 	return result, nil
@@ -322,7 +268,7 @@ func (service *Service) SystemInformation(ctx context.Context) (SystemInformatio
 	if err != nil {
 		return SystemInformationDTO{}, err
 	}
-	resolved, err := config.ResolveRuntime(cfg, service.rootDirectory)
+	resolved, err := service.paths.ResolveRuntime(cfg, service.rootDirectory)
 	if err != nil {
 		return SystemInformationDTO{}, err
 	}
@@ -344,7 +290,7 @@ func (service *Service) SystemInformation(ctx context.Context) (SystemInformatio
 }
 
 func (service *Service) systemInformationDTO(
-	status setup.RuntimeSnapshot,
+	status runtimeinfo.Status,
 	databaseVersion string,
 	migrationVersion string,
 	ffmpegVersion *string,
@@ -356,20 +302,20 @@ func (service *Service) systemInformationDTO(
 		uptime = 0
 	}
 	return SystemInformationDTO{
-		ApplicationVersion: service.applicationVersion, RuntimeVersion: runtime.Version(),
-		Platform: runtime.GOOS, Architecture: runtime.GOARCH, UptimeSeconds: int64(uptime / time.Second),
+		ApplicationVersion: service.applicationVersion, RuntimeVersion: service.policy.host.Version,
+		Platform: service.policy.host.Platform, Architecture: service.policy.host.Architecture, UptimeSeconds: int64(uptime / time.Second),
 		DatabaseVersion: databaseVersion, MigrationVersion: migrationVersion, FFmpegVersion: ffmpegVersion,
-		DataDirectory: dataDirectory(service.configurationPath), ConfigurationFile: service.configurationPath,
+		DataDirectory: service.dataDirectory, ConfigurationFile: service.configurationPath,
 		ConfigurationSource: status.Source, Worker: worker, Metrics: service.metrics.Snapshot(), Queues: queues,
 	}
 }
 
-func (service *Service) activeConfig() (config.Config, setup.RuntimeSnapshot, error) {
-	active, ok := service.runtime.ActiveConfig()
+func (service *Service) activeConfig() (config.Config, runtimeinfo.Status, error) {
+	active, status, ok := service.runtime.ActiveConfig()
 	if !ok {
-		return config.Config{}, setup.RuntimeSnapshot{}, apperror.DependencyUnavailable("The managed runtime is not available")
+		return config.Config{}, runtimeinfo.Status{}, apperror.DependencyUnavailable("The managed runtime is not available")
 	}
-	return active, service.runtime.Status(), nil
+	return active, status, nil
 }
 
 func (service *Service) validateAffectedDependencies(
@@ -377,14 +323,16 @@ func (service *Service) validateAffectedDependencies(
 	previous, candidate, resolved config.Config,
 ) error {
 	if !reflect.DeepEqual(previous.MediaStorage, candidate.MediaStorage) {
-		mediaStorage, err := service.storage.Open(candidate.MediaStorage)
+		mediaStorage, err := service.storage.Open(resolved.MediaStorage)
 		if err != nil {
 			return err
 		}
-		probeErr := mediaStorage.Probe(ctx)
-		mediaStorage.Close()
-		if probeErr != nil {
-			return probeErr
+		defer mediaStorage.Close()
+		if err := mediaStorage.EnsureDirectories(ctx); err != nil {
+			return err
+		}
+		if err := mediaStorage.Probe(ctx); err != nil {
+			return err
 		}
 	}
 	if !reflect.DeepEqual(previous.Media, candidate.Media) || previous.Paths.MediaToolsDirectory != candidate.Paths.MediaToolsDirectory {
@@ -404,24 +352,14 @@ func (service *Service) validateAffectedDependencies(
 }
 
 func (service *Service) requireDirectory(path string) error {
-	info, err := service.directoryProbe.Stat(path)
-	if err != nil || !info.IsDir() {
+	isDir, err := service.directoryProbe.IsDirectory(path)
+	if err != nil || !isDir {
 		return validation("Music directory is not readable")
 	}
-	directory, err := service.directoryProbe.Open(path)
-	if err != nil {
+	if err := service.directoryProbe.Readable(path); err != nil {
 		return validation("Music directory is not readable by the service process")
 	}
-	return directory.Close()
-}
-
-func hasPrefix(values []string, prefix string) bool {
-	for _, value := range values {
-		if strings.HasPrefix(value, prefix) {
-			return true
-		}
-	}
-	return false
+	return nil
 }
 
 func normalizeConfigurationError(err error) error {
@@ -430,7 +368,7 @@ func normalizeConfigurationError(err error) error {
 	}
 	return apperror.New(
 		apperror.CodeDependencyUnavailable,
-		"The candidate configuration could not be applied; the previous runtime remains active",
+		"The candidate configuration could not be applied",
 		apperror.WithCause(err),
 	)
 }

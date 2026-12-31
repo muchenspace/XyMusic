@@ -58,6 +58,7 @@ function fail(): void {
     <img
       v-if="src && !failed"
       ref="imgEl"
+      :key="imageUrl"
       :src="imageUrl"
       :srcset="srcset"
       :sizes="sizes"

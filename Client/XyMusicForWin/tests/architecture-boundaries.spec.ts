@@ -23,12 +23,53 @@ const sharedForbiddenImports: ReadonlySet<string> = new Set([
 ]);
 
 describe("source architecture boundaries", () => {
+  it("rejects cycles, including type exports, worker entry points and dynamic imports", () => {
+    const files = sourceFiles(sourceRoot);
+    const modules = new Set(files.map(file => path.normalize(file)));
+    const graph = new Map<string, string[]>();
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      const dependencies: string[] = [];
+      for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\bnew URL\(\s*)["'](\.{1,2}\/[^"']+)["']/gu)) {
+        const base = path.resolve(path.dirname(file), match[1]!);
+        const target = [base, base + ".ts", base + ".vue", path.join(base, "index.ts")].find(item => modules.has(item));
+        if (target) dependencies.push(target);
+      }
+      graph.set(file, dependencies);
+    }
+    const seen = new Set<string>();
+    const stack: string[] = [];
+    const cycles: string[][] = [];
+    function visit(file: string): void {
+      const start = stack.indexOf(file);
+      if (start >= 0) {
+        cycles.push([...stack.slice(start), file].map(relative));
+        return;
+      }
+      if (seen.has(file)) return;
+      seen.add(file);
+      stack.push(file);
+      for (const dependency of graph.get(file) ?? []) visit(dependency);
+      stack.pop();
+    }
+    files.forEach(visit);
+    expect(cycles).toEqual([]);
+  });
+
+  it("releases background activity and page listeners when the root is unmounted", () => {
+    const main = readFileSync(path.join(sourceRoot, "main.ts"), "utf8");
+    for (const effect of ["queueLoading.cancel", "playbackHandoff.detach", "lyricsCache.clear", "lyricsPreferencePersistence.dispose"]) {
+      expect(main).toContain(`services.${effect}()`);
+    }
+  });
+
   it("isolates host calls, UI frameworks and HTTP status decisions from the core", () => {
     const violations: string[] = [];
     for (const layer of ["domain", "application", "shared"]) {
       for (const file of sourceFiles(path.join(sourceRoot, layer))) {
         const text = readFileSync(file, "utf8");
-        if (/\b(?:crypto|document|navigator|window)\.\w+|\b(?:Date\.now|new Date|new AbortController)\(\s*\)|\.status\s*[!=<>]+\s*[45]\d\d\b/u.test(text)
+        if (/\b(?:crypto|document|navigator|window)\.\w+|\b(?:Date\.now|Math\.random|new Date|new AbortController)\(\s*\)|\.status\s*[!=<>]+\s*[45]\d\d\b/u.test(text)
+          || /\b(?:AbortSignal|RequestInit|Response|Window|MediaSession|EventTarget)\b/u.test(text)
           || /(?:from\s*|import\s*\(\s*)["'][^.]/u.test(text)) violations.push(relative(file));
       }
     }

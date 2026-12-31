@@ -28,12 +28,14 @@ import com.xymusic.app.feature.playlist.domain.PlaylistRepository
 import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.search.domain.SearchRepository
 import com.xymusic.app.feature.search.domain.SearchUseCases
+import com.xymusic.app.feature.settings.domain.AvatarImageNormalizer
 import com.xymusic.app.feature.settings.domain.ProfileRepository
 import com.xymusic.app.feature.settings.domain.ProfileUseCases
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import java.util.UUID
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 
@@ -64,7 +66,9 @@ object UseCaseModule {
     fun provideMemoriesUseCases(repository: MemoriesRepository): MemoriesUseCases = MemoriesUseCases(repository)
 
     @Provides
-    fun providePlayerUseCases(repository: PlayerRepository): PlayerUseCases = PlayerUseCases(repository)
+    fun providePlayerUseCases(repository: PlayerRepository): PlayerUseCases = PlayerUseCases(repository) {
+        UUID.randomUUID().toString()
+    }
 
     @Provides
     fun providePlaybackSnapshotUseCases(
@@ -79,7 +83,8 @@ object UseCaseModule {
     fun provideSearchUseCases(repository: SearchRepository): SearchUseCases = SearchUseCases(repository)
 
     @Provides
-    fun provideProfileUseCases(repository: ProfileRepository): ProfileUseCases = ProfileUseCases(repository)
+    fun provideProfileUseCases(repository: ProfileRepository, normalizer: AvatarImageNormalizer): ProfileUseCases =
+        ProfileUseCases(repository, normalizer)
 
     @Provides
     fun provideAppSettingsUseCases(repository: AppSettingsRepository): AppSettingsUseCases =

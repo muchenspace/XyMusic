@@ -11,13 +11,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/admincatalog"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/audiostatus"
 	"xymusic/server/internal/shared/pagination"
 	"xymusic/server/internal/shared/textlength"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
@@ -32,10 +32,10 @@ type API interface {
 
 type Routes struct {
 	service  API
-	identity adminauth.Identity
+	identity adminsession.Authenticator
 }
 
-func NewRoutes(service API, identity adminauth.Identity) (*Routes, error) {
+func NewRoutes(service API, identity adminsession.Authenticator) (*Routes, error) {
 	if service == nil {
 		return nil, errors.New("admin catalog query API is required")
 	}
@@ -192,7 +192,7 @@ func (routes *Routes) listTracks(c *gin.Context) error {
 		return err
 	}
 	statusValue, statusPresent := httpserver.LastQueryValue(c, "status")
-	status := admincatalog.AudioStatus(statusValue)
+	status := audiostatus.Status(statusValue)
 	if statusPresent && !admincatalog.ValidAudioStatusFilter(status) {
 		return queryContractError()
 	}
@@ -265,7 +265,7 @@ func bindNamedCursor(c *gin.Context, cursorName string) (string, error) {
 }
 
 func (routes *Routes) authenticate(c *gin.Context) error {
-	_, err := adminauthhttp.RequireAdmin(c, routes.identity, false)
+	_, err := adminsession.RequireAdmin(c, routes.identity, false)
 	return err
 }
 

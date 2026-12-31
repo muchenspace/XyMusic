@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 func TestNormalizeUsernameUsesLegacyNFKCCaseFold(t *testing.T) {
 	t.Parallel()
-	if actual := NormalizeUsername("  ＡLiＣe  "); actual != "alice" {
-		t.Fatalf("NormalizeUsername() = %q, want alice", actual)
+	if actual := identitycontract.NormalizeUsername("  ＡLiＣe  "); actual != "alice" {
+		t.Fatalf("identitycontract.NormalizeUsername() = %q, want alice", actual)
 	}
 }
 
@@ -48,10 +49,10 @@ func TestBearerToken(t *testing.T) {
 
 func TestInputValidation(t *testing.T) {
 	t.Parallel()
-	validDevice := DeviceInfoInput{
+	validDevice := identitycontract.DeviceInfoInput{
 		InstallationID: "550e8400-e29b-41d4-a716-446655440000",
 		Name:           "Windows PC",
-		Platform:       DevicePlatformWindows,
+		Platform:       identitycontract.DevicePlatformWindows,
 		AppVersion:     "1.2.3",
 	}
 	tests := []struct {
@@ -60,11 +61,11 @@ func TestInputValidation(t *testing.T) {
 	}{
 		{name: "registration username", err: ValidateRegistration("two words", "password1")},
 		{name: "registration password", err: ValidateRegistration("alice_1", "short")},
-		{name: "login username", err: ValidateLogin(LoginInput{Username: "a", Password: "password1", Device: validDevice})},
-		{name: "login empty password", err: ValidateLogin(LoginInput{Username: "alice", Device: validDevice})},
-		{name: "device uuid", err: validateDevice(DeviceInfoInput{Name: "PC", Platform: DevicePlatformWindows, AppVersion: "1", InstallationID: "not-a-uuid"})},
-		{name: "device platform", err: validateDevice(DeviceInfoInput{Name: "PC", Platform: "LINUX", AppVersion: "1", InstallationID: validDevice.InstallationID})},
-		{name: "device trimmed name", err: validateDevice(DeviceInfoInput{Name: "   ", Platform: DevicePlatformWindows, AppVersion: "1", InstallationID: validDevice.InstallationID})},
+		{name: "login username", err: ValidateLogin(identitycontract.LoginInput{Username: "a", Password: "password1", Device: validDevice})},
+		{name: "login empty password", err: ValidateLogin(identitycontract.LoginInput{Username: "alice", Device: validDevice})},
+		{name: "device uuid", err: validateDevice(identitycontract.DeviceInfoInput{Name: "PC", Platform: identitycontract.DevicePlatformWindows, AppVersion: "1", InstallationID: "not-a-uuid"})},
+		{name: "device platform", err: validateDevice(identitycontract.DeviceInfoInput{Name: "PC", Platform: "LINUX", AppVersion: "1", InstallationID: validDevice.InstallationID})},
+		{name: "device trimmed name", err: validateDevice(identitycontract.DeviceInfoInput{Name: "   ", Platform: identitycontract.DevicePlatformWindows, AppVersion: "1", InstallationID: validDevice.InstallationID})},
 		{name: "refresh token", err: ValidateRefreshInput("short", "valid-key")},
 		{name: "idempotency key", err: ValidateRefreshInput(strings.Repeat("r", 64), "bad key")},
 	}
@@ -75,7 +76,7 @@ func TestInputValidation(t *testing.T) {
 			}
 		})
 	}
-	if err := ValidateLogin(LoginInput{Username: "alice", Password: "password1", Device: validDevice}); err != nil {
+	if err := ValidateLogin(identitycontract.LoginInput{Username: "alice", Password: "password1", Device: validDevice}); err != nil {
 		t.Fatalf("valid login rejected: %v", err)
 	}
 	if err := ValidateRefreshInput(strings.Repeat("r", 64), "request-123"); err != nil {
@@ -85,21 +86,21 @@ func TestInputValidation(t *testing.T) {
 
 func TestAuthSessionDTOJSONCompatibility(t *testing.T) {
 	t.Parallel()
-	dto := AuthSessionDTO{
-		User: CurrentUserDTO{
+	dto := identitycontract.AuthSessionDTO{
+		User: identitycontract.CurrentUserDTO{
 			ID:          "user-1",
 			Username:    "alice",
 			DisplayName: "Alice",
 			Bio:         nil,
 			Avatar:      nil,
-			Role:        RoleUser,
-			Status:      UserStatusActive,
+			Role:        identitycontract.RoleUser,
+			Status:      identitycontract.UserStatusActive,
 			Version:     1,
 			CreatedAt:   "2026-01-02T03:04:05.000Z",
 			UpdatedAt:   "2026-01-02T03:04:05.000Z",
 		},
-		Session: SessionDTO{ID: "session-1", DeviceName: "PC", CreatedAt: "2026-01-02T03:04:05.000Z"},
-		Tokens: TokensDTO{
+		Session: identitycontract.SessionDTO{ID: "session-1", DeviceName: "PC", CreatedAt: "2026-01-02T03:04:05.000Z"},
+		Tokens: identitycontract.TokensDTO{
 			TokenType:             "Bearer",
 			AccessToken:           "access",
 			AccessTokenExpiresAt:  "2026-01-02T03:19:05.000Z",

@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   CreateUserInput,
   UpdateUserInput,
@@ -7,8 +8,8 @@ import type {
 } from "@/features/users/domain/models";
 
 export interface UserAdminGateway {
-  list(query: UserListQuery, signal?: AbortSignal): Promise<UserPage>;
-  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<UserDetail>;
+  list(query: UserListQuery, signal?: CancellationSignal): Promise<UserPage>;
+  detail(userId: string, query: Pick<UserListQuery, "page" | "pageSize" | "cursor">, signal?: CancellationSignal): Promise<UserDetail>;
   create(input: CreateUserInput): Promise<UserDetail>;
   update(userId: string, input: UpdateUserInput): Promise<UserDetail>;
   resetPassword(userId: string, expectedVersion: number, password: string, reason?: string): Promise<void>;

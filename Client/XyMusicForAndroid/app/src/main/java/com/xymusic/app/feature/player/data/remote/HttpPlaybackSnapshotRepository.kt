@@ -4,6 +4,7 @@ import com.xymusic.app.core.common.IoDispatcher
 import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.core.data.media.CatalogLocalDataSource
 import com.xymusic.app.core.data.media.remote.TrackSummaryDto
+import com.xymusic.app.core.model.player.PlayerQueueItem
 import com.xymusic.app.core.network.ServerRuntimeCoordinator
 import com.xymusic.app.core.security.TokenVault
 import com.xymusic.app.core.session.SessionIdentityProvider
@@ -18,7 +19,6 @@ import com.xymusic.app.feature.player.domain.SnapshotOwner
 import com.xymusic.app.feature.player.domain.SnapshotState
 import com.xymusic.app.feature.player.domain.SnapshotWriteResult
 import com.xymusic.app.feature.player.domain.isValidPlayerQueue
-import com.xymusic.app.feature.player.domain.model.PlayerQueueItem
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

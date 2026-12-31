@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +17,8 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/libraryroot"
+	"xymusic/server/internal/shared/runtimeinfo"
 )
 
 const (
@@ -27,6 +27,7 @@ const (
 )
 
 type Options struct {
+	Now                 func() time.Time
 	DatabaseErrors      DatabaseFailures
 	RootDirectory       string
 	ActualListener      ActualListener
@@ -37,15 +38,16 @@ type Options struct {
 	MediaStorage        MediaStorageFactory
 	MediaTool           MediaTool
 	ListenerProbe       ListenerProbe
-	SourceValidator     SourceValidator
+	SourceProbe         libraryroot.Probe
 	Passwords           PasswordHasher
 	SecretGenerator     func() (string, error)
-	Executables         ExecutableLocator
-	Files               FileProbe
+	Host                config.Host
+	Files               InstallationFiles
 	MigrationProbe      MigrationProbe
 }
 
 type Service struct {
+	now             func() time.Time
 	databaseErrors  DatabaseFailures
 	root            string
 	actualListener  ActualListener
@@ -55,11 +57,11 @@ type Service struct {
 	mediaStorage    MediaStorageFactory
 	mediaTool       MediaTool
 	listenerProbe   ListenerProbe
-	sourceValidator SourceValidator
+	sourceProbe     libraryroot.Probe
 	passwords       PasswordHasher
 	secretGenerator func() (string, error)
-	executables     ExecutableLocator
-	files           FileProbe
+	host            config.Host
+	files           InstallationFiles
 	migrationProbe  MigrationProbe
 
 	stateMu    sync.RWMutex
@@ -68,23 +70,9 @@ type Service struct {
 }
 
 func NewService(options Options) (*Service, error) {
-	if options.Executables == nil {
-		return nil, errors.New("setup executable locator is required")
-	}
-	if options.Files == nil {
-		return nil, errors.New("setup file probe is required")
-	}
 	root := strings.TrimSpace(options.RootDirectory)
-	if root == "" {
-		executable, err := options.Executables.Executable()
-		if err != nil {
-			return nil, fmt.Errorf("locate executable root: %w", err)
-		}
-		root = filepath.Dir(executable)
-	}
-	absoluteRoot, err := filepath.Abs(root)
-	if err != nil {
-		return nil, fmt.Errorf("resolve setup root: %w", err)
+	if root == "" || options.Now == nil || options.Files == nil || options.Host.Processors < 1 || options.Host.Platform == "" {
+		return nil, errors.New("setup root, file services and host configuration are required")
 	}
 	if options.Runtime == nil {
 		return nil, errors.New("setup runtime controller is required")
@@ -107,7 +95,7 @@ func NewService(options Options) (*Service, error) {
 	if options.ListenerProbe == nil {
 		return nil, errors.New("setup listener probe is required")
 	}
-	if options.SourceValidator == nil {
+	if options.SourceProbe == nil {
 		return nil, errors.New("setup source validator is required")
 	}
 	if options.Passwords == nil {
@@ -132,12 +120,13 @@ func NewService(options Options) (*Service, error) {
 	if actual.IPv6.Port == 0 {
 		actual.IPv6.Port = 3000
 	}
-	configured := options.Runtime.Status().Source != RuntimeSourceSetup
+	configured := options.Runtime.Status().Source != runtimeinfo.SourceSetup
 	if options.ConfiguredAtStartup != nil {
 		configured = *options.ConfiguredAtStartup
 	}
 	return &Service{
-		root:           filepath.Clean(absoluteRoot),
+		now:            options.Now,
+		root:           root,
 		actualListener: actual,
 		runtime:        options.Runtime,
 		store:          options.Store,
@@ -145,10 +134,10 @@ func NewService(options Options) (*Service, error) {
 		mediaStorage:    options.MediaStorage,
 		mediaTool:       options.MediaTool,
 		listenerProbe:   options.ListenerProbe,
-		sourceValidator: options.SourceValidator,
+		sourceProbe:     options.SourceProbe,
 		passwords:       options.Passwords,
 		secretGenerator: options.SecretGenerator,
-		executables:     options.Executables,
+		host:            options.Host,
 		files:           options.Files,
 		migrationProbe:  options.MigrationProbe,
 		configured:      configured,
@@ -170,7 +159,7 @@ func (s *Service) Status() StatusResponse {
 			Generation: runtimeStatus.Generation,
 			StartedAt:  runtimeStatus.StartedAt,
 		},
-		Platform: runtime.GOOS,
+		Platform: s.host.Platform,
 	}
 }
 
@@ -178,7 +167,7 @@ func (s *Service) RequireSetup() error {
 	s.stateMu.RLock()
 	configured := s.configured
 	s.stateMu.RUnlock()
-	if configured || s.runtime.Status().Phase == RuntimePhaseReady {
+	if configured || s.runtime.Status().Phase == runtimeinfo.PhaseReady {
 		return apperror.Forbidden("初始化已经完成，不能再次执行初始化操作。")
 	}
 	return nil
@@ -256,8 +245,7 @@ func (s *Service) testPaths(_ context.Context, input PathsInput) (PathsTestRespo
 			}),
 		)
 	}
-	indexInfo, err := s.files.Stat(filepath.Join(resolved.AdminWebDirectory, "index.html"))
-	if err != nil || !indexInfo.Mode().IsRegular() {
+	if err := s.files.IndexAvailable(resolved.AdminWebDirectory); err != nil {
 		return PathsTestResponse{}, apperror.New(
 			apperror.CodeValidationError,
 			"Admin web directory must contain index.html",
@@ -301,7 +289,7 @@ func (s *Service) testDatabase(ctx context.Context, input DatabaseTestInput) (Da
 	if err != nil {
 		return DatabaseTestResponse{}, err
 	}
-	started := time.Now()
+	started := s.now()
 	connection, err := s.databases.Open(ctx, databaseConfig)
 	if err != nil {
 		return DatabaseTestResponse{}, s.databaseErrors.Connection(err)
@@ -322,7 +310,7 @@ func (s *Service) testDatabase(ctx context.Context, input DatabaseTestInput) (Da
 		return DatabaseTestResponse{}, s.databaseErrors.Inspection(err)
 	}
 	return DatabaseTestResponse{
-		OK: true, ServerTimeMS: max(0, time.Since(started).Milliseconds()), DatabaseInspection: inspection,
+		OK: true, ServerTimeMS: max(0, s.now().Sub(started).Milliseconds()), DatabaseInspection: inspection,
 	}, nil
 }
 
@@ -392,7 +380,7 @@ func (s *Service) TestSource(ctx context.Context, input SourceInput) (SourceTest
 }
 
 func (s *Service) testSource(ctx context.Context, input SourceInput) (SourceTestResponse, error) {
-	source, err := s.sourceValidator.Validate(ctx, input, s.root)
+	source, err := ValidateSource(s.sourceProbe, input, s.root)
 	if err != nil {
 		return SourceTestResponse{}, err
 	}
@@ -423,7 +411,7 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 	if err := s.RequireSetup(); err != nil {
 		return CompletionResponse{}, err
 	}
-	if s.runtime.Status().Phase == RuntimePhaseReady {
+	if s.runtime.Status().Phase == runtimeinfo.PhaseReady {
 		return CompletionResponse{}, apperror.Conflict(
 			apperror.CodeResourceConflict,
 			"初始化已经完成，不能再次提交初始化配置。",
@@ -442,14 +430,14 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 	}
 
 	var candidate config.Config
-	var source ValidatedSource
+	var source libraryroot.Spec
 	if err := runSetupStage("configuration_validation", func() error {
 		if err := validateAdministrator(input.Administrator); err != nil {
 			return err
 		}
 
 		var err error
-		source, err = s.sourceValidator.Validate(ctx, input.Source, s.root)
+		source, err = ValidateSource(s.sourceProbe, input.Source, s.root)
 		if err != nil {
 			return err
 		}
@@ -614,12 +602,12 @@ func (s *Service) complete(ctx context.Context, input SetupInput) (CompletionRes
 
 		if err := runSetupStage("runtime_initialize", func() error {
 			before := s.runtime.Status()
-			if err := s.runtime.Initialize(ctx, candidate, RuntimeSourceManaged); err != nil {
+			if err := s.runtime.Initialize(ctx, candidate, runtimeinfo.SourceManaged); err != nil {
 				return err
 			}
 			runtimeInitialized = true
 			after := s.runtime.Status()
-			if after.Phase != RuntimePhaseReady || after.Source != RuntimeSourceManaged || after.Generation <= before.Generation {
+			if after.Phase != runtimeinfo.PhaseReady || after.Source != runtimeinfo.SourceManaged || after.Generation <= before.Generation {
 				return errors.New("runtime initialization returned without activating the managed configuration")
 			}
 			return nil
@@ -746,8 +734,8 @@ func (s *Service) buildConfig(input SetupInput) (config.Config, error) {
 		} else {
 			mediaDirectory = configuredDirectory
 			mediaMode = "DIRECTORY"
-			ffmpegConfigured = configuredDirectoryToolPath(mediaDirectory, mediaPaths.FFmpegPath)
-			ffprobeConfigured = configuredDirectoryToolPath(mediaDirectory, mediaPaths.FFprobePath)
+			ffmpegConfigured = s.files.ConfiguredTool(mediaDirectory, mediaPaths.FFmpegPath)
+			ffprobeConfigured = s.files.ConfiguredTool(mediaDirectory, mediaPaths.FFprobePath)
 		}
 	}
 	ipv4Listener, ipv6Listener := normalizedHTTPListeners(input.HTTP)
@@ -794,7 +782,7 @@ func (s *Service) buildConfig(input SetupInput) (config.Config, error) {
 		},
 		Registration: config.Registration{Enabled: *input.Registration.Enabled},
 	}
-	validated, err := config.Parse(config.ToEnvironment(candidate))
+	validated, err := s.host.Parse(s.host.ToEnvironment(candidate))
 	if err != nil {
 		return config.Config{}, apperror.New(
 			apperror.CodeValidationError,
@@ -842,8 +830,8 @@ func (s *Service) ResolveMediaPaths(input MediaInput) (ResolvedMediaPaths, error
 		if err != nil {
 			return ResolvedMediaPaths{}, err
 		}
-		info, err := s.files.Stat(resolved)
-		if err != nil || !info.IsDir() {
+		isDir, err := s.files.IsDirectory(resolved)
+		if err != nil || !isDir {
 			return ResolvedMediaPaths{}, apperror.New(
 				apperror.CodeValidationError,
 				"Media tools directory does not exist or is not a directory",
@@ -879,10 +867,7 @@ func (s *Service) resolveRequiredMediaPath(input *string, label string) (string,
 	if len(candidate) > 2000 {
 		return "", apperror.Validation(label + " path is too long")
 	}
-	if filepath.Base(candidate) == candidate && filepath.VolumeName(candidate) == "" {
-		return candidate, nil
-	}
-	return s.resolvePath(candidate, "media."+label+"Path")
+	return s.files.ResolveExecutable(s.root, candidate), nil
 }
 
 func (s *Service) resolvePath(candidate, field string) (string, error) {
@@ -893,10 +878,7 @@ func (s *Service) resolvePath(candidate, field string) (string, error) {
 	if len(candidate) > 4000 {
 		return "", apperror.Validation(field + " is too long")
 	}
-	if filepath.IsAbs(candidate) {
-		return filepath.Clean(candidate), nil
-	}
-	return filepath.Join(s.root, candidate), nil
+	return s.files.Resolve(s.root, candidate), nil
 }
 
 func (s *Service) markConfigured() {
@@ -1122,24 +1104,11 @@ func requiredHTTPURL(raw, label string, allowPath bool) (string, error) {
 }
 
 func (s *Service) detectExecutable(directory, name string) (string, error) {
-	candidates := []string{name, name + ".exe"}
-	if runtime.GOOS == "windows" {
-		candidates[0], candidates[1] = candidates[1], candidates[0]
+	path, err := s.files.FindTool(directory, name)
+	if err != nil {
+		return "", apperror.New(apperror.CodeValidationError, "Media tools directory does not contain the "+name+" executable", apperror.WithCause(err))
 	}
-	for _, candidate := range candidates {
-		path := filepath.Join(directory, candidate)
-		if info, err := s.files.Stat(path); err == nil && info.Mode().IsRegular() {
-			return path, nil
-		}
-	}
-	return "", apperror.Validation("Media tools directory does not contain the " + name + " executable")
-}
-
-func configuredDirectoryToolPath(directory, detected string) string {
-	if filepath.IsAbs(directory) {
-		return detected
-	}
-	return filepath.Join(directory, filepath.Base(detected))
+	return path, nil
 }
 
 type setupStageError struct {

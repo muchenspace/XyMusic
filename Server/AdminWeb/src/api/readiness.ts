@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { apiConnectionError, buildApiUrl, createTimeoutSignal, isRecord, readResponseText, REQUEST_TIMEOUT_MS } from "@/api/http-core";
 
 export interface ServiceReadiness {
@@ -19,7 +20,7 @@ export interface ServiceReadiness {
   } | null;
 }
 
-export async function serviceReadiness(signal?: AbortSignal): Promise<ServiceReadiness> {
+export async function serviceReadiness(signal?: CancellationSignal): Promise<ServiceReadiness> {
   const timeout = createTimeoutSignal(signal, REQUEST_TIMEOUT_MS);
   try {
     let response: Response;

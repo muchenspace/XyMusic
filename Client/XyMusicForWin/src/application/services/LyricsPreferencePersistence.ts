@@ -28,6 +28,7 @@ type PendingWriteKey = "font-scale"
  * lifecycle port so presentation never touches browser timers or events.
  */
 export class LyricsPreferencePersistence {
+  private removePageHide?: () => void;
   private readonly pendingWrites = new Map<PendingWriteKey, PendingWrite>();
   private cancelPendingWrite: (() => void) | undefined;
 
@@ -37,7 +38,7 @@ export class LyricsPreferencePersistence {
     pageLifecycle: PageLifecycle,
     private readonly debounceMs = LYRICS_PREFERENCE_PERSIST_DEBOUNCE_MS,
   ) {
-    pageLifecycle.onPageHide(() => this.flush());
+    this.removePageHide = pageLifecycle.onPageHide(() => this.flush());
   }
 
   queueFontScale(value: number): void {
@@ -61,7 +62,14 @@ export class LyricsPreferencePersistence {
     for (const write of writes) this.write(write);
   }
 
+  dispose(): void {
+    this.removePageHide?.();
+    this.removePageHide = undefined;
+    this.flush();
+  }
+
   private queue(key: PendingWriteKey, write: PendingWrite): void {
+    if (!this.removePageHide) return;
     this.pendingWrites.set(key, write);
     this.cancelPendingWrite?.();
     this.cancelPendingWrite = this.scheduler.delay(() => {

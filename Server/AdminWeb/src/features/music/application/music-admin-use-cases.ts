@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   BatchUpdateTrackMetadataResult,
   MergeAlbumsCommand,
@@ -30,11 +31,11 @@ import {
 export class MusicAdminUseCases {
   constructor(private readonly gateway: MusicAdminGateway) {}
 
-  listTracks(query: TrackListQuery, signal?: AbortSignal): Promise<MusicPage<TrackSummary>> {
+  listTracks(query: TrackListQuery, signal?: CancellationSignal): Promise<MusicPage<TrackSummary>> {
     return this.gateway.listTracks(query, signal);
   }
 
-  getTrackMetadata(trackId: string, signal?: AbortSignal): Promise<TrackMetadataRecord> {
+  getTrackMetadata(trackId: string, signal?: CancellationSignal): Promise<TrackMetadataRecord> {
     return this.gateway.getTrackMetadata(trackId, signal);
   }
 
@@ -58,7 +59,7 @@ export class MusicAdminUseCases {
     return this.gateway.createPermanentDeleteTracksJob(trackMutationTargets(tracks));
   }
 
-  getPermanentDeleteTracksJob(jobId: string, signal?: AbortSignal): Promise<PermanentDeleteTracksJob> {
+  getPermanentDeleteTracksJob(jobId: string, signal?: CancellationSignal): Promise<PermanentDeleteTracksJob> {
     if (!jobId.trim()) throw new Error("永久删除任务 ID 无效");
     return this.gateway.getPermanentDeleteTracksJob(jobId, signal);
   }
@@ -75,25 +76,27 @@ export class MusicAdminUseCases {
     });
   }
 
-  listAlbums(query: MusicListQuery, signal?: AbortSignal): Promise<MusicPage<AlbumSummary>> {
+  listAlbums(query: MusicListQuery, signal?: CancellationSignal): Promise<MusicPage<AlbumSummary>> {
     return this.gateway.listAlbums(query, signal);
   }
 
-  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<AlbumDetail> {
+  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor">, signal?: CancellationSignal): Promise<AlbumDetail> {
     return this.gateway.getAlbum(albumId, query, signal);
   }
 
-  getAlbumDuplicates(query: AlbumDuplicateQuery, signal?: AbortSignal): Promise<AlbumDuplicateSummary> {
+  getAlbumDuplicates(query: AlbumDuplicateQuery, signal?: CancellationSignal): Promise<AlbumDuplicateSummary> {
     return this.gateway.getAlbumDuplicates(query, signal);
   }
 
-  async getCompleteAlbumDuplicateGroup(albumId: string, signal?: AbortSignal): Promise<AlbumDuplicateGroup | undefined> {
+  async getCompleteAlbumDuplicateGroup(albumId: string, signal?: CancellationSignal): Promise<AlbumDuplicateGroup | undefined> {
     const albumPageSize = 100;
     const albums = new Map<string, AlbumDuplicateGroup["albums"][number]>();
     let albumPage = 1;
     let albumCursor = "";
     let firstGroup: AlbumDuplicateGroup | undefined;
+    const visited = new Set<string>();
     for (;;) {
+      if (signal?.aborted) throw signal.reason;
       const result = await this.gateway.getAlbumDuplicates({
         page: 1,
         pageSize: 1,
@@ -102,20 +105,33 @@ export class MusicAdminUseCases {
         albumPageSize,
         albumCursor: albumCursor || undefined,
       }, signal);
+      if (signal?.aborted) throw signal.reason;
       const group = result.groups[0];
       if (!group) {
         if (albumPage === 1) return undefined;
         throw new Error("Duplicate album group changed while loading; refresh and retry");
       }
       firstGroup ??= group;
+      if (group.key !== firstGroup.key || group.albumTotal !== firstGroup.albumTotal
+        || group.albumTotalPages !== firstGroup.albumTotalPages || group.albumPage !== albumPage
+        || !Number.isSafeInteger(group.albumTotal) || group.albumTotal < 2
+        || !Number.isSafeInteger(group.albumTotalPages) || group.albumTotalPages < 1) {
+        throw new Error("同名专辑组已变化，请刷新后重试");
+      }
       const before = albums.size;
       for (const album of group.albums) albums.set(album.id, album);
-      if (albums.size >= group.albumTotal) {
-        return { ...firstGroup, albums: [...albums.values()], albumTotal: group.albumTotal };
+      if (albums.size > group.albumTotal || albums.size !== before + group.albums.length) {
+        throw new Error("同名专辑组已变化，请刷新后重试");
       }
-      if (albums.size === before || !group.albumNextCursor) {
+      if (albums.size === group.albumTotal) {
+        if (!albums.has(albumId)) throw new Error("当前专辑已不在同名组中，请刷新后重试");
+        return { ...firstGroup, albums: [...albums.values()], albumNextCursor: undefined };
+      }
+      if (albums.size === before || !group.albumNextCursor || visited.has(group.albumNextCursor)
+        || albumPage >= firstGroup.albumTotalPages) {
         throw new Error(`Duplicate album group has ${group.albumTotal} albums, but cursor pagination stopped before loading all albums`);
       }
+      visited.add(group.albumNextCursor);
       albumCursor = group.albumNextCursor;
       albumPage += 1;
     }
@@ -129,7 +145,7 @@ export class MusicAdminUseCases {
     return this.gateway.mergeAlbums(command);
   }
 
-  listArtists(query: MusicListQuery, signal?: AbortSignal): Promise<MusicPage<ArtistSummary>> {
+  listArtists(query: MusicListQuery, signal?: CancellationSignal): Promise<MusicPage<ArtistSummary>> {
     return this.gateway.listArtists(query, signal);
   }
 

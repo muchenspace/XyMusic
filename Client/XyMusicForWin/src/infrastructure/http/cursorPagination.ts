@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import { ApiError } from "./ApiError";
 import type { CursorPage } from "../../domain/pagination";
 import type { PageDto } from "./musicDtos";
@@ -7,7 +8,7 @@ type PageLoader<T> = (cursor: string) => Promise<PageDto<T>>;
 export async function collectPages<T>(
   firstPath: string,
   request: (path: string) => Promise<PageDto<T>>,
-  signal?: AbortSignal,
+  signal?: CancellationSignal,
 ): Promise<T[]> {
   const first = await request(firstPath);
   return collectContinuation(first, (cursor) => request(withCursor(firstPath, cursor)), signal);
@@ -16,7 +17,7 @@ export async function collectPages<T>(
 export async function collectContinuation<T>(
   firstPage: PageDto<T> | null | undefined,
   loadPage: PageLoader<T>,
-  signal?: AbortSignal,
+  signal?: CancellationSignal,
   invalidMessage = "分页响应缺少数据列表",
 ): Promise<T[]> {
   const first = validPage(firstPage, invalidMessage);
@@ -83,7 +84,7 @@ function guardItemCount(itemCount: number): void {
   if (itemCount > MAX_PAGINATED_ITEMS) throw paginationError("分页数据超过客户端安全上限");
 }
 
-function throwIfAborted(signal?: AbortSignal): void {
+function throwIfAborted(signal?: CancellationSignal): void {
   if (signal?.aborted) throw signal.reason ?? new DOMException("请求已取消", "AbortError");
 }
 

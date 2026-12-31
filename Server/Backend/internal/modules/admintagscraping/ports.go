@@ -28,8 +28,6 @@ const (
 	MediaPurposeAlbumArtwork  MediaUploadPurpose = "ALBUM_ARTWORK"
 )
 
-type MediaCompletionFence = artworkcompletion.Fence
-
 type MediaCreateUploadInput struct {
 	Purpose        MediaUploadPurpose
 	TargetID       string
@@ -40,7 +38,7 @@ type MediaCreateUploadInput struct {
 }
 
 type MediaCompleteUploadInput struct {
-	CompletionFence MediaCompletionFence
+	CompletionFence artworkcompletion.Fence
 }
 
 type MediaUploadReservation struct {
@@ -88,8 +86,4 @@ type Store interface {
 	CompleteBatchItems(context.Context, string, string, []BatchItemCompletion, time.Time) ([]string, error)
 	ReleaseBatchItem(context.Context, string, string, string, time.Time) error
 	FinishBatch(context.Context, string, time.Time) (bool, error)
-}
-
-type Idempotency interface {
-	Execute(context.Context, IdempotencyInput, func() (IdempotencyResponse, error)) (IdempotencyResult, error)
 }

@@ -42,6 +42,65 @@ describe("queue panel", () => {
     wrapper.unmount();
   });
 
+  it("keeps keyboard navigation on the correct queue position outside the initial window", async () => {
+    const queue = Array.from({ length: 180 }, (_, index) => track(String(index)));
+    const playbackSession = new FakePlaybackSession({ state: { queue, currentIndex: 0 } });
+    const pinia = createPinia();
+    const wrapper = mount(QueuePanel, {
+      attachTo: document.body,
+      global: { plugins: [pinia], provide: { [applicationServicesKey as symbol]: { playbackSession } } },
+    });
+    try {
+      usePlayerStore(pinia).queueOpen = true;
+      await settle();
+      const item = (index: number) => wrapper.get(`[aria-posinset="${index + 1}"] .queue-item-main`);
+      await item(0).trigger("keydown", { key: "End" });
+      await nextTick();
+      expect(document.activeElement).toBe(item(179).element);
+      expect(playbackSession.state().currentIndex).toBe(0);
+      await item(179).trigger("click");
+      await settle();
+      expect(playbackSession.state().currentIndex).toBe(179);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("animates only surviving queue rows and cancels motion when closing", async () => {
+    const first = track("first");
+    const second = track("second");
+    const third = track("third");
+    const playbackSession = new FakePlaybackSession({ state: { queue: [first, second, third] } });
+    const pinia = createPinia();
+    const wrapper = mount(QueuePanel, {
+      global: {
+        plugins: [pinia],
+        provide: { [applicationServicesKey as symbol]: { playbackSession } },
+      },
+    });
+    try {
+      const player = usePlayerStore(pinia);
+      player.queueOpen = true;
+      await settle();
+      const cancel = vi.fn();
+      const animate = vi.fn(() => ({ cancel }));
+      for (const row of wrapper.findAll(".queue-item")) {
+        Object.defineProperty(row.element, "animate", { value: animate });
+      }
+      playbackSession.update({ queue: [first, third], queueVersion: 1 });
+      await settle();
+      expect(animate).toHaveBeenCalledExactlyOnceWith(
+        { transform: ["translateY(62px)", "translateY(0)"] },
+        expect.objectContaining({ duration: 150 }),
+      );
+      player.queueOpen = false;
+      await settle();
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("keeps repeated entries independently playable after a preceding entry is removed", async () => {
     const first = track("first");
     const repeated = track("repeated");

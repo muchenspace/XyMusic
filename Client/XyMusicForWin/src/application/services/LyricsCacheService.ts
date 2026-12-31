@@ -16,7 +16,7 @@ export interface CachedLyricsRestore {
 /**
  * Owns the bounded lyrics cache (most recently used last) and the per-track
  * request race so presentation only projects the resolved value. The catalog
- * port keeps the AbortSignal boundary and infrastructure access out of
+ * port keeps the CancellationSignal boundary and infrastructure access out of
  * presentation.
  */
 export class LyricsCacheService {

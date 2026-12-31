@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   MediaStorageConfig,
   SetupCompleteInput,
@@ -8,7 +9,7 @@ import type {
 } from "@/features/setup/domain/models";
 
 export interface SetupGateway {
-  status(signal?: AbortSignal): Promise<SetupStatus>;
+  status(signal?: CancellationSignal): Promise<SetupStatus>;
   testHttp(input: SetupCompleteInput["http"]): Promise<SetupValidationResult>;
   testPaths(input: SetupCompleteInput["paths"]): Promise<SetupValidationResult>;
   testDatabase(input: {

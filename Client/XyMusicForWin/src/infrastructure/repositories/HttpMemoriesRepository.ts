@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type { MemoriesRepository } from "../../application/ports/MemoriesRepository";
 import type { ListeningReport, ListeningSummary, MemoryTrack, Note, NoteWrite } from "../../domain/memories";
 import type { Track } from "../../domain/music";
@@ -27,7 +28,7 @@ function trackMapper() {
 export class HttpMemoriesRepository implements MemoriesRepository {
   constructor(private readonly api: ApiClient) {}
 
-  async report(date: string, zone: string, signal: AbortSignal): Promise<ListeningReport> {
+  async report(date: string, zone: string, signal: CancellationSignal): Promise<ListeningReport> {
     const result = await this.api.request<Report>(`api/v1/library/memories?${new URLSearchParams({ date, zone })}`, { signal });
     const resolve = trackMapper();
     const mapRow = (row: TrackRow): MemoryTrack => ({ ...row, track: resolve(row.track) });
@@ -37,7 +38,7 @@ export class HttpMemoriesRepository implements MemoriesRepository {
       timeline: result.timeline.map(mapRow), onThisDay: result.onThisDay.map(mapRow),
     };
   }
-  async notes(query: string, cursor: string | null, signal: AbortSignal) {
+  async notes(query: string, cursor: string | null, signal: CancellationSignal) {
     const params = new URLSearchParams({ limit: "30" });
     if (query) params.set("q", query);
     if (cursor) params.set("cursor", cursor);

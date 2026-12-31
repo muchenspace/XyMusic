@@ -4,9 +4,7 @@ import (
 	"context"
 	"time"
 
-	"xymusic/server/internal/modules/catalog"
-	"xymusic/server/internal/shared/clock"
-	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 type Store interface {
@@ -23,20 +21,18 @@ type Store interface {
 }
 
 type CatalogPresenter interface {
-	TrackSummaries(ctx context.Context, userID string, trackIDs []string) ([]catalog.TrackSummaryDTO, error)
+	TrackSummaries(ctx context.Context, userID string, trackIDs []string) ([]mediadto.TrackSummaryDTO, error)
 }
 
 type UserPresenter interface {
 	UserSummary(ctx context.Context, userID string) (UserSummaryDTO, error)
 	UserSummaries(ctx context.Context, userIDs []string) (map[string]UserSummaryDTO, error)
-	Artworks(ctx context.Context, assetIDs []string) (map[string]ArtworkDTO, error)
+	Artworks(ctx context.Context, assetIDs []string) (map[string]mediadto.ArtworkDTO, error)
 }
 
 type Clock interface {
 	Now() time.Time
 }
-
-type SystemClock = clock.System
 
 type Authenticator interface {
 	Authenticate(ctx context.Context, authorization string) (userID string, err error)
@@ -46,18 +42,4 @@ type AuthenticateFunc func(ctx context.Context, authorization string) (userID st
 
 func (function AuthenticateFunc) Authenticate(ctx context.Context, authorization string) (string, error) {
 	return function(ctx, authorization)
-}
-
-type IdempotencyInput = idempotencyport.Input
-
-type IdempotencyResponse = idempotencyport.Response
-
-type IdempotencyResult = idempotencyport.Result
-
-type Idempotency interface {
-	Execute(
-		ctx context.Context,
-		input IdempotencyInput,
-		operation func() (IdempotencyResponse, error),
-	) (IdempotencyResult, error)
 }

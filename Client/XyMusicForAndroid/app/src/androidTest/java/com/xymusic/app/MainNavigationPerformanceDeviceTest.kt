@@ -53,7 +53,7 @@ class MainNavigationPerformanceDeviceTest {
     @Before
     fun setUp() {
         server = MockWebServer()
-        server.dispatcher = PerformanceFixtureDispatcher(server)
+        server.dispatcher = PerformanceFixtureDispatcher()
         server.start(InetAddress.getByName(LOOPBACK_HOST), 0)
 
         configureLoopbackEndpoint()
@@ -559,7 +559,7 @@ class MainNavigationPerformanceDeviceTest {
     }
 }
 
-private class PerformanceFixtureDispatcher(private val server: MockWebServer) : Dispatcher() {
+private class PerformanceFixtureDispatcher : Dispatcher() {
     private val audioBytes = silentWav()
 
     override fun dispatch(request: RecordedRequest): MockResponse {
@@ -734,7 +734,9 @@ private class PerformanceFixtureDispatcher(private val server: MockWebServer) : 
 
     private fun playbackGrantResponse(path: String): String {
         val trackId = path.removePrefix("/api/v1/tracks/").removeSuffix("/playback")
-        val audioUrl = server.url("/api/v1/playback/streams/$trackId?ticket=fixture-ticket")
+        // The server descriptor returns a relative path. MockWebServer.url() may
+        // reverse-resolve 127.0.0.1 to localhost and change the configured origin.
+        val audioUrl = "/api/v1/playback/streams/$trackId?ticket=fixture-ticket"
         return """
             {"trackId":"$trackId",
             "streamUrl":"$audioUrl","expiresAt":"2030-01-01T00:00:00Z",

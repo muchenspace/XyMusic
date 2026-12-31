@@ -8,8 +8,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/google/uuid"
-
 	"xymusic/server/internal/shared/artworkcompletion"
 )
 
@@ -17,15 +15,16 @@ const artworkCompletionTimeout = 2 * time.Minute
 
 type AdminMediaArtworkApplier struct {
 	media AdminMediaAPI
+	newID func() string
 }
 
 var _ ArtworkApplier = (*AdminMediaArtworkApplier)(nil)
 
-func NewAdminMediaArtworkApplier(media AdminMediaAPI) (*AdminMediaArtworkApplier, error) {
-	if media == nil {
+func NewAdminMediaArtworkApplier(media AdminMediaAPI, newID func() string) (*AdminMediaArtworkApplier, error) {
+	if media == nil || newID == nil {
 		return nil, errors.New("admin media service is required for scraped artwork")
 	}
-	return &AdminMediaArtworkApplier{media: media}, nil
+	return &AdminMediaArtworkApplier{media: media, newID: newID}, nil
 }
 
 func (adapter *AdminMediaArtworkApplier) ApplyAlbumArtwork(
@@ -35,7 +34,7 @@ func (adapter *AdminMediaArtworkApplier) ApplyAlbumArtwork(
 	artwork DownloadedArtwork,
 ) error {
 	digest := sha256.Sum256(artwork.Bytes)
-	upload, _, err := adapter.media.CreateUpload(ctx, actorID, uuid.NewString(), MediaCreateUploadInput{
+	upload, _, err := adapter.media.CreateUpload(ctx, actorID, adapter.newID(), MediaCreateUploadInput{
 		Purpose:        MediaPurposeAlbumArtwork,
 		TargetID:       albumID,
 		FileName:       "scraped-cover." + artwork.Extension,
@@ -56,7 +55,7 @@ func (adapter *AdminMediaArtworkApplier) ApplyAlbumArtwork(
 		completionContext,
 		actorID,
 		upload.ID,
-		uuid.NewString(),
+		adapter.newID(),
 		MediaCompleteUploadInput{CompletionFence: &ArtworkCompletionFence{
 			ExecutionContext: ctx,
 			MutationFence:    completionMutationFenceFromContext(ctx),
@@ -89,7 +88,7 @@ func ArtworkFollowupContext(ctx context.Context) (context.Context, context.Cance
 
 type ArtworkCompletionFence struct {
 	ExecutionContext context.Context
-	MutationFence    artworkMutationFence
+	MutationFence    artworkcompletion.Fence
 }
 
 func (fence *ArtworkCompletionFence) Lock(ctx context.Context, tx artworkcompletion.Transaction) error {

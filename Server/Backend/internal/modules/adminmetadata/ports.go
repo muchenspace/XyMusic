@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"xymusic/server/internal/shared/idempotencyport"
 	metatags "xymusic/server/internal/shared/metadata"
+	"xymusic/server/internal/shared/requestdto"
 )
 
 type Store interface {
@@ -17,7 +17,7 @@ type Store interface {
 	ListWritebacks(context.Context, WritebackListQuery) ([]WritebackJob, int, error)
 	FindWriteback(context.Context, string) (WritebackJob, error)
 	RetryWriteback(context.Context, string, string, VersionReasonInput) (WritebackJob, error)
-	CancelWriteback(context.Context, string, VersionInput) (WritebackJob, error)
+	CancelWriteback(context.Context, string, requestdto.VersionInput) (WritebackJob, error)
 }
 
 type WorkerStore interface {
@@ -51,22 +51,8 @@ type ArtworkDownloader interface {
 	DownloadToFile(context.Context, string, string, int64) error
 }
 
-type Clock interface {
-	Now() time.Time
-}
-
 type Logger interface {
 	Info(string, map[string]any)
 	Warn(string, map[string]any)
 	Error(string, map[string]any)
-}
-
-type IdempotencyInput = idempotencyport.Input
-
-type IdempotencyResponse = idempotencyport.Response
-
-type IdempotencyResult = idempotencyport.Result
-
-type Idempotency interface {
-	Execute(context.Context, IdempotencyInput, func() (IdempotencyResponse, error)) (IdempotencyResult, error)
 }

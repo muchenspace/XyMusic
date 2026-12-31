@@ -11,12 +11,14 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
+	"xymusic/server/internal/platform/configstore"
+	"xymusic/server/internal/platform/libraryfs"
 )
 
 func TestFileConfigurationRepositoryUsesAtomicStoreContract(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".env")
 	repository := NewFileConfigurationRepository(path)
-	candidate, err := config.Parse(map[string]string{})
+	candidate, err := configstore.Host().Parse(map[string]string{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestOSSourceValidatorValidatesReadWriteDirectoryAndPatterns(t *testing.T) {
 	}
 	enabled := true
 	syncOnStartup := true
-	source, err := (OSSourceValidator{}).Validate(context.Background(), setup.SourceInput{
+	source, err := setup.ValidateSource(libraryfs.Probe{}, setup.SourceInput{
 		Name: " Music ", Directory: "music", Mode: "READ_WRITE",
 		Enabled: &enabled, SyncOnStartup: &syncOnStartup,
 		IncludePatterns: []string{" **/*.flac ", "**/*.flac"},

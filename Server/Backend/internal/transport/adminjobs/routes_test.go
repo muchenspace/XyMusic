@@ -15,15 +15,16 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xymusic/server/internal/modules/adminjobs"
-	"xymusic/server/internal/modules/identity"
-	"xymusic/server/internal/platform/httpserver"
-	"xymusic/server/internal/shared/sse"
+	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/transport/httpserver"
+	"xymusic/server/internal/transport/sse"
 )
 
 func TestRoutesExposeJobQueriesAndIdempotentMutations(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &jobsAPIStub{}
-	identityService := &jobsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin-1", Role: identity.RoleAdmin}}
+	identityService := &jobsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin-1", Role: identitycontract.RoleAdmin}}
 	idempotency := &jobsIdempotencyStub{replayed: true}
 	broadcaster := sse.MustNew(sse.Options{MaxTopics: 1})
 	defer broadcaster.Close()
@@ -95,7 +96,7 @@ func TestJobsEventsStreamsRetryAndSharedStateFrame(t *testing.T) {
 	api := &jobsAPIStub{eventState: adminjobs.EventStateDTO{
 		Fingerprint: updatedAt + ":2", UpdatedAt: &updatedAt, Active: 2,
 	}}
-	identityService := &jobsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin-1", Role: identity.RoleAdmin}}
+	identityService := &jobsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin-1", Role: identitycontract.RoleAdmin}}
 	broadcaster := sse.MustNew(sse.Options{MaxTopics: 1})
 	defer broadcaster.Close()
 	routes, _ := NewRoutes(api, identityService, &jobsIdempotencyStub{}, broadcaster)
@@ -128,7 +129,7 @@ func TestJobsEventsStreamsRetryAndSharedStateFrame(t *testing.T) {
 func TestRouteContractsFailBeforeAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &jobsAPIStub{}
-	identityService := &jobsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &jobsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	broadcaster := sse.MustNew(sse.Options{MaxTopics: 1})
 	defer broadcaster.Close()
 	routes, _ := NewRoutes(api, identityService, &jobsIdempotencyStub{}, broadcaster)
@@ -177,7 +178,7 @@ func TestRouteContractsFailBeforeAuthentication(t *testing.T) {
 func TestJobListQueryIgnoresUnknownFieldsAndUsesLastRepeatedValue(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &jobsAPIStub{}
-	identityService := &jobsIdentityStub{actor: identity.AuthenticatedActor{UserID: "admin", Role: identity.RoleAdmin}}
+	identityService := &jobsIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: "admin", Role: identitycontract.RoleAdmin}}
 	broadcaster := sse.MustNew(sse.Options{MaxTopics: 1})
 	defer broadcaster.Close()
 	routes, _ := NewRoutes(api, identityService, &jobsIdempotencyStub{}, broadcaster)
@@ -245,30 +246,30 @@ func (stub *jobsAPIStub) eventCalls() int {
 }
 
 type jobsIdentityStub struct {
-	actor identity.AuthenticatedActor
+	actor identitycontract.AuthenticatedActor
 	err   error
 	calls int
 }
 
-func (stub *jobsIdentityStub) Authenticate(context.Context, string) (identity.AuthenticatedActor, error) {
+func (stub *jobsIdentityStub) Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error) {
 	stub.calls++
 	return stub.actor, stub.err
 }
 
-func (*jobsIdentityStub) Login(context.Context, identity.LoginInput) (identity.AuthSessionDTO, error) {
-	return identity.AuthSessionDTO{}, errors.New("unexpected Login call")
+func (*jobsIdentityStub) Login(context.Context, identitycontract.LoginInput) (identitycontract.AuthSessionDTO, error) {
+	return identitycontract.AuthSessionDTO{}, errors.New("unexpected Login call")
 }
 
-func (*jobsIdentityStub) Refresh(context.Context, string, string) (identity.RefreshResult, error) {
-	return identity.RefreshResult{}, errors.New("unexpected Refresh call")
+func (*jobsIdentityStub) Refresh(context.Context, string, string) (identitycontract.RefreshResult, error) {
+	return identitycontract.RefreshResult{}, errors.New("unexpected Refresh call")
 }
 
-func (*jobsIdentityStub) Logout(context.Context, identity.AuthenticatedActor) error {
+func (*jobsIdentityStub) Logout(context.Context, identitycontract.AuthenticatedActor) error {
 	return errors.New("unexpected Logout call")
 }
 
-func (*jobsIdentityStub) GetAuthenticatedUser(context.Context, identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
-	return identity.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
+func (*jobsIdentityStub) GetAuthenticatedUser(context.Context, identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
+	return identitycontract.CurrentUserDTO{}, errors.New("unexpected GetAuthenticatedUser call")
 }
 
 type jobsIdempotencyStub struct {
@@ -279,13 +280,13 @@ type jobsIdempotencyStub struct {
 
 func (stub *jobsIdempotencyStub) Execute(
 	_ context.Context,
-	input adminjobs.IdempotencyInput,
-	operation func() (adminjobs.IdempotencyResponse, error),
-) (adminjobs.IdempotencyResult, error) {
+	input idempotencyport.Input,
+	operation func() (idempotencyport.Response, error),
+) (idempotencyport.Result, error) {
 	stub.scopes = append(stub.scopes, input.Scope)
 	stub.payloads = append(stub.payloads, input.Payload)
 	response, err := operation()
-	return adminjobs.IdempotencyResult{Status: response.Status, Body: response.Body, Replayed: stub.replayed}, err
+	return idempotencyport.Result{Status: response.Status, Body: response.Body, Replayed: stub.replayed}, err
 }
 
 func cloneString(value *string) *string {

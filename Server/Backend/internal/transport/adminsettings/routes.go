@@ -8,12 +8,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/modules/adminauth"
 	"xymusic/server/internal/modules/adminsettings"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
 	"xymusic/server/internal/shared/identifiers"
-	"xymusic/server/internal/transport/adminauth"
+	"xymusic/server/internal/transport/adminauth/session"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type API interface {
@@ -28,10 +27,10 @@ type API interface {
 
 type Routes struct {
 	service  API
-	identity adminauth.Identity
+	identity adminsession.Authenticator
 }
 
-func NewRoutes(service API, identity adminauth.Identity) (*Routes, error) {
+func NewRoutes(service API, identity adminsession.Authenticator) (*Routes, error) {
 	if service == nil || identity == nil {
 		return nil, errors.New("admin settings service and identity are required")
 	}
@@ -50,7 +49,7 @@ func (routes *Routes) Register(router gin.IRouter) {
 }
 
 func (routes *Routes) settings(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.Settings()
@@ -63,7 +62,7 @@ func (routes *Routes) settings(c *gin.Context) error {
 }
 
 func (routes *Routes) apply(c *gin.Context) error {
-	actor, err := adminauthhttp.RequireAdmin(c, routes.identity, true)
+	actor, err := adminsession.RequireAdmin(c, routes.identity, true)
 	if err != nil {
 		return err
 	}
@@ -90,7 +89,7 @@ func (routes *Routes) apply(c *gin.Context) error {
 }
 
 func (routes *Routes) testDatabase(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	var input adminsettings.DatabaseInput
@@ -106,7 +105,7 @@ func (routes *Routes) testDatabase(c *gin.Context) error {
 }
 
 func (routes *Routes) testStorage(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	var input adminsettings.StorageInput
@@ -122,7 +121,7 @@ func (routes *Routes) testStorage(c *gin.Context) error {
 }
 
 func (routes *Routes) testMediaTools(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	var input adminsettings.MediaToolsInput
@@ -138,7 +137,7 @@ func (routes *Routes) testMediaTools(c *gin.Context) error {
 }
 
 func (routes *Routes) testLocalLibrary(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, true); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, true); err != nil {
 		return err
 	}
 	var input struct {
@@ -156,7 +155,7 @@ func (routes *Routes) testLocalLibrary(c *gin.Context) error {
 }
 
 func (routes *Routes) systemInformation(c *gin.Context) error {
-	if _, err := adminauthhttp.RequireAdmin(c, routes.identity, false); err != nil {
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
 		return err
 	}
 	result, err := routes.service.SystemInformation(c.Request.Context())

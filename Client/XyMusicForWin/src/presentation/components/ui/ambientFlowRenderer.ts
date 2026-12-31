@@ -230,10 +230,6 @@ export class AmbientFlowRenderer {
     this.targets.set(binding.canvas, target);
     this.observer?.observe(binding.canvas);
 
-    if (this.hasRendered && this.toPalette && !this.contextLost && target.visible) {
-      this.render(this.lastElapsedSeconds, 0);
-    }
-
     return () => {
       this.observer?.unobserve(binding.canvas);
       this.targets.delete(binding.canvas);

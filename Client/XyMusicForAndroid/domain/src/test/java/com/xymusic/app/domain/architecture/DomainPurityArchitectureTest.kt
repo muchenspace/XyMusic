@@ -42,6 +42,17 @@ class DomainPurityArchitectureTest {
     }
 
     @Test
+    fun domainDoesNotGeneratePlatformIdentifiersOrReadWallTime() {
+        val hostCalls = Regex("""\b(?:UUID\.randomUUID|System\.(?:currentTimeMillis|nanoTime)|Instant\.now)\s*\(""")
+        val violations = domainSourceFiles().filter { sourceFile ->
+            hostCalls.containsMatchIn(String(Files.readAllBytes(sourceFile), StandardCharsets.UTF_8))
+        }
+        assertWithMessage("Identifier and clock providers must be passed in from composition")
+            .that(violations)
+            .isEmpty()
+    }
+
+    @Test
     fun domainBuildScriptStaysPureJvm() {
         val buildScript =
             String(
@@ -95,6 +106,12 @@ class DomainPurityArchitectureTest {
 
         private val forbiddenImportPrefixes =
             listOf(
+                "java.io.",
+                "java.nio.file.",
+                "java.net.Inet",
+                "java.net.Socket",
+                "java.net.URL",
+                "java.net.http.",
                 "android.",
                 "androidx.",
                 "javax.inject.",

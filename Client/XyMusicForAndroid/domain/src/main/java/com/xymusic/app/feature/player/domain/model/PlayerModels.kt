@@ -1,6 +1,6 @@
 package com.xymusic.app.feature.player.domain.model
 
-typealias PlayerQueueItem = com.xymusic.app.core.model.player.PlayerQueueItem
+import com.xymusic.app.core.model.player.PlayerQueueItem
 
 data class PlayerState(
     val connectionState: PlayerConnectionState = PlayerConnectionState.DISCONNECTED,

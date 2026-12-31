@@ -163,7 +163,7 @@ internal fun PlayerScreen(
         PlayerDismissContainer(
             enableDismiss = !isLandscape,
             dismissGestureEnabled = dismissGestureEnabled,
-            dismissGestureModifier = dismissGestureModifier,
+            modifier = dismissGestureModifier,
         ) {
             val background = if (drawBackdrop == null) {
                 Modifier.background(theme.nowPlayingBg)
@@ -373,14 +373,14 @@ internal fun PlayerScreen(
 private fun PlayerDismissContainer(
     enableDismiss: Boolean,
     dismissGestureEnabled: State<Boolean>,
-    dismissGestureModifier: Modifier,
+    modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
     // Isolate pager-page reads so swiping between Artwork/Lyrics/Queue never recomposes PlayerScreen.
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (enableDismiss && dismissGestureEnabled.value) dismissGestureModifier else Modifier),
+            .then(if (enableDismiss && dismissGestureEnabled.value) modifier else Modifier),
     ) {
         content()
     }

@@ -16,10 +16,13 @@ import (
 	"xymusic/server/internal/adapters/setup"
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/modules/setup"
-	"xymusic/server/internal/platform/httpserver"
+	"xymusic/server/internal/platform/configstore"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/runtimemetrics"
 	"xymusic/server/internal/platform/workerstatus"
+	"xymusic/server/internal/shared/runtimeinfo"
 	"xymusic/server/internal/shared/workerinfo"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 func TestControlHandlerStaysAvailableWithoutRuntimeAndForwardsAfterActivation(t *testing.T) {
@@ -64,7 +67,7 @@ func TestControlHandlerStaysAvailableWithoutRuntimeAndForwardsAfterActivation(t 
 	}
 	assertResponse(t, handler, http.MethodGet, "/admin/app.js", http.StatusServiceUnavailable, "ADMIN_WEB_UNAVAILABLE")
 
-	if err := manager.Initialize(context.Background(), runtimeConfig(1), setup.RuntimeSourceManaged); err != nil {
+	if err := manager.Initialize(context.Background(), runtimeConfig(1), runtimeinfo.SourceManaged); err != nil {
 		t.Fatal(err)
 	}
 	assertResponse(t, handler, http.MethodGet, "/api/v1/tracks", http.StatusOK, "configured runtime")
@@ -120,7 +123,7 @@ func TestControlForwardingCountsManagedRuntimeRequestOnce(t *testing.T) {
 	manager := mustManager(t, RuntimeFactoryFunc(func(context.Context, config.Config) (ManagedRuntime, error) {
 		return runtime, nil
 	}))
-	if err := manager.Initialize(context.Background(), runtimeConfig(1), setup.RuntimeSourceManaged); err != nil {
+	if err := manager.Initialize(context.Background(), runtimeConfig(1), runtimeinfo.SourceManaged); err != nil {
 		t.Fatal(err)
 	}
 	defer manager.Close(context.Background())
@@ -145,7 +148,7 @@ func TestControlReadinessRequiresSynchronizedWorker(t *testing.T) {
 		return runtime, nil
 	}))
 	cfg := runtimeConfig(1)
-	if err := manager.Initialize(context.Background(), cfg, setup.RuntimeSourceManaged); err != nil {
+	if err := manager.Initialize(context.Background(), cfg, runtimeinfo.SourceManaged); err != nil {
 		t.Fatal(err)
 	}
 	monitor := &fakeWorkerMonitor{snapshot: workerinfo.Snapshot{
@@ -179,6 +182,7 @@ func TestControlHandlerRegistersRealSetupServiceWithoutEnvironmentFile(t *testin
 	configured := false
 	root := t.TempDir()
 	service, err := setup.NewService(setup.Options{
+		Now:                 time.Now,
 		DatabaseErrors:      setupadapter.DatabaseErrors{},
 		RootDirectory:       root,
 		ConfiguredAtStartup: &configured,
@@ -188,11 +192,11 @@ func TestControlHandlerRegistersRealSetupServiceWithoutEnvironmentFile(t *testin
 		MediaStorage:        setupadapter.ProductionMediaStorageFactory{},
 		MediaTool:           setupadapter.CommandMediaTool{},
 		ListenerProbe:       setupadapter.NetworkListenerProbe{},
-		SourceValidator:     setupadapter.OSSourceValidator{},
+		SourceProbe:         libraryfs.Probe{},
 		Passwords:           setupadapter.SecurityPasswordHasher{},
 		SecretGenerator:     func() (string, error) { return strings.Repeat("s", 43), nil },
-		Executables:         setupadapter.ProductionExecutableLocator{},
-		Files:               setupadapter.ProductionFileProbe{},
+		Host:                configstore.Host(),
+		Files:               setupadapter.InstallationFiles{},
 		MigrationProbe:      setupadapter.ProductionMigrationProbe{},
 	})
 	if err != nil {
@@ -267,10 +271,10 @@ func (monitor *fakeWorkerMonitor) Status(_ context.Context, fingerprint string) 
 func (fakeSetupAPI) Status() setup.StatusResponse {
 	return setup.StatusResponse{
 		SetupRequired:       true,
-		ConfigurationSource: setup.RuntimeSourceSetup,
+		ConfigurationSource: runtimeinfo.SourceSetup,
 		Runtime: setup.RuntimeStatusResponse{
 			Phase:  RuntimePhaseSetupRequired,
-			Source: setup.RuntimeSourceSetup,
+			Source: runtimeinfo.SourceSetup,
 		},
 	}
 }

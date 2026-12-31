@@ -2,29 +2,21 @@ package adminwebhttp
 
 import (
 	"errors"
+	"io/fs"
 	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type Assets struct {
-	root string
-}
-
-func New(root string) (*Assets, error) {
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
-	}
-	return &Assets{root: filepath.Clean(absolute)}, nil
+	Files http.FileSystem
 }
 
 func (assets *Assets) Register(engine *gin.Engine) {
@@ -65,35 +57,38 @@ func (assets *Assets) serve(c *gin.Context) {
 	if rawPath == "" {
 		rawPath = "index.html"
 	}
-	requested, ok := assets.safePath(rawPath)
-	if !ok {
+	file, err := assets.Files.Open(rawPath)
+	if errors.Is(err, fs.ErrInvalid) {
 		httpserver.WriteError(c, apperror.Validation("管理后台资源路径无效，请刷新页面后重试。"))
 		return
 	}
-	info, err := os.Stat(requested)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		httpserver.WriteError(c, err)
 		return
 	}
-	if errors.Is(err, os.ErrNotExist) {
-		if filepath.Ext(rawPath) != "" {
+	if errors.Is(err, fs.ErrNotExist) {
+		if path.Ext(rawPath) != "" {
 			httpserver.WriteError(c, apperror.NotFound("管理后台静态资源不存在，请刷新页面后重试。"))
 			return
 		}
-		requested = filepath.Join(assets.root, "index.html")
-		info, err = os.Stat(requested)
+		file, err = assets.Files.Open("index.html")
+		if err != nil {
+			unavailable(c)
+			return
+		}
 	}
-	if err != nil || info.IsDir() {
-		c.Header("Cache-Control", "no-store")
-		c.Header("Retry-After", "5")
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"code":   "ADMIN_WEB_UNAVAILABLE",
-			"detail": "管理后台尚未构建，请先完成管理后台生产构建。",
-		})
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		httpserver.WriteError(c, err)
 		return
 	}
-
-	extension := strings.ToLower(filepath.Ext(requested))
+	if info.IsDir() {
+		unavailable(c)
+		return
+	}
+	index := strings.EqualFold(info.Name(), "index.html")
+	extension := strings.ToLower(path.Ext(info.Name()))
 	contentType := contentTypes[extension]
 	if contentType == "" {
 		contentType = mime.TypeByExtension(extension)
@@ -105,15 +100,14 @@ func (assets *Assets) serve(c *gin.Context) {
 	if extension == ".js" || extension == ".css" {
 		c.Writer.Header().Add("Vary", "Accept-Encoding")
 		if c.GetHeader("Range") == "" && httpserver.AcceptsGzip(c.Request) {
-			sidecar, statErr := os.Stat(requested + ".gz")
-			if statErr == nil && sidecar.Mode().IsRegular() && !sidecar.ModTime().Before(info.ModTime()) {
-				requested += ".gz"
-				info = sidecar
-				compressed = true
+			if sidecar, openErr := assets.Files.Open(rawPath + ".gz"); openErr == nil {
+				defer sidecar.Close()
+				if meta, statErr := sidecar.Stat(); statErr == nil && meta.Mode().IsRegular() && !meta.ModTime().Before(info.ModTime()) {
+					file, info, compressed = sidecar, meta, true
+				}
 			}
 		}
 	}
-	index := strings.EqualFold(filepath.Base(requested), "index.html")
 	if index {
 		c.Header("Cache-Control", "no-store")
 	} else {
@@ -131,12 +125,6 @@ func (assets *Assets) serve(c *gin.Context) {
 		"base-uri 'self'",
 		"frame-ancestors 'none'",
 	}, "; "))
-	file, err := os.Open(requested)
-	if err != nil {
-		httpserver.WriteError(c, err)
-		return
-	}
-	defer file.Close()
 	if compressed {
 		c.Header("Content-Encoding", "gzip")
 		c.Header("Content-Length", strconv.FormatInt(info.Size(), 10))
@@ -144,15 +132,13 @@ func (assets *Assets) serve(c *gin.Context) {
 	http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), file)
 }
 
-func (assets *Assets) safePath(rawPath string) (string, bool) {
-	if strings.Contains(rawPath, ":") {
-		return "", false
-	}
-	resolved, err := httpserver.ResolveContainedPath(assets.root, rawPath)
-	if err != nil {
-		return "", false
-	}
-	return resolved, true
+func unavailable(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Retry-After", "5")
+	c.JSON(http.StatusServiceUnavailable, gin.H{
+		"code":   "ADMIN_WEB_UNAVAILABLE",
+		"detail": "管理后台尚未构建，请先完成管理后台生产构建。",
+	})
 }
 
 var contentTypes = map[string]string{

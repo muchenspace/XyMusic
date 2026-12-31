@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, provide, ref, watch, type ComputedRef, type InjectionKey } from "vue";
 import type { PlayerBackdropMode } from "../../application/ports/UserInterfacePreferences";
+import { createPaintCadence } from "../../ui/frameClock";
 import { wrapAmbientFlowSeconds } from "../utils/ambientFlow";
 import type { PlaybackBackdropColors, PlaybackThemeScheme } from "../utils/playbackBackdropTheme";
 import { AmbientFlowRenderer } from "../components/ui/ambientFlowRenderer";
@@ -32,6 +33,7 @@ function providePlaybackFlow(
   const store = usePlaybackBackdropStore();
   let frame: number | undefined;
   let previous: number | undefined;
+  const flowCadence = createPaintCadence();
   let elapsedSeconds = 0;
 
   const renderer = new AmbientFlowRenderer(
@@ -46,6 +48,12 @@ function providePlaybackFlow(
   }
 
   function tick(now: number): void {
+    // The background has a multi-second drift. Keep its shader and all canvas copies
+    // at 60 Hz while interaction and position updates run at the display cadence.
+    if (!flowCadence.due(now)) {
+      frame = window.requestAnimationFrame(tick);
+      return;
+    }
     const rawDeltaMs = previous === undefined ? 0 : now - previous;
     const deltaMs = Math.max(0, Math.min(MAX_FRAME_DELTA_MS, rawDeltaMs));
     previous = now;
@@ -61,6 +69,7 @@ function providePlaybackFlow(
     if (frame !== undefined) window.cancelAnimationFrame(frame);
     frame = undefined;
     previous = undefined;
+    flowCadence.reset();
   }
 
   function sync(): void {

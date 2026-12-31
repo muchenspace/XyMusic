@@ -4,7 +4,6 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xymusic.app.R
-import com.xymusic.app.core.common.IoDispatcher
 import com.xymusic.app.core.common.runCatchingPreservingCancellation
 import com.xymusic.app.domain.settings.AppSettings
 import com.xymusic.app.domain.settings.AppSettingsUseCases
@@ -13,8 +12,7 @@ import com.xymusic.app.domain.settings.PlaybackHandoffMode
 import com.xymusic.app.domain.settings.PlayerBackdropMode
 import com.xymusic.app.domain.settings.SecondaryLyricsMode
 import com.xymusic.app.feature.auth.domain.AuthResult
-import com.xymusic.app.feature.auth.domain.AuthUseCases
-import com.xymusic.app.feature.settings.domain.AvatarImageNormalizer
+import com.xymusic.app.feature.auth.domain.SignOut
 import com.xymusic.app.feature.settings.domain.AvatarImageSource
 import com.xymusic.app.feature.settings.domain.AvatarImageTooLargeException
 import com.xymusic.app.feature.settings.domain.InvalidAvatarImageException
@@ -25,7 +23,7 @@ import com.xymusic.app.feature.settings.domain.model.UpdateProfileCommand
 import com.xymusic.app.feature.settings.domain.model.UserProfile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,7 +32,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Immutable
 data class SettingsUiState(
@@ -63,9 +60,7 @@ class SettingsViewModel
 constructor(
     private val profileUseCases: ProfileUseCases,
     private val appSettingsUseCases: AppSettingsUseCases,
-    private val authUseCases: AuthUseCases,
-    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
-    private val avatarImageNormalizer: AvatarImageNormalizer,
+    private val authUseCases: SignOut,
 ) : ViewModel() {
     private val isRefreshingProfile = MutableStateFlow(false)
     private val isSaving = MutableStateFlow(false)
@@ -135,20 +130,18 @@ constructor(
             isSaving.value = true
             val messageRes =
                 try {
-                    val command = withContext(ioDispatcher) { avatarImageNormalizer.normalize(source) }
-                    val result =
-                        runCatchingPreservingCancellation {
-                            profileUseCases.uploadAvatar(command)
-                        }.getOrNull()
-                    if (result is SettingsResult.Success) {
-                        R.string.settings_profile_saved
-                    } else {
-                        R.string.settings_avatar_upload_failed
+                    when (profileUseCases.uploadAvatar(source)) {
+                        is SettingsResult.Success -> R.string.settings_profile_saved
+                        is SettingsResult.Failure -> R.string.settings_avatar_upload_failed
                     }
                 } catch (_: InvalidAvatarImageException) {
                     R.string.settings_avatar_invalid_image
                 } catch (_: AvatarImageTooLargeException) {
                     R.string.settings_avatar_too_large
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    R.string.settings_avatar_upload_failed
                 } finally {
                     isSaving.value = false
                 }

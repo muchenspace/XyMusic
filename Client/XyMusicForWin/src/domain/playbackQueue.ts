@@ -5,20 +5,20 @@ export interface QueueSelection {
   currentIndex: number;
 }
 
-export function selectTrack(track: ReadonlyTrack, source: readonly ReadonlyTrack[]): QueueSelection {
-  const tracks = source.length ? [...source] : [track];
-  let currentIndex = tracks.findIndex((item) => item.id === track.id);
-  if (currentIndex < 0) {
-    tracks.unshift(track);
-    currentIndex = 0;
-  }
-  return { tracks, currentIndex };
+// A library object can identify one specific occurrence of the same song.
+// An independent search result only carries the song identity.
+export function selectedTrackIndex(track: ReadonlyTrack, source: readonly ReadonlyTrack[]): number {
+  const occurrence = source.indexOf(track);
+  return occurrence >= 0 ? occurrence : source.findIndex(item => item.id === track.id);
 }
 
-export function nextTrackIndex(length: number, currentIndex: number, shuffled: boolean, random: () => number = Math.random): number {
+export function nextTrackIndex(length: number, currentIndex: number, shuffled: boolean, random: () => number): number {
   if (length <= 0) return -1;
   if (!shuffled || length === 1) return (currentIndex + 1) % length;
-  const candidate = Math.floor(random() * (length - 1));
+  const sample = random();
+  if (!Number.isFinite(sample) || sample < 0 || sample >= 1) throw new RangeError("Invalid shuffle sample");
+  if (currentIndex < 0 || currentIndex >= length) return Math.floor(sample * length);
+  const candidate = Math.floor(sample * (length - 1));
   return candidate >= currentIndex ? candidate + 1 : candidate;
 }
 

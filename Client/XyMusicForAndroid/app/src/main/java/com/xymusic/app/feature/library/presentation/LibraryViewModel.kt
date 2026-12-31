@@ -12,19 +12,19 @@ import com.xymusic.app.core.ui.media.CatalogAlbumLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtistLinkUi
 import com.xymusic.app.core.ui.media.CatalogArtworkUi
 import com.xymusic.app.core.ui.media.CatalogTrackUi
-import com.xymusic.app.core.ui.media.toPlayerQueueItem
+import com.xymusic.app.core.ui.media.toPlaybackQueue
 import com.xymusic.app.core.ui.media.toUi
 import com.xymusic.app.core.ui.paging.mapPagedItems
 import com.xymusic.app.feature.library.adapter.paging.LibraryPages
 import com.xymusic.app.feature.library.domain.LibraryResult
 import com.xymusic.app.feature.library.domain.LibraryUseCases
 import com.xymusic.app.feature.library.domain.model.PlaybackHistoryItem
+import com.xymusic.app.feature.player.domain.DownloadedTracks
 import com.xymusic.app.feature.player.domain.OfflineTrack
-import com.xymusic.app.feature.player.domain.OfflineTrackUseCases
 import com.xymusic.app.feature.player.domain.PlayerResult
-import com.xymusic.app.feature.player.domain.PlayerUseCases
+import com.xymusic.app.feature.player.domain.QueuePlayback
+import com.xymusic.app.feature.playlist.domain.PlaylistManagement
 import com.xymusic.app.feature.playlist.domain.PlaylistResult
-import com.xymusic.app.feature.playlist.domain.PlaylistUseCases
 import com.xymusic.app.feature.playlist.domain.model.CreatePlaylistCommand
 import com.xymusic.app.feature.playlist.domain.model.PlaylistSummary
 import com.xymusic.app.feature.playlist.domain.model.UpdatePlaylistCommand
@@ -33,7 +33,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -80,11 +79,11 @@ class LibraryViewModel
 constructor(
     private val libraryUseCases: LibraryUseCases,
     pages: LibraryPages,
-    private val playlistUseCases: PlaylistUseCases,
-    private val playerUseCases: PlayerUseCases,
-    private val offlineTrackUseCases: OfflineTrackUseCases,
+    private val playlistUseCases: PlaylistManagement,
+    private val playerUseCases: QueuePlayback,
+    private val offlineTrackUseCases: DownloadedTracks,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val selectedTab =
         MutableStateFlow(
@@ -98,6 +97,7 @@ constructor(
     private val isMutating = MutableStateFlow(false)
     private val mutableEffects = MutableSharedFlow<LibraryUiEffect>(extraBufferCapacity = 1)
     private val loadedTabs = mutableSetOf<LibraryTab>()
+    private var queueJob: Job? = null
     private var refreshJob: Job? = null
     private var refreshGeneration = 0L
     val effects = mutableEffects.asSharedFlow()
@@ -105,13 +105,13 @@ constructor(
     val favorites =
         pages
             .favoriteTracks()
-            .mapPagedItems { track -> track.toUi() }
+            .mapPagedItems(defaultDispatcher) { track -> track.toUi() }
             .cachedIn(viewModelScope)
 
     val history =
         pages
             .playbackHistory()
-            .mapPagedItems { item -> item.toUi() }
+            .mapPagedItems(defaultDispatcher) { item -> item.toUi() }
             .cachedIn(viewModelScope)
 
     val downloads =
@@ -263,21 +263,19 @@ constructor(
     }
 
     fun playQueue(tracks: List<CatalogTrackUi>, startTrack: CatalogTrackUi, positionMs: Long = 0L) {
-        viewModelScope.launch {
-            val queue =
-                withContext(defaultDispatcher) {
-                    val items = tracks.map(CatalogTrackUi::toPlayerQueueItem)
-                    val startQueueItemId =
-                        items
-                            .firstOrNull { item -> item.trackId == startTrack.id }
-                            ?.queueItemId
-                    items to startQueueItemId
-                }
-            val startQueueItemId = queue.second ?: return@launch
+        queueJob?.cancel()
+        queueJob = viewModelScope.launch {
+            val selection = withContext(defaultDispatcher) {
+                tracks.toPlaybackQueue(startTrack, playerUseCases::nextQueueItemId)
+            }
+            if (selection == null) {
+                mutableEffects.emit(LibraryUiEffect.ShowMessage(R.string.player_command_failed))
+                return@launch
+            }
             val result =
                 playerUseCases.setQueue(
-                    items = queue.first,
-                    startQueueItemId = startQueueItemId,
+                    items = selection.items,
+                    startQueueItemId = selection.startId,
                     startPositionMs = positionMs.coerceAtLeast(0),
                     playWhenReady = true,
                 )

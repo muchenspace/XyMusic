@@ -10,19 +10,20 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/modules/profile"
-	"xymusic/server/internal/platform/httpserver"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/mutationresult"
 	"xymusic/server/internal/shared/textlength"
+	"xymusic/server/internal/transport/httpserver"
 )
 
 type Application interface {
-	GetCurrentUser(context.Context, string) (identity.CurrentUserDTO, error)
-	UpdateCurrentUser(context.Context, string, string, profile.UpdateProfileInput) (profile.MutationResult[identity.CurrentUserDTO], error)
-	CreateAvatarUpload(context.Context, string, string, profile.CreateAvatarUploadInput) (profile.MutationResult[profile.AvatarUploadDTO], error)
+	GetCurrentUser(context.Context, string) (identitycontract.CurrentUserDTO, error)
+	UpdateCurrentUser(context.Context, string, string, profile.UpdateProfileInput) (mutationresult.Result[identitycontract.CurrentUserDTO], error)
+	CreateAvatarUpload(context.Context, string, string, profile.CreateAvatarUploadInput) (mutationresult.Result[profile.AvatarUploadDTO], error)
 	UploadDirect(context.Context, string, string, io.Reader, int64) error
-	CompleteAvatarUpload(context.Context, string, string, string, profile.CompleteAvatarUploadInput) (profile.MutationResult[identity.CurrentUserDTO], error)
+	CompleteAvatarUpload(context.Context, string, string, string, profile.CompleteAvatarUploadInput) (mutationresult.Result[identitycontract.CurrentUserDTO], error)
 }
 
 type Routes struct {
@@ -161,9 +162,9 @@ func (routes *Routes) completeAvatarUpload(c *gin.Context) error {
 	return nil
 }
 
-func (routes *Routes) authenticate(c *gin.Context) (identity.AuthenticatedActor, error) {
+func (routes *Routes) authenticate(c *gin.Context) (identitycontract.AuthenticatedActor, error) {
 	if routes.authenticator == nil {
-		return identity.AuthenticatedActor{}, apperror.Unauthorized(
+		return identitycontract.AuthenticatedActor{}, apperror.Unauthorized(
 			apperror.CodeAuthenticationRequired,
 			"Authentication is required",
 		)

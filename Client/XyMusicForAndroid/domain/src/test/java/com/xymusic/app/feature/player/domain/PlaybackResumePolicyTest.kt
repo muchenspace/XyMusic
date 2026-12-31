@@ -1,6 +1,7 @@
 package com.xymusic.app.feature.player.domain
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.domain.playback.resolveResumePositionMs
 import org.junit.Test
 
 class PlaybackResumePolicyTest {

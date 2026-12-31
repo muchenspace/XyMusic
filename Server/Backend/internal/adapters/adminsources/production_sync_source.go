@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
 	"xymusic/server/internal/platform/mediafile"
 )
 
@@ -76,7 +77,7 @@ func (synchronizer *ProductionSynchronizer) findSource(
 }
 
 func (synchronizer *ProductionSynchronizer) findDiscoveredSource(ctx context.Context, rootID, relativePath string) (localSourceRecord, bool, error) {
-	return synchronizer.findSource(ctx, rootID, adminsources.SourcePathKey(relativePath))
+	return synchronizer.findSource(ctx, rootID, libraryfs.SourcePathKey(relativePath))
 }
 
 type preservedFailureKind uint8
@@ -246,7 +247,7 @@ func lockScanTrack(ctx context.Context, tx pgx.Tx, trackID string) error {
 }
 
 func ensureSourcePathCanChange(ctx context.Context, tx pgx.Tx, source localSourceRecord, path string) error {
-	if source.SourcePath == path && source.NormalizedPath == adminsources.SourcePathKey(path) {
+	if source.SourcePath == path && source.NormalizedPath == libraryfs.SourcePathKey(path) {
 		return nil
 	}
 	var blocked bool
@@ -334,7 +335,7 @@ func (synchronizer *ProductionSynchronizer) markSourceFailed(
 	failure error,
 	seenAt time.Time,
 ) error {
-	normalizedPath := adminsources.SourcePathKey(sourcePath)
+	normalizedPath := libraryfs.SourcePathKey(sourcePath)
 	now := time.Now().UTC()
 	if synchronizer.now != nil {
 		now = synchronizer.now().UTC()

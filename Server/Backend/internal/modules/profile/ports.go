@@ -5,16 +5,17 @@ import (
 	"io"
 	"time"
 
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/shared/idempotencyport"
+	"xymusic/server/internal/shared/identitycontract"
+	"xymusic/server/internal/shared/mutationresult"
 )
 
 type Authenticator interface {
-	Authenticate(context.Context, string) (identity.AuthenticatedActor, error)
+	Authenticate(context.Context, string) (identitycontract.AuthenticatedActor, error)
 }
 
 type CurrentUserReader interface {
-	CurrentUser(context.Context, string) (identity.CurrentUserDTO, error)
+	CurrentUser(context.Context, string) (identitycontract.CurrentUserDTO, error)
 }
 
 type Store interface {
@@ -38,21 +39,19 @@ type AssetStore interface {
 	AssetDirectory() string
 }
 
-type IdempotencyInput = idempotencyport.Input
-
 type Idempotency interface {
 	ExecuteCurrentUser(
 		context.Context,
-		IdempotencyInput,
+		idempotencyport.Input,
 		int,
-		func() (identity.CurrentUserDTO, error),
-	) (MutationResult[identity.CurrentUserDTO], error)
+		func() (identitycontract.CurrentUserDTO, error),
+	) (mutationresult.Result[identitycontract.CurrentUserDTO], error)
 	ExecuteAvatarUpload(
 		context.Context,
-		IdempotencyInput,
+		idempotencyport.Input,
 		int,
 		func() (AvatarUploadDTO, error),
-	) (MutationResult[AvatarUploadDTO], error)
+	) (mutationresult.Result[AvatarUploadDTO], error)
 }
 
 type Clock interface {

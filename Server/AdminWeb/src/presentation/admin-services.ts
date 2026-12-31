@@ -1,3 +1,4 @@
+import type { AdminCache } from "@/presentation/admin-cache";
 import { inject, type InjectionKey } from "vue";
 import type { AuthSessionCoordinator, AuthSessionStatePort } from "@/features/auth/application/auth-session-coordinator";
 import type { LoadDashboard } from "@/features/dashboard/application/load-dashboard";
@@ -13,6 +14,7 @@ import type { SourceAdminUseCases } from "@/features/sources/application/source-
 import type { UserAdminUseCases } from "@/features/users/application/user-admin-use-cases";
 
 export interface AdminServices {
+  readonly cache: AdminCache;
   createAuthSessionCoordinator(state: AuthSessionStatePort): AuthSessionCoordinator;
   readonly dashboard: LoadDashboard;
   readonly health: LoadServiceReadiness;

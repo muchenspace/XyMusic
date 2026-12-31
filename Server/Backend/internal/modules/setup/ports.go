@@ -2,27 +2,14 @@ package setup
 
 import (
 	"context"
-	"io/fs"
 
 	"xymusic/server/internal/config"
+	"xymusic/server/internal/shared/libraryroot"
+	"xymusic/server/internal/shared/runtimeinfo"
 )
-
-const (
-	RuntimeSourceSetup   = "setup"
-	RuntimeSourceManaged = "managed"
-	RuntimePhaseReady    = "READY"
-)
-
-type RuntimeSnapshot struct {
-	Phase      string
-	Source     string
-	Generation int
-	StartedAt  *string
-	LastError  *string
-}
 
 type RuntimeController interface {
-	Status() RuntimeSnapshot
+	Status() runtimeinfo.Status
 	Initialize(context.Context, config.Config, string) error
 	Close(context.Context) error
 }
@@ -58,7 +45,7 @@ type InstallationDatabase interface {
 
 type ProvisionInput struct {
 	Administrator AdministratorRecord
-	Source        ValidatedSource
+	Source        libraryroot.Spec
 }
 
 type AdministratorRecord struct {
@@ -96,10 +83,6 @@ type ListenerProbe interface {
 	Check(context.Context, string, int) error
 }
 
-type SourceValidator interface {
-	Validate(context.Context, SourceInput, string) (ValidatedSource, error)
-}
-
 type PasswordHasher interface {
 	Hash(string) (string, error)
 }
@@ -110,27 +93,12 @@ type MigrationProbe interface {
 	Validate(directory string) error
 }
 
-// ExecutableLocator resolves the running executable path when the service
-// root is not supplied explicitly.
-type ExecutableLocator interface {
-	Executable() (string, error)
-}
-
-// FileProbe performs the read-only filesystem checks used while validating
-// setup paths. It mirrors os.Stat for the metadata the service inspects.
-type FileProbe interface {
-	Stat(string) (fs.FileInfo, error)
-}
-
-type ValidatedSource struct {
-	Name                string
-	Path                string
-	NormalizedPath      string
-	Mode                string
-	Enabled             bool
-	ScanOnStartup       bool
-	ScanIntervalMinutes *int
-	IncludePatterns     []string
-	ExcludePatterns     []string
-	Status              string
+// InstallationFiles owns platform-specific path and executable resolution.
+type InstallationFiles interface {
+	Resolve(root, value string) string
+	ResolveExecutable(root, value string) string
+	IndexAvailable(directory string) error
+	IsDirectory(path string) (bool, error)
+	FindTool(directory, name string) (string, error)
+	ConfiguredTool(directory, detected string) string
 }

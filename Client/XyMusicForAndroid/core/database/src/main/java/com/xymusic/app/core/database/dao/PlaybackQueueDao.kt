@@ -43,7 +43,9 @@ abstract class PlaybackQueueDao {
         var currentCount = 0
         for (item in items) {
             require(item.ownerUserId == ownerUserId) { "Queue item belongs to another owner" }
-            require(item.itemId.isNotBlank() && item.trackId.isNotBlank()) { "Queue item and track IDs must not be blank" }
+            require(item.itemId.isNotBlank() && item.trackId.isNotBlank()) {
+                "Queue item and track IDs must not be blank"
+            }
             require(ids.add(item.itemId)) { "Queue item IDs must be unique" }
             require(item.resumePositionMs >= 0 && item.enqueuedAtEpochMs >= 0) {
                 "Queue timestamps and resume positions must not be negative"

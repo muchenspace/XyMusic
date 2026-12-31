@@ -60,6 +60,7 @@ defineProps<{
     animation-iteration-count: infinite;
     animation-timing-function: ease-in-out;
   }
+  :global(.main-view[inert] .track-indicator.playing i) { animation-play-state: paused; }
   .track-indicator.playing i:nth-child(even) { animation-duration: 500ms; }
 }
 @keyframes equalizer {

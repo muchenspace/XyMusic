@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { adminApi } from "@/api/admin";
 import type {
   BatchUpdateTrackMetadataCommand,
@@ -28,11 +29,11 @@ import type {
 import { validateTrackMetadataRecord } from "@/features/music/domain/models";
 
 export class HttpMusicAdminGateway implements MusicAdminGateway {
-  listTracks(query: TrackListQuery, signal?: AbortSignal): Promise<MusicPage<TrackSummary>> {
+  listTracks(query: TrackListQuery, signal?: CancellationSignal): Promise<MusicPage<TrackSummary>> {
     return adminApi.tracks(query, signal);
   }
 
-  async getTrackMetadata(trackId: string, signal?: AbortSignal): Promise<TrackMetadataRecord> {
+  async getTrackMetadata(trackId: string, signal?: CancellationSignal): Promise<TrackMetadataRecord> {
     return validateTrackMetadataRecord(await adminApi.trackMetadata(trackId, signal));
   }
 
@@ -58,7 +59,7 @@ export class HttpMusicAdminGateway implements MusicAdminGateway {
     return adminApi.createPermanentDeleteTracksJob(items);
   }
 
-  getPermanentDeleteTracksJob(jobId: string, signal?: AbortSignal): Promise<PermanentDeleteTracksJob> {
+  getPermanentDeleteTracksJob(jobId: string, signal?: CancellationSignal): Promise<PermanentDeleteTracksJob> {
     return adminApi.permanentDeleteTracksJob(jobId, signal);
   }
 
@@ -70,15 +71,15 @@ export class HttpMusicAdminGateway implements MusicAdminGateway {
     return adminApi.bulkUpdateTracks(command.items, command.patch, command.reason ?? "");
   }
 
-  listAlbums(query: MusicListQuery, signal?: AbortSignal): Promise<MusicPage<AlbumSummary>> {
+  listAlbums(query: MusicListQuery, signal?: CancellationSignal): Promise<MusicPage<AlbumSummary>> {
     return adminApi.albums(query, signal);
   }
 
-  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor">, signal?: AbortSignal): Promise<AlbumDetail> {
+  getAlbum(albumId: string, query: Pick<MusicListQuery, "page" | "pageSize" | "cursor">, signal?: CancellationSignal): Promise<AlbumDetail> {
     return adminApi.album(albumId, query, signal);
   }
 
-  getAlbumDuplicates(query: AlbumDuplicateQuery, signal?: AbortSignal): Promise<AlbumDuplicateSummary> {
+  getAlbumDuplicates(query: AlbumDuplicateQuery, signal?: CancellationSignal): Promise<AlbumDuplicateSummary> {
     return adminApi.albumDuplicates(query, signal);
   }
 
@@ -90,7 +91,7 @@ export class HttpMusicAdminGateway implements MusicAdminGateway {
     return adminApi.mergeAlbums(command);
   }
 
-  listArtists(query: MusicListQuery, signal?: AbortSignal): Promise<MusicPage<ArtistSummary>> {
+  listArtists(query: MusicListQuery, signal?: CancellationSignal): Promise<MusicPage<ArtistSummary>> {
     return adminApi.artists(query, signal);
   }
 

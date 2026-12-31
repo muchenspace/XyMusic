@@ -1,6 +1,6 @@
 import type { Track } from "../../domain/music";
 import type { PlaybackSource } from "../../domain/playbackState";
-import type { CancellationFactory, CancellationToken } from "../ports/Cancellation";
+import type { CancellationFactory, CancellationToken, CancellationSignal } from "../ports/Cancellation";
 import type { PlaybackSession } from "../ports/PlaybackSession";
 import type { CatalogUseCases } from "./CatalogUseCases";
 import type { PlaylistUseCases } from "./PlaylistUseCases";
@@ -88,7 +88,7 @@ export class QueueLoadingUseCases {
   private async load(
     options: QueueCollectionOptions,
     source: PlaybackSource,
-    loadPage: (cursor: string | undefined, limit: number, signal: AbortSignal) => Promise<{ tracks: Track[]; nextCursor: string | null }>,
+    loadPage: (cursor: string | undefined, limit: number, signal: CancellationSignal) => Promise<{ tracks: Track[]; nextCursor: string | null }>,
   ): Promise<QueueCollectionOutcome> {
     this.cancel();
     const controller = this.createCancellation();
@@ -148,7 +148,7 @@ export class QueueLoadingUseCases {
   }
 
   private async extendQueue(
-    loadPage: (cursor: string | undefined, limit: number, signal: AbortSignal) => Promise<{ tracks: Track[]; nextCursor: string | null }>,
+    loadPage: (cursor: string | undefined, limit: number, signal: CancellationSignal) => Promise<{ tracks: Track[]; nextCursor: string | null }>,
     request: number,
     controller: CancellationToken,
     revision: number,

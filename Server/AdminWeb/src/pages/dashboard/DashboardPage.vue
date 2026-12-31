@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { apiErrorMessage } from "@/shared/presentation/error-message";
 import { dashboardAudioRefetchInterval } from "@/shared/application/audio-status-refresh";
-import { appQueryKeys } from "@/app/query-keys";
+import { appQueryKeys } from "@/presentation/query-keys";
 import AppButton from "@/components/AppButton.vue";
 import AnimatedNumber from "@/components/AnimatedNumber.vue";
 import AudioStatusBadge from "@/components/AudioStatusBadge.vue";

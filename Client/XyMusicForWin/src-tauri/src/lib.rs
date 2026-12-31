@@ -31,17 +31,29 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
-                    let _ = window.hide();
+                    if let Err(error) = window.hide() {
+                        log::warn!("Could not hide main window: {error}");
+                    }
                     return;
                 }
                 if window.label() == "desktop-lyrics" {
                     api.prevent_close();
-                    let _ = desktop_lyrics::hide_desktop_lyrics(window.app_handle());
+                    let app = window.app_handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) =
+                            desktop_lyrics::set_desktop_lyrics_visible(app, false).await
+                        {
+                            log::warn!("Could not hide desktop lyrics: {error}");
+                        }
+                    });
                     return;
                 }
             }
             if window.label() == "main" && matches!(event, WindowEvent::Resized(_)) {
-                let _ = desktop_lyrics::sync_fullscreen_if_changed(window.app_handle());
+                if let Err(error) = desktop_lyrics::sync_fullscreen_if_changed(window.app_handle())
+                {
+                    log::warn!("Could not schedule desktop lyrics update: {error}");
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![

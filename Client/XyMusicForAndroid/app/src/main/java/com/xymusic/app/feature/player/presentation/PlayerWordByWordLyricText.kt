@@ -165,11 +165,39 @@ internal fun normalizedTimedWordLayouts(text: String, words: List<PlayerLyricWor
     return layouts.takeIf { startOffset == text.length } ?: emptyList()
 }
 
+/** Scratch space belongs to one measured line. Reuse rectangle objects on each frame. */
+private class RectBands {
+    private val storage = ArrayList<RectF>()
+    private var count = 0
+    val indices: IntRange get() = 0 until count
+
+    operator fun get(index: Int): RectF = storage[index]
+
+    fun lastOrNull(): RectF? = if (count == 0) null else storage[count - 1]
+
+    fun clear() {
+        count = 0
+    }
+
+    fun add(left: Float, top: Float, right: Float, bottom: Float) {
+        if (count == storage.size) storage.add(RectF())
+        storage[count++].set(left, top, right, bottom)
+    }
+
+    fun copyFrom(source: RectBands) {
+        clear()
+        for (index in source.indices) {
+            val band = source[index]
+            add(band.left, band.top, band.right, band.bottom)
+        }
+    }
+}
+
 private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>) {
     private val completedPath = Path()
     private val selectionRect = RectF()
-    private val completedRectBands = ArrayList<RectF>()
-    private val activeBands = ArrayList<RectF>()
+    private val completedRectBands = RectBands()
+    private val activeBands = RectBands()
     private val tempRect = RectF()
     private var completedAllRects = true
 
@@ -239,7 +267,9 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
             }
             return
         }
-        if (completedAllRects && tryDrawRectFastPath(layout, currentWord, clampedFraction, highlightColor, highlightAlpha)) {
+        if (completedAllRects &&
+            tryDrawRectFastPath(layout, currentWord, clampedFraction, highlightColor, highlightAlpha)
+        ) {
             return
         }
         highlightPath.reset()
@@ -300,34 +330,8 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         highlightColor: Color,
         highlightAlpha: Float,
     ): Boolean {
-        activeBands.clear()
-        for (index in completedRectBands.indices) {
-            val band = completedRectBands[index]
-            activeBands.add(RectF(band))
-        }
-        var remainingAdvance = currentWord.totalAdvance * clampedFraction
-        for (index in currentWord.fragments.indices) {
-            val fragment = currentWord.fragments[index]
-            if (!fragment.rectangularSelection) return false
-            if (remainingAdvance >= fragment.advanceWidth) {
-                if (!appendRectBand(activeBands, fragment.bounds.left, fragment.bounds.top, fragment.bounds.right, fragment.bounds.bottom)) {
-                    return false
-                }
-                remainingAdvance -= fragment.advanceWidth
-            } else {
-                if (remainingAdvance > 0f && fragment.bounds.width > 0f && fragment.advanceWidth > 0f) {
-                    val revealFraction = (remainingAdvance / fragment.advanceWidth).coerceIn(0f, 1f)
-                    val revealWidth = min(fragment.bounds.width * revealFraction, fragment.bounds.width)
-                    val revealLeft = if (fragment.isRightToLeft) fragment.bounds.right - revealWidth else fragment.bounds.left
-                    val revealRight = if (fragment.isRightToLeft) fragment.bounds.right else fragment.bounds.left + revealWidth
-                    if (!appendRectBand(activeBands, revealLeft, fragment.bounds.top, revealRight, fragment.bounds.bottom)) {
-                        return false
-                    }
-                }
-                break
-            }
-        }
-        if (activeBands.isEmpty()) return true
+        activeBands.copyFrom(completedRectBands)
+        if (!appendActiveFragments(currentWord, clampedFraction)) return false
         for (index in activeBands.indices) {
             val band = activeBands[index]
             clipRect(left = band.left, top = band.top, right = band.right, bottom = band.bottom) {
@@ -337,13 +341,31 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         return true
     }
 
-    private fun appendRectBand(
-        bands: MutableList<RectF>,
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-    ): Boolean {
+    private fun appendActiveFragments(currentWord: WordHighlightPath, fraction: Float): Boolean {
+        var remaining = currentWord.totalAdvance * fraction
+        for (index in currentWord.fragments.indices) {
+            val fragment = currentWord.fragments[index]
+            if (!fragment.rectangularSelection) return false
+            val bounds = fragment.bounds
+            if (remaining < fragment.advanceWidth) {
+                return appendPartialBand(fragment, remaining)
+            }
+            if (!appendRectBand(activeBands, bounds.left, bounds.top, bounds.right, bounds.bottom)) return false
+            remaining -= fragment.advanceWidth
+        }
+        return true
+    }
+
+    private fun appendPartialBand(fragment: WordHighlightFragment, remaining: Float): Boolean {
+        if (remaining <= 0f || fragment.bounds.width <= 0f || fragment.advanceWidth <= 0f) return true
+        val bounds = fragment.bounds
+        val width = bounds.width * (remaining / fragment.advanceWidth).coerceIn(0f, 1f)
+        val left = if (fragment.isRightToLeft) bounds.right - width else bounds.left
+        val right = if (fragment.isRightToLeft) bounds.right else bounds.left + width
+        return appendRectBand(activeBands, left, bounds.top, right, bounds.bottom)
+    }
+
+    private fun appendRectBand(bands: RectBands, left: Float, top: Float, right: Float, bottom: Float): Boolean {
         if (right <= left || bottom <= top) return true
         val last = bands.lastOrNull()
         if (last != null && abs(last.top - top) <= 0.5f && abs(last.bottom - bottom) <= 0.5f) {
@@ -360,14 +382,16 @@ private class WordByWordLyricDrawCache(private val words: List<TimedWordLayout>)
         } else {
             for (index in bands.indices) {
                 val other = bands[index]
-                if (top < other.bottom - 0.5f && bottom > other.top + 0.5f &&
-                    left < other.right - 0.5f && right > other.left + 0.5f
+                if (top < other.bottom - 0.5f &&
+                    bottom > other.top + 0.5f &&
+                    left < other.right - 0.5f &&
+                    right > other.left + 0.5f
                 ) {
                     return false
                 }
             }
         }
-        bands.add(RectF(left, top, right, bottom))
+        bands.add(left, top, right, bottom)
         return true
     }
 

@@ -31,18 +31,17 @@ import {
   validateSetupComplete,
 } from "@/features/setup/presentation/setup-form";
 import { canAdvanceSetupStep } from "@/features/setup/application/setup-navigation";
-import { appQueryKeys } from "@/app/query-keys";
+import { appQueryKeys, SETUP_STATUS_STALE_MS } from "@/presentation/query-keys";
 import AppButton from "@/components/AppButton.vue";
 import BaseDialog from "@/components/BaseDialog.vue";
 import FormField from "@/components/FormField.vue";
 import StatePanel from "@/components/StatePanel.vue";
 import ToggleRow from "@/components/ToggleRow.vue";
-import { invalidateSetupState, SETUP_STATUS_STALE_MS } from "@/app/setup-status";
 import { useUiStore } from "@/stores/ui";
 import xymusicIcon from "@/assets/xymusic.png";
 
 const router = useRouter();
-const { setup } = useAdminServices();
+const { setup, cache } = useAdminServices();
 const ui = useUiStore();
 const current = ref(0);
 const reveal = reactive({ database: false, admin: false });
@@ -299,7 +298,7 @@ function previous(): void {
 const completeMutation = useMutation({
   mutationFn: (input: SetupCompleteInput) => setup.complete(input),
   onSuccess: async (result, input) => {
-    invalidateSetupState();
+    cache.invalidateSetup();
     if (result.restartRequiredFields.length) {
       ui.notify("warning", "XyMusic 配置完成，监听地址需重启生效", `当前仍监听 IPv4 ${result.actualListener.ipv4.host}:${result.actualListener.ipv4.port}，IPv6 [${result.actualListener.ipv6.host}]:${result.actualListener.ipv6.port}`);
     } else {
@@ -351,7 +350,7 @@ function errorFor(name: string): string | undefined { return fieldErrors.value[n
 watch(() => statusQuery.data.value?.setupRequired, async (setupRequired) => {
   if (setupRequired !== false) return;
   if (completeMutation.isPending.value || completeMutation.isSuccess.value) return;
-  invalidateSetupState();
+  cache.invalidateSetup();
   const redirect = router.currentRoute.value.query.redirect;
   await router.replace(
     typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//")

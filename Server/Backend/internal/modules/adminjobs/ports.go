@@ -2,8 +2,6 @@ package adminjobs
 
 import (
 	"context"
-
-	"xymusic/server/internal/shared/idempotencyport"
 )
 
 type Store interface {
@@ -18,14 +16,4 @@ type Store interface {
 type MetadataMutator interface {
 	Retry(context.Context, string, string, MetadataMutationInput) error
 	Cancel(context.Context, string, MetadataCancelInput) error
-}
-
-type IdempotencyInput = idempotencyport.Input
-
-type IdempotencyResponse = idempotencyport.Response
-
-type IdempotencyResult = idempotencyport.Result
-
-type Idempotency interface {
-	Execute(context.Context, IdempotencyInput, func() (IdempotencyResponse, error)) (IdempotencyResult, error)
 }

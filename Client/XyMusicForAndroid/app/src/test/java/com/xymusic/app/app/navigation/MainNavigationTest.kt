@@ -1,9 +1,21 @@
 package com.xymusic.app.app.navigation
 
 import com.google.common.truth.Truth.assertThat
+import com.xymusic.app.ui.theme.RouteMotion
 import org.junit.Test
 
 class MainNavigationTest {
+    @Test
+    fun tabChangesArePeersWhileDetailsRespectNavigationDirection() {
+        val home = MainDestination.Home.route
+        val mine = MainDestination.Mine.route
+        val album = CatalogDestination.AlbumDetail.route
+        assertThat(routeMotion(home, mine, pop = false)).isEqualTo(RouteMotion.Peer)
+        assertThat(routeMotion(mine, home, pop = true)).isEqualTo(RouteMotion.Peer)
+        assertThat(routeMotion(home, album, pop = false)).isEqualTo(RouteMotion.Forward)
+        assertThat(routeMotion(album, home, pop = true)).isEqualTo(RouteMotion.Back)
+    }
+
     @Test
     fun bottomBarIsVisibleOnlyForPrimaryDestinations() {
         assertThat(shouldShowMainBottomBar(MainDestination.Home.route)).isTrue()

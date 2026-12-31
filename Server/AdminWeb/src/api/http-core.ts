@@ -1,3 +1,4 @@
+import type { CancellationSignal } from "@/shared/application/cancellation";
 import { HttpConnectionError, HttpResponseError, type ProblemDetails } from "@/api/response-errors";
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -22,7 +23,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-export function createTimeoutSignal(parent: AbortSignal | null | undefined, timeoutMs: number): {
+export function createTimeoutSignal(parent: CancellationSignal | null | undefined, timeoutMs: number): {
   signal: AbortSignal;
   cleanup: () => void;
 } {

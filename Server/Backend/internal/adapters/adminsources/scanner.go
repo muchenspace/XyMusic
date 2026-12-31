@@ -17,6 +17,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"xymusic/server/internal/modules/adminsources"
+	"xymusic/server/internal/platform/libraryfs"
+	"xymusic/server/internal/shared/libraryroot"
 )
 
 var supportedAudioExtensions = map[string]struct{}{
@@ -874,7 +876,7 @@ func discoverLibraryFilesStream(
 func compilePatterns(values []string) ([]*regexp.Regexp, error) {
 	patterns := make([]*regexp.Regexp, 0, len(values))
 	for _, value := range values {
-		pattern, err := adminsources.CompileLibraryGlob(value)
+		pattern, err := libraryroot.CompileGlob(value)
 		if err != nil {
 			return nil, err
 		}
@@ -922,5 +924,5 @@ func relativeLibraryPath(root, path string) string {
 
 // normalizePlatformPath normalizes relative file paths for glob include/exclude pattern matching.
 func normalizePlatformPath(path string) string {
-	return adminsources.SourcePathKey(norm.NFKC.String(path))
+	return libraryfs.SourcePathKey(norm.NFKC.String(path))
 }

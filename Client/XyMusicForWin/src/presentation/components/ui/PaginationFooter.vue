@@ -1,24 +1,27 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { ref, watch } from "vue";
+import { useViewEffect } from "../../composables/useViewEffect";
 
 const props = defineProps<{ hasMore: boolean; loading: boolean; error?: string; pageKey?: string | null }>();
 const emit = defineEmits<{ loadMore: [] }>();
 const sentinel = ref<HTMLElement | null>(null);
-let observer: IntersectionObserver | null = null;
 
-function observe(): void {
-  observer?.disconnect();
-  observer = null;
-  if (!sentinel.value || !props.hasMore) return;
-  observer = new IntersectionObserver(([entry]) => {
-    if (entry?.isIntersecting && props.hasMore && !props.loading) emit("loadMore");
-  }, { rootMargin: "240px" });
-  observer.observe(sentinel.value);
-}
-
-onMounted(observe);
-watch(() => [props.hasMore, props.pageKey] as const, observe);
-onBeforeUnmount(() => observer?.disconnect());
+useViewEffect(() => watch(
+  [sentinel, () => props.hasMore, () => props.pageKey, () => props.error],
+  ([element, hasMore, , error], _, cleanup) => {
+    if (!element || !hasMore || error) return;
+    let active = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (active && entry?.isIntersecting && props.hasMore && !props.loading && !props.error) emit("loadMore");
+    }, { rootMargin: "240px" });
+    observer.observe(element);
+    cleanup(() => {
+      active = false;
+      observer.disconnect();
+    });
+  },
+  { immediate: true, flush: "post" },
+));
 </script>
 
 <template>

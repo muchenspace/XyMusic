@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"xymusic/server/internal/modules/identity"
 	"xymusic/server/internal/shared/apperror"
+	"xymusic/server/internal/shared/identitycontract"
 )
 
 // Service owns admin authentication orchestration: login, refresh and logout,
@@ -43,13 +43,13 @@ type LoginInput struct {
 // LoginResult carries the session and CSRF token for the transport layer to
 // persist.
 type LoginResult struct {
-	Session   identity.AuthSessionDTO
+	Session   identitycontract.AuthSessionDTO
 	CSRFToken string
 }
 
 // RefreshResult carries the rotated session and CSRF token.
 type RefreshResult struct {
-	Session   identity.AuthSessionDTO
+	Session   identitycontract.AuthSessionDTO
 	CSRFToken string
 }
 
@@ -82,16 +82,16 @@ func (service *Service) Login(ctx context.Context, clientIP string, input LoginI
 	if err := service.limiter.Consume(ctx, "admin-login:"+clientIP, 20, 15*time.Minute); err != nil {
 		return LoginResult{}, err
 	}
-	if err := service.limiter.Consume(ctx, "admin-login-account:"+identity.RateLimitSubject(input.Username)+":"+clientIP, 10, 15*time.Minute); err != nil {
+	if err := service.limiter.Consume(ctx, "admin-login-account:"+identitycontract.RateLimitSubject(input.Username)+":"+clientIP, 10, 15*time.Minute); err != nil {
 		return LoginResult{}, err
 	}
 	deviceName := input.DeviceName
 	if deviceName == "" {
 		deviceName = "Web administration console"
 	}
-	session, err := service.identity.Login(ctx, identity.LoginInput{
+	session, err := service.identity.Login(ctx, identitycontract.LoginInput{
 		Username: input.Username, Password: input.Password,
-		Device: identity.DeviceInfoInput{InstallationID: input.InstallationID, Name: deviceName, Platform: identity.DevicePlatformWeb, AppVersion: "admin-web/1"},
+		Device: identitycontract.DeviceInfoInput{InstallationID: input.InstallationID, Name: deviceName, Platform: identitycontract.DevicePlatformWeb, AppVersion: "admin-web/1"},
 	})
 	if err != nil {
 		return LoginResult{}, err
@@ -100,7 +100,7 @@ func (service *Service) Login(ctx context.Context, clientIP string, input LoginI
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if actor.Role != identity.RoleAdmin {
+	if actor.Role != identitycontract.RoleAdmin {
 		forbidden := apperror.Forbidden("Administrator role is required")
 		if logoutErr := service.identity.Logout(ctx, actor); logoutErr != nil {
 			return LoginResult{}, errors.Join(forbidden, logoutErr)
@@ -135,7 +135,7 @@ func (service *Service) Refresh(
 	if err != nil {
 		return RefreshResult{}, err
 	}
-	if result.Session.User.Role != identity.RoleAdmin {
+	if result.Session.User.Role != identitycontract.RoleAdmin {
 		forbidden := apperror.Forbidden("Administrator role is required")
 		actor, authErr := service.identity.Authenticate(ctx, "Bearer "+result.Session.Tokens.AccessToken)
 		if authErr != nil {
@@ -157,12 +157,12 @@ func (service *Service) Refresh(
 }
 
 // Logout revokes the authenticated session.
-func (service *Service) Logout(ctx context.Context, actor identity.AuthenticatedActor) error {
+func (service *Service) Logout(ctx context.Context, actor identitycontract.AuthenticatedActor) error {
 	return service.identity.Logout(ctx, actor)
 }
 
 // Session returns the authenticated user for the current admin session.
-func (service *Service) Session(ctx context.Context, actor identity.AuthenticatedActor) (identity.CurrentUserDTO, error) {
+func (service *Service) Session(ctx context.Context, actor identitycontract.AuthenticatedActor) (identitycontract.CurrentUserDTO, error) {
 	return service.identity.GetAuthenticatedUser(ctx, actor)
 }
 
