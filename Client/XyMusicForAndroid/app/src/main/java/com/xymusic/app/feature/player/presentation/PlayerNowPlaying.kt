@@ -196,8 +196,12 @@ internal fun PlayerArtwork(
     shadowTint: State<Color> = UnspecifiedColorState,
 ) {
     val handoff = LocalHandoffTransition.current
-    val coverMotion = handoff?.takeIf { it.offer.trackId == item.trackId }?.playerCover
-        ?: LocalPlayerExpansion.current?.fullCover() ?: Modifier
+    val square = modifier.aspectRatio(1f)
+    val coverModifier = if (handoff != null && handoff.offer.trackId == item.trackId) {
+        square.then(handoff.playerCover)
+    } else {
+        LocalPlayerExpansion.current?.run { square.fullCover() } ?: square
+    }
     val artworkShape = MaterialTheme.shapes.medium
     val artworkScale =
         animateFloatAsState(
@@ -211,7 +215,7 @@ internal fun PlayerArtwork(
         label = "playerArtworkElevation",
     )
     Box(
-        modifier = modifier.aspectRatio(1f).then(coverMotion).trackChangeMotion(item.queueItemId),
+        modifier = coverModifier.trackChangeMotion(item.queueItemId),
         contentAlignment = Alignment.Center,
     ) {
         MediaArtwork(

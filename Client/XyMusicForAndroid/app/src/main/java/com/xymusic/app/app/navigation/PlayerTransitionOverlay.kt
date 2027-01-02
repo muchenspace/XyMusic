@@ -241,8 +241,9 @@ internal fun PlayerTransitionOverlay(
     val scope = rememberCoroutineScope()
 
     val expansion = motion.expansion.takeIf { handoff == null }
-    val flight = expansion?.surface() ?: Modifier
-    BoxWithConstraints(modifier = modifier.fillMaxSize().then(flight)) {
+    val viewport = modifier.fillMaxSize()
+    val surfaceModifier = expansion?.run { viewport.surface() } ?: viewport
+    BoxWithConstraints(modifier = surfaceModifier) {
         val dismissTargetOffset = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val metrics = remember(dismissTargetOffset, density) {
             PlayerOverlayMetrics(

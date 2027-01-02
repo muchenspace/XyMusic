@@ -151,15 +151,15 @@ private fun PlayerMiniBarContent(
         modifier = modifier.padding(start = metrics.artworkInset, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val coverSize = Modifier.size(metrics.artworkSize)
+        val coverModifier = LocalPlayerExpansion.current?.run { coverSize.miniCover() } ?: coverSize
         MediaArtwork(
             url = item.artworkUrl,
             cacheKey = item.artworkCacheKey,
             contentDescription = null,
             fallbackImageRes = R.drawable.xymusic_compact,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.size(metrics.artworkSize)
-                .then(LocalPlayerExpansion.current?.miniCover() ?: Modifier)
-                .trackChangeMotion(item.queueItemId),
+            modifier = coverModifier.trackChangeMotion(item.queueItemId),
             imageModifier = Modifier.testTag(PlayerTestTags.ArtworkImage),
             fallbackModifier = Modifier.testTag(PlayerTestTags.ArtworkPlaceholder),
         )

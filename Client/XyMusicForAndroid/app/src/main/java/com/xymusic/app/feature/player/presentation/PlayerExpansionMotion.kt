@@ -48,23 +48,23 @@ internal class PlayerExpansionMotion(private val readProgress: () -> Float) {
     }
 
     @Composable
-    fun miniCover(): Modifier {
-        DisposableEffect(this) { onDispose { mini = null } }
-        return Modifier.onGloballyPositioned { mini = it }
+    fun Modifier.miniCover(): Modifier {
+        DisposableEffect(this@PlayerExpansionMotion) { onDispose { mini = null } }
+        return onGloballyPositioned { mini = it }
             .graphicsLayer { alpha = if (movingCover) 0f else 1f }
     }
 
     @Composable
-    fun fullCover(): Modifier {
+    fun Modifier.fullCover(): Modifier {
         val layer = rememberGraphicsLayer()
-        DisposableEffect(this, layer) {
+        DisposableEffect(this@PlayerExpansionMotion, layer) {
             artwork = layer
             onDispose {
                 artwork = null
                 cover = null
             }
         }
-        return Modifier.onGloballyPositioned { cover = it }
+        return onGloballyPositioned { cover = it }
             .drawWithContent {
                 if (movingCover) {
                     layer.record { this@drawWithContent.drawContent() }
@@ -77,9 +77,9 @@ internal class PlayerExpansionMotion(private val readProgress: () -> Float) {
     // The pager clips its children. Place the live cover above it for the flight, without
     // decoding another bitmap or remeasuring the page as the sheet moves.
     @Composable
-    fun surface(): Modifier {
-        DisposableEffect(this) { onDispose { page = null } }
-        return Modifier.graphicsLayer().onGloballyPositioned { page = it }.then(flight)
+    fun Modifier.surface(): Modifier {
+        DisposableEffect(this@PlayerExpansionMotion) { onDispose { page = null } }
+        return graphicsLayer().onGloballyPositioned { page = it }.then(flight)
     }
 
     private val flight = Modifier
@@ -107,10 +107,10 @@ internal class PlayerExpansionMotion(private val readProgress: () -> Float) {
         }
 
     val backdrop = Modifier.graphicsLayer { alpha = progress.segment(0f, 0.34f) }
-    val details = reveal(start = 0.28f, end = 0.86f)
-    val controls = reveal(start = 0.42f, end = 0.96f)
+    val details = Modifier.reveal(start = 0.28f, end = 0.86f)
+    val controls = Modifier.reveal(start = 0.42f, end = 0.96f)
 
-    private fun reveal(start: Float, end: Float) = Modifier.graphicsLayer {
+    private fun Modifier.reveal(start: Float, end: Float): Modifier = graphicsLayer {
         val amount = progress.segment(start, end)
         alpha = amount
         translationY = (1f - amount) * 12.dp.toPx()
