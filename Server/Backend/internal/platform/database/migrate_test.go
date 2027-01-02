@@ -27,10 +27,11 @@ func TestReadBaselineRejectsInvalidMigrationName(t *testing.T) {
 func TestDatabaseMigrationChain(t *testing.T) {
 	directory := filepath.Join("..", "..", "..", "migrations")
 	files, err := filepath.Glob(filepath.Join(directory, "*.sql"))
-	if err != nil || len(files) != 3 ||
+	if err != nil || len(files) != 4 ||
 		filepath.Base(files[0]) != "0000_initial.sql" ||
 		filepath.Base(files[1]) != "0001_music_memories.sql" ||
-		filepath.Base(files[2]) != "0002_indexes_and_fk_tuning.sql" {
+		filepath.Base(files[2]) != "0002_indexes_and_fk_tuning.sql" ||
+		filepath.Base(files[3]) != "0003_scan_file_failures.sql" {
 		t.Fatalf("unexpected migration files %v: %v", files, err)
 	}
 	baseline, err := ReadBaseline(directory)
@@ -40,6 +41,9 @@ func TestDatabaseMigrationChain(t *testing.T) {
 	sql := strings.ToUpper(strings.Join(baseline.SQL, "\n"))
 	for _, expected := range []string{
 		"CREATE TABLE MUSIC_JOURNAL",
+		"CREATE TABLE LIBRARY_SCAN_FILE_FAILURES",
+		"RUN_ID UUID NOT NULL REFERENCES LIBRARY_SCAN_RUNS(ID) ON DELETE CASCADE",
+		"PRIMARY KEY (RUN_ID, ATTEMPT_ID, ORDINAL)",
 		"CREATE TABLE LISTENING_SESSIONS",
 		"CREATE INDEX LIBRARY_SCAN_RUNS_UPDATED_AT_INDEX ON LIBRARY_SCAN_RUNS (UPDATED_AT)",
 		"CREATE INDEX METADATA_WRITEBACK_JOBS_UPDATED_AT_INDEX ON METADATA_WRITEBACK_JOBS (UPDATED_AT)",

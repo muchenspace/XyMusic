@@ -64,6 +64,9 @@ type ProbedMetadataFile struct {
 	Metadata   metatags.MetadataSnapshot
 	DurationMS *int64
 	Streams    []StreamFingerprint
+	// Read the source by content. Only a newly remuxed output is accountable
+	// for the timing tags that the writer emitted.
+	lyricsTimingMismatch bool
 }
 
 func ProbeMetadataFile(
@@ -174,7 +177,7 @@ func VerifyMetadataRemux(
 			"Embedded artwork was not preserved during metadata writeback",
 		)
 	}
-	if !metatags.MetadataSnapshotsEqual(after.Metadata, expected) {
+	if after.lyricsTimingMismatch || !metatags.MetadataSnapshotsEqual(after.Metadata, expected) {
 		return metatags.NewWritebackError(
 			"METADATA_VERIFICATION_FAILED",
 			"Written tags do not match the requested metadata",
@@ -262,48 +265,11 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "composer")), metatags.CreditComposer)...)
 	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "lyricist", "writer")), metatags.CreditLyricist)...)
 	credits = append(credits, creditList(splitMetadataList(firstTag(tags, "producer")), metatags.CreditProducer)...)
-	trackNumber, trackTotal := parseNumberPair(firstTag(tags, "track", "tracknumber"))
-	discNumber, discTotal := parseNumberPair(firstTag(tags, "disc", "discnumber"))
-	lyricsTag, lyricsLanguage, lyricsFormat := firstLyricsTag(tags)
-	lyricsContent := metatags.CleanMultiline(lyricsTag)
-	var lyrics *metatags.MetadataLyrics
-	if lyricsContent != "" {
-		if lyricsFormat == "" {
-			lyricsFormat = "PLAIN"
-			if lrcTimestampPattern.MatchString(lyricsContent) {
-				lyricsFormat = "LRC"
-			}
-		}
-		language := normalizeLanguage(firstNonEmpty(lyricsLanguage, firstTag(tags, "language")))
-		timingTag := strings.ToUpper(strings.TrimSpace(firstTag(tags, "lyrics_timing")))
-		timing := sharedlyrics.DetectTiming(lyricsFormat, lyricsContent)
-		if timingTag != "" {
-			if !sharedlyrics.ValidTiming(timingTag) {
-				return ProbedMetadataFile{}, fmt.Errorf("embedded lyrics timing %q is invalid", timingTag)
-			}
-			timing = sharedlyrics.Timing(timingTag)
-		}
-		var translation *string
-		if cleaned := metatags.CleanMultiline(firstTag(tags, "lyrics_translation", "lyrics-translation")); cleaned != "" {
-			translation = &cleaned
-		}
-		var romanization *string
-		if cleaned := metatags.CleanMultiline(firstTag(tags, "lyrics_romanization", "lyrics-romanization")); cleaned != "" {
-			romanization = &cleaned
-		}
-		lyricsContent, offset, err := sharedlyrics.SplitOffset(lyricsFormat, lyricsContent)
-		if err != nil {
-			return ProbedMetadataFile{}, fmt.Errorf("read embedded lyrics offset: %w", err)
-		}
-		lyrics = &metatags.MetadataLyrics{
-			OffsetTenths: offset,
-			Content:      lyricsContent,
-			Format:       lyricsFormat,
-			Language:     language,
-			Timing:       timing,
-			Translation:  translation,
-			Romanization: romanization,
-		}
+	trackNumber, trackTotal := parseNumberPair(firstTag(tags, "track", "tracknumber"), metatags.MaxTrackNumber)
+	discNumber, discTotal := parseNumberPair(firstTag(tags, "disc", "discnumber"), metatags.MaxDiscNumber)
+	lyrics, err := embeddedLyrics(tags)
+	if err != nil {
+		return ProbedMetadataFile{}, err
 	}
 	releaseDate := parseReleaseDateTag(firstTag(tags, "date", "year"))
 	bpm := parseBPM(firstTag(tags, "bpm", "tbpm"))
@@ -361,12 +327,63 @@ func metadataFileFromProbe(probe ProbeOutput, fallbackTitle string) (ProbedMetad
 	if err != nil {
 		return ProbedMetadataFile{}, err
 	}
-	var durationMS *int64
-	if seconds, err := strconv.ParseFloat(duration, 64); err == nil && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) && seconds >= 0 {
-		value := int64(math.Round(seconds * 1_000))
-		durationMS = &value
+	durationMS := parseDurationMS(duration)
+	if durationMS == nil && audio != nil {
+		durationMS = parseDurationMS(audio.Duration)
 	}
-	return ProbedMetadataFile{Metadata: metadata, DurationMS: durationMS, Streams: streams}, nil
+	return ProbedMetadataFile{
+		Metadata: metadata, DurationMS: durationMS, Streams: streams,
+		lyricsTimingMismatch: conflictingTimingTag(tags, lyrics),
+	}, nil
+}
+
+func parseDurationMS(duration string) *int64 {
+	seconds, err := strconv.ParseFloat(strings.TrimSpace(duration), 64)
+	ms := math.Round(seconds * 1000)
+	if err != nil || math.IsNaN(ms) || ms < 1 || ms >= math.MaxInt64 {
+		return nil
+	}
+	value := int64(ms)
+	return &value
+}
+
+func embeddedLyrics(tags map[string]string) (*metatags.MetadataLyrics, error) {
+	raw, language, format := firstLyricsTag(tags)
+	content := metatags.CleanMultiline(strings.TrimPrefix(raw, "\uFEFF"))
+	if content == "" {
+		return nil, nil
+	}
+	if format == "" {
+		format = "PLAIN"
+		if lrcTimestampPattern.MatchString(content) {
+			format = "LRC"
+		}
+	}
+	body, offset, err := sharedlyrics.SplitOffset(format, content)
+	if err != nil {
+		return nil, fmt.Errorf("read embedded lyrics offset: %w", err)
+	}
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return nil, nil
+	}
+	return &metatags.MetadataLyrics{
+		Content: body, Format: format, OffsetTenths: offset,
+		Language:     normalizeLanguage(firstNonEmpty(language, firstTag(tags, "language", "lyrics-language"))),
+		Timing:       sharedlyrics.DetectTiming(format, body),
+		Translation:  nullableString(metatags.CleanMultiline(firstTag(tags, "lyrics_translation", "lyrics-translation"))),
+		Romanization: nullableString(metatags.CleanMultiline(firstTag(tags, "lyrics_romanization", "lyrics-romanization"))),
+	}, nil
+}
+
+func conflictingTimingTag(tags map[string]string, lyrics *metatags.MetadataLyrics) bool {
+	for _, key := range []string{"lyrics_timing", "lyrics-timing"} {
+		if declared := strings.TrimSpace(tags[key]); declared != "" &&
+			(lyrics == nil || !strings.EqualFold(declared, string(lyrics.Timing))) {
+			return true
+		}
+	}
+	return false
 }
 
 func ffmetadataValues(metadata metatags.MetadataSnapshot) [][2]string {
@@ -616,17 +633,20 @@ func creditList(names []string, role metatags.CreditRole) []metatags.MetadataCre
 	return result
 }
 
-func parseNumberPair(value string) (*int, *int) {
+func parseNumberPair(value string, maximum int) (*int, *int) {
 	match := numberPairPattern.FindStringSubmatch(strings.TrimSpace(value))
 	if match == nil {
 		return nil, nil
 	}
 	number := positiveParsedInteger(match[1])
+	if number == nil || *number > maximum {
+		return nil, nil
+	}
 	var total *int
 	if len(match) > 2 {
 		total = positiveParsedInteger(match[2])
 	}
-	if number == nil || total == nil || *total < *number {
+	if total == nil || *total < *number || *total > maximum {
 		return number, nil
 	}
 	return number, total
@@ -634,7 +654,7 @@ func parseNumberPair(value string) (*int, *int) {
 
 func parseReleaseDateTag(value string) *string {
 	result, err := metatags.NormalizeReleaseDate(strings.TrimSpace(value))
-	if err != nil {
+	if err != nil || (result != nil && strings.HasPrefix(*result, "0000")) {
 		return nil
 	}
 	return result
@@ -651,7 +671,7 @@ func parseBPM(value string) *float64 {
 
 func normalizeLanguage(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "" || value == "xxx" || !metatags.LanguagePattern.MatchString(value) {
+	if value == "" || value == "xxx" || len(value) > metatags.MaxLyricsLanguageLength || !metatags.LanguagePattern.MatchString(value) {
 		return "und"
 	}
 	return value
@@ -716,11 +736,11 @@ func defaultIfEmpty(values, fallback []string) []string {
 	return values
 }
 
-func nullableString(value string) any {
+func nullableString(value string) *string {
 	if value == "" {
 		return nil
 	}
-	return value
+	return &value
 }
 
 func firstNonEmpty(values ...string) string {

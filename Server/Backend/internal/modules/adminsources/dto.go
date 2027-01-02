@@ -252,6 +252,22 @@ type ProcessingSummaryDTO struct {
 	Jobs       []ProcessingJobDTO `json:"jobs"`
 }
 
+type ScanFileFailureDTO struct {
+	Path    string            `json:"path"`
+	Stage   ScanFileStage     `json:"stage"`
+	Code    ScanFileErrorCode `json:"code"`
+	Message string            `json:"message"`
+}
+
+type ScanFileFailurePageDTO struct {
+	Items      []ScanFileFailureDTO `json:"items"`
+	Page       int                  `json:"page"`
+	PageSize   int                  `json:"pageSize"`
+	Total      int                  `json:"total"`
+	TotalPages int                  `json:"totalPages"`
+	NextCursor *string              `json:"nextCursor,omitempty"`
+}
+
 type ScanRunPageDTO struct {
 	Items      []ScanRunDTO `json:"items"`
 	Page       int          `json:"page"`

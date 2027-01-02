@@ -38,6 +38,7 @@ type API interface {
 	ListRuns(context.Context, string, adminsources.PageQuery) (adminsources.ScanRunPageDTO, error)
 	EnqueueScan(context.Context, string, string, adminsources.EnqueueScanInput) (adminsources.ScanRunDTO, error)
 	ScanRun(context.Context, string, string) (adminsources.ScanRunDTO, error)
+	ListScanFailures(context.Context, string, string, adminsources.PageQuery) (adminsources.ScanFileFailurePageDTO, error)
 	CancelScan(context.Context, string, string) (adminsources.CancelledDTO, error)
 }
 
@@ -82,6 +83,7 @@ func (routes *Routes) Register(router gin.IRouter) {
 	sources.GET("/:id/scans", httpserver.Handle(routes.listRuns))
 	sources.POST("/:id/scans", httpserver.Handle(routes.enqueueScan))
 	sources.GET("/:id/scans/:scanId", httpserver.Handle(routes.scanRun))
+	sources.GET("/:id/scans/:scanId/failures", httpserver.Handle(routes.scanFailures))
 	sources.POST("/:id/scans/:scanId/cancel", httpserver.Handle(routes.cancelScan))
 	sources.GET("/:id/scans/:scanId/events", httpserver.Handle(routes.scanEvents))
 }
@@ -279,6 +281,26 @@ func (routes *Routes) scanRun(c *gin.Context) error {
 		return err
 	}
 	result, err := routes.service.ScanRun(c.Request.Context(), rootID, runID)
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, result)
+	return nil
+}
+
+func (routes *Routes) scanFailures(c *gin.Context) error {
+	rootID, runID, err := scanRouteIDs(c)
+	if err != nil {
+		return err
+	}
+	query, err := bindPageQuery(c)
+	if err != nil {
+		return err
+	}
+	if _, err := adminsession.RequireAdmin(c, routes.identity, false); err != nil {
+		return err
+	}
+	result, err := routes.service.ListScanFailures(c.Request.Context(), rootID, runID, query)
 	if err != nil {
 		return err
 	}

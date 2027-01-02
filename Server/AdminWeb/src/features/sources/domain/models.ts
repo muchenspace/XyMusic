@@ -60,6 +60,23 @@ export type SourcePageQuery = PageQuery & {
 
 export type SourceScanPage = Page<SourceScan>;
 
+export interface ScanFileFailure {
+  path: string;
+  stage: "DISCOVERY" | "READ" | "PROBE" | "LYRICS" | "ARTWORK" | "RELOCATION" | "CATALOG";
+  code: string;
+  message: string;
+}
+
+export interface FailedSourceFile {
+  id: string;
+  path: string;
+  status: "FAILED";
+  lastError: string | null;
+}
+
+export type ScanFailurePage = Page<ScanFileFailure>;
+export type FailedSourceFilePage = Page<FailedSourceFile>;
+
 export type SourcePage = Page<LibrarySource>;
 
 export interface DirectoryListing {

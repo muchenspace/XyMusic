@@ -22,6 +22,7 @@ type Store interface {
 	ProcessingSummary(context.Context, string) (ProcessingSummary, error)
 	ListRuns(context.Context, string, PageQuery) ([]ScanRun, int, error)
 	FindRun(context.Context, string, string) (ScanRun, error)
+	ListScanFailures(context.Context, ScanFailureQuery) ([]ScanFileFailure, error)
 	EnqueueScan(context.Context, EnqueueScanCommand) (ScanRun, error)
 	CancelScan(context.Context, CancelScanCommand) error
 }
@@ -36,13 +37,15 @@ type WorkerStore interface {
 	ClaimNextScan(context.Context, string, time.Time, time.Duration) (*ClaimedScan, error)
 	HeartbeatScan(context.Context, string, string, string, time.Time, time.Duration) (bool, error)
 	ScanControl(context.Context, string, string, string) (cancelled bool, owned bool, err error)
-	UpdateScanProgress(context.Context, string, string, string, ScanProgress, time.Time) (bool, error)
-	CompleteScan(context.Context, ClaimedScan, string, string, ScanResult, time.Time) (bool, error)
-	FinalizeScanFailure(context.Context, ClaimedScan, string, string, ScanStatus, *ScanFailure, time.Time) (bool, error)
+	SaveScanUpdate(context.Context, ScanLease, ScanUpdate, time.Time) (bool, error)
 }
 
 type Scanner interface {
 	Scan(context.Context, ScanInput) (ScanResult, error)
+}
+
+type ScanLogger interface {
+	Warn(string, map[string]any)
 }
 
 type ScanInput struct {
@@ -54,7 +57,9 @@ type ScanInput struct {
 	ExcludePatterns     []string
 	ConfirmEmptyCleanup bool
 	IsCancelled         func(context.Context) (bool, error)
-	OnProgress          func(context.Context, ScanProgress) error
+	// Calls are serialized. Each failure accompanies exactly one processed
+	// file, even when two progress snapshots would be written at the same time.
+	OnProgress func(context.Context, ScanProgress, *ScanFileFailure) error
 }
 
 type WorkerAvailability func(context.Context) (bool, error)

@@ -506,7 +506,7 @@ func (state *assembly) wireAdminSources(probeBudget *resourcebudget.Budget) erro
 		return fmt.Errorf("create local library scanner: %w", err)
 	}
 	sourceWorker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		WorkerID: "scan-" + uuid.NewString(), Clock: clock.System{},
+		WorkerID: "scan-" + uuid.NewString(), Clock: clock.System{}, Logger: state.workerLogger,
 		Store: sourceRepository, Scanner: sourceScanner, RootDirectory: state.options.RootDirectory,
 		DefaultRoot: state.resolved.LocalLibrary, RootProbe: libraryfs.Probe{},
 	})

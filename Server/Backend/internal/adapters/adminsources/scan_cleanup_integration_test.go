@@ -93,7 +93,8 @@ func TestEmptyScanRequiresCurrentConfirmationAndValidLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Clock: clock.System{}, Store: repository, Scanner: scanner,
+		Logger: &scanTestLogger{},
+		Clock:  clock.System{}, Store: repository, Scanner: scanner,
 		RootDirectory: directory, RootProbe: libraryfs.Probe{}, WorkerID: "cleanup-test"})
 	if err != nil {
 		t.Fatal(err)

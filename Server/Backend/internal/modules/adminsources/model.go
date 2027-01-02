@@ -213,6 +213,34 @@ type ScanProgress struct {
 	FailedFiles     int
 }
 
+type ScanFileStage string
+
+const (
+	StageDiscovery  ScanFileStage = "DISCOVERY"
+	StageRead       ScanFileStage = "READ"
+	StageProbe      ScanFileStage = "PROBE"
+	StageLyrics     ScanFileStage = "LYRICS"
+	StageArtwork    ScanFileStage = "ARTWORK"
+	StageRelocation ScanFileStage = "RELOCATION"
+	StageCatalog    ScanFileStage = "CATALOG"
+)
+
+// ScanFileFailure identifies the path actually encountered in this attempt.
+// The current catalog entry may have a different path or no track at all.
+type ScanFileFailure struct {
+	Path  string
+	Stage ScanFileStage
+	Code  ScanFileErrorCode
+}
+
+type ScanFailureQuery struct {
+	RunID     string
+	AttemptID string
+	After     int
+	Through   int
+	Limit     int
+}
+
 type ScanResult struct {
 	DiscoveredFiles int
 	ProcessedFiles  int
@@ -223,10 +251,50 @@ type ScanResult struct {
 const (
 	scanFailedCode               = "LIBRARY_SCAN_FAILED"
 	scanRootUnavailableCode      = "LIBRARY_SCAN_ROOT_UNAVAILABLE"
+	ScanPartialFailureCode       = "LIBRARY_SCAN_PARTIAL_FAILURE"
+	ScanAllFilesFailedCode       = "LIBRARY_SCAN_ALL_FILES_FAILED"
 	ScanEmptyCleanupRequiredCode = "EMPTY_SCAN_CLEANUP_REQUIRES_CONFIRMATION"
+	ScanRootMissingCode          = "LIBRARY_SCAN_ROOT_MISSING"
+	ScanRootDeniedCode           = "LIBRARY_SCAN_ROOT_DENIED"
+	ScanPatternFailedCode        = "LIBRARY_SCAN_PATTERN_FAILED"
+	ScanDiscoveryFailedCode      = "LIBRARY_SCAN_DISCOVERY_FAILED"
+	ScanPrepareFailedCode        = "LIBRARY_SCAN_PREPARE_FAILED"
+	ScanFlushFailedCode          = "LIBRARY_SCAN_FLUSH_FAILED"
+	ScanCleanupFailedCode        = "LIBRARY_SCAN_CLEANUP_FAILED"
+	ScanProgressFailedCode       = "LIBRARY_SCAN_PROGRESS_FAILED"
+	ScanControlFailedCode        = "LIBRARY_SCAN_CONTROL_FAILED"
 )
 
 type ScanFailure struct {
 	Code   string
 	Detail string
+}
+
+// ScanUpdate publishes counters together with just the new file failures.
+// The last batch also settles the run and the source in a single commit.
+type ScanUpdate struct {
+	Status       ScanStatus
+	Progress     ScanProgress
+	FileFailures []ScanFileFailure
+	Failure      *ScanFailure
+}
+
+func (result ScanResult) Outcome(files []ScanFileFailure) ScanUpdate {
+	update := ScanUpdate{
+		Status: ScanStatusCompleted,
+		Progress: ScanProgress{
+			DiscoveredFiles: result.DiscoveredFiles, ProcessedFiles: result.ProcessedFiles, FailedFiles: result.FailedFiles,
+		},
+		FileFailures: files,
+	}
+	switch {
+	case result.FailedFiles == 0:
+		return update
+	case result.ProcessedFiles == result.FailedFiles:
+		update.Status = ScanStatusFailed
+		update.Failure = &ScanFailure{Code: ScanAllFilesFailedCode, Detail: "Every scanned file failed"}
+	default:
+		update.Failure = &ScanFailure{Code: ScanPartialFailureCode, Detail: "Some scanned files failed"}
+	}
+	return update
 }

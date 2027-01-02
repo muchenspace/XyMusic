@@ -34,7 +34,8 @@ func (synchronizer *ProductionSynchronizer) probeFile(
 			defer func() { <-synchronizer.probeGate }()
 		}
 	}
-	return synchronizer.probe.Probe(ctx, path)
+	metadata, err := synchronizer.probe.Probe(ctx, path)
+	return metadata, atFileStage(adminsources.StageProbe, err)
 }
 
 func (synchronizer *ProductionSynchronizer) rootPath(ctx context.Context, rootID string) (string, error) {
@@ -258,22 +259,19 @@ func ensureSourcePathCanChange(ctx context.Context, tx pgx.Tx, source localSourc
 		return fmt.Errorf("check Tag writeback path freeze: %w", err)
 	}
 	if blocked {
-		return fmt.Errorf("Tag writeback keeps the local source path frozen")
+		return errSourcePathFrozen
 	}
 	return nil
 }
 
 func sourceFailurePath(file DiscoveredFile) string {
-	if file.RelativePath != "" {
-		return filepath.ToSlash(file.RelativePath)
-	}
-	return filepath.Base(file.AudioPath)
+	return strings.ToValidUTF8(filepath.ToSlash(file.RelativePath), "�")
 }
 
 func (synchronizer *ProductionSynchronizer) recordPreservedSourceFailure(
 	ctx context.Context,
 	rootID string,
-	file DiscoveredFile,
+	detail adminsources.ScanFileFailure,
 	failure *preservedSourceFailureError,
 	seenAt time.Time,
 ) error {
@@ -283,9 +281,9 @@ func (synchronizer *ProductionSynchronizer) recordPreservedSourceFailure(
 	}
 	var message string
 	if failure.kind == preservedFailureAnalysis {
-		message = fmt.Sprintf("源文件 %q 分析失败：%s", sourceFailurePath(file), failure.cause)
+		message = fmt.Sprintf("源文件 %q 分析失败：%s", detail.Path, detail.Code.Message())
 	} else {
-		message = fmt.Sprintf("源文件 %q 路径核对失败：%s", sourceFailurePath(file), failure.cause)
+		message = fmt.Sprintf("源文件 %q 路径核对失败：%s", detail.Path, detail.Code.Message())
 	}
 	transaction, err := synchronizer.database.Begin(ctx)
 	if err != nil {
@@ -331,26 +329,16 @@ func (synchronizer *ProductionSynchronizer) recordPreservedSourceFailure(
 func (synchronizer *ProductionSynchronizer) markSourceFailed(
 	ctx context.Context,
 	rootID string,
-	sourcePath string,
-	failure error,
+	detail adminsources.ScanFileFailure,
 	seenAt time.Time,
 ) error {
+	sourcePath := detail.Path
 	normalizedPath := libraryfs.SourcePathKey(sourcePath)
 	now := time.Now().UTC()
 	if synchronizer.now != nil {
 		now = synchronizer.now().UTC()
 	}
-	errorMessage := "source synchronization failed"
-	if failure != nil {
-		errorMessage = failure.Error()
-	}
-	// Keep the failing source path in the persisted error. Per-file scan
-	// failures are intentionally isolated so the overall scan can continue,
-	// which means the generic scan error alone is otherwise not actionable in
-	// the admin UI.
-	if sourcePath != "" && !strings.Contains(errorMessage, sourcePath) {
-		errorMessage = fmt.Sprintf("源文件 %q 分析失败：%s", sourcePath, errorMessage)
-	}
+	errorMessage := fmt.Sprintf("源文件 %q 分析失败：%s", sourcePath, detail.Code.Message())
 	transaction, err := synchronizer.database.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin failed local library source synchronization: %w", err)

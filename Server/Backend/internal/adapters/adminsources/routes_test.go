@@ -18,7 +18,7 @@ import (
 	"xymusic/server/internal/transport/sse"
 )
 
-func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
+func TestRoutesExposeLibrarySourceAPIs(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	api := &sourceAPIStub{calls: make(map[string]int)}
 	identityService := &sourceIdentityStub{actor: identitycontract.AuthenticatedActor{UserID: testRootID, Role: identitycontract.RoleAdmin}}
@@ -49,6 +49,7 @@ func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/scans?page=1&pageSize=25", "", http.StatusOK},
 		{http.MethodPost, "/api/v1/admin/sources/" + testRootID + "/scans", "", http.StatusAccepted},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/scans/" + testRunID, "", http.StatusOK},
+		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/scans/" + testRunID + "/failures?page=2&pageSize=5&cursor=next", "", http.StatusOK},
 		{http.MethodPost, "/api/v1/admin/sources/" + testRootID + "/scans/" + testRunID + "/cancel", "", http.StatusAccepted},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/scans/" + testRunID + "/events", "", http.StatusOK},
 	}
@@ -69,7 +70,7 @@ func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
 	}
 	for _, name := range []string{
 		"browse", "list", "create", "root", "update", "delete", "files", "processing",
-		"runs", "enqueue", "cancel",
+		"runs", "enqueue", "cancel", "failures",
 	} {
 		if api.calls[name] != 1 {
 			t.Fatalf("%s calls=%d", name, api.calls[name])
@@ -78,7 +79,7 @@ func TestRoutesExposeAllThirteenLibrarySourceAPIs(t *testing.T) {
 	if api.calls["run"] < 2 {
 		t.Fatalf("run calls=%d, want GET and SSE polling", api.calls["run"])
 	}
-	if identityService.calls != 13 {
+	if identityService.calls != 14 {
 		t.Fatalf("identity calls=%d", identityService.calls)
 	}
 	if idempotency.calls != 5 {
@@ -140,6 +141,8 @@ func TestRouteValidationPrecedesAuthenticationAndEnforcesBounds(t *testing.T) {
 		{http.MethodGet, "/api/v1/admin/sources/not-a-uuid", ""},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/files?page=0", ""},
 		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/files?status=INVALID", ""},
+		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/scans/invalid/failures", ""},
+		{http.MethodGet, "/api/v1/admin/sources/" + testRootID + "/scans/" + testRunID + "/failures?pageSize=1001", ""},
 		{http.MethodPost, "/api/v1/admin/sources", `{"name":"Music","path":"music","mode":"BAD","enabled":true,"scanOnStartup":false,"includePatterns":[],"excludePatterns":[]}`},
 		{http.MethodPatch, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":0}`},
 		{http.MethodDelete, "/api/v1/admin/sources/" + testRootID, `{"expectedVersion":0}`},
@@ -224,6 +227,14 @@ func (stub *sourceAPIStub) EnqueueScan(_ context.Context, _, _ string, input adm
 func (stub *sourceAPIStub) ScanRun(context.Context, string, string) (adminsources.ScanRunDTO, error) {
 	stub.calls["run"]++
 	return adminsources.ScanRunDTO{ID: testRunID, RootID: testRootID, Status: adminsources.ScanStatusCompleted}, nil
+}
+
+func (stub *sourceAPIStub) ListScanFailures(_ context.Context, rootID, runID string, query adminsources.PageQuery) (adminsources.ScanFileFailurePageDTO, error) {
+	if rootID != testRootID || runID != testRunID || query.Page != 2 || query.PageSize != 5 || query.Cursor != "next" {
+		return adminsources.ScanFileFailurePageDTO{}, errors.New("wrong failure page")
+	}
+	stub.calls["failures"]++
+	return adminsources.ScanFileFailurePageDTO{Items: []adminsources.ScanFileFailureDTO{}}, nil
 }
 
 func (stub *sourceAPIStub) CancelScan(context.Context, string, string) (adminsources.CancelledDTO, error) {

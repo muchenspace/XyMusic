@@ -1,11 +1,42 @@
 package adminsources
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"xymusic/server/internal/shared/libraryroot"
 )
+
+func TestScanTaskPresentationUsesOnlyClassifiedMessages(t *testing.T) {
+	raw := "敏感信息 /mnt/audio/file.wav 密码 postgres://admin:secret@host"
+	for _, tc := range []struct {
+		code string
+		hint string
+	}{
+		{ScanRootMissingCode, "目录不存在"},
+		{ScanRootDeniedCode, "权限"},
+		{ScanDiscoveryFailedCode, "遍历"},
+		{ScanPrepareFailedCode, "曲库索引"},
+		{ScanProgressFailedCode, "失败明细"},
+		{ScanControlFailedCode, "任务状态"},
+		{ScanPatternFailedCode, "规则"},
+		{ScanCleanupFailedCode, "清理"},
+		{ScanFlushFailedCode, "文件状态"},
+		{ScanEmptyCleanupRequiredCode, "已保留原有曲目"},
+		{ScanAllFilesFailedCode, "全部文件"},
+		{ScanPartialFailureCode, "部分文件"},
+		{scanFailedCode, "扫描 ID"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			item := presentRun(ScanRun{Status: ScanStatusFailed, LastError: &raw, LastErrorCode: &tc.code})
+			if item.LastError == nil || !strings.Contains(*item.LastError, tc.hint) ||
+				strings.Contains(*item.LastError, "secret") || strings.Contains(*item.LastError, "/mnt") {
+				t.Fatalf("missing or unsafe task diagnosis: %+v", item)
+			}
+		})
+	}
+}
 
 func TestPresentRootUsesLatestScanAsStatusAuthority(t *testing.T) {
 	completedAt := time.Date(2026, 8, 26, 1, 2, 3, 0, time.UTC)

@@ -58,9 +58,9 @@ describe("administrator HTTP API contract", () => {
       "album", "albumDuplicates", "albums", "archiveTrack", "artists",
       "batchArchiveTracks", "batchRestoreTracks", "browseSourceDirectories", "bulkUpdateTracks", "cancelJob", "cancelScan",
       "cancelWritebackJob", "createPermanentDeleteTracksJob", "createSource", "createUser", "dashboard", "deleteSource",
-      "deleteUser", "job", "jobEvents", "jobs", "mergeAlbums",
+      "deleteUser", "failedSourceFiles", "job", "jobEvents", "jobs", "mergeAlbums",
       "permanentDeleteTracksJob", "publishTrack", "resetUserPassword", "restoreTrack", "restoreUser", "retryJob",
-      "retryWritebackJob", "revokeUserSession", "scanEvents", "scanSource", "scans",
+      "retryWritebackJob", "revokeUserSession", "scanEvents", "scanFailures", "scanSource", "scans",
       "settings", "sources", "systemInformation",
       "testDatabase", "testLocalLibrary", "testMediaTools", "testStorage", "track",
       "trackMetadata", "tracks", "updateAlbum", "updateArtist", "updateSettings",
@@ -98,6 +98,9 @@ describe("administrator HTTP API contract", () => {
     const cleanup = { confirmEmptyCleanupRunId: "scan-1" };
     await expectRequest(() => adminApi.scanSource("source-1", cleanup), "/api/v1/admin/sources/source-1/scans", { method: "POST", body: cleanup });
     await expectRequest(() => adminApi.scans("source-1", { page: 2, pageSize: 10 }, signal), "/api/v1/admin/sources/source-1/scans", { query: { page: 2, pageSize: 10 }, signal });
+    const failurePage = { page: 2, pageSize: 50, cursor: "after-failure" };
+    await expectRequest(() => adminApi.scanFailures("source-1", "scan-1", failurePage, signal), "/api/v1/admin/sources/source-1/scans/scan-1/failures", { query: failurePage, signal });
+    await expectRequest(() => adminApi.failedSourceFiles("source-1", failurePage, signal), "/api/v1/admin/sources/source-1/files", { query: { ...failurePage, status: "FAILED" }, signal });
     await expectRequest(() => adminApi.cancelScan("source-1", "scan-1"), "/api/v1/admin/sources/source-1/scans/scan-1/cancel", { method: "POST" });
     adminApi.scanEvents("source-1", "scan-1");
     expect(eventStreamMock).toHaveBeenLastCalledWith("/api/v1/admin/sources/source-1/scans/scan-1/events");

@@ -568,7 +568,7 @@ func (repository *Repository) CancelScan(ctx context.Context, command adminsourc
 func (repository *Repository) InitializeScans(ctx context.Context, now time.Time) error {
 	if _, err := repository.database.Exec(ctx, `UPDATE library_scan_runs SET
 		status='FAILED',completed_at=$1,locked_by=NULL,locked_until=NULL,heartbeat_at=NULL,
-		last_error='The scan worker lease expired before completion',updated_at=$1
+		last_error='The scan worker lease expired before completion',last_error_code='WORKER_LEASE_EXPIRED',updated_at=$1
 		WHERE status='RUNNING' AND (locked_until IS NULL OR locked_until<$1)`, now); err != nil {
 		return fmt.Errorf("recover expired music source scans: %w", err)
 	}
@@ -860,6 +860,7 @@ func (repository *Repository) ClaimNextScan(
 	lockedUntil := now.Add(lease)
 	run, err = scanRun(transaction.QueryRow(ctx, `UPDATE library_scan_runs SET
 		status='RUNNING',attempt_id=$2,locked_by=$3,locked_until=$4,heartbeat_at=$5,
+		discovered_files=0,processed_files=0,failed_files=0,
 		started_at=COALESCE(started_at,$5),completed_at=NULL,last_error=NULL,last_error_code=NULL,updated_at=$5
 		WHERE id=$1 RETURNING `+scanRunColumns, run.ID, attemptID, workerID, lockedUntil, now))
 	if err != nil {
@@ -909,98 +910,103 @@ func (repository *Repository) ScanControl(
 	return cancelRequested || !owned, owned, nil
 }
 
-func (repository *Repository) UpdateScanProgress(
-	ctx context.Context,
-	runID, attemptID, workerID string,
-	progress adminsources.ScanProgress,
-	now time.Time,
+func (repository *Repository) SaveScanUpdate(
+	ctx context.Context, lease adminsources.ScanLease, update adminsources.ScanUpdate, now time.Time,
 ) (bool, error) {
-	command, err := repository.database.Exec(ctx, `UPDATE library_scan_runs SET
-		discovered_files=$4,processed_files=$5,failed_files=$6,updated_at=$7
-		WHERE id=$1 AND status='RUNNING' AND attempt_id=$2 AND locked_by=$3`,
-		runID, attemptID, workerID, progress.DiscoveredFiles, progress.ProcessedFiles, progress.FailedFiles, now)
-	if err != nil {
-		return false, fmt.Errorf("update music source scan progress: %w", err)
+	switch update.Status {
+	case adminsources.ScanStatusRunning, adminsources.ScanStatusCompleted, adminsources.ScanStatusFailed,
+		adminsources.ScanStatusPending, adminsources.ScanStatusCancelled:
+	default:
+		return false, errors.New("invalid scan update status")
 	}
-	return command.RowsAffected() == 1, nil
-}
-
-func (repository *Repository) CompleteScan(
-	ctx context.Context,
-	claim adminsources.ClaimedScan,
-	attemptID, workerID string,
-	result adminsources.ScanResult,
-	now time.Time,
-) (bool, error) {
-	transaction, err := repository.database.Begin(ctx)
-	if err != nil {
-		return false, fmt.Errorf("begin music source scan completion: %w", err)
+	progress := update.Progress
+	if progress.FailedFiles < len(update.FileFailures) || progress.ProcessedFiles < progress.FailedFiles ||
+		progress.DiscoveredFiles < progress.ProcessedFiles {
+		return false, errors.New("invalid scan update counters")
 	}
-	defer transaction.Rollback(ctx)
-	command, err := transaction.Exec(ctx, `UPDATE library_scan_runs SET
-		discovered_files=$4,processed_files=$5,failed_files=$6,status='COMPLETED',
-		completed_at=$7,locked_by=NULL,locked_until=NULL,heartbeat_at=NULL,updated_at=$7
-		WHERE id=$1 AND status='RUNNING' AND attempt_id=$2 AND locked_by=$3`,
-		claim.Run.ID, attemptID, workerID, result.DiscoveredFiles, result.ProcessedFiles, result.FailedFiles, now)
-	if err != nil {
-		return false, fmt.Errorf("complete music source scan: %w", err)
-	}
-	if command.RowsAffected() != 1 {
-		if err := transaction.Commit(ctx); err != nil {
-			return false, fmt.Errorf("commit lost music source scan completion: %w", err)
-		}
-		return false, nil
-	}
-	if err := reconcileRootScanState(ctx, transaction, claim.Root.ID, claim.Run.RootVersion, adminsources.ScanStatusCompleted, nil, now); err != nil {
-		return false, err
-	}
-	if err := transaction.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit music source scan completion: %w", err)
-	}
-	return true, nil
-}
-
-func (repository *Repository) FinalizeScanFailure(
-	ctx context.Context,
-	claim adminsources.ClaimedScan,
-	attemptID, workerID string,
-	status adminsources.ScanStatus,
-	failure *adminsources.ScanFailure,
-	now time.Time,
-) (bool, error) {
 	var lastError, lastErrorCode *string
-	if failure != nil {
-		lastError, lastErrorCode = &failure.Detail, &failure.Code
+	if update.Failure != nil {
+		lastError, lastErrorCode = &update.Failure.Detail, &update.Failure.Code
 	}
-	if status != adminsources.ScanStatusPending && status != adminsources.ScanStatusCancelled && status != adminsources.ScanStatusFailed {
-		return false, errors.New("music source scan final status is invalid")
+	paths := make([]string, len(update.FileFailures))
+	stages := make([]string, len(update.FileFailures))
+	codes := make([]string, len(update.FileFailures))
+	for i, failure := range update.FileFailures {
+		paths[i], stages[i], codes[i] = failure.Path, string(failure.Stage), string(failure.Code)
 	}
-	transaction, err := repository.database.Begin(ctx)
-	if err != nil {
-		return false, fmt.Errorf("begin music source scan failure finalization: %w", err)
-	}
-	defer transaction.Rollback(ctx)
-	command, err := transaction.Exec(ctx, `UPDATE library_scan_runs SET
-		status=$4::library_scan_status,completed_at=CASE WHEN $4::text='PENDING' THEN NULL ELSE $5::timestamptz END,
-		locked_by=NULL,locked_until=NULL,heartbeat_at=NULL,last_error=$6,last_error_code=$7,updated_at=$5::timestamptz
-		WHERE id=$1 AND status='RUNNING' AND attempt_id=$2 AND locked_by=$3`,
-		claim.Run.ID, attemptID, workerID, status, now, lastError, lastErrorCode)
-	if err != nil {
-		return false, fmt.Errorf("finalize music source scan failure: %w", err)
-	}
-	if command.RowsAffected() != 1 {
-		if err := transaction.Commit(ctx); err != nil {
-			return false, fmt.Errorf("commit lost music source scan failure: %w", err)
+
+	// Running updates are one statement. A terminal update also reconciles
+	// the root, so it holds the same transaction through both statements.
+	db := repository.database
+	var tx pgx.Tx
+	if update.Status != adminsources.ScanStatusRunning {
+		var err error
+		tx, err = db.Begin(ctx)
+		if err != nil {
+			return false, fmt.Errorf("begin music source scan finalization: %w", err)
 		}
+		defer tx.Rollback(ctx)
+		db = tx
+	}
+	var rootID string
+	var rootVersion int
+	err := db.QueryRow(ctx, `
+		WITH owned AS (
+			UPDATE library_scan_runs SET
+				discovered_files=$4,processed_files=$5,failed_files=$6,updated_at=$7::timestamptz,
+				status=$11::library_scan_status,last_error=$12,last_error_code=$13,
+				completed_at=CASE WHEN $11::library_scan_status NOT IN ('PENDING','RUNNING') THEN $7::timestamptz END,
+				locked_by=CASE WHEN $11::library_scan_status='RUNNING' THEN locked_by END,
+				locked_until=CASE WHEN $11::library_scan_status='RUNNING' THEN locked_until END,
+				heartbeat_at=CASE WHEN $11::library_scan_status='RUNNING' THEN heartbeat_at END
+			WHERE id=$1 AND status='RUNNING' AND attempt_id=$2 AND locked_by=$3
+			  AND failed_files=$6::integer-cardinality($8::text[])
+			  AND processed_files<=$5 AND discovered_files<=$4
+			RETURNING id,attempt_id,failed_files,root_id,root_version
+		), recorded AS (
+			INSERT INTO library_scan_file_failures(run_id,attempt_id,ordinal,source_path,stage,error_code)
+			SELECT owned.id,owned.attempt_id,owned.failed_files-cardinality($8::text[])+item.n,
+			       item.path,item.stage,item.code
+			FROM owned CROSS JOIN unnest($8::text[],$9::text[],$10::text[])
+				WITH ORDINALITY AS item(path,stage,code,n)
+		)
+		SELECT root_id,root_version FROM owned`,
+		lease.RunID, lease.AttemptID, lease.WorkerID, progress.DiscoveredFiles, progress.ProcessedFiles,
+		progress.FailedFiles, now, paths, stages, codes, update.Status, lastError, lastErrorCode,
+	).Scan(&rootID, &rootVersion)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
-	if err := reconcileRootScanState(ctx, transaction, claim.Root.ID, claim.Run.RootVersion, status, lastError, now); err != nil {
+	if err != nil {
+		return false, fmt.Errorf("save music source scan update: %w", err)
+	}
+	if tx == nil {
+		return true, nil
+	}
+	if err := reconcileRootScanState(ctx, tx, rootID, rootVersion, update.Status, lastError, now); err != nil {
 		return false, err
 	}
-	if err := transaction.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit music source scan failure: %w", err)
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit music source scan finalization: %w", err)
 	}
 	return true, nil
+}
+
+func (repository *Repository) ListScanFailures(
+	ctx context.Context, query adminsources.ScanFailureQuery,
+) ([]adminsources.ScanFileFailure, error) {
+	rows, err := repository.database.Query(ctx, `
+		SELECT source_path,stage,error_code FROM library_scan_file_failures
+		WHERE run_id=$1 AND attempt_id=$2 AND ordinal>$3 AND ordinal<=$4
+		ORDER BY ordinal LIMIT $5`, query.RunID, query.AttemptID, query.After, query.Through, query.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("list scan file failures: %w", err)
+	}
+	files, err := pgx.CollectRows(rows, pgx.RowToStructByPos[adminsources.ScanFileFailure])
+	if err != nil {
+		return nil, fmt.Errorf("read scan file failures: %w", err)
+	}
+	return files, nil
 }
 
 type scanStateExecutor interface {

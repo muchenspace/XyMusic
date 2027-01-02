@@ -54,7 +54,7 @@ func (synchronizer *ProductionSynchronizer) PrepareFile(
 	}
 	checksum, err := fileSHA256(file.AudioPath)
 	if err != nil {
-		return nil, true, preserveSourceAnalysisFailure(ctx, existing, file.RelativePath, err)
+		return nil, true, preserveSourceAnalysisFailure(ctx, existing, file.RelativePath, atFileStage(adminsources.StageRead, err))
 	}
 	if !found {
 		existing, found, err = synchronizer.findRenameCandidate(ctx, rootID, file.RelativePath, checksum, seenAt)
@@ -83,7 +83,7 @@ func (synchronizer *ProductionSynchronizer) PrepareFile(
 func (synchronizer *ProductionSynchronizer) prepareReusedLyrics(ctx context.Context, sourceID, audioPath string) ([]scannedLyric, bool, error) {
 	sidecars, err := readSidecarLyricsCached(sourceScanSnapshotFromContext(ctx), audioPath)
 	if err != nil {
-		return nil, false, err
+		return nil, false, atFileStage(adminsources.StageLyrics, err)
 	}
 	if len(sidecars) != 0 {
 		return sidecars, true, nil
@@ -130,7 +130,7 @@ func (synchronizer *ProductionSynchronizer) prepareMetadataReads(
 		defer group.Done()
 		value, err := readSidecarLyricsCached(sourceScanSnapshotFromContext(readContext), path)
 		if err != nil {
-			recordError(err)
+			recordError(atFileStage(adminsources.StageLyrics, err))
 			return
 		}
 		resultMu.Lock()
@@ -260,8 +260,12 @@ func (synchronizer *ProductionSynchronizer) finishPreparedFileError(
 			err = preserveSourceAnalysisFailure(ctx, source, path, err)
 		}
 	}
+	detail := describeScanFileFailure(file, err)
+	var recordErr error
 	if errors.As(err, &preserved) {
-		return errors.Join(err, synchronizer.recordPreservedSourceFailure(ctx, rootID, file, preserved, seenAt))
+		recordErr = synchronizer.recordPreservedSourceFailure(ctx, rootID, detail, preserved, seenAt)
+	} else {
+		recordErr = synchronizer.markSourceFailed(ctx, rootID, detail, seenAt)
 	}
-	return errors.Join(err, synchronizer.markSourceFailed(ctx, rootID, sourceFailurePath(file), err, seenAt))
+	return &scanFileError{detail: detail, cause: errors.Join(err, recordErr)}
 }

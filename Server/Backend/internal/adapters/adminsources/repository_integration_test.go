@@ -215,13 +215,18 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 		t.Fatalf("claim=%+v err=%v", claim, err)
 	}
 	attemptID := *claim.Run.AttemptID
-	owned, err := repository.UpdateScanProgress(ctx, run2.ID, attemptID, "integration-worker",
-		adminsources.ScanProgress{DiscoveredFiles: 5, ProcessedFiles: 3, FailedFiles: 1}, now.Add(time.Second))
+	progressLease := adminsources.ScanLease{RunID: run2.ID, AttemptID: attemptID, WorkerID: "integration-worker"}
+	failure := adminsources.ScanFileFailure{Path: "test.flac", Stage: adminsources.StageRead, Code: adminsources.FileAccessDenied}
+	owned, err := repository.SaveScanUpdate(ctx, progressLease, adminsources.ScanUpdate{
+		Status:       adminsources.ScanStatusRunning,
+		Progress:     adminsources.ScanProgress{DiscoveredFiles: 5, ProcessedFiles: 3, FailedFiles: 1},
+		FileFailures: []adminsources.ScanFileFailure{failure},
+	}, now.Add(time.Second))
 	if err != nil || !owned {
 		t.Fatalf("progress owned=%v err=%v", owned, err)
 	}
-	completed, err := repository.CompleteScan(ctx, *claim, attemptID, "integration-worker",
-		adminsources.ScanResult{DiscoveredFiles: 5, ProcessedFiles: 5, FailedFiles: 1}, now.Add(2*time.Second))
+	completed, err := repository.SaveScanUpdate(ctx, progressLease,
+		adminsources.ScanResult{DiscoveredFiles: 5, ProcessedFiles: 5, FailedFiles: 1}.Outcome(nil), now.Add(2*time.Second))
 	if err != nil || !completed {
 		t.Fatalf("completed=%v err=%v", completed, err)
 	}
@@ -275,8 +280,9 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	if _, err := transaction.Exec(ctx, `UPDATE library_roots SET version=version+1,status='SCANNING',updated_at=$2 WHERE id=$1`, rootID, now.Add(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	staleCompleted, err := repository.CompleteScan(ctx, *staleClaim, *staleClaim.Run.AttemptID,
-		"stale-version-worker", adminsources.ScanResult{DiscoveredFiles: 5, ProcessedFiles: 5}, now.Add(4*time.Second))
+	staleCompleted, err := repository.SaveScanUpdate(ctx,
+		adminsources.ScanLease{RunID: staleRun.ID, AttemptID: *staleClaim.Run.AttemptID, WorkerID: "stale-version-worker"},
+		adminsources.ScanResult{DiscoveredFiles: 5, ProcessedFiles: 5}.Outcome(nil), now.Add(4*time.Second))
 	if err != nil || !staleCompleted {
 		t.Fatalf("stale completed=%v err=%v", staleCompleted, err)
 	}
@@ -305,7 +311,9 @@ func TestRepositoryRunsLibrarySourceLifecycleInConfiguredDatabase(t *testing.T) 
 	if err != nil || !cancelRequested || !controlOwned {
 		t.Fatalf("cancel control requested=%v owned=%v err=%v", cancelRequested, controlOwned, err)
 	}
-	finalized, err := repository.FinalizeScanFailure(ctx, *cancelClaim, cancelAttemptID, "cancel-worker", adminsources.ScanStatusCancelled, nil, now.Add(7*time.Second))
+	finalized, err := repository.SaveScanUpdate(ctx,
+		adminsources.ScanLease{RunID: cancelRun.ID, AttemptID: cancelAttemptID, WorkerID: "cancel-worker"},
+		adminsources.ScanUpdate{Status: adminsources.ScanStatusCancelled}, now.Add(7*time.Second))
 	if err != nil || !finalized {
 		t.Fatalf("cancel finalized=%v err=%v", finalized, err)
 	}

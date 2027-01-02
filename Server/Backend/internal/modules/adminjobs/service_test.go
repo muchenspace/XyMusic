@@ -48,7 +48,7 @@ func TestServiceListsUnifiedJobsAndPresentsSafeErrors(t *testing.T) {
 		t.Fatalf("items=%+v", result.Items)
 	}
 	if result.Items[0].Error == nil || result.Items[0].Error.Code != errorCode ||
-		result.Items[0].Error.Message != "\u97f3\u4e50\u6e90\u626b\u63cf\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u76ee\u5f55\u8bbf\u95ee\u6743\u9650\u540e\u91cd\u8bd5\u3002" {
+		result.Items[0].Error.Message != "音乐源扫描失败，请使用扫描 ID 查阅服务端日志。" {
 		t.Fatalf("safe error=%+v", result.Items[0].Error)
 	}
 	totalHint := 51

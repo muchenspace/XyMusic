@@ -7,6 +7,8 @@ import type {
 } from "@/features/sources/application/source-admin-gateway";
 import type {
   DirectoryListing,
+  FailedSourceFilePage,
+  ScanFailurePage,
   LibrarySource,
   LibrarySourceInput,
   SourceScan,
@@ -26,7 +28,9 @@ function isSourceScan(value: unknown): value is SourceScan {
     && SCAN_STATUSES.has(value.status)
     && typeof value.discoveredFiles === "number"
     && typeof value.processedFiles === "number"
-    && typeof value.failedFiles === "number"
+    && typeof value.failedFiles === "number" && Number.isSafeInteger(value.failedFiles) && value.failedFiles >= 0
+    && (value.lastError == null || typeof value.lastError === "string")
+    && (value.lastErrorCode == null || typeof value.lastErrorCode === "string")
     && typeof value.cancelRequested === "boolean"
     && typeof value.createdAt === "string"
     && typeof value.updatedAt === "string";
@@ -59,6 +63,14 @@ export class HttpSourceAdminGateway implements SourceAdminGateway {
 
   listScans(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<SourceScanPage> {
     return adminApi.scans(sourceId, query, signal);
+  }
+
+  listScanFailures(sourceId: string, scanId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<ScanFailurePage> {
+    return adminApi.scanFailures(sourceId, scanId, query, signal);
+  }
+
+  listFailedFiles(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<FailedSourceFilePage> {
+    return adminApi.failedSourceFiles(sourceId, query, signal);
   }
 
   async cancelScan(sourceId: string, scanId: string): Promise<void> {

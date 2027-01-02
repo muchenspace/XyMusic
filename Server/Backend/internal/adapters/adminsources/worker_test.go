@@ -18,6 +18,7 @@ func TestWorkerInitializesDefaultAndStartupSources(t *testing.T) {
 	directory := t.TempDir()
 	store := &workerStoreStub{startupIDs: []string{testRootID}}
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		Logger:   &scanTestLogger{},
 		WorkerID: "scan-test", Clock: clock.System{},
 		Store: store, Scanner: scannerFunc(func(context.Context, adminsources.ScanInput) (adminsources.ScanResult, error) {
 			return adminsources.ScanResult{}, nil
@@ -50,6 +51,7 @@ func TestWorkerInitializeSkipsDismissedDefaultRootEvenWhenDirectoryIsMissing(t *
 		startupIDs:     []string{testRootID},
 	}
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		Logger:   &scanTestLogger{},
 		WorkerID: "scan-test", Clock: clock.System{},
 		Store: store, Scanner: scannerFunc(func(context.Context, adminsources.ScanInput) (adminsources.ScanResult, error) {
 			return adminsources.ScanResult{}, nil
@@ -78,6 +80,7 @@ func TestWorkerInitializeTreatsErrDefaultRootDismissedAsNoOp(t *testing.T) {
 	directory := t.TempDir()
 	store := &workerStoreStub{ensureErr: adminsources.ErrDefaultRootDismissed}
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
+		Logger:   &scanTestLogger{},
 		WorkerID: "scan-test", Clock: clock.System{},
 		Store: store, Scanner: scannerFunc(func(context.Context, adminsources.ScanInput) (adminsources.ScanResult, error) {
 			return adminsources.ScanResult{}, nil
@@ -114,13 +117,14 @@ func TestWorkerExecutesClaimWithProgressAndFencing(t *testing.T) {
 		if err != nil || cancelled {
 			return adminsources.ScanResult{}, errors.New("unexpected cancellation")
 		}
-		if err := input.OnProgress(ctx, adminsources.ScanProgress{DiscoveredFiles: 3, ProcessedFiles: 2, FailedFiles: 1}); err != nil {
+		if err := input.OnProgress(ctx, adminsources.ScanProgress{DiscoveredFiles: 3, ProcessedFiles: 2, FailedFiles: 1}, &adminsources.ScanFileFailure{Path: "test.flac", Stage: adminsources.StageRead, Code: adminsources.FileAccessDenied}); err != nil {
 			return adminsources.ScanResult{}, err
 		}
 		return adminsources.ScanResult{DiscoveredFiles: 3, ProcessedFiles: 3, FailedFiles: 1, DeletedFiles: 2}, nil
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{},
+		Logger: &scanTestLogger{},
+		Store:  store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{},
 		WorkerID: "worker-test", Lease: time.Second, Heartbeat: 100 * time.Millisecond,
 		ProgressWrite: 0, Clock: fixedScanClock{now: now},
 		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
@@ -135,8 +139,9 @@ func TestWorkerExecutesClaimWithProgressAndFencing(t *testing.T) {
 	if store.scheduleCalls != 1 || store.progress.ProcessedFiles != 2 || store.completed.ProcessedFiles != 3 {
 		t.Fatalf("schedule=%d progress=%+v completed=%+v", store.scheduleCalls, store.progress, store.completed)
 	}
-	if store.finalStatus != "" {
-		t.Fatalf("unexpected final status=%s", store.finalStatus)
+	if store.finalStatus != adminsources.ScanStatusCompleted || store.finalError == nil ||
+		store.finalError.Code != adminsources.ScanPartialFailureCode {
+		t.Fatalf("partial completion status=%s failure=%v", store.finalStatus, store.finalError)
 	}
 }
 
@@ -154,8 +159,9 @@ func TestWorkerFinalizesRequestedCancellation(t *testing.T) {
 		return adminsources.ScanResult{}, adminsources.ErrScanCancelled
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Clock: clock.System{},
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
+		Logger: &scanTestLogger{},
+		Clock:  clock.System{},
+		Store:  store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
 		Lease: time.Second, Heartbeat: 100 * time.Millisecond,
 		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
 	})
@@ -189,8 +195,9 @@ func TestWorkerStopsScannerWhenHeartbeatFails(t *testing.T) {
 		}
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Clock: clock.System{},
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
+		Logger: &scanTestLogger{},
+		Clock:  clock.System{},
+		Store:  store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
 		Lease: time.Second, Heartbeat: 10 * time.Millisecond,
 		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
 	})
@@ -224,8 +231,9 @@ func TestWorkerStopsScannerWhenScanOwnershipIsLost(t *testing.T) {
 		return adminsources.ScanResult{}, adminsources.ErrScanCancelled
 	})
 	worker, err := adminsources.NewWorker(adminsources.WorkerOptions{
-		Clock: clock.System{},
-		Store: store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
+		Logger: &scanTestLogger{},
+		Clock:  clock.System{},
+		Store:  store, Scanner: scanner, RootDirectory: t.TempDir(), RootProbe: libraryfs.Probe{}, WorkerID: "worker-test",
 		Lease: time.Second, Heartbeat: 100 * time.Millisecond,
 		DefaultRoot: config.LocalLibrary{Directory: store.claim.Root.Path, Mode: string(libraryroot.ReadOnly), IncludePatterns: []string{}, ExcludePatterns: []string{}},
 	})
@@ -247,7 +255,19 @@ func (function scannerFunc) Scan(ctx context.Context, input adminsources.ScanInp
 	return function(ctx, input)
 }
 
+type scanTestLogger struct {
+	events []map[string]any
+}
+
+func (log *scanTestLogger) Warn(event string, fields map[string]any) {
+	fields["event"] = event
+	log.events = append(log.events, fields)
+}
+
 type workerStoreStub struct {
+	failures         []adminsources.ScanFileFailure
+	progressWrites   int
+	progressErr      error
 	initializeCalls  int
 	ensureCalls      int
 	scheduleCalls    int
@@ -261,7 +281,7 @@ type workerStoreStub struct {
 	owned            bool
 	scanControlOwned *bool
 	progress         adminsources.ScanProgress
-	completed        adminsources.ScanResult
+	completed        adminsources.ScanProgress
 	finalStatus      adminsources.ScanStatus
 	finalError       *adminsources.ScanFailure
 	heartbeatErr     error
@@ -323,18 +343,21 @@ func (stub *workerStoreStub) ScanControl(context.Context, string, string, string
 	return stub.cancelled, owned, nil
 }
 
-func (stub *workerStoreStub) UpdateScanProgress(_ context.Context, _, _, _ string, progress adminsources.ScanProgress, _ time.Time) (bool, error) {
-	stub.progress = progress
-	return stub.owned, nil
-}
-
-func (stub *workerStoreStub) CompleteScan(_ context.Context, _ adminsources.ClaimedScan, _, _ string, result adminsources.ScanResult, _ time.Time) (bool, error) {
-	stub.completed = result
-	return stub.owned, nil
-}
-
-func (stub *workerStoreStub) FinalizeScanFailure(_ context.Context, _ adminsources.ClaimedScan, _, _ string, status adminsources.ScanStatus, failure *adminsources.ScanFailure, _ time.Time) (bool, error) {
-	stub.finalStatus, stub.finalError = status, failure
+func (stub *workerStoreStub) SaveScanUpdate(_ context.Context, lease adminsources.ScanLease, update adminsources.ScanUpdate, _ time.Time) (bool, error) {
+	if lease.WorkerID == "" || lease.AttemptID == "" || lease.RunID == "" {
+		return false, errors.New("invalid progress lease")
+	}
+	stub.progressWrites++
+	if update.Status == adminsources.ScanStatusRunning {
+		if stub.progressErr != nil {
+			return false, stub.progressErr
+		}
+		stub.progress = update.Progress
+	} else {
+		stub.completed = update.Progress
+		stub.finalStatus, stub.finalError = update.Status, update.Failure
+	}
+	stub.failures = append(stub.failures, update.FileFailures...)
 	return stub.owned, nil
 }
 

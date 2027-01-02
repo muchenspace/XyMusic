@@ -40,7 +40,7 @@ func TestFilesystemScannerDiscoversSupportedAudioFilesOnly(t *testing.T) {
 	result, err := scanner.Scan(context.Background(), adminsources.ScanInput{
 		ScanRunID: testRunID, RootID: testRootID, Directory: root,
 		IncludePatterns: []string{"**/*.flac", "**/*.wav"}, ExcludePatterns: []string{"skip*"},
-		OnProgress: func(_ context.Context, value adminsources.ScanProgress) error {
+		OnProgress: func(_ context.Context, value adminsources.ScanProgress, _ *adminsources.ScanFileFailure) error {
 			progress = append(progress, value)
 			return nil
 		},
@@ -98,7 +98,7 @@ func TestFilesystemScannerDoesNotBlockAfterProgressCallbackFails(t *testing.T) {
 	go func() {
 		_, scanErr := scanner.Scan(context.Background(), adminsources.ScanInput{
 			RootID: testRootID, Directory: root,
-			OnProgress: func(_ context.Context, progress adminsources.ScanProgress) error {
+			OnProgress: func(_ context.Context, progress adminsources.ScanProgress, _ *adminsources.ScanFileFailure) error {
 				if progress.ProcessedFiles > 0 {
 					return callbackErr
 				}
@@ -132,14 +132,27 @@ func TestFilesystemScannerUsesPreparedCommitBatchesWithItemIsolation(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	var failures []adminsources.ScanFileFailure
 	result, err := scanner.Scan(context.Background(), adminsources.ScanInput{
 		RootID: testRootID, ScanRunID: testRunID, Directory: root,
+		OnProgress: func(_ context.Context, counts adminsources.ScanProgress, failure *adminsources.ScanFileFailure) error {
+			if failure != nil {
+				failures = append(failures, *failure)
+			}
+			if counts.FailedFiles != len(failures) {
+				return errors.New("batch count published before corresponding failure")
+			}
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.ProcessedFiles != 7 || result.FailedFiles != 1 {
 		t.Fatalf("result=%+v", result)
+	}
+	if len(failures) != 1 || failures[0].Path != "song-3.flac" || failures[0].Stage != adminsources.StageCatalog {
+		t.Fatalf("batch attributed the wrong failure: %+v", failures)
 	}
 	if synchronizer.batchItems.Load() != 7 || synchronizer.singleItems.Load() != 0 {
 		t.Fatalf("batch items=%d single items=%d", synchronizer.batchItems.Load(), synchronizer.singleItems.Load())
@@ -397,7 +410,7 @@ func TestFilesystemScannerPreservesCatalogWhenRootIsReplacedDuringScan(t *testin
 	}
 	_, err = scanner.Scan(context.Background(), adminsources.ScanInput{
 		RootID: testRootID, Directory: root, ConfirmEmptyCleanup: true,
-		OnProgress: func(context.Context, adminsources.ScanProgress) error {
+		OnProgress: func(context.Context, adminsources.ScanProgress, *adminsources.ScanFileFailure) error {
 			if err := os.Rename(root, backup); err != nil {
 				return err
 			}

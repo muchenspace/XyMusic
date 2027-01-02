@@ -504,7 +504,7 @@ func presentRun(run ScanRun) ScanRunDTO {
 		DiscoveredFiles: run.DiscoveredFiles, ProcessedFiles: run.ProcessedFiles,
 		FailedFiles: run.FailedFiles, CancelRequested: run.CancelRequested,
 		StartedAt: formatOptionalTimestamp(run.StartedAt), CompletedAt: formatOptionalTimestamp(run.CompletedAt),
-		LastError: userFacingOperationalError(run.LastError, code), LastErrorCode: code,
+		LastError: operationalerror.FormatByCode(run.LastError, code), LastErrorCode: code,
 		CreatedAt: formatTimestamp(run.CreatedAt), UpdatedAt: formatTimestamp(run.UpdatedAt),
 	}
 }

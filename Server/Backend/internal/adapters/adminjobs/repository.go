@@ -240,7 +240,7 @@ func retryScanJob(ctx context.Context, transaction pgx.Tx, jobID string) error {
 			failed_files = 0, cancel_requested = false, root_version = $1,
 			attempt_id = NULL, locked_by = NULL, locked_until = NULL,
 			heartbeat_at = NULL, started_at = NULL, completed_at = NULL,
-			last_error = NULL, updated_at = $2
+			last_error = NULL, last_error_code = NULL, updated_at = $2
 		WHERE id = $3 AND root_version = $4`,
 		rootVersion, now, jobID, runRootVersion)
 	if isUniqueViolation(err) {
@@ -445,7 +445,7 @@ const jobUnionSQL = `
 		run.updated_at,
 		run.started_at,
 		run.completed_at,
-		CASE WHEN run.last_error IS NULL THEN NULL ELSE 'LIBRARY_SCAN_FAILED' END::text AS error_code,
+		run.last_error_code AS error_code,
 		run.last_error AS error_message,
 		NULL::uuid AS track_id,
 		run.root_id AS source_id,

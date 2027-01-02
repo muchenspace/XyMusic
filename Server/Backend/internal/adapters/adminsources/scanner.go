@@ -187,20 +187,20 @@ func startLibraryFileDiscovery(
 func (scanner *FilesystemScanner) Scan(ctx context.Context, input adminsources.ScanInput) (adminsources.ScanResult, error) {
 	root, err := openScanRoot(input.Directory)
 	if err != nil {
-		return adminsources.ScanResult{}, err
+		return adminsources.ScanResult{}, scanRootError(err)
 	}
 	include, err := compilePatterns(input.IncludePatterns)
 	if err != nil {
-		return adminsources.ScanResult{}, err
+		return adminsources.ScanResult{}, &adminsources.ScanTaskError{Code: adminsources.ScanPatternFailedCode, Cause: err}
 	}
 	exclude, err := compilePatterns(input.ExcludePatterns)
 	if err != nil {
-		return adminsources.ScanResult{}, err
+		return adminsources.ScanResult{}, &adminsources.ScanTaskError{Code: adminsources.ScanPatternFailedCode, Cause: err}
 	}
 	startedAt := scanner.now()
 	progress := adminsources.ScanProgress{}
 	if input.OnProgress != nil {
-		if err := input.OnProgress(ctx, progress); err != nil {
+		if err := input.OnProgress(ctx, progress, nil); err != nil {
 			return adminsources.ScanResult{}, err
 		}
 	}
@@ -228,7 +228,7 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input adminsources.S
 			if errors.Is(result.err, context.Canceled) || errors.Is(result.err, context.DeadlineExceeded) {
 				return adminsources.ScanResult{}, adminsources.ErrScanCancelled
 			}
-			return adminsources.ScanResult{}, result.err
+			return adminsources.ScanResult{}, &adminsources.ScanTaskError{Code: adminsources.ScanDiscoveryFailedCode, Cause: result.err}
 		}
 		if result.count != 0 {
 			return adminsources.ScanResult{}, errors.New("library discovery reported files without emitting them")
@@ -255,7 +255,7 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input adminsources.S
 		if err != nil {
 			cancel()
 			<-discoveryDone
-			return adminsources.ScanResult{}, err
+			return adminsources.ScanResult{}, &adminsources.ScanTaskError{Code: adminsources.ScanPrepareFailedCode, Cause: err}
 		}
 		if preparedContext != nil {
 			scanContext = preparedContext
@@ -274,32 +274,21 @@ func (scanner *FilesystemScanner) Scan(ctx context.Context, input adminsources.S
 		}
 	}
 	scanSnapshot := sourceScanSnapshotFromContext(scanContext)
-	if pipeline, ok := scanner.synchronizer.(ScanPipeline); ok {
-		progress, interrupted, err := scanner.runPipelineStream(
-			scanContext, cancel, ctx, input, firstFile, discovered, discoveryDone,
-			startedAt, checkCancelled, pipeline,
-		)
-		if err != nil {
-			return adminsources.ScanResult{}, err
-		}
-		if interrupted || ctx.Err() != nil {
-			return adminsources.ScanResult{}, adminsources.ErrScanCancelled
-		}
-		return scanner.finalizeScan(ctx, input, startedAt, progress, scanSnapshot, root.verify)
-	}
-	progress, interrupted, err := scanner.runFileStream(
+	progress, err = scanner.runFileStream(
 		scanContext, cancel, ctx, input, firstFile, discovered, discoveryDone,
 		startedAt, checkCancelled,
 	)
 	if err != nil {
 		return adminsources.ScanResult{}, err
 	}
-	if interrupted || ctx.Err() != nil {
-		return adminsources.ScanResult{}, adminsources.ErrScanCancelled
-	}
 	return scanner.finalizeScan(ctx, input, startedAt, progress, scanSnapshot, root.verify)
 }
 
+type scanFileReporter func(DiscoveredFile, error)
+
+// Both processing modes report through one bounded queue. The reader assigns
+// counters in delivery order, so a batch failure cannot be paired with another
+// worker's file or published before that file has actually been reported.
 func (scanner *FilesystemScanner) runFileStream(
 	scanContext context.Context,
 	cancel context.CancelFunc,
@@ -310,155 +299,143 @@ func (scanner *FilesystemScanner) runFileStream(
 	discoveryDone <-chan libraryDiscoveryResult,
 	startedAt time.Time,
 	checkCancelled func(context.Context) (bool, error),
-) (adminsources.ScanProgress, bool, error) {
+) (adminsources.ScanProgress, error) {
 	jobs := make(chan DiscoveredFile, max(64, scanner.workers*2))
+	results := make(chan *adminsources.ScanFileFailure, 2*max(scanner.workers, scanner.commitWorkers))
 	var discoveredCount atomic.Int64
-	var processedFiles atomic.Int64
-	var failedFiles atomic.Int64
-	var scanInterrupted atomic.Bool
-	fatalErrors := make(chan error, 1)
-	recordFatal := func(err error) {
-		if err == nil {
-			return
-		}
-		select {
-		case fatalErrors <- err:
-		default:
-		}
-		cancel()
-	}
-	var processResults chan error
-	if input.OnProgress != nil {
-		processResults = make(chan error, max(1, scanner.workers*2))
-	}
-	reportProcessResult := func(processErr error) {
-		if processResults == nil {
-			return
-		}
-		select {
-		case processResults <- processErr:
-		case <-scanContext.Done():
-		}
-	}
-	var progressDone chan struct{}
-	if input.OnProgress != nil {
-		progressDone = make(chan struct{})
-		go func() {
-			defer close(progressDone)
-			for processErr := range processResults {
-				if errors.Is(processErr, adminsources.ErrScanCancelled) || errors.Is(processErr, context.Canceled) {
-					continue
-				}
-				progress := adminsources.ScanProgress{
-					DiscoveredFiles: int(discoveredCount.Load()),
-					ProcessedFiles:  int(processedFiles.Load()),
-					FailedFiles:     int(failedFiles.Load()),
-				}
-				if err := input.OnProgress(callbackContext, progress); err != nil {
-					recordFatal(err)
-					return
-				}
-			}
-		}()
-	}
-	var controlGroup sync.WaitGroup
-	if input.IsCancelled != nil {
-		controlGroup.Add(1)
-		go func() {
-			defer controlGroup.Done()
-			ticker := time.NewTicker(adminsources.ScanControlPoll)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-scanContext.Done():
-					return
-				case <-ticker.C:
-					cancelled, err := checkCancelled(scanContext)
-					if err != nil {
-						recordFatal(err)
-						return
-					}
-					if cancelled {
-						scanInterrupted.Store(true)
-						cancel()
-						return
-					}
-				}
-			}
-		}()
-	}
 	var group sync.WaitGroup
-	for workerIndex := 0; workerIndex < scanner.workers; workerIndex++ {
+	var controlErr error
+	if input.IsCancelled != nil {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			controlErr = pollScanControl(scanContext, checkCancelled)
+			if controlErr != nil {
+				cancel()
+			}
+		}()
+	}
+	group.Add(1)
+	go func() {
+		defer group.Done()
+		defer close(jobs)
+		for file := firstFile; ; {
+			discoveredCount.Add(1)
+			select {
+			case jobs <- file:
+			case <-scanContext.Done():
+				return
+			}
+			next, ok := <-discovered
+			if !ok {
+				return
+			}
+			file = next
+		}
+	}()
+
+	report := func(file DiscoveredFile, err error) {
+		if errors.Is(err, adminsources.ErrScanCancelled) || errors.Is(err, context.Canceled) {
+			cancel()
+			return
+		}
+		if file.ScanError != nil && err == nil {
+			err = file.ScanError
+		}
+		var failure *adminsources.ScanFileFailure
+		if err != nil {
+			detail := describeScanFileFailure(file, err)
+			failure = &detail
+		}
+		results <- failure
+	}
+	go func() {
+		defer close(results)
+		if pipeline, ok := scanner.synchronizer.(ScanPipeline); ok {
+			scanner.processPipeline(scanContext, input, jobs, startedAt, pipeline, report)
+			return
+		}
+		scanner.processFiles(scanContext, input, jobs, startedAt, report)
+	}()
+
+	var progress adminsources.ScanProgress
+	var progressErr error
+	for failure := range results {
+		if progressErr != nil {
+			continue // Drain workers that were already committing when the callback failed.
+		}
+		progress.DiscoveredFiles = int(discoveredCount.Load())
+		progress.ProcessedFiles++
+		if failure != nil {
+			progress.FailedFiles++
+		}
+		if input.OnProgress != nil {
+			progressErr = input.OnProgress(callbackContext, progress, failure)
+			if progressErr != nil {
+				cancel()
+			}
+		}
+	}
+	interrupted := scanContext.Err() != nil
+	cancel()
+	group.Wait()
+	discovery := <-discoveryDone
+	if progressErr != nil {
+		return adminsources.ScanProgress{}, progressErr
+	}
+	if controlErr != nil {
+		return adminsources.ScanProgress{}, controlErr
+	}
+	if discovery.err != nil && !errors.Is(discovery.err, context.Canceled) &&
+		!errors.Is(discovery.err, context.DeadlineExceeded) {
+		return adminsources.ScanProgress{}, &adminsources.ScanTaskError{Code: adminsources.ScanDiscoveryFailedCode, Cause: discovery.err}
+	}
+	if interrupted || callbackContext.Err() != nil {
+		return adminsources.ScanProgress{}, adminsources.ErrScanCancelled
+	}
+	progress.DiscoveredFiles = discovery.count
+	return progress, nil
+}
+
+func pollScanControl(ctx context.Context, check func(context.Context) (bool, error)) error {
+	ticker := time.NewTicker(adminsources.ScanControlPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			cancelled, err := check(ctx)
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if cancelled {
+				return adminsources.ErrScanCancelled
+			}
+		}
+	}
+}
+
+func (scanner *FilesystemScanner) processFiles(
+	ctx context.Context, input adminsources.ScanInput, jobs <-chan DiscoveredFile, startedAt time.Time, report scanFileReporter,
+) {
+	var group sync.WaitGroup
+	for i := 0; i < scanner.workers; i++ {
 		group.Add(1)
 		go func() {
 			defer group.Done()
 			for file := range jobs {
-				processErr := scanner.synchronizer.ProcessFile(
-					scanContext, input.RootID, input.ScanRunID, file, startedAt,
-				)
-				if file.ScanError != nil && !errors.Is(processErr, file.ScanError) {
-					processErr = errors.Join(file.ScanError, processErr)
+				if ctx.Err() != nil {
+					return
 				}
-				if errors.Is(processErr, adminsources.ErrScanCancelled) || errors.Is(processErr, context.Canceled) {
-					scanInterrupted.Store(true)
-					cancel()
-				} else {
-					processedFiles.Add(1)
-					if processErr != nil {
-						failedFiles.Add(1)
-					}
-				}
-				reportProcessResult(processErr)
+				report(file, scanner.synchronizer.ProcessFile(ctx, input.RootID, input.ScanRunID, file, startedAt))
 			}
 		}()
 	}
-	queueAborted := false
-	sendFile := func(file DiscoveredFile) bool {
-		discoveredCount.Add(1)
-		select {
-		case jobs <- file:
-			return true
-		case <-scanContext.Done():
-			return false
-		}
-	}
-	if !sendFile(firstFile) {
-		queueAborted = true
-	}
-	if !queueAborted {
-		for file := range discovered {
-			if !sendFile(file) {
-				queueAborted = true
-				break
-			}
-		}
-	}
-	close(jobs)
 	group.Wait()
-	if processResults != nil {
-		close(processResults)
-		<-progressDone
-	}
-	cancel()
-	controlGroup.Wait()
-	discovery := <-discoveryDone
-	select {
-	case err := <-fatalErrors:
-		return adminsources.ScanProgress{}, scanInterrupted.Load(), err
-	default:
-	}
-	if discovery.err != nil && !errors.Is(discovery.err, context.Canceled) &&
-		!errors.Is(discovery.err, context.DeadlineExceeded) {
-		return adminsources.ScanProgress{}, scanInterrupted.Load(), discovery.err
-	}
-	if queueAborted || scanInterrupted.Load() || callbackContext.Err() != nil {
-		return adminsources.ScanProgress{}, true, nil
-	}
-	return adminsources.ScanProgress{
-		DiscoveredFiles: int(discovery.count),
-		ProcessedFiles:  int(processedFiles.Load()),
-		FailedFiles:     int(failedFiles.Load()),
-	}, false, nil
 }
 
 type streamPreparedScanFileResult struct {
@@ -468,101 +445,24 @@ type streamPreparedScanFileResult struct {
 	err      error
 }
 
-func (scanner *FilesystemScanner) runPipelineStream(
+func (scanner *FilesystemScanner) processPipeline(
 	scanContext context.Context,
-	cancel context.CancelFunc,
-	callbackContext context.Context,
 	input adminsources.ScanInput,
-	firstFile DiscoveredFile,
-	discovered <-chan DiscoveredFile,
-	discoveryDone <-chan libraryDiscoveryResult,
+	jobs <-chan DiscoveredFile,
 	startedAt time.Time,
-	checkCancelled func(context.Context) (bool, error),
 	pipeline ScanPipeline,
-) (adminsources.ScanProgress, bool, error) {
-	jobs := make(chan DiscoveredFile, max(64, scanner.workers*2))
+	report scanFileReporter,
+) {
 	prepared := make(chan streamPreparedScanFileResult, max(1, scanner.commitWorkers*4))
-	var discoveredCount atomic.Int64
-	var processedFiles atomic.Int64
-	var failedFiles atomic.Int64
-	var scanInterrupted atomic.Bool
-	fatalErrors := make(chan error, 1)
-	recordFatal := func(err error) {
-		if err == nil {
-			return
-		}
-		select {
-		case fatalErrors <- err:
-		default:
-		}
-		cancel()
-	}
-	var processResults chan error
-	if input.OnProgress != nil {
-		processResults = make(chan error, max(1, scanner.commitWorkers*2))
-	}
-	reportProcessResult := func(processErr error) {
-		if processResults == nil {
-			return
-		}
-		select {
-		case processResults <- processErr:
-		case <-scanContext.Done():
-		}
-	}
-	var progressDone chan struct{}
-	if input.OnProgress != nil {
-		progressDone = make(chan struct{})
-		go func() {
-			defer close(progressDone)
-			for processErr := range processResults {
-				if errors.Is(processErr, adminsources.ErrScanCancelled) || errors.Is(processErr, context.Canceled) {
-					continue
-				}
-				progress := adminsources.ScanProgress{
-					DiscoveredFiles: int(discoveredCount.Load()),
-					ProcessedFiles:  int(processedFiles.Load()),
-					FailedFiles:     int(failedFiles.Load()),
-				}
-				if err := input.OnProgress(callbackContext, progress); err != nil {
-					recordFatal(err)
-					return
-				}
-			}
-		}()
-	}
-	var controlGroup sync.WaitGroup
-	if input.IsCancelled != nil {
-		controlGroup.Add(1)
-		go func() {
-			defer controlGroup.Done()
-			ticker := time.NewTicker(adminsources.ScanControlPoll)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-scanContext.Done():
-					return
-				case <-ticker.C:
-					cancelled, err := checkCancelled(scanContext)
-					if err != nil {
-						recordFatal(err)
-						return
-					}
-					if cancelled {
-						scanInterrupted.Store(true)
-						cancel()
-						return
-					}
-				}
-			}
-		}()
-	}
 	var prepareGroup sync.WaitGroup
 	for workerIndex := 0; workerIndex < scanner.workers; workerIndex++ {
 		prepareGroup.Add(1)
 		go func() {
 			defer prepareGroup.Done()
 			for file := range jobs {
+				if scanContext.Err() != nil {
+					return
+				}
 				preparedFile, handled, err := pipeline.PrepareFile(
 					scanContext, input.RootID, input.ScanRunID, file, startedAt,
 				)
@@ -577,168 +477,123 @@ func (scanner *FilesystemScanner) runPipelineStream(
 			}
 		}()
 	}
-	batchPipeline, supportsBatch := scanner.synchronizer.(PreparedScanBatchPipeline)
+	committer := scanCommitter{
+		pipeline: pipeline, syncer: scanner.synchronizer,
+		rootID: input.RootID, runID: input.ScanRunID, startedAt: startedAt, report: report,
+	}
+	if batch, ok := scanner.synchronizer.(PreparedScanBatchPipeline); ok {
+		committer.batch = batch
+	}
 	var commitGroup sync.WaitGroup
-	for workerIndex := 0; workerIndex < scanner.commitWorkers; workerIndex++ {
+	for i := 0; i < scanner.commitWorkers; i++ {
 		commitGroup.Add(1)
 		go func() {
 			defer commitGroup.Done()
-			processOne := func(result streamPreparedScanFileResult) {
-				file := result.file
-				processErr := result.err
-				if processErr != nil {
-					if scanContext.Err() == nil && !errors.Is(processErr, context.Canceled) && !errors.Is(processErr, adminsources.ErrScanCancelled) {
-						if failureErr := pipeline.HandlePreparedFileFailure(
-							scanContext, input.RootID, input.ScanRunID, file, startedAt, processErr,
-						); failureErr != nil {
-							processErr = errors.Join(processErr, failureErr)
-						}
-					}
-				} else if result.handled {
-					processErr = pipeline.ProcessPreparedFile(
-						scanContext, input.RootID, input.ScanRunID, file, startedAt, result.prepared,
-					)
-				} else {
-					processErr = scanner.synchronizer.ProcessFile(
-						scanContext, input.RootID, input.ScanRunID, file, startedAt,
-					)
-				}
-				if errors.Is(processErr, adminsources.ErrScanCancelled) || errors.Is(processErr, context.Canceled) {
-					scanInterrupted.Store(true)
-					cancel()
-				} else {
-					processedFiles.Add(1)
-					if processErr != nil {
-						failedFiles.Add(1)
-					}
-				}
-				reportProcessResult(processErr)
-			}
-			processBatch := func(results []streamPreparedScanFileResult) {
-				batch := make([]PreparedScanBatchFile, len(results))
-				for index, result := range results {
-					batch[index] = PreparedScanBatchFile{File: result.file, Prepared: result.prepared}
-				}
-				batchErrors := batchPipeline.ProcessPreparedFileBatch(
-					scanContext, input.RootID, input.ScanRunID, batch, startedAt,
-				)
-				if len(batchErrors) != len(results) {
-					batchError := fmt.Errorf("prepared scan batch returned %d errors for %d files", len(batchErrors), len(results))
-					batchErrors = make([]error, len(results))
-					for index := range batchErrors {
-						batchErrors[index] = batchError
-					}
-				}
-				for index := range results {
-					processErr := batchErrors[index]
-					if errors.Is(processErr, adminsources.ErrScanCancelled) || errors.Is(processErr, context.Canceled) {
-						scanInterrupted.Store(true)
-						cancel()
-					} else {
-						processedFiles.Add(1)
-						if processErr != nil {
-							failedFiles.Add(1)
-						}
-					}
-					reportProcessResult(processErr)
-				}
-			}
-		commitLoop:
-			for {
-				result, ok := <-prepared
-				if !ok {
-					return
-				}
-				if !supportsBatch || result.err != nil || !result.handled {
-					processOne(result)
-					continue
-				}
-				batch := []streamPreparedScanFileResult{result}
-				closed := false
-				if len(batch) < scanner.commitBatchSize {
-					timer := time.NewTimer(scanCommitBatchWait)
-				fillBatch:
-					for len(batch) < scanner.commitBatchSize {
-						select {
-						case next, ok := <-prepared:
-							if !ok {
-								closed = true
-								break fillBatch
-							}
-							if next.err != nil || !next.handled {
-								_ = timer.Stop()
-								processBatch(batch)
-								processOne(next)
-								continue commitLoop
-							}
-							batch = append(batch, next)
-						case <-timer.C:
-							break fillBatch
-						}
-					}
-					if !timer.Stop() {
-						select {
-						case <-timer.C:
-						default:
-						}
-					}
-				}
-				processBatch(batch)
-				if closed {
-					return
-				}
-			}
+			committer.consume(scanContext, prepared, scanner.commitBatchSize)
 		}()
 	}
-	queueAborted := false
-	sendFile := func(file DiscoveredFile) bool {
-		discoveredCount.Add(1)
-		select {
-		case jobs <- file:
-			return true
-		case <-scanContext.Done():
-			return false
-		}
-	}
-	if !sendFile(firstFile) {
-		queueAborted = true
-	}
-	if !queueAborted {
-		for file := range discovered {
-			if !sendFile(file) {
-				queueAborted = true
-				break
-			}
-		}
-	}
-	close(jobs)
 	prepareGroup.Wait()
 	close(prepared)
 	commitGroup.Wait()
-	if processResults != nil {
-		close(processResults)
-		<-progressDone
+}
+
+type scanCommitter struct {
+	pipeline  ScanPipeline
+	batch     PreparedScanBatchPipeline
+	syncer    FileSynchronizer
+	rootID    string
+	runID     string
+	startedAt time.Time
+	report    scanFileReporter
+}
+
+func (c scanCommitter) processOne(ctx context.Context, result streamPreparedScanFileResult) error {
+	file := result.file
+	if result.err == nil {
+		if result.handled {
+			return c.pipeline.ProcessPreparedFile(ctx, c.rootID, c.runID, file, c.startedAt, result.prepared)
+		}
+		return c.syncer.ProcessFile(ctx, c.rootID, c.runID, file, c.startedAt)
 	}
-	cancel()
-	controlGroup.Wait()
-	discovery := <-discoveryDone
-	select {
-	case err := <-fatalErrors:
-		return adminsources.ScanProgress{}, scanInterrupted.Load(), err
-	default:
+	if ctx.Err() != nil || errors.Is(result.err, context.Canceled) || errors.Is(result.err, adminsources.ErrScanCancelled) {
+		return result.err
 	}
-	if discovery.err != nil && !errors.Is(discovery.err, context.Canceled) &&
-		!errors.Is(discovery.err, context.DeadlineExceeded) {
-		return adminsources.ScanProgress{}, scanInterrupted.Load(), discovery.err
+	recordErr := c.pipeline.HandlePreparedFileFailure(ctx, c.rootID, c.runID, file, c.startedAt, result.err)
+	if recordErr == nil {
+		return result.err
 	}
-	if queueAborted || scanInterrupted.Load() || callbackContext.Err() != nil {
-		return adminsources.ScanProgress{}, true, nil
+	if errors.Is(recordErr, result.err) {
+		return recordErr
 	}
-	return adminsources.ScanProgress{
-		DiscoveredFiles: int(discovery.count),
-		ProcessedFiles:  int(processedFiles.Load()),
-		FailedFiles:     int(failedFiles.Load()),
-	}, false, nil
+	return errors.Join(result.err, recordErr)
+}
+
+func (c scanCommitter) processBatch(ctx context.Context, batch []PreparedScanBatchFile) {
+	failures := c.batch.ProcessPreparedFileBatch(ctx, c.rootID, c.runID, batch, c.startedAt)
+	if len(failures) != len(batch) {
+		err := fmt.Errorf("prepared scan batch returned %d errors for %d files", len(failures), len(batch))
+		for _, item := range batch {
+			c.report(item.File, err)
+		}
+		return
+	}
+	for i, item := range batch {
+		c.report(item.File, failures[i])
+	}
+}
+
+func (c scanCommitter) consume(ctx context.Context, prepared <-chan streamPreparedScanFileResult, batchSize int) {
+	// A preparation failure or an individually handled file ends the current
+	// batch. Only successfully prepared files can share the transaction.
+	var batch []PreparedScanBatchFile
+	var timer *time.Timer
+	var deadline <-chan time.Time
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		if timer != nil {
+			timer.Stop()
+			deadline = nil
+		}
+		c.processBatch(ctx, batch)
+		clear(batch)
+		batch = batch[:0]
+	}
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-deadline:
+			flush()
+		case result, ok := <-prepared:
+			if !ok {
+				flush()
+				return
+			}
+			if c.batch == nil || result.err != nil || !result.handled {
+				flush()
+				c.report(result.file, c.processOne(ctx, result))
+				continue
+			}
+			batch = append(batch, PreparedScanBatchFile{File: result.file, Prepared: result.prepared})
+			if len(batch) == batchSize {
+				flush()
+			} else if len(batch) == 1 {
+				if timer == nil {
+					timer = time.NewTimer(scanCommitBatchWait)
+				} else {
+					timer.Reset(scanCommitBatchWait)
+				}
+				deadline = timer.C
+			}
+		}
+	}
 }
 
 func (scanner *FilesystemScanner) finalizeScan(
@@ -761,7 +616,7 @@ func (scanner *FilesystemScanner) finalizeScan(
 		return adminsources.ScanResult{}, adminsources.ErrScanCancelled
 	}
 	if err := verifyRoot(); err != nil {
-		return adminsources.ScanResult{}, err
+		return adminsources.ScanResult{}, scanRootError(err)
 	}
 	if finalizer, ok := scanner.synchronizer.(ScanFinalizer); ok {
 		finalizerContext := finalizeContext
@@ -769,7 +624,7 @@ func (scanner *FilesystemScanner) finalizeScan(
 			finalizerContext = context.WithValue(finalizeContext, sourceScanSnapshotContextKey{}, scanSnapshot)
 		}
 		if err := finalizer.FlushScan(finalizerContext, input.RootID, startedAt); err != nil {
-			return adminsources.ScanResult{}, err
+			return adminsources.ScanResult{}, &adminsources.ScanTaskError{Code: adminsources.ScanFlushFailedCode, Cause: err}
 		}
 	}
 	deleted, err := scanner.synchronizer.DeleteMissing(finalizeContext, MissingSourceCleanup{
@@ -777,7 +632,10 @@ func (scanner *FilesystemScanner) finalizeScan(
 		ConfirmEmptyCleanup: input.ConfirmEmptyCleanup, VerifyRoot: verifyRoot,
 	})
 	if err != nil {
-		return adminsources.ScanResult{}, err
+		if errors.Is(err, adminsources.ErrScanRootUnavailable) {
+			return adminsources.ScanResult{}, scanRootError(err)
+		}
+		return adminsources.ScanResult{}, &adminsources.ScanTaskError{Code: adminsources.ScanCleanupFailedCode, Cause: err}
 	}
 	return adminsources.ScanResult{
 		DiscoveredFiles: progress.DiscoveredFiles, ProcessedFiles: progress.ProcessedFiles,
@@ -823,9 +681,13 @@ func discoverLibraryFilesStream(
 			if path == root {
 				return walkErr
 			}
+			relativePath, err := relativeLibraryPath(root, path)
+			if err != nil {
+				return err
+			}
 			file := DiscoveredFile{
 				AudioPath:    path,
-				RelativePath: relativeLibraryPath(root, path),
+				RelativePath: relativePath,
 				ScanError:    walkErr,
 			}
 			if err := emit(file); err != nil {
@@ -850,7 +712,10 @@ func discoverLibraryFilesStream(
 		if _, supported := supportedAudioExtensions[extension]; !supported {
 			return nil
 		}
-		relativePath := relativeLibraryPath(root, path)
+		relativePath, err := relativeLibraryPath(root, path)
+		if err != nil {
+			return err
+		}
 		relative := normalizePlatformPath(relativePath)
 		if !matchesPatterns(relative, include, exclude) {
 			return nil
@@ -914,12 +779,15 @@ func scanCancelled(ctx context.Context, callback func(context.Context) (bool, er
 	return callback(ctx)
 }
 
-func relativeLibraryPath(root, path string) string {
+func relativeLibraryPath(root, path string) (string, error) {
 	value, err := filepath.Rel(root, path)
 	if err != nil {
-		return filepath.ToSlash(path)
+		return "", fmt.Errorf("resolve source relative path: %w", err)
 	}
-	return filepath.ToSlash(value)
+	if !filepath.IsLocal(value) {
+		return "", errors.New("discovered path is outside the source directory")
+	}
+	return filepath.ToSlash(value), nil
 }
 
 // normalizePlatformPath normalizes relative file paths for glob include/exclude pattern matching.

@@ -18,6 +18,12 @@ import (
 	"xymusic/server/internal/shared/lyrics"
 )
 
+const (
+	MaxTrackNumber          = 9_999
+	MaxDiscNumber           = 999
+	MaxLyricsLanguageLength = 35
+)
+
 var (
 	LanguagePattern = regexp.MustCompile(`^(?:[a-z]{2,8}(?:-[a-z0-9]{2,8})*|und)$`)
 	IsrcPattern     = regexp.MustCompile(`^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$`)
@@ -60,19 +66,19 @@ func NormalizeMetadataSnapshot(value any) (MetadataSnapshot, error) {
 	if err != nil {
 		return MetadataSnapshot{}, err
 	}
-	trackNumber, err := nullableInteger(input["trackNumber"], "trackNumber", 1, 9_999)
+	trackNumber, err := nullableInteger(input["trackNumber"], "trackNumber", 1, MaxTrackNumber)
 	if err != nil {
 		return MetadataSnapshot{}, err
 	}
-	trackTotal, err := nullableInteger(input["trackTotal"], "trackTotal", 1, 9_999)
+	trackTotal, err := nullableInteger(input["trackTotal"], "trackTotal", 1, MaxTrackNumber)
 	if err != nil {
 		return MetadataSnapshot{}, err
 	}
-	discNumber, err := nullableInteger(input["discNumber"], "discNumber", 1, 999)
+	discNumber, err := nullableInteger(input["discNumber"], "discNumber", 1, MaxDiscNumber)
 	if err != nil {
 		return MetadataSnapshot{}, err
 	}
-	discTotal, err := nullableInteger(input["discTotal"], "discTotal", 1, 999)
+	discTotal, err := nullableInteger(input["discTotal"], "discTotal", 1, MaxDiscNumber)
 	if err != nil {
 		return MetadataSnapshot{}, err
 	}
@@ -144,11 +150,11 @@ func NormalizeMetadataPatch(value any) (MetadataOverrides, error) {
 			patch[key] = optionalValue(normalized)
 		case FieldTrackNumber, FieldTrackTotal:
 			var normalized *int
-			normalized, err = nullableInteger(value, key, 1, 9_999)
+			normalized, err = nullableInteger(value, key, 1, MaxTrackNumber)
 			patch[key] = optionalValue(normalized)
 		case FieldDiscNumber, FieldDiscTotal:
 			var normalized *int
-			normalized, err = nullableInteger(value, key, 1, 999)
+			normalized, err = nullableInteger(value, key, 1, MaxDiscNumber)
 			patch[key] = optionalValue(normalized)
 		case FieldGenres:
 			patch[key], err = normalizeStringArray(value, key, 100, 100)
@@ -482,7 +488,7 @@ func normalizeLyrics(value any) (*MetadataLyrics, error) {
 	if !ok || (format != "LRC" && format != "PLAIN") {
 		return nil, apperror.Validation("lyrics.format is invalid")
 	}
-	language, err := requiredText(input["language"], "lyrics.language", 35)
+	language, err := requiredText(input["language"], "lyrics.language", MaxLyricsLanguageLength)
 	if err != nil {
 		return nil, err
 	}

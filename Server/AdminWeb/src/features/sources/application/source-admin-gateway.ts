@@ -1,6 +1,8 @@
 import type { CancellationSignal } from "@/shared/application/cancellation";
 import type {
   DirectoryListing,
+  FailedSourceFilePage,
+  ScanFailurePage,
   LibrarySource,
   LibrarySourceInput,
   SourceScan,
@@ -22,6 +24,8 @@ export interface SourceAdminGateway {
   browse(path: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<DirectoryListing>;
   startScan(sourceId: string, input?: StartSourceScanInput): Promise<SourceScan>;
   listScans(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<SourceScanPage>;
+  listScanFailures(sourceId: string, scanId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<ScanFailurePage>;
+  listFailedFiles(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<FailedSourceFilePage>;
   cancelScan(sourceId: string, scanId: string): Promise<void>;
   watchScan(
     sourceId: string,

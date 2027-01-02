@@ -269,10 +269,10 @@ func TestMetadataSnapshotFromProbePrefersExplicitLyricsFormat(t *testing.T) {
 
 func TestMetadataSnapshotFromProbeResolvesLyricsTiming(t *testing.T) {
 	tests := []struct {
-		name      string
-		tags      map[string]any
-		want      string
-		wantError bool
+		name            string
+		tags            map[string]any
+		want            string
+		rejectWriteback bool
 	}{
 		{
 			name: "explicit word timing",
@@ -287,39 +287,93 @@ func TestMetadataSnapshotFromProbeResolvesLyricsTiming(t *testing.T) {
 			want: "WORD",
 		},
 		{
-			name:      "word tag without word markers",
-			tags:      map[string]any{"lyrics": "[00:01.00]ordinary line", "lyrics_format": "LRC", "lyrics_timing": "WORD"},
-			wantError: true,
+			name: "both line tags on complete word lyrics",
+			tags: map[string]any{"syncedlyrics": "[00:01]<00:01>one<00:02>two", "lyrics_format": "LRC", "lyrics_timing": "LINE", "lyrics-timing": "LINE"},
+			want: "WORD", rejectWriteback: true,
 		},
 		{
-			name: "plain lyrics reject word timing",
+			name: "unrecognized declaration does not discard valid lyrics",
+			tags: map[string]any{"lyrics": "[00:01]<00:01>word", "lyrics_timing": "SYLLABLE"},
+			want: "WORD", rejectWriteback: true,
+		},
+		{
+			name: "partial word timestamps keep all text",
+			tags: map[string]any{"lyrics": "[00:01]<00:01>one\n[00:02]two", "lyrics_timing": "WORD"},
+			want: "LINE", rejectWriteback: true,
+		},
+		{
+			name: "conflicting secondary timing tag",
+			tags: map[string]any{"lyrics": "[00:01]<00:01>one", "lyrics_timing": "WORD", "lyrics-timing": "LINE"},
+			want: "WORD", rejectWriteback: true,
+		},
+		{
+			name: "word tag without word markers",
+			tags: map[string]any{"lyrics": "[00:01.00]ordinary line", "lyrics_format": "LRC", "lyrics_timing": "WORD"},
+			want: "LINE", rejectWriteback: true,
+		},
+		{
+			name: "plain lyrics remain readable but cannot be written with word timing",
 			tags: map[string]any{
 				"lyrics": "[00:01.00]<00:01.00>literal", "lyrics_format": "PLAIN", "lyrics_timing": "WORD",
 			},
-			wantError: true,
+			want: "LINE", rejectWriteback: true,
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			test.tags["title"] = "Song"
 			test.tags["artist"] = "Artist"
-			metadata, err := metadataSnapshotFromProbe(ProbeOutput{Format: &struct {
+			file, err := metadataFileFromProbe(ProbeOutput{Format: &struct {
 				Duration string         `json:"duration"`
 				Tags     map[string]any `json:"tags"`
 			}{Tags: test.tags}}, "fallback")
-			if test.wantError {
-				if err == nil {
-					t.Fatal("MetadataSnapshotFromProbe() succeeded")
-				}
-				return
-			}
 			if err != nil {
 				t.Fatal(err)
 			}
+			metadata := file.Metadata
 			if metadata.Lyrics == nil || string(metadata.Lyrics.Timing) != test.want {
-				t.Fatalf("lyrics=%+v, want timing %s", metadata.Lyrics, test.want)
+				t.Fatalf("lyrics=%+v want %s", metadata.Lyrics, test.want)
+			}
+			if metadata.Lyrics.Content != firstTag(normalizedTags(test.tags), "syncedlyrics", "lyrics") {
+				t.Fatal("content was modified when resolving timing")
+			}
+			err = VerifyMetadataRemux(file, file, metadata)
+			if test.rejectWriteback {
+				if metatags.WritebackErrorCode(err) != "METADATA_VERIFICATION_FAILED" {
+					t.Fatalf("written conflicting tag was accepted: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestImportOnlyUsesRepresentableOptionalTags(t *testing.T) {
+	probe := ProbeOutput{Streams: []ProbeStream{{CodecType: "audio", Duration: "12.345", Tags: map[string]any{
+		"title": "Song", "artist": "Artist", "disc": "1000/1001", "track": "3/12000", "date": "0000", "lyrics_format": "LRC",
+		"lyrics": "[offset:500]", "lyrics_timing": "WORD",
+	}}}}
+	file, err := metadataFileFromProbe(probe, "example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := file.Metadata
+	if m.Title != "Song" || m.Lyrics != nil || m.DiscNumber != nil || m.DiscTotal != nil || m.TrackNumber == nil || *m.TrackNumber != 3 ||
+		m.TrackTotal != nil || m.ReleaseDate != nil || file.DurationMS == nil || *file.DurationMS != 12345 {
+		t.Fatalf("unexpected import: %+v", file)
+	}
+	probe.Streams[0].Tags["lyrics"] = "\uFEFF[offset:-150]\r\n[00:01]<00:01>one<00:02>two"
+	probe.Streams[0].Tags["lyrics_timing"] = "LINE"
+	probe.Streams[0].Tags["language"] = "zh" + strings.Repeat("-aaaa", 8)
+	file, err = metadataFileFromProbe(probe, "example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lyric := file.Metadata.Lyrics
+	if lyric == nil || lyric.Language != "und" || lyric.OffsetTenths != -2 || lyric.Timing != sharedlyrics.TimingWord ||
+		lyric.Content != "[00:01]<00:01>one<00:02>two" {
+		t.Fatalf("unexpected lyric: %+v", lyric)
 	}
 }
 

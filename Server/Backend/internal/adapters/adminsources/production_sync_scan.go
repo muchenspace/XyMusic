@@ -264,7 +264,7 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 	if checksum == "" {
 		checksum, err = fileSHA256(file.AudioPath)
 		if err != nil {
-			return localSourceRecord{}, err
+			return localSourceRecord{}, atFileStage(adminsources.StageRead, err)
 		}
 	}
 	if !found {
@@ -299,13 +299,13 @@ func (synchronizer *ProductionSynchronizer) syncStandardFileWithOptions(
 		var err error
 		sidecars, err = readSidecarLyricsCached(snapshot, file.AudioPath)
 		if err != nil {
-			return localSourceRecord{}, err
+			return localSourceRecord{}, atFileStage(adminsources.StageLyrics, err)
 		}
 	}
 
 	artwork, err := synchronizer.stageArtwork(ctx, file.AudioPath, probed.Metadata.HasArtwork, checksum)
 	if err != nil {
-		return localSourceRecord{}, err
+		return localSourceRecord{}, atFileStage(adminsources.StageArtwork, err)
 	}
 	catalogCache := newScanCatalogCache()
 	source, artworkUsed, err := synchronizer.storeStandardFile(ctx, standardFileMutation{

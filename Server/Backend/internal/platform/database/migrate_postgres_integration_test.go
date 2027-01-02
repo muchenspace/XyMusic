@@ -83,12 +83,12 @@ func TestBaselineMigrationExecutesAgainstPostgres(t *testing.T) {
 		WHERE table_schema = $1
 		  AND table_name = ANY($2::text[])`, schema, []string{
 		"schema_migrations", "users", "albums", "tracks", "playback_snapshots", "library_roots", "library_scan_runs",
-		"metadata_writeback_jobs", "tag_scraping_jobs", "tag_scraping_job_items",
+		"metadata_writeback_jobs", "tag_scraping_jobs", "tag_scraping_job_items", "library_scan_file_failures",
 	}).Scan(&tableCount); err != nil {
 		t.Fatal(err)
 	}
-	if tableCount != 10 {
-		t.Fatalf("baseline created %d key tables, want 10", tableCount)
+	if tableCount != 11 {
+		t.Fatalf("baseline created %d key tables, want 11", tableCount)
 	}
 
 	var randomKey, uploadUpdatedAt bool

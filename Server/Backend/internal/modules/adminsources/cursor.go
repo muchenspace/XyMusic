@@ -47,6 +47,21 @@ func fileCursorScope(rootID string, query FileQuery) string {
 
 func runCursorScope(rootID string) string { return sourceCursorScope("runs", rootID) }
 
+func scanFailureCursorScope(rootID, runID, attemptID string) string {
+	return sourceCursorScope("scan-failures", rootID, runID, attemptID)
+}
+
+func decodeFailureCursor(codec *pagination.CursorCodec, scope, encoded string) (int, error) {
+	if encoded == "" {
+		return 0, nil
+	}
+	ordinal, err := pagination.DecodeCursor[int](codec, scope, encoded)
+	if err != nil || ordinal == nil || *ordinal < 1 {
+		return 0, invalidSourceCursor()
+	}
+	return *ordinal, nil
+}
+
 func directoryCursorScope(path string) string { return sourceCursorScope("directories", path) }
 
 func rootCursorTotalHint(cursor *RootCursor) *int {

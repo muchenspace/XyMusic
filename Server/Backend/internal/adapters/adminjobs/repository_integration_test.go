@@ -106,9 +106,9 @@ func TestRepositoryRunsJobProjectionAndMutationsInConfiguredDatabase(t *testing.
 	if err := transaction.QueryRow(ctx, `
 		INSERT INTO library_scan_runs (
 			root_id, triggered_by, status, discovered_files, processed_files,
-			failed_files, started_at, completed_at, last_error
+			failed_files, started_at, completed_at, last_error, last_error_code
 		) VALUES ($1, $2, 'FAILED', 10, 5, 1, now() - interval '1 minute', now(),
-			'integration scan failure') RETURNING id`, rootID, actorID,
+			'integration scan failure', 'LIBRARY_SCAN_CLEANUP_FAILED') RETURNING id`, rootID, actorID,
 	).Scan(&scanJobID); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,16 @@ func TestRepositoryRunsJobProjectionAndMutationsInConfiguredDatabase(t *testing.
 		t.Fatal(err)
 	}
 
+	detail, err := repository.FindJob(ctx, scanJobID)
+	if err != nil || detail.ErrorCode == nil || *detail.ErrorCode != "LIBRARY_SCAN_CLEANUP_FAILED" {
+		t.Fatalf("job lost the scan failure code: %+v %v", detail, err)
+	}
 	if err := repository.RetryMediaOrScan(ctx, scanJobID); err != nil {
 		t.Fatal(err)
+	}
+	detail, err = repository.FindJob(ctx, scanJobID)
+	if err != nil || detail.ErrorCode != nil || detail.ErrorMessage != nil {
+		t.Fatalf("retry kept a previous error: %+v %v", detail, err)
 	}
 	assertScanState(t, ctx, transaction, scanJobID, "PENDING", false, false)
 	if err := repository.CancelMediaOrScan(ctx, scanJobID); err != nil {

@@ -36,7 +36,7 @@ import type {
   UserDetail,
   UserSummary,
 } from "@/api/types";
-import type { DirectoryListing, StartSourceScanInput } from "@/features/sources/domain/models";
+import type { DirectoryListing, FailedSourceFilePage, ScanFailurePage, SourcePageQuery, StartSourceScanInput } from "@/features/sources/domain/models";
 import type {
   BatchUpdateTrackMetadataResult,
   MergeAlbumsCommand,
@@ -72,6 +72,10 @@ export const adminApi = {
     ? { method: "POST", body: input }
     : { method: "POST" }),
   scans: (sourceId: string, params: Pick<ListQuery, "page" | "pageSize" | "cursor">, signal?: CancellationSignal) => apiRequest<PageResult<SourceScan>>(`/api/v1/admin/sources/${sourceId}/scans`, { query: toQuery({ ...params }), signal }),
+  scanFailures: (sourceId: string, scanId: string, params: SourcePageQuery, signal?: CancellationSignal) =>
+    apiRequest<ScanFailurePage>(`/api/v1/admin/sources/${sourceId}/scans/${scanId}/failures`, { query: toQuery({ ...params }), signal }),
+  failedSourceFiles: (sourceId: string, params: SourcePageQuery, signal?: CancellationSignal) =>
+    apiRequest<FailedSourceFilePage>(`/api/v1/admin/sources/${sourceId}/files`, { query: toQuery({ ...params, status: "FAILED" }), signal }),
   cancelScan: (sourceId: string, scanId: string) => apiRequest<void>(`/api/v1/admin/sources/${sourceId}/scans/${scanId}/cancel`, { method: "POST" }),
   scanEvents: (sourceId: string, scanId: string) => openEventStream(`/api/v1/admin/sources/${sourceId}/scans/${scanId}/events`),
 

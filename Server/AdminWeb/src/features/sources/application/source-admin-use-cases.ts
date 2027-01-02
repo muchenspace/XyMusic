@@ -5,6 +5,8 @@ import type {
 } from "@/features/sources/application/source-admin-gateway";
 import type {
   DirectoryListing,
+  FailedSourceFilePage,
+  ScanFailurePage,
   LibrarySource,
   LibrarySourceInput,
   SourceScan,
@@ -43,6 +45,14 @@ export class SourceAdminUseCases {
 
   listScans(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<SourceScanPage> {
     return this.gateway.listScans(sourceId, query, signal);
+  }
+
+  listScanFailures(sourceId: string, scanId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<ScanFailurePage> {
+    return this.gateway.listScanFailures(sourceId, scanId, query, signal);
+  }
+
+  listFailedFiles(sourceId: string, query: SourcePageQuery, signal?: CancellationSignal): Promise<FailedSourceFilePage> {
+    return this.gateway.listFailedFiles(sourceId, query, signal);
   }
 
   cancelScan(sourceId: string, scanId: string): Promise<void> {

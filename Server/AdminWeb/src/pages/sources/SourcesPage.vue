@@ -17,13 +17,14 @@ import VirtualTable from "@/components/VirtualTable.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { createScanActivity } from "@/features/sources/presentation/scan-activity";
 import { sourceScanProgress } from "@/features/sources/application/scan-queue-health";
-import { scanQueuePresentation, sourceScanRefetchInterval } from "@/features/sources/presentation/scan-queue-presentation";
+import { scanNotice, scanQueuePresentation, scanStageLabel, sourceScanRefetchInterval } from "@/features/sources/presentation/scan-queue-presentation";
 import { sourceQueryKeys } from "@/features/sources/presentation/query-keys";
 import type { LibrarySource, LibrarySourceInput, SourceScan } from "@/features/sources/domain/models";
 import { DEFAULT_CATALOG_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/shared/presentation/pagination";
 import { useCursorPagination } from "@/shared/presentation/use-cursor-pagination";
 import { useUiStore } from "@/stores/ui";
 import { formatDate, formatRelative } from "@/utils/format";
+import ScanFailuresDialog from "./ScanFailuresDialog.vue";
 
 const ui = useUiStore();
 const { sourceAdmin, health, cache } = useAdminServices();
@@ -79,7 +80,8 @@ const scanActivity = createScanActivity({
   gateway: sourceAdmin,
   cache: cache.scans,
   onTerminal: (_sourceId, scan) => {
-    if (scan.status === "COMPLETED") ui.notify("success", "扫描完成", "新曲目会立即显示；播放时直接提供已发布的源音频。");
+    const notice = scanNotice(scan);
+    if (notice) ui.notify(notice.kind, notice.title, notice.detail);
   },
 });
 const scanSubmission = scanActivity.submission;
@@ -133,6 +135,48 @@ const currentSubmission = computed(() =>
 );
 const showingSubmission = computed(() => currentSubmission.value?.phase === "SUBMITTING");
 const livePipelineVisible = computed(() => Boolean(currentSubmission.value || visibleScan.value));
+
+type FailureSelection =
+  | { kind: "current"; sourceId: string }
+  | { kind: "latest" | "history"; sourceId: string; scanId: string };
+const failureSelection = ref<FailureSelection>();
+const failureView = computed(() => {
+  const selection = failureSelection.value;
+  if (!selection) return;
+  const source = sourcesQuery.data.value?.items.find((item) => item.id === selection.sourceId);
+  if (!source) return;
+  const target = { sourceId: source.id, sourceName: source.name };
+  if (selection.kind === "current") return { ...target, scan: null };
+  const scan = selection.kind === "latest"
+    ? source.latestRun
+    : scansQuery.data.value?.items.find((item) => item.id === selection.scanId);
+  if (!scan || scan.id !== selection.scanId || scan.rootId !== source.id) return;
+  return { ...target, scan };
+});
+function showScanFailures(scan: SourceScan, kind: "history" | "latest" = "history"): void {
+  failureSelection.value = { kind, sourceId: scan.rootId, scanId: scan.id };
+}
+function showCurrentFailures(sourceId: string): void {
+  failureSelection.value = { kind: "current", sourceId };
+}
+const lastProblem = computed(() => {
+  if (livePipelineVisible.value || page.value !== 1 || scansQuery.isPlaceholderData.value) return null;
+  const scan = scansQuery.data.value?.items[0];
+  if (!scan || scan.rootId !== historySourceId.value) return null;
+  const notice = scanNotice(scan);
+  return notice && notice.kind !== "success" ? { scan, notice } : null;
+});
+// The latest problem and its dialog share the same first page. No per-row
+// lookups, and no failure request at all for successful scans.
+const recentFailures = useQuery({
+  queryKey: computed(() => sourceQueryKeys.failures(historySourceId.value, lastProblem.value?.scan, {
+    page: 1, pageSize: DEFAULT_PAGE_SIZE, cursor: "",
+  })),
+  enabled: computed(() => (lastProblem.value?.scan.failedFiles ?? 0) > 0),
+  queryFn: ({ signal, queryKey: [, , sourceId, , scanId, params] }) =>
+    sourceAdmin.listScanFailures(sourceId, scanId, { page: params.page, pageSize: params.pageSize }, signal),
+});
+const firstFailure = computed(() => lastProblem.value?.scan.failedFiles ? recentFailures.data.value?.items[0] : undefined);
 
 function changeSourcePageSize(value: number): void { sourcePageSize.value = value; resetSourcePaging(); resetScanPaging(); }
 function changeScanPageSize(value: number): void { pageSize.value = value; resetScanPaging(); }
@@ -234,9 +278,7 @@ function scanHealth(scan: SourceScan) { return scanQueuePresentation(scan, worke
 function scanStatusLabel(scan: SourceScan): string {
   if (scan.status === "PENDING") return "扫描已排队";
   if (scan.status === "RUNNING") return "正在发现和分析文件";
-  if (scan.status === "COMPLETED") return "扫描完成";
-  if (scan.status === "FAILED") return "扫描失败";
-  return "扫描已取消";
+  return scanNotice(scan)?.title ?? "扫描已取消";
 }
 function elapsed(from: string, to?: string | null): string {
   const start = Date.parse(from);
@@ -271,8 +313,24 @@ function sourceSubmitting(sourceId: string): boolean {
             <div class="min-w-0 flex-1"><div class="flex items-center gap-2"><h3 class="truncate font-bold">{{ source.name }}</h3><StatusBadge :status="sourceSubmitting(source.id) ? 'PENDING' : source.status" :label="sourceSubmitting(source.id) ? '正在提交' : undefined" dot /></div><p class="mt-1 truncate font-mono text-xs text-[var(--muted)]" :title="source.path">{{ source.path }}</p></div>
             <button class="btn btn-ghost btn-icon" type="button" :aria-label="`编辑音源：${source.name}`" @click="openEdit(source)"><Pencil :size="15" /></button>
           </div>
-          <div class="mt-5 grid grid-cols-3 divide-x divide-[var(--border)] rounded-[8px] bg-[var(--surface-muted)] py-3 text-center"><div><p class="font-bold">{{ source.fileCount }}</p><p class="text-[10px] text-[var(--muted)]">物理文件</p></div><div><p class="font-bold">{{ source.trackCount }}</p><p class="text-[10px] text-[var(--muted)]">曲目</p></div><div><p class="font-bold" :class="source.failedFileCount > 0 ? 'text-[var(--danger)]' : undefined">{{ source.failedFileCount }}</p><p class="text-[10px] text-[var(--muted)]">失败</p></div></div>
+          <div class="mt-5 grid grid-cols-3 divide-x divide-[var(--border)] rounded-[8px] bg-[var(--surface-muted)] py-3 text-center">
+            <div><p class="font-bold">{{ source.fileCount }}</p><p class="text-[10px] text-[var(--muted)]">物理文件</p></div>
+            <div><p class="font-bold">{{ source.trackCount }}</p><p class="text-[10px] text-[var(--muted)]">曲目</p></div>
+            <button v-if="source.failedFileCount > 0" type="button" :aria-label="`查看${source.name}当前失败文件，共${source.failedFileCount}个`"
+              class="text-[var(--danger)] hover:underline" @click="showCurrentFailures(source.id)">
+              <span class="block font-bold">{{ source.failedFileCount }}</span><span class="block text-xs underline underline-offset-2">当前失败 ›</span>
+            </button>
+            <div v-else><p class="font-bold">0</p><p class="text-[10px] text-[var(--muted)]">当前失败</p></div>
+          </div>
           <p v-if="source.lastError" class="mt-4 flex gap-2 rounded-[8px] bg-rose-500/8 p-3 text-xs text-[var(--danger)]"><AlertTriangle :size="15" />{{ source.lastError }}</p>
+          <button
+            v-if="source.latestRun && (source.latestRun.failedFiles > 0 || source.latestRun.status === 'FAILED')"
+            type="button" class="mt-3 flex items-center gap-1 text-left text-xs font-semibold text-[var(--danger)] hover:underline"
+            @click="showScanFailures(source.latestRun, 'latest')"
+          >
+            {{ source.latestRun.failedFiles ? `最近一次扫描有 ${source.latestRun.failedFiles} 个文件失败` : '查看最近一次扫描的失败原因' }}
+            <ChevronRight :size="14" />
+          </button>
           <AppButton
             v-if="source.latestRun?.lastErrorCode === 'EMPTY_SCAN_CLEANUP_REQUIRES_CONFIRMATION' && source.status === 'ERROR'"
             class="mt-2"
@@ -306,8 +364,28 @@ function sourceSubmitting(sourceId: string): boolean {
           <div v-else-if="visibleScan" class="space-y-4">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><p class="font-bold">{{ scanStatusLabel(visibleScan) }}</p><StatusBadge :status="scanHealth(visibleScan).status" :label="scanHealth(visibleScan).label ?? undefined" dot /></div><p class="mt-1 text-xs text-[var(--muted)]">已处理 {{ visibleScan.processedFiles }} / {{ visibleScan.discoveredFiles }} 个文件 · 失败 {{ visibleScan.failedFiles }} · 已用时 {{ elapsed(visibleScan.startedAt ?? visibleScan.createdAt, visibleScan.completedAt) }}</p></div><span class="text-2xl font-extrabold text-[var(--primary)]">{{ progress(visibleScan) }}%</span></div>
             <div class="h-2 overflow-hidden rounded-full bg-[var(--surface-solid)]"><div class="progress-fill h-full rounded-full bg-[var(--primary)]" :class="visibleScan.status === 'RUNNING' ? 'animate-pulse' : ''" :style="{ '--progress': (Math.max(visibleScan.status === 'PENDING' ? 4 : 0, progress(visibleScan))) / 100 }" /></div>
+            <button v-if="visibleScan.failedFiles" type="button" class="text-sm font-semibold text-[var(--danger)] underline underline-offset-2"
+              @click="showScanFailures(visibleScan)">查看已失败的 {{ visibleScan.failedFiles }} 个文件</button>
             <p v-if="scanHealth(visibleScan).warning" class="text-xs text-[var(--danger)]">{{ scanHealth(visibleScan).warning }}</p>
           </div>
+        </div>
+        <div v-else-if="lastProblem" class="flex flex-col gap-3 p-5 sm:flex-row sm:items-start" role="status">
+          <AlertTriangle class="mt-0.5 shrink-0" :class="lastProblem.notice.kind === 'error' ? 'text-[var(--danger)]' : 'text-amber-500'" :size="18" />
+          <div class="min-w-0 flex-1">
+            <p class="font-bold">{{ lastProblem.notice.title }}</p>
+            <p class="mt-1 break-words text-sm text-[var(--muted)]">{{ lastProblem.notice.detail }}</p>
+            <div v-if="firstFailure" class="mt-3 rounded-[8px] bg-[var(--surface-muted)] p-3">
+              <p class="select-text whitespace-pre-wrap break-all font-mono text-sm font-semibold" dir="auto">{{ firstFailure.path }}</p>
+              <p class="mt-1 text-sm"><span class="font-semibold text-[var(--danger)]">{{ scanStageLabel[firstFailure.stage] }}</span> · {{ firstFailure.message }}</p>
+            </div>
+            <p v-else-if="lastProblem.scan.failedFiles && recentFailures.isError.value" class="mt-2 text-xs text-[var(--danger)]">
+              失败文件加载失败，请打开明细重试。
+            </p>
+            <p v-else-if="lastProblem.scan.failedFiles && recentFailures.isSuccess.value" class="mt-2 text-xs text-[var(--muted)]">
+              该记录未保存逐文件明细，可在音源卡片查看当前失败文件。
+            </p>
+          </div>
+          <AppButton @click="showScanFailures(lastProblem.scan)">查看失败明细</AppButton>
         </div>
         <StatePanel v-else state="empty" compact title="当前无进行中的扫描任务" />
       </template>
@@ -318,16 +396,44 @@ function sourceSubmitting(sourceId: string): boolean {
             :columns="6"
             :row-height="72"
             :overscan="8"
-            min-width="760px"
+            min-width="928px"
             :row-key="scanKey"
           >
             <template #header>
-<tr><th class="w-44">状态</th><th class="w-48">进度</th><th class="w-28">发现文件</th><th class="w-24">失败文件</th><th class="w-40">开始时间</th><th class="w-24">操作</th></tr>
+              <tr><th class="w-56">状态</th><th class="w-48">进度</th><th class="w-32">处理 / 发现</th><th class="w-28">失败文件</th><th class="w-40">开始时间</th><th class="w-28">操作</th></tr>
             </template>
             <template #default="{ item: scan }">
-<tr><td class="max-w-64"><StatusBadge :status="scanHealth(scan).status" :label="scanHealth(scan).label ?? undefined" dot /><p v-if="scanHealth(scan).warning" class="mt-1 text-[10px] leading-4 text-[var(--danger)]">{{ scanHealth(scan).warning }}</p></td><td class="w-56"><div class="flex items-center gap-3"><div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]"><div class="progress-fill h-full bg-[var(--primary)]" :style="{ '--progress': (progress(scan)) / 100 }" /></div><span class="text-xs font-semibold">{{ progress(scan) }}%</span></div></td><td>{{ scan.processedFiles }} / {{ scan.discoveredFiles }}</td><td :class="scan.failedFiles > 0 ? 'text-[var(--danger)] font-semibold' : undefined">{{ scan.failedFiles }}</td><td class="text-xs text-[var(--muted)]">{{ formatDate(scan.startedAt ?? scan.createdAt) }}</td><td><button v-if="['PENDING','RUNNING'].includes(scan.status)" class="btn btn-danger" type="button" :disabled="cancelMutation.isPending.value" @click="cancelMutation.mutate(scan)"><Square :size="13" />取消</button><span v-else class="text-xs text-[var(--muted)]">—</span></td></tr>
+              <tr class="h-[72px]">
+                <td>
+                  <StatusBadge :status="scanHealth(scan).status" :label="scanHealth(scan).label ?? undefined" dot />
+                  <p v-if="scanHealth(scan).warning" class="mt-1 truncate text-xs leading-4 text-[var(--danger)]" :title="scanHealth(scan).warning ?? undefined">{{ scanHealth(scan).warning }}</p>
+                </td>
+                <td>
+                  <div class="flex items-center gap-3">
+                    <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                      <div class="progress-fill h-full" :class="scan.status === 'FAILED' || scan.failedFiles > 0 ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]'" :style="{ '--progress': progress(scan) / 100 }" />
+                    </div>
+                    <span class="text-xs font-semibold">{{ progress(scan) }}%</span>
+                  </div>
+                </td>
+                <td>{{ scan.processedFiles }} / {{ scan.discoveredFiles }}</td>
+                <td>
+                  <button v-if="scan.failedFiles > 0" type="button" class="font-semibold text-[var(--danger)] underline underline-offset-2"
+                    :aria-label="`查看扫描 ${scan.id} 的 ${scan.failedFiles} 个失败文件`" @click="showScanFailures(scan)">{{ scan.failedFiles }}</button>
+                  <span v-else>0</span>
+                </td>
+                <td class="text-xs text-[var(--muted)]">{{ formatDate(scan.startedAt ?? scan.createdAt) }}</td>
+                <td>
+                  <button v-if="['PENDING','RUNNING'].includes(scan.status)" class="btn btn-danger" type="button" :disabled="cancelMutation.isPending.value" @click="cancelMutation.mutate(scan)"><Square :size="13" />取消</button>
+                  <button v-else-if="scan.failedFiles > 0 || scan.status === 'FAILED'" class="btn btn-secondary" type="button" @click="showScanFailures(scan)">失败明细</button>
+                  <span v-else class="text-xs text-[var(--muted)]">—</span>
+                </td>
+              </tr>
             </template>
           </VirtualTable><AppPagination :page="page" :page-size="pageSize" :total="scansQuery.data.value.total" :total-pages="scansQuery.data.value.totalPages" @change="changeScanPage" @page-size-change="changeScanPageSize" /></template></section>
+
+    <ScanFailuresDialog v-if="failureView" v-bind="failureView"
+      @close="failureSelection = undefined" @show-current="showCurrentFailures(failureView.sourceId)" />
 
     <BaseDialog v-model="editorOpen" :title="form.id ? '编辑音源' : '添加音乐音源'" description="保存时由服务端验证目录权限与过滤规则。" width="lg" :prevent-close="saveMutation.isPending.value"><div class="grid gap-5 sm:grid-cols-2"><div><label class="ui-label">音源名称</label><input v-model="form.name" class="ui-input" /><p v-if="fieldErrors.name" class="ui-error">{{ fieldErrors.name }}</p></div><div><label class="ui-label">访问模式</label><select v-model="form.mode" class="ui-select"><option value="READ_ONLY">只读</option><option value="READ_WRITE">读写（Tag 修改或刮削时可选择写回）</option></select></div><div class="sm:col-span-2"><p class="rounded-[8px] bg-[var(--surface-muted)] p-3 text-xs leading-5 text-[var(--muted)]">只读模式不会修改音源；读写模式允许在 Tag 修改或刮削操作中按次选择写回。</p></div><div class="sm:col-span-2"><label class="ui-label">服务端目录</label><div class="flex gap-2"><input v-model="form.path" class="ui-input font-mono" placeholder="music、D:\Music 或 /srv/music" /><AppButton @click="openBrowser"><template #icon><Folder :size="15" /></template>浏览</AppButton></div><p class="mt-1 text-xs leading-5 text-[var(--muted)]">支持相对或绝对路径；相对路径以服务端二进制文件所在目录为基准。</p><p v-if="fieldErrors.path" class="ui-error">{{ fieldErrors.path }}</p></div><ToggleRow v-model="form.enabled" label="启用音源" detail="停用后不能启动扫描" /><ToggleRow v-model="form.scanOnStartup" label="启动时扫描" detail="服务启动后自动创建扫描任务" /><div><label class="ui-label">定时扫描间隔（分钟）</label><input v-model.number="form.scanIntervalMinutes" class="ui-input" type="number" min="5" max="10080" placeholder="留空则关闭" /><p v-if="fieldErrors.scanIntervalMinutes" class="ui-error">{{ fieldErrors.scanIntervalMinutes }}</p></div><div /><div><label class="ui-label">包含规则</label><textarea v-model="patternText.include" class="ui-textarea font-mono" placeholder="每行一个 Glob；留空包含全部支持格式" /></div><div><label class="ui-label">排除规则</label><textarea v-model="patternText.exclude" class="ui-textarea font-mono" placeholder="例如：**/Temp/**" /></div></div><p v-if="actionError" class="mt-5 rounded-[8px] bg-rose-500/10 p-3 text-sm text-[var(--danger)]">{{ actionError }}</p><template #footer><AppButton :disabled="saveMutation.isPending.value" @click="editorOpen = false">取消</AppButton><AppButton variant="primary" :loading="saveMutation.isPending.value" @click="save">保存音源</AppButton></template></BaseDialog>
 

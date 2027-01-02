@@ -11,6 +11,7 @@ import (
 
 	"xymusic/server/internal/config"
 	"xymusic/server/internal/shared/libraryroot"
+	"xymusic/server/internal/shared/operationalerror"
 	"xymusic/server/internal/shared/scheduling"
 )
 
@@ -23,6 +24,7 @@ const ScanControlPoll = 500 * time.Millisecond
 
 type WorkerOptions struct {
 	Store         WorkerStore
+	Logger        ScanLogger
 	Scanner       Scanner
 	RootDirectory string
 	DefaultRoot   config.LocalLibrary
@@ -36,6 +38,7 @@ type WorkerOptions struct {
 
 type Worker struct {
 	store         WorkerStore
+	logger        ScanLogger
 	scanner       Scanner
 	rootDirectory string
 	defaultRoot   config.LocalLibrary
@@ -52,6 +55,9 @@ var _ ScanExecutor = (*Worker)(nil)
 func NewWorker(options WorkerOptions) (*Worker, error) {
 	if options.Store == nil {
 		return nil, errors.New("music source scan worker store is required")
+	}
+	if options.Logger == nil {
+		return nil, errors.New("music source scan logger is required")
 	}
 	if options.Scanner == nil {
 		return nil, errors.New("music source scanner is required")
@@ -89,7 +95,7 @@ func NewWorker(options WorkerOptions) (*Worker, error) {
 		return nil, errors.New("scan clock is required")
 	}
 	return &Worker{
-		store: options.Store, scanner: options.Scanner, rootDirectory: location.Path,
+		store: options.Store, logger: options.Logger, scanner: options.Scanner, rootDirectory: location.Path,
 		defaultRoot: options.DefaultRoot, rootProbe: options.RootProbe,
 		workerID: options.WorkerID, lease: options.Lease,
 		heartbeat: options.Heartbeat, progressWrite: options.ProgressWrite, clock: options.Clock,
@@ -195,13 +201,14 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 		<-heartbeatDone
 	}()
 
-	var lastProgress atomic.Int64
+	lease := ScanLease{RunID: claim.Run.ID, AttemptID: attemptID, WorkerID: worker.workerID, RootVersion: claim.Run.RootVersion}
+	progress := scanProgressWriter{worker: worker, lease: lease, rootID: claim.Root.ID}
 	var controlMu sync.Mutex
 	var lastControlAt time.Time
 	var cachedCancelled, cachedOwned bool
 	result, scanErr := worker.scanner.Scan(scanContext, ScanInput{
 		ScanRunID: claim.Run.ID, RootID: claim.Root.ID, Directory: claim.Root.Path,
-		Lease:               &ScanLease{RunID: claim.Run.ID, AttemptID: attemptID, WorkerID: worker.workerID, RootVersion: claim.Run.RootVersion},
+		Lease:               &lease,
 		IncludePatterns:     cloneStrings(claim.Root.IncludePatterns),
 		ExcludePatterns:     cloneStrings(claim.Root.ExcludePatterns),
 		ConfirmEmptyCleanup: claim.Run.ConfirmEmptyCleanup,
@@ -227,7 +234,7 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 				callbackContext, claim.Run.ID, attemptID, worker.workerID,
 			)
 			if err != nil {
-				return false, err
+				return false, &ScanTaskError{Code: ScanControlFailedCode, Cause: err}
 			}
 			controlMu.Lock()
 			lastControlAt, cachedCancelled, cachedOwned = now, cancelled, owned
@@ -240,53 +247,20 @@ func (worker *Worker) RunNextScan(ctx context.Context) (bool, error) {
 			}
 			return cancelled || !owned, nil
 		},
-		OnProgress: func(callbackContext context.Context, progress ScanProgress) error {
-			now := worker.clock.Now().UTC()
-			last := lastProgress.Load()
-			if last != 0 && worker.progressWrite > 0 && now.UnixNano()-last < worker.progressWrite.Nanoseconds() {
-				return nil
-			}
-			lastProgress.Store(now.UnixNano())
-			owned, err := worker.store.UpdateScanProgress(
-				callbackContext, claim.Run.ID, attemptID, worker.workerID, progress, now,
-			)
-			if err == nil && !owned {
-				ownershipLost.Store(true)
-			}
-			return err
-		},
+		OnProgress: progress.report,
 	})
 
 	finalContext, cancelFinal := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancelFinal()
 	interrupted := ctx.Err() != nil || ownershipLost.Load() || errors.Is(scanErr, ErrScanLeaseLost)
-	if scanErr == nil && !interrupted {
-		_, err := worker.store.CompleteScan(finalContext, *claim, attemptID, worker.workerID, result, worker.clock.Now().UTC())
-		return true, err
+	outcome := progress.finish(result, scanErr, interrupted, cancellationSeen.Load())
+	_, err = worker.store.SaveScanUpdate(finalContext, lease, outcome, worker.clock.Now().UTC())
+	if err != nil {
+		worker.logger.Warn("library.scan.finalization_failed", map[string]any{
+			"rootId": claim.Root.ID, "scanId": lease.RunID, "attemptId": lease.AttemptID, "code": ScanProgressFailedCode,
+		})
 	}
-	status := ScanStatusFailed
-	var failure *ScanFailure
-	if interrupted {
-		status = ScanStatusPending
-	} else if errors.Is(scanErr, ErrScanCancelled) || cancellationSeen.Load() {
-		status = ScanStatusCancelled
-	} else {
-		code := scanFailedCode
-		switch {
-		case errors.Is(scanErr, ErrScanRootUnavailable):
-			code = scanRootUnavailableCode
-		case errors.Is(scanErr, ErrEmptyScanCleanupRequiresConfirmation):
-			code = ScanEmptyCleanupRequiredCode
-		}
-		failure = &ScanFailure{Code: code, Detail: truncateError(scanErr)}
-	}
-	_, finalizeErr := worker.store.FinalizeScanFailure(
-		finalContext, *claim, attemptID, worker.workerID, status, failure, worker.clock.Now().UTC(),
-	)
-	if finalizeErr != nil {
-		return true, finalizeErr
-	}
-	return true, nil
+	return true, err
 }
 
 func truncateError(err error) string {
@@ -298,4 +272,83 @@ func truncateError(err error) string {
 		return value
 	}
 	return string([]rune(value)[:4000])
+}
+
+const scanFailureBatchSize = 64
+
+// The scanner publishes one result at a time. Buffer every failure before
+// coalescing progress writes, then flush the tail even on a terminal error.
+type scanProgressWriter struct {
+	worker   *Worker
+	lease    ScanLease
+	rootID   string
+	latest   ScanProgress
+	written  ScanProgress
+	pending  []ScanFileFailure
+	last     time.Time
+	writeErr error
+}
+
+func (p *scanProgressWriter) report(ctx context.Context, progress ScanProgress, failure *ScanFileFailure) error {
+	if p.writeErr != nil {
+		return p.writeErr
+	}
+	if failure != nil {
+		p.pending = append(p.pending, *failure)
+		p.worker.logger.Warn("library.scan.file_failed", map[string]any{
+			"rootId": p.rootID, "scanId": p.lease.RunID, "attemptId": p.lease.AttemptID,
+			"path": failure.Path, "stage": failure.Stage, "code": failure.Code, "reason": failure.Code.Message(),
+		})
+	}
+	if progress.FailedFiles != p.written.FailedFiles+len(p.pending) {
+		p.writeErr = &ScanTaskError{Code: ScanProgressFailedCode, Cause: errors.New("inconsistent file failure progress")}
+		return p.writeErr
+	}
+	p.latest = progress
+	now := p.worker.clock.Now().UTC()
+	if len(p.pending) < scanFailureBatchSize && !p.last.IsZero() && now.Sub(p.last) < p.worker.progressWrite {
+		return nil
+	}
+	update := ScanUpdate{Status: ScanStatusRunning, Progress: progress, FileFailures: p.pending}
+	owned, err := p.worker.store.SaveScanUpdate(ctx, p.lease, update, now)
+	switch {
+	case err != nil:
+		p.writeErr = &ScanTaskError{Code: ScanProgressFailedCode, Cause: err}
+	case !owned:
+		p.writeErr = ErrScanLeaseLost
+	default:
+		p.written, p.last = p.latest, now
+		clear(p.pending)
+		p.pending = p.pending[:0]
+	}
+	return p.writeErr
+}
+
+func (p *scanProgressWriter) finish(result ScanResult, scanErr error, interrupted, cancelled bool) ScanUpdate {
+	if interrupted || errors.Is(p.writeErr, ErrScanLeaseLost) {
+		return ScanUpdate{Status: ScanStatusPending, Progress: p.written}
+	}
+	update := ScanUpdate{Progress: p.latest, FileFailures: p.pending}
+	if p.writeErr != nil {
+		// A rejected batch must not reappear as a larger persisted count.
+		update = ScanUpdate{Progress: p.written}
+		scanErr = p.writeErr
+	}
+	if cancelled || errors.Is(scanErr, ErrScanCancelled) {
+		update.Status = ScanStatusCancelled
+		return update
+	}
+	if scanErr == nil && result.FailedFiles != p.latest.FailedFiles {
+		scanErr = &ScanTaskError{Code: ScanProgressFailedCode, Cause: errors.New("scan failure count does not match reported files")}
+	}
+	if scanErr == nil {
+		return result.Outcome(p.pending)
+	}
+	update.Status = ScanStatusFailed
+	update.Failure = &ScanFailure{Code: taskFailureCode(scanErr), Detail: truncateError(scanErr)}
+	p.worker.logger.Warn("library.scan.failed", map[string]any{
+		"rootId": p.rootID, "scanId": p.lease.RunID, "attemptId": p.lease.AttemptID, "code": update.Failure.Code,
+		"reason": operationalerror.FormatByCode(&update.Failure.Detail, &update.Failure.Code),
+	})
+	return update
 }
