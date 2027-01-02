@@ -1,5 +1,7 @@
 package com.xymusic.app.feature.library.data.remote
 
+import com.xymusic.app.core.data.media.remote.AlbumSummaryDto
+import com.xymusic.app.core.data.media.remote.ArtistSummaryDto
 import com.xymusic.app.core.data.media.remote.TrackSummaryDto
 import kotlinx.serialization.Serializable
 import retrofit2.Response
@@ -47,7 +49,7 @@ data class JournalPageDto(val items: List<NoteDto>, val nextCursor: String?)
 data class ListeningDayDto(val date: String, val plays: Long, val listenedMs: Long)
 
 @Serializable
-data class ListeningRankDto(val name: String, val plays: Long)
+data class ListeningRankDto<T>(val item: T, val plays: Long)
 
 @Serializable
 data class MemoryTrackDto(val track: TrackSummaryDto, val plays: Long, val listenedMs: Long, val at: String? = null)
@@ -58,8 +60,8 @@ data class ListeningSummaryDto(
     val trackCount: Int,
     val listenedMs: Long,
     val tracks: List<MemoryTrackDto>,
-    val artists: List<ListeningRankDto>,
-    val albums: List<ListeningRankDto>,
+    val artists: List<ListeningRankDto<ArtistSummaryDto>>,
+    val albums: List<ListeningRankDto<AlbumSummaryDto>>,
 )
 
 @Serializable

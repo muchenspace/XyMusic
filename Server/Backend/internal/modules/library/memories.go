@@ -77,7 +77,7 @@ func (s *Service) Journal(ctx context.Context, userID, trackID, search, cursor s
 			ids = append(ids, r.TrackID)
 		}
 	}
-	tracks, err := s.tracks.TrackSummaries(ctx, userID, ids)
+	tracks, err := s.catalog.TrackSummaries(ctx, userID, ids)
 	if err != nil {
 		return JournalPage{}, err
 	}
@@ -154,8 +154,9 @@ type ListeningDay struct {
 	Plays      int64  `json:"plays"`
 	ListenedMS int64  `json:"listenedMs"`
 }
-type Ranking struct {
-	Name  string `json:"name"`
+type Ranking[T any] struct {
+	ID    string `json:"-"`
+	Item  T      `json:"item"`
 	Plays int64  `json:"plays"`
 }
 type MemoryTrack struct {
@@ -166,12 +167,12 @@ type MemoryTrack struct {
 	ListenedMS int64                    `json:"listenedMs"`
 }
 type ListeningSummary struct {
-	Plays      int64         `json:"plays"`
-	TrackCount int           `json:"trackCount"`
-	ListenedMS int64         `json:"listenedMs"`
-	Tracks     []MemoryTrack `json:"tracks"`
-	Artists    []Ranking     `json:"artists"`
-	Albums     []Ranking     `json:"albums"`
+	Plays      int64                                `json:"plays"`
+	TrackCount int                                  `json:"trackCount"`
+	ListenedMS int64                                `json:"listenedMs"`
+	Tracks     []MemoryTrack                        `json:"tracks"`
+	Artists    []Ranking[mediadto.ArtistSummaryDTO] `json:"artists"`
+	Albums     []Ranking[mediadto.AlbumSummaryDTO]  `json:"albums"`
 }
 type ListeningReport struct {
 	AllTime   ListeningSummary `json:"allTime"`
@@ -215,7 +216,7 @@ func (s *Service) Memories(ctx context.Context, userID, date, zone string) (List
 			ids = append(ids, row.TrackID)
 		}
 	}
-	tracks, err := s.tracks.TrackSummaries(ctx, userID, ids)
+	tracks, err := s.catalog.TrackSummaries(ctx, userID, ids)
 	if err != nil {
 		return ListeningReport{}, err
 	}
@@ -230,5 +231,39 @@ func (s *Service) Memories(ctx context.Context, userID, date, zone string) (List
 		}
 		*group = available
 	}
+	if err := presentRankings(ctx, s.catalog.ArtistSummaries, &out.Month.Artists, &out.Year.Artists, &out.AllTime.Artists); err != nil {
+		return ListeningReport{}, err
+	}
+	if err := presentRankings(ctx, s.catalog.AlbumSummaries, &out.Month.Albums, &out.Year.Albums, &out.AllTime.Albums); err != nil {
+		return ListeningReport{}, err
+	}
 	return out, nil
+}
+
+func presentRankings[T any](
+	ctx context.Context,
+	resolve func(context.Context, []string) (map[string]T, error),
+	groups ...*[]Ranking[T],
+) error {
+	var ids []string
+	for _, group := range groups {
+		for _, row := range *group {
+			ids = append(ids, row.ID)
+		}
+	}
+	items, err := resolve(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, group := range groups {
+		available := make([]Ranking[T], 0, len(*group))
+		for _, row := range *group {
+			if item, ok := items[row.ID]; ok {
+				row.Item = item
+				available = append(available, row)
+			}
+		}
+		*group = available
+	}
+	return nil
 }

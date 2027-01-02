@@ -91,6 +91,10 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	if _, err := repository.FindArtist(ctx, artistID); err != nil {
 		t.Fatalf("FindArtist: %v", err)
 	}
+	artists, err := service.ArtistSummaries(ctx, []string{artistID, artistID, albumID})
+	if err != nil || len(artists) != 1 || artists[artistID].Name != "Catalog fixture artist" {
+		t.Fatalf("artist summaries = %+v, %v", artists, err)
+	}
 	if _, err := repository.ListArtists(ctx, catalog.ListArtistsQuery{
 		Sort: catalog.ArtistSortNameDesc, After: &catalog.SearchCursor{Value: "cursor", ID: "00000000-0000-0000-0000-000000000001"}, Limit: 1,
 	}); err != nil {
@@ -107,6 +111,11 @@ func TestRepositoryAgainstConfiguredPostgres(t *testing.T) {
 	assertUniqueRandomIDs(t, "album", randomAlbums, 2, func(item catalog.AlbumRecord) string { return item.ID })
 	if _, err := repository.FindAlbum(ctx, albumID); err != nil {
 		t.Fatalf("FindAlbum: %v", err)
+	}
+	albums, err := service.AlbumSummaries(ctx, []string{albumID, artistID, albumID})
+	album := albums[albumID]
+	if err != nil || len(albums) != 1 || album.TrackCount != 2 || len(album.Artists) != 1 || album.Artists[0].ID != artistID {
+		t.Fatalf("album summaries = %+v, %v", albums, err)
 	}
 	releaseDate := "2026-01-01"
 	albumCursorQueries := []catalog.ListAlbumsQuery{

@@ -28,7 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -48,10 +48,11 @@ import com.xymusic.app.core.ui.component.GlassKind
 import com.xymusic.app.core.ui.component.MediaArtwork
 import com.xymusic.app.core.ui.component.glassSurface
 import com.xymusic.app.feature.library.domain.ListeningDay
-import com.xymusic.app.feature.library.domain.ListeningRank
 import com.xymusic.app.feature.library.domain.ListeningSummary
 import com.xymusic.app.feature.library.domain.MemoryTrack
 import java.time.LocalDate
+
+private enum class MemoryPeriod { Month, Year, AllTime }
 
 @Composable
 internal fun ListeningCalendar(
@@ -59,15 +60,18 @@ internal fun ListeningCalendar(
     onDate: (LocalDate) -> Unit,
     onPlay: (Track, Long?) -> Unit,
     onWrite: (JournalDraft) -> Unit,
+    onArtistClick: (String) -> Unit,
+    onAlbumClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var period by rememberSaveable { mutableIntStateOf(0) }
+    var period by rememberSaveable { mutableStateOf(MemoryPeriod.Month) }
+    var ranking by rememberSaveable { mutableStateOf(MemoryRanking.Tracks) }
     val date = state.date
     val report = state.report
     val summary = when (period) {
-        0 -> report?.month
-        1 -> report?.year
-        else -> report?.allTime
+        MemoryPeriod.Month -> report?.month
+        MemoryPeriod.Year -> report?.year
+        MemoryPeriod.AllTime -> report?.allTime
     }
     LazyColumn(
         modifier = modifier,
@@ -76,16 +80,7 @@ internal fun ListeningCalendar(
     ) {
         item(key = "totals", contentType = "totals") {
             MonthNavigation(date, onDate)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val choices = listOf(
-                    stringResource(R.string.memory_month, date.monthValue),
-                    stringResource(R.string.memory_year, date.year),
-                    stringResource(R.string.memory_all),
-                )
-                choices.forEachIndexed { index, label ->
-                    FilterChip(selected = index == period, onClick = { period = index }, label = { Text(label) })
-                }
-            }
+            PeriodPicker(date, period) { period = it }
             if (summary != null) ListeningTotals(summary)
             Text(
                 stringResource(R.string.memory_explain),
@@ -95,56 +90,82 @@ internal fun ListeningCalendar(
             )
         }
         if (report != null && summary != null) {
-            item(key = "calendar", contentType = "calendar") { MonthGrid(date, report.days, onDate) }
-            item(key = "top-tracks-title", contentType = "section-title") { SectionTitle(R.string.memory_top_tracks) }
-            if (summary.tracks.isEmpty()) {
-                item(key = "top-tracks-empty", contentType = "empty") { Text(stringResource(R.string.memory_empty)) }
+            memoryRankings(summary, ranking, { ranking = it }, onArtistClick, onAlbumClick) { place, entry ->
+                MemoryRow(entry, onPlay, onWrite, place)
             }
-            items(
-                summary.tracks,
-                key = { "top-track:${it.track.id}" },
-                contentType = { "track" },
-            ) { MemoryRow(it, onPlay, onWrite) }
-            ranks(R.string.memory_top_artists, summary.artists)
-            ranks(R.string.memory_top_albums, summary.albums)
-            item(key = "past-title", contentType = "section-title") { SectionTitle(R.string.memory_past) }
-            if (report.onThisDay.isEmpty() && !state.loading && state.error == null) {
-                item(key = "past-empty", contentType = "empty") { Text(stringResource(R.string.memory_no_day)) }
+            item(key = "calendar", contentType = "calendar") {
+                SectionTitle(stringResource(R.string.memory_calendar_title))
+                MonthGrid(date, report.days, onDate)
             }
-            items(
-                report.onThisDay,
-                key = { "past:${it.track.id}" },
-                contentType = { "track" },
-            ) { MemoryRow(it, onPlay, onWrite) }
-            item(key = "timeline-title", contentType = "section-title") { SectionTitle(R.string.memory_timeline) }
-            if (report.timeline.isEmpty() && !state.loading && state.error == null) {
-                item(key = "timeline-empty", contentType = "empty") { Text(stringResource(R.string.memory_no_day)) }
-            }
-            items(
-                report.timeline,
-                key = { "timeline:${it.track.id}" },
-                contentType = { "track" },
-            ) { MemoryRow(it, onPlay, onWrite) }
+            val showEmpty = !state.loading && state.error == null
+            memoryHistory(report.timeline, date, showEmpty, onPlay, onWrite)
+            memoryHistory(report.onThisDay, null, showEmpty, onPlay, onWrite)
         }
     }
 }
 
 @Composable
-private fun SectionTitle(title: Int) {
-    Text(stringResource(title), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
+private fun PeriodPicker(date: LocalDate, period: MemoryPeriod, onPeriod: (MemoryPeriod) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        MemoryPeriod.entries.forEach { choice ->
+            val label = when (choice) {
+                MemoryPeriod.Month -> stringResource(R.string.memory_month, date.monthValue)
+                MemoryPeriod.Year -> stringResource(R.string.memory_year, date.year)
+                MemoryPeriod.AllTime -> stringResource(R.string.memory_all)
+            }
+            FilterChip(
+                selected = period == choice,
+                onClick = { onPeriod(choice) },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
 }
 
-private fun LazyListScope.ranks(title: Int, rows: List<ListeningRank>) {
-    if (rows.isEmpty()) return
-    item(key = "rank-title-$title", contentType = "section-title") { SectionTitle(title) }
+private fun LazyListScope.memoryHistory(
+    songs: List<MemoryTrack>,
+    selectedDate: LocalDate?,
+    showEmpty: Boolean,
+    onPlay: (Track, Long?) -> Unit,
+    onWrite: (JournalDraft) -> Unit,
+) {
+    val key = if (selectedDate == null) "past" else "timeline"
+    item(key = "$key-title", contentType = "section-title") {
+        if (selectedDate == null) {
+            SectionTitle(stringResource(R.string.memory_past))
+        } else {
+            SectionTitle(
+                stringResource(R.string.memory_timeline, selectedDate.toString()),
+                if (songs.isNotEmpty()) stringResource(R.string.memory_sorted) else null,
+            )
+        }
+    }
+    if (songs.isEmpty() && showEmpty) {
+        item(key = "$key-empty", contentType = "empty") {
+            Text(stringResource(if (selectedDate == null) R.string.memory_no_past else R.string.memory_no_day))
+        }
+    }
     items(
-        rows,
-        key = { "rank:$title:${it.name}" },
-        contentType = { "rank" },
-    ) { rank ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Text(rank.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(R.string.memory_times, rank.plays), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        songs,
+        key = { "$key:${it.track.id}" },
+        contentType = { "track" },
+    ) { MemoryRow(it, onPlay, onWrite) }
+}
+
+@Composable
+private fun SectionTitle(title: String, detail: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (detail != null) {
+            Text(
+                detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -278,7 +299,12 @@ private fun ListeningTotals(summary: ListeningSummary) {
 }
 
 @Composable
-private fun MemoryRow(row: MemoryTrack, onPlay: (Track, Long?) -> Unit, onWrite: (JournalDraft) -> Unit) {
+private fun MemoryRow(
+    row: MemoryTrack,
+    onPlay: (Track, Long?) -> Unit,
+    onWrite: (JournalDraft) -> Unit,
+    place: Int? = null,
+) {
     val track = row.track
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -286,16 +312,17 @@ private fun MemoryRow(row: MemoryTrack, onPlay: (Track, Long?) -> Unit, onWrite:
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (place != null) RankNumber(place)
             MediaArtwork(track.artwork?.url, track.artwork?.cacheKey, null, Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val at = row.at
                 if (at == null) {
                     val artists = remember(track.artists) { track.artists.joinToString(" / ") { it.name } }
-                    val plays = stringResource(R.string.memory_times, row.plays)
                     Text(
-                        "$artists · $plays",
+                        artists,
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -314,6 +341,13 @@ private fun MemoryRow(row: MemoryTrack, onPlay: (Track, Long?) -> Unit, onWrite:
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+            }
+            if (place != null) {
+                Text(
+                    stringResource(R.string.memory_times, row.plays),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
         IconButton(onClick = { onWrite(JournalDraft(track.id, track.title, null)) }) {

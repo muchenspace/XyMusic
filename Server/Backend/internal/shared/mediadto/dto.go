@@ -1,4 +1,4 @@
-// Package mediadto holds artwork and album reference DTOs shared by catalog,
+// Package mediadto holds artwork, references and media summaries shared by catalog,
 // identity, playlist and admin modules. JSON tags are part of the API v1
 // contract and must not change.
 package mediadto
@@ -20,6 +20,21 @@ type AlbumReferenceDTO struct {
 type ArtistReferenceDTO struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+type ArtistSummaryDTO struct {
+	ID      string      `json:"id"`
+	Name    string      `json:"name"`
+	Artwork *ArtworkDTO `json:"artwork"`
+}
+
+type AlbumSummaryDTO struct {
+	ID          string               `json:"id"`
+	Title       string               `json:"title"`
+	Artists     []ArtistReferenceDTO `json:"artists"`
+	Cover       *ArtworkDTO          `json:"cover"`
+	ReleaseDate *string              `json:"releaseDate"`
+	TrackCount  int                  `json:"trackCount"`
 }
 
 type TrackSummaryDTO struct {

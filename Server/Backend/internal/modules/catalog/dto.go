@@ -21,12 +21,6 @@ type TrackDetailDTO struct {
 	Lyric *LyricDTO `json:"lyric"`
 }
 
-type ArtistSummaryDTO struct {
-	ID      string               `json:"id"`
-	Name    string               `json:"name"`
-	Artwork *mediadto.ArtworkDTO `json:"artwork"`
-}
-
 type ArtistDetailDTO struct {
 	ID          string               `json:"id"`
 	Name        string               `json:"name"`
@@ -34,17 +28,8 @@ type ArtistDetailDTO struct {
 	Description *string              `json:"description"`
 }
 
-type AlbumSummaryDTO struct {
-	ID          string                        `json:"id"`
-	Title       string                        `json:"title"`
-	Artists     []mediadto.ArtistReferenceDTO `json:"artists"`
-	Cover       *mediadto.ArtworkDTO          `json:"cover"`
-	ReleaseDate *string                       `json:"releaseDate"`
-	TrackCount  int                           `json:"trackCount"`
-}
-
 type AlbumDetailDTO struct {
-	AlbumSummaryDTO
+	mediadto.AlbumSummaryDTO
 	Description *string `json:"description"`
 }
 
@@ -54,13 +39,13 @@ type TrackPageDTO struct {
 }
 
 type ArtistPageDTO struct {
-	Items      []ArtistSummaryDTO `json:"items"`
-	NextCursor *string            `json:"nextCursor"`
+	Items      []mediadto.ArtistSummaryDTO `json:"items"`
+	NextCursor *string                     `json:"nextCursor"`
 }
 
 type AlbumPageDTO struct {
-	Items      []AlbumSummaryDTO `json:"items"`
-	NextCursor *string           `json:"nextCursor"`
+	Items      []mediadto.AlbumSummaryDTO `json:"items"`
+	NextCursor *string                    `json:"nextCursor"`
 }
 
 type RandomTracksDTO struct {
@@ -68,7 +53,7 @@ type RandomTracksDTO struct {
 }
 
 type RandomAlbumsDTO struct {
-	Items []AlbumSummaryDTO `json:"items"`
+	Items []mediadto.AlbumSummaryDTO `json:"items"`
 }
 
 type SearchResultDTO struct {

@@ -1,4 +1,4 @@
-import type { Track } from "./music";
+import type { Album, Artist, Track } from "./music";
 
 export interface Note {
   id: string;
@@ -14,14 +14,14 @@ export interface Note {
 export type NoteWrite = Pick<Note, "id" | "trackId" | "body" | "positionMs" | "version">;
 export interface ListeningDay { date: string; plays: number; listenedMs: number }
 export interface MemoryTrack { track: Track; plays: number; listenedMs: number; at?: string }
-export interface Ranking { name: string; plays: number }
+export interface Ranking<T> { item: T; plays: number }
 export interface ListeningSummary {
   plays: number;
   trackCount: number;
   listenedMs: number;
   tracks: MemoryTrack[];
-  artists: Ranking[];
-  albums: Ranking[];
+  artists: Ranking<Artist>[];
+  albums: Ranking<Album>[];
 }
 export interface ListeningReport {
   allTime: ListeningSummary;

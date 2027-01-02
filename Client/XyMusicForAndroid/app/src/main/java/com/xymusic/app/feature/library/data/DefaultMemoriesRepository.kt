@@ -5,6 +5,7 @@ import com.xymusic.app.core.common.IoDispatcher
 import com.xymusic.app.core.data.media.CatalogLocalDataSource
 import com.xymusic.app.core.data.media.remote.TrackSummaryDto
 import com.xymusic.app.core.data.media.toDomain
+import com.xymusic.app.core.data.media.toDomainArtwork
 import com.xymusic.app.core.data.media.toDomainTrack
 import com.xymusic.app.core.database.XyMusicDatabase
 import com.xymusic.app.core.model.media.Track
@@ -14,6 +15,7 @@ import com.xymusic.app.data.network.ProblemResponseParser
 import com.xymusic.app.domain.session.AppSessionProvider
 import com.xymusic.app.feature.library.data.remote.LibraryProtocolException
 import com.xymusic.app.feature.library.data.remote.LibraryRemoteException
+import com.xymusic.app.feature.library.data.remote.ListeningRankDto
 import com.xymusic.app.feature.library.data.remote.ListeningSummaryDto
 import com.xymusic.app.feature.library.data.remote.MemoriesApi
 import com.xymusic.app.feature.library.data.remote.MemoryTrackDto
@@ -140,7 +142,25 @@ internal class MemoryTracks {
         dto.trackCount,
         dto.listenedMs,
         dto.tracks.map(::row),
-        dto.artists.map { ListeningRank(it.name, it.plays) },
-        dto.albums.map { ListeningRank(it.name, it.plays) },
+        ranks(dto.artists) { artist, plays ->
+            ListeningRank(artist.id, artist.name, artist.artwork.toDomainArtwork(), plays)
+        },
+        ranks(dto.albums) { album, plays ->
+            ListeningRank(album.id, album.title, album.cover.toDomainArtwork(), plays)
+        },
     )
+
+    private inline fun <T> ranks(
+        rows: List<ListeningRankDto<T>>,
+        map: (T, Long) -> ListeningRank,
+    ): List<ListeningRank> {
+        val ids = HashSet<String>(rows.size)
+        return rows.map { row ->
+            val rank = map(row.item, row.plays)
+            if (rank.id.isBlank() || rank.name.isBlank() || rank.plays < 0 || !ids.add(rank.id)) {
+                throw LibraryProtocolException("Invalid listening rank")
+            }
+            rank
+        }
+    }
 }

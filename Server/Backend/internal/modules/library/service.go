@@ -23,7 +23,7 @@ type ServiceDependencies struct {
 	LocateZone  func(string) (*time.Location, error)
 	Repository  Store
 	Cursors     *pagination.CursorCodec
-	Tracks      TrackPresenter
+	Catalog     CatalogPresenter
 	Idempotency Idempotency
 	Clock       Clock
 }
@@ -32,7 +32,7 @@ type Service struct {
 	locateZone  func(string) (*time.Location, error)
 	repository  Store
 	cursors     *pagination.CursorCodec
-	tracks      TrackPresenter
+	catalog     CatalogPresenter
 	idempotency Idempotency
 	clock       Clock
 }
@@ -44,8 +44,8 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 	if dependencies.Cursors == nil {
 		return nil, errors.New("library cursor codec is required")
 	}
-	if dependencies.Tracks == nil {
-		return nil, errors.New("library track presenter is required")
+	if dependencies.Catalog == nil {
+		return nil, errors.New("library catalog presenter is required")
 	}
 	if dependencies.Idempotency == nil {
 		return nil, errors.New("library idempotency service is required")
@@ -57,7 +57,7 @@ func NewService(dependencies ServiceDependencies) (*Service, error) {
 		locateZone:  dependencies.LocateZone,
 		repository:  dependencies.Repository,
 		cursors:     dependencies.Cursors,
-		tracks:      dependencies.Tracks,
+		catalog:     dependencies.Catalog,
 		idempotency: dependencies.Idempotency,
 		clock:       dependencies.Clock,
 	}, nil
@@ -90,7 +90,7 @@ func (service *Service) ListFavorites(
 		return FavoritePageDTO{}, err
 	}
 	pageRows, hasNext := libraryPage(rows, limit)
-	tracks, err := service.tracks.TrackSummaries(ctx, userID, favoriteTrackIDs(pageRows))
+	tracks, err := service.catalog.TrackSummaries(ctx, userID, favoriteTrackIDs(pageRows))
 	if err != nil {
 		return FavoritePageDTO{}, fmt.Errorf("present favorite tracks: %w", err)
 	}
@@ -173,7 +173,7 @@ func (service *Service) ListHistory(
 		return HistoryPageDTO{}, err
 	}
 	pageRows, hasNext := libraryPage(rows, limit)
-	tracks, err := service.tracks.TrackSummaries(ctx, userID, historyTrackIDs(pageRows))
+	tracks, err := service.catalog.TrackSummaries(ctx, userID, historyTrackIDs(pageRows))
 	if err != nil {
 		return HistoryPageDTO{}, fmt.Errorf("present play history tracks: %w", err)
 	}
@@ -321,7 +321,7 @@ func (service *Service) GetPlaybackSnapshot(
 		row.CurrentIndex < 0 || row.CurrentIndex >= len(row.TrackIDs) {
 		return PlaybackSnapshotResponse{}, nil
 	}
-	tracks, err := service.tracks.TrackSummaries(ctx, device.UserID, row.TrackIDs)
+	tracks, err := service.catalog.TrackSummaries(ctx, device.UserID, row.TrackIDs)
 	if err != nil {
 		return PlaybackSnapshotResponse{}, fmt.Errorf("present playback snapshot tracks: %w", err)
 	}
@@ -370,7 +370,7 @@ func (service *Service) requirePresentedTrack(
 	ctx context.Context,
 	userID, trackID string,
 ) (mediadto.TrackSummaryDTO, error) {
-	tracks, err := service.tracks.TrackSummaries(ctx, userID, []string{trackID})
+	tracks, err := service.catalog.TrackSummaries(ctx, userID, []string{trackID})
 	if err != nil {
 		return mediadto.TrackSummaryDTO{}, fmt.Errorf("present library track: %w", err)
 	}

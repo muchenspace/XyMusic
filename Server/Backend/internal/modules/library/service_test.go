@@ -39,7 +39,7 @@ func TestListFavoritesPreservesSortCursorAndTrackPresenterShape(t *testing.T) {
 			return []FavoriteRecord{}, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
+	presenter := &catalogPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"track-1": testTrack("track-1", true),
 		"track-2": testTrack("track-2", true),
 	}}
@@ -94,7 +94,7 @@ func TestListFavoritesFavoritedDescCursorUsesTimestampAndDescendingTieBreaker(t 
 			return []FavoriteRecord{tiedFavorite}, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
+	presenter := &catalogPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"track-2": testTrack("track-2", true),
 		"track-1": testTrack("track-1", true),
 	}}
@@ -137,7 +137,7 @@ func TestAddAndRemoveFavoriteIdempotencyAndNotFoundRules(t *testing.T) {
 			return nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", true)}}
+	presenter := &catalogPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", true)}}
 	service := newLibraryTestService(t, store, presenter, &passthroughIdempotency{})
 	for attempt := 0; attempt < 2; attempt++ {
 		item, err := service.AddFavorite(context.Background(), "user-1", "track-1")
@@ -191,7 +191,7 @@ func TestListHistoryPaginatesByStoredRowsAndOmitsUnpresentableTracks(t *testing.
 			}, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
+	presenter := &catalogPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"track-visible": testTrack("track-visible", false),
 		"track-after":   testTrack("track-after", false),
 	}}
@@ -219,7 +219,7 @@ func TestListHistoryPaginatesByStoredRowsAndOmitsUnpresentableTracks(t *testing.
 }
 
 func TestLibraryTimeCursorsRoundTripTimestamps(t *testing.T) {
-	service := newLibraryTestService(t, &libraryStoreStub{}, &trackPresenterStub{}, &passthroughIdempotency{})
+	service := newLibraryTestService(t, &libraryStoreStub{}, &catalogPresenterStub{}, &passthroughIdempotency{})
 	want := time.Date(2026, 7, 16, 1, 2, 3, 456_000_000, time.UTC)
 
 	t.Run("favorite", func(t *testing.T) {
@@ -254,7 +254,7 @@ func TestLibraryTimeCursorsRoundTripTimestamps(t *testing.T) {
 func TestRecordPlaybackPreservesEventOrderingPlayCountAndCompleted(t *testing.T) {
 	now := time.Date(2026, 7, 16, 8, 0, 0, 0, time.UTC)
 	store := newPlaybackStateStore()
-	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
+	presenter := &catalogPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
 	idempotency := &passthroughIdempotency{}
 	service := newLibraryTestServiceAt(t, store, presenter, idempotency, now)
 	sessionOne := "00000000-0000-0000-0000-000000000001"
@@ -310,7 +310,7 @@ func TestRecordPlaybackPreservesEventOrderingPlayCountAndCompleted(t *testing.T)
 
 func TestRecordPlaybackReturnsIdempotentReplayWithoutRepeatingSideEffect(t *testing.T) {
 	store := newPlaybackStateStore()
-	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
+	presenter := &catalogPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{"track-1": testTrack("track-1", false)}}
 	idempotency := &replayIdempotency{body: HistoryItemDTO{Track: testTrack("track-1", false), PlayCount: 7}}
 	service := newLibraryTestService(t, store, presenter, idempotency)
 	result, err := service.RecordPlayback(context.Background(), "user-1", "track-1", "replay-key", RecordPlaybackInput{})
@@ -341,7 +341,7 @@ func TestPlaybackSnapshotProjectsOtherDeviceQueueBySlot(t *testing.T) {
 			return stored, nil
 		},
 	}
-	presenter := &trackPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
+	presenter := &catalogPresenterStub{summaries: map[string]mediadto.TrackSummaryDTO{
 		"a": testTrack("a", true),
 		"b": testTrack("b", false),
 	}}
@@ -403,7 +403,7 @@ func TestSavePlaybackSnapshotValidatesQueueAndMapsProgressConflicts(t *testing.T
 		writes = append(writes, write)
 		return writeErr
 	}}
-	service := newLibraryTestService(t, store, &trackPresenterStub{}, &passthroughIdempotency{})
+	service := newLibraryTestService(t, store, &catalogPresenterStub{}, &passthroughIdempotency{})
 	const trackID = "00000000-0000-0000-0000-000000000010"
 	valid := SavePlaybackSnapshotInput{
 		QueueID: "00000000-0000-0000-0000-000000000020", TrackIDs: []string{trackID, trackID},
@@ -450,14 +450,14 @@ func TestSavePlaybackSnapshotValidatesQueueAndMapsProgressConflicts(t *testing.T
 	}
 }
 
-func newLibraryTestService(t *testing.T, store Store, tracks TrackPresenter, idempotency Idempotency) *Service {
-	return newLibraryTestServiceAt(t, store, tracks, idempotency, time.Date(2026, 7, 16, 8, 0, 0, 0, time.UTC))
+func newLibraryTestService(t *testing.T, store Store, catalog CatalogPresenter, idempotency Idempotency) *Service {
+	return newLibraryTestServiceAt(t, store, catalog, idempotency, time.Date(2026, 7, 16, 8, 0, 0, 0, time.UTC))
 }
 
 func newLibraryTestServiceAt(
 	t *testing.T,
 	store Store,
-	tracks TrackPresenter,
+	catalog CatalogPresenter,
 	idempotency Idempotency,
 	now time.Time,
 ) *Service {
@@ -466,7 +466,7 @@ func newLibraryTestServiceAt(
 		LocateZone:  time.LoadLocation,
 		Repository:  store,
 		Cursors:     pagination.NewCursorCodec("library-test-cursor-secret"),
-		Tracks:      tracks,
+		Catalog:     catalog,
 		Idempotency: idempotency,
 		Clock:       fixedLibraryClock{now: now},
 	})
@@ -480,14 +480,18 @@ type fixedLibraryClock struct{ now time.Time }
 
 func (clock fixedLibraryClock) Now() time.Time { return clock.now }
 
-type trackPresenterStub struct {
-	summaries map[string]mediadto.TrackSummaryDTO
-	err       error
-	calls     int
-	lastIDs   []string
+type catalogPresenterStub struct {
+	artists                 map[string]mediadto.ArtistSummaryDTO
+	albums                  map[string]mediadto.AlbumSummaryDTO
+	artistCalls, albumCalls int
+	artistErr, albumErr     error
+	summaries               map[string]mediadto.TrackSummaryDTO
+	err                     error
+	calls                   int
+	lastIDs                 []string
 }
 
-func (presenter *trackPresenterStub) TrackSummaries(
+func (presenter *catalogPresenterStub) TrackSummaries(
 	_ context.Context,
 	_ string,
 	trackIDs []string,
@@ -504,6 +508,16 @@ func (presenter *trackPresenterStub) TrackSummaries(
 		}
 	}
 	return result, nil
+}
+
+func (p *catalogPresenterStub) ArtistSummaries(_ context.Context, _ []string) (map[string]mediadto.ArtistSummaryDTO, error) {
+	p.artistCalls++
+	return p.artists, p.artistErr
+}
+
+func (p *catalogPresenterStub) AlbumSummaries(_ context.Context, _ []string) (map[string]mediadto.AlbumSummaryDTO, error) {
+	p.albumCalls++
+	return p.albums, p.albumErr
 }
 
 type passthroughIdempotency struct {

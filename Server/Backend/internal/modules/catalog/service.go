@@ -174,43 +174,6 @@ func (s *Service) GetTrack(ctx context.Context, userID, trackID string) (TrackDe
 	}, nil
 }
 
-// TrackSummaries returns playable tracks in the caller's requested order.
-// Library and playlist projections use this same catalog contract so artwork
-// signing and favorite state remain consistent across endpoints.
-func (s *Service) TrackSummaries(ctx context.Context, userID string, trackIDs []string) ([]mediadto.TrackSummaryDTO, error) {
-	if len(trackIDs) == 0 {
-		return []mediadto.TrackSummaryDTO{}, nil
-	}
-	unique := make([]string, 0, len(trackIDs))
-	seen := make(map[string]struct{}, len(trackIDs))
-	for _, trackID := range trackIDs {
-		if _, exists := seen[trackID]; exists {
-			continue
-		}
-		seen[trackID] = struct{}{}
-		unique = append(unique, trackID)
-	}
-	records, err := s.repository.FindTracks(ctx, userID, unique)
-	if err != nil {
-		return nil, err
-	}
-	presented, err := s.presentTracks(ctx, records)
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]mediadto.TrackSummaryDTO, len(presented))
-	for _, track := range presented {
-		byID[track.ID] = track
-	}
-	result := make([]mediadto.TrackSummaryDTO, 0, len(trackIDs))
-	for _, trackID := range trackIDs {
-		if track, exists := byID[trackID]; exists {
-			result = append(result, track)
-		}
-	}
-	return result, nil
-}
-
 func (s *Service) ListArtists(ctx context.Context, input ListArtistsInput) (ArtistPageDTO, error) {
 	limit, err := pageLimit(input.Limit)
 	if err != nil {
@@ -523,26 +486,26 @@ func (s *Service) presentTracks(ctx context.Context, records []TrackRecord) ([]m
 	return result, nil
 }
 
-func (s *Service) presentArtists(ctx context.Context, records []ArtistRecord) ([]ArtistSummaryDTO, error) {
-	result := make([]ArtistSummaryDTO, 0, len(records))
+func (s *Service) presentArtists(ctx context.Context, records []ArtistRecord) ([]mediadto.ArtistSummaryDTO, error) {
+	result := make([]mediadto.ArtistSummaryDTO, 0, len(records))
 	for _, record := range records {
 		artwork, err := s.presentArtwork(ctx, record.Artwork)
 		if err != nil {
 			return nil, fmt.Errorf("present artist artwork: %w", err)
 		}
-		result = append(result, ArtistSummaryDTO{ID: record.ID, Name: record.Name, Artwork: artwork})
+		result = append(result, mediadto.ArtistSummaryDTO{ID: record.ID, Name: record.Name, Artwork: artwork})
 	}
 	return result, nil
 }
 
-func (s *Service) presentAlbums(ctx context.Context, records []AlbumRecord) ([]AlbumSummaryDTO, error) {
-	result := make([]AlbumSummaryDTO, 0, len(records))
+func (s *Service) presentAlbums(ctx context.Context, records []AlbumRecord) ([]mediadto.AlbumSummaryDTO, error) {
+	result := make([]mediadto.AlbumSummaryDTO, 0, len(records))
 	for _, record := range records {
 		cover, err := s.presentArtwork(ctx, record.Cover)
 		if err != nil {
 			return nil, fmt.Errorf("present album artwork: %w", err)
 		}
-		result = append(result, AlbumSummaryDTO{
+		result = append(result, mediadto.AlbumSummaryDTO{
 			ID:          record.ID,
 			Title:       record.Title,
 			Artists:     presentCredits(record.Artists),

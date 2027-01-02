@@ -1,7 +1,8 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRefs, watch } from "vue";
 import type { ListeningReport, Note } from "../../domain/memories";
 import { useApplicationServices } from "../services";
 import { useJournalStore } from "../stores/journalStore";
+import { useNavigationStore, type MemorySelection } from "../stores/navigationStore";
 import { errorMessage } from "../utils/errorMessage";
 import { localDate } from "../utils/memories";
 
@@ -13,7 +14,12 @@ export function useMemories(view: "journal" | "memories") {
   const notes = shallowRef<Note[]>([]);
   const report = shallowRef<ListeningReport>();
   const today = ref(localDate(new Date()));
-  const date = ref(today.value);
+  const entry = useNavigationStore().current;
+  const history = entry.kind === "library" && entry.view === "memories" ? entry : undefined;
+  // Keep filters on their own history entry, never the account's listening report.
+  const selection = reactive<MemorySelection>(history?.memories ?? { date: today.value, period: "month", ranking: "tracks" });
+  if (history) history.memories = selection;
+  const { date, period, ranking } = toRefs(selection);
   const loadedDate = ref("");
   const monthKey = computed(() => date.value.slice(0, 7));
   const search = ref("");
@@ -119,7 +125,7 @@ export function useMemories(view: "journal" | "memories") {
     window.removeEventListener("focus", refreshOnFocus);
   });
   return {
-    isJournal, notes, report, date, today, monthKey, loadedDate, search, cursor, busy, failure, removing, deleting,
+    isJournal, notes, report, date, period, ranking, today, monthKey, loadedDate, search, cursor, busy, failure, removing, deleting,
     deleteError, load, searchNotes, remove, replay: memories.replay.bind(memories),
   };
 }

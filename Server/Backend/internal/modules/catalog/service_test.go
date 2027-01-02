@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -403,9 +404,11 @@ type storeStub struct {
 	findTrack     func(context.Context, string, string) (TrackRecord, error)
 	findLyric     func(context.Context, string) (*LyricRecord, error)
 	listArtists   func(context.Context, ListArtistsQuery) ([]ArtistRecord, error)
+	findArtists   func(context.Context, []string) ([]ArtistRecord, error)
 	findArtist    func(context.Context, string) (ArtistRecord, error)
 	listAlbums    func(context.Context, ListAlbumsQuery) ([]AlbumRecord, error)
 	randomAlbums  func(context.Context, int) ([]AlbumRecord, error)
+	findAlbums    func(context.Context, []string) ([]AlbumRecord, error)
 	findAlbum     func(context.Context, string) (AlbumRecord, error)
 	searchTracks  func(context.Context, SearchQuery) ([]TrackRecord, error)
 	searchArtists func(context.Context, SearchQuery) ([]ArtistRecord, error)
@@ -454,6 +457,13 @@ func (store *storeStub) ListArtists(ctx context.Context, query ListArtistsQuery)
 	return store.listArtists(ctx, query)
 }
 
+func (store *storeStub) FindArtists(ctx context.Context, ids []string) ([]ArtistRecord, error) {
+	if store.findArtists == nil {
+		return nil, errors.New("unexpected FindArtists call")
+	}
+	return store.findArtists(ctx, ids)
+}
+
 func (store *storeStub) FindArtist(ctx context.Context, artistID string) (ArtistRecord, error) {
 	if store.findArtist == nil {
 		return ArtistRecord{}, errors.New("unexpected FindArtist call")
@@ -473,6 +483,13 @@ func (store *storeStub) RandomAlbums(ctx context.Context, limit int) ([]AlbumRec
 		return nil, errors.New("unexpected RandomAlbums call")
 	}
 	return store.randomAlbums(ctx, limit)
+}
+
+func (store *storeStub) FindAlbums(ctx context.Context, ids []string) ([]AlbumRecord, error) {
+	if store.findAlbums == nil {
+		return nil, errors.New("unexpected FindAlbums call")
+	}
+	return store.findAlbums(ctx, ids)
 }
 
 func (store *storeStub) FindAlbum(ctx context.Context, albumID string) (AlbumRecord, error) {
@@ -501,6 +518,53 @@ func (store *storeStub) SearchAlbums(ctx context.Context, query SearchQuery) ([]
 		return nil, errors.New("unexpected SearchAlbums call")
 	}
 	return store.searchAlbums(ctx, query)
+}
+
+func TestCatalogSummariesBatchByIDAndSignVisibleArtworkOnce(t *testing.T) {
+	ctx := context.Background()
+	artistCalls, albumCalls := 0, 0
+	store := &storeStub{
+		findArtists: func(_ context.Context, ids []string) ([]ArtistRecord, error) {
+			artistCalls++
+			if !slices.Equal(ids, []string{"a", "b", "hidden"}) {
+				t.Fatalf("artist ids: %v", ids)
+			}
+			return []ArtistRecord{
+				{ID: "b", Name: "同名"},
+				{ID: "a", Name: "同名", Artwork: &ArtworkAsset{ID: "photo"}},
+			}, nil
+		},
+		findAlbums: func(_ context.Context, ids []string) ([]AlbumRecord, error) {
+			albumCalls++
+			if !slices.Equal(ids, []string{"album"}) {
+				t.Fatalf("album ids: %v", ids)
+			}
+			return []AlbumRecord{{ID: "album", Title: "专辑", TrackCount: 8,
+				Artists: []ArtistReferenceRecord{{ID: "a", Name: "同名"}}, Cover: &ArtworkAsset{ID: "cover"}}}, nil
+		},
+	}
+	signer := &signerStub{}
+	service := newTestService(t, store, signer)
+	artists, err := service.ArtistSummaries(ctx, []string{"a", "b", "hidden", "a"})
+	if err != nil || len(artists) != 2 || artists["a"].Artwork == nil ||
+		artists["a"].Artwork.URL != "https://media.example/photo" || artists["b"].Artwork != nil {
+		t.Fatalf("artists: %#v, %v", artists, err)
+	}
+	albums, err := service.AlbumSummaries(ctx, []string{"album", "album"})
+	album := albums["album"]
+	if err != nil || album.Cover == nil || album.Cover.URL != "https://media.example/cover" ||
+		album.TrackCount != 8 || len(album.Artists) != 1 || album.Artists[0].ID != "a" {
+		t.Fatalf("album: %#v, %v", album, err)
+	}
+	if _, err := service.ArtistSummaries(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AlbumSummaries(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if artistCalls != 1 || albumCalls != 1 || signer.calls != 2 {
+		t.Fatalf("artist queries %d, album queries %d, artwork calls %d", artistCalls, albumCalls, signer.calls)
+	}
 }
 
 func intPointer(value int) *int { return &value }

@@ -52,7 +52,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun MemoriesScreen(journal: Boolean, onBack: () -> Unit, viewModel: MemoriesViewModel = hiltViewModel()) {
+internal fun MemoriesScreen(
+    journal: Boolean,
+    onBack: () -> Unit,
+    onArtistClick: (String) -> Unit,
+    onAlbumClick: (String) -> Unit,
+    viewModel: MemoriesViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val draft = remember { mutableStateOf<JournalDraft?>(null) }
     var removing by remember { mutableStateOf<JournalEntry?>(null) }
@@ -92,7 +98,15 @@ internal fun MemoriesScreen(journal: Boolean, onBack: () -> Unit, viewModel: Mem
         if (journal) {
             JournalList(state, viewModel, { draft.value = it }, { removing = it }, content)
         } else {
-            ListeningCalendar(state, viewModel::selectDate, viewModel::play, { draft.value = it }, content)
+            ListeningCalendar(
+                state = state,
+                onDate = viewModel::selectDate,
+                onPlay = viewModel::play,
+                onWrite = { draft.value = it },
+                onArtistClick = onArtistClick,
+                onAlbumClick = onAlbumClick,
+                modifier = content,
+            )
         }
     }
     JournalEditorHost(draft) { saved ->

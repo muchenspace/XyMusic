@@ -175,7 +175,7 @@ func (api *apiStub) GetTrack(_ context.Context, userID, _ string) (catalog.Track
 func (api *apiStub) ListArtists(_ context.Context, input catalog.ListArtistsInput) (catalog.ArtistPageDTO, error) {
 	api.calls["listArtists"]++
 	api.artistInput = input
-	return catalog.ArtistPageDTO{Items: []catalog.ArtistSummaryDTO{}}, nil
+	return catalog.ArtistPageDTO{Items: []mediadto.ArtistSummaryDTO{}}, nil
 }
 
 func (api *apiStub) GetArtist(context.Context, string) (catalog.ArtistDetailDTO, error) {
@@ -186,13 +186,13 @@ func (api *apiStub) GetArtist(context.Context, string) (catalog.ArtistDetailDTO,
 func (api *apiStub) ListAlbums(_ context.Context, input catalog.ListAlbumsInput) (catalog.AlbumPageDTO, error) {
 	api.calls["listAlbums"]++
 	api.albumInput = input
-	return catalog.AlbumPageDTO{Items: []catalog.AlbumSummaryDTO{}}, nil
+	return catalog.AlbumPageDTO{Items: []mediadto.AlbumSummaryDTO{}}, nil
 }
 
 func (api *apiStub) RandomAlbums(_ context.Context, requestedLimit int) (catalog.RandomAlbumsDTO, error) {
 	api.calls["randomAlbums"]++
 	api.randomAlbumLimit = requestedLimit
-	return catalog.RandomAlbumsDTO{Items: []catalog.AlbumSummaryDTO{}}, nil
+	return catalog.RandomAlbumsDTO{Items: []mediadto.AlbumSummaryDTO{}}, nil
 }
 
 func (api *apiStub) GetAlbum(context.Context, string) (catalog.AlbumDetailDTO, error) {

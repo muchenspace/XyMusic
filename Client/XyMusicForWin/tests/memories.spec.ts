@@ -3,7 +3,6 @@ import { createPinia, disposePinia } from "pinia";
 import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import { HttpMemoriesRepository } from "../src/infrastructure/repositories/HttpMemoriesRepository";
-import type { ApiClient } from "../src/infrastructure/http/ApiClient";
 import { calendarMonth, durationLabel, timestamp } from "../src/presentation/utils/memories";
 import { MemoriesUseCases } from "../src/application/use-cases/MemoriesUseCases";
 import type { Track } from "../src/domain/music";
@@ -11,11 +10,12 @@ import JournalDialog from "../src/presentation/components/JournalDialog.vue";
 import MemoriesView from "../src/presentation/views/MemoriesView.vue";
 import { applicationServicesKey } from "../src/presentation/services";
 import { useJournalStore } from "../src/presentation/stores/journalStore";
+import { useNavigationStore } from "../src/presentation/stores/navigationStore";
 import { FakePlaybackSession } from "./support/FakePlaybackSession";
 
 function setup(request = vi.fn()) {
   const player = { state: vi.fn(), play: vi.fn(), seekTo: vi.fn(), toggle: vi.fn() };
-  const repository = new HttpMemoriesRepository({ request } as unknown as ApiClient);
+  const repository = new HttpMemoriesRepository({ request });
   return { player, memories: new MemoriesUseCases(repository, player, { next: () => "test-id" }) };
 }
 
@@ -98,15 +98,94 @@ describe("private listening memories", () => {
       await flushPromises();
       const rows = view.findAll(".timeline .song");
       expect(rows).toHaveLength(2);
-      expect(rows[0].text()).toContain("1 次 · 共 1 秒");
-      expect(rows[1].text()).toContain("最近播放");
-      expect(rows[1].text()).toContain("3 次 · 共 8 分 40 秒");
-      await rows[1].trigger("click");
+      expect(view.get(".timeline h2").text()).toContain("按播放次数");
+      expect(rows[0].text()).toContain("最近播放");
+      expect(rows[0].text()).toContain("3 次 · 共 8 分 40 秒");
+      expect(rows[1].text()).toContain("1 次 · 共 1 秒");
+      await rows[0].trigger("click");
       expect(player.play).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "song" }));
     } finally {
       view.unmount();
       disposePinia(pinia);
     }
+  });
+
+  it("uses ranked identities and artwork across periods and restores the selected date after a detail visit", async () => {
+    const photo = { url: "/photo", cacheKey: "a" };
+    const cover = { url: "/cover", cacheKey: "b" };
+    const first = { id: "first", name: "同名", artwork: null };
+    const second = { id: "second", name: "同名", artwork: photo };
+    const album = { id: "record", title: "冬日", artists: [second], cover, trackCount: 8, releaseDate: "2024-12-12" };
+    const song = { id: "song", title: "夜行", artists: [second], durationMs: 120_000 };
+    const summary = {
+      tracks: [{ track: song, plays: 4, listenedMs: 110_000 }],
+      artists: [{ item: first, plays: 7 }, { item: second, plays: 4 }],
+      albums: [{ item: album, plays: 4 }], plays: 11, trackCount: 2, listenedMs: 120_000,
+    };
+    const request = vi.fn().mockResolvedValue({
+      days: [], timeline: [], onThisDay: [], month: summary, year: summary,
+      allTime: { ...summary, albums: [{ item: album, plays: 27 }] },
+    });
+    const { memories, player } = setup(request);
+    player.state.mockReturnValue({ queue: [], currentIndex: -1 });
+    const pinia = createPinia();
+    const navigation = useNavigationStore(pinia);
+    navigation.push({ kind: "library", view: "memories" });
+    const session = new FakePlaybackSession();
+    const render = () => mount(MemoriesView, {
+      props: { view: "memories" },
+      global: { plugins: [pinia], provide: { [applicationServicesKey]: { memories, playbackSession: session } } },
+    });
+    let view = render();
+    try {
+      await flushPromises();
+      expect(view.emitted("ready")).toHaveLength(1);
+      const artists = view.findAll('[aria-label="常听歌手"] .rank');
+      expect(artists).toHaveLength(2);
+      expect(artists[0].find(".artwork-image__fallback").exists()).toBe(true);
+      expect(artists[1].get(".artwork-image--artist img").attributes("src")).toBe("/photo");
+      await artists[1].trigger("click");
+      expect(view.emitted("openArtist")).toEqual([[second]]);
+      await view.get('input[type="date"]').setValue("2024-02-29");
+      await flushPromises();
+      await view.findAll(".periods button")[2].trigger("click");
+      await view.findAll(".ranking-switch button")[2].trigger("click");
+      const record = view.get('[aria-label="常听专辑"] .rank');
+      expect(record.text()).toContain("27 次");
+      expect(record.get(".artwork-image--album img").attributes("src")).toBe("/cover");
+      await record.trigger("click");
+      expect(view.emitted("openAlbum")).toEqual([[expect.objectContaining({
+        id: "record", title: "冬日", artist: "同名", year: 2024, trackCount: 8, coverUrl: "/cover",
+      })]]);
+      expect(player.play).not.toHaveBeenCalled();
+      expect(view.emitted("ready")).toHaveLength(1);
+      expect(request).toHaveBeenCalledTimes(2);
+      navigation.push({ kind: "artist", artist: second, sourceView: "memories" });
+      view.unmount();
+      navigation.back();
+      view = render();
+      await flushPromises();
+      expect(request.mock.lastCall?.[0]).toContain("date=2024-02-29");
+      expect(view.get('.periods button[aria-pressed="true"]').text()).toBe("全部时间");
+      expect(view.get(".board.is-selected").attributes("aria-label")).toBe("常听专辑");
+      await view.get('[aria-label="常听歌曲"] .rank').trigger("click");
+      expect(player.play).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "song" }));
+      await view.get(".write").trigger("click");
+      expect(useJournalStore(pinia).draft?.note.trackId).toBe("song");
+    } finally {
+      view.unmount();
+      disposePinia(pinia);
+    }
+  });
+
+  it("rejects a rank with no media identity instead of binding it to a namesake", async () => {
+    const summary = { tracks: [], albums: [], artists: [{ item: { id: "", name: "同名" }, plays: 2 }] };
+    const { memories } = setup(vi.fn().mockResolvedValue({
+      days: [], month: summary, year: summary, allTime: summary, timeline: [], onThisDay: [],
+    }));
+    await expect(memories.report("2025-01-01", "UTC", new AbortController().signal)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
   });
 
   it("opens both editors without a request or a glass filter and saves just the current draft", async () => {

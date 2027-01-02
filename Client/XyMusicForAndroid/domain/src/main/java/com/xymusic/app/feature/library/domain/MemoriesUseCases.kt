@@ -1,5 +1,6 @@
 package com.xymusic.app.feature.library.domain
 
+import com.xymusic.app.core.model.media.Artwork
 import com.xymusic.app.core.model.media.Track
 
 data class JournalEntry(
@@ -21,7 +22,7 @@ data class ListeningDay(val date: String, val plays: Long, val listenedMs: Long)
 
 data class MemoryTrack(val track: Track, val plays: Long, val listenedMs: Long, val at: String?)
 
-data class ListeningRank(val name: String, val plays: Long)
+data class ListeningRank(val id: String, val name: String, val artwork: Artwork?, val plays: Long)
 
 data class ListeningSummary(
     val plays: Long,

@@ -43,8 +43,11 @@
     <string name="memory_top_tracks">常听歌曲</string>
     <string name="memory_top_artists">常听歌手</string>
     <string name="memory_top_albums">常听专辑</string>
-    <string name="memory_timeline">当天播放</string>
+    <string name="memory_calendar_title">听歌日历</string>
+    <string name="memory_timeline">%1$s 的播放记录</string>
+    <string name="memory_sorted">按播放次数</string>
     <string name="memory_past">往年这一天</string>
     <string name="memory_empty">这段时间还没有播放记录</string>
     <string name="memory_no_day">这一天还没有可回放的记录</string>
+    <string name="memory_no_past">往年这一天没有播放记录</string>
 </resources>

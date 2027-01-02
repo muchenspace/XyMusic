@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,7 @@ import com.google.common.truth.Truth.assertThat
 import com.xymusic.app.core.model.media.Track
 import com.xymusic.app.feature.library.domain.JournalEntry
 import com.xymusic.app.feature.library.domain.ListeningDay
+import com.xymusic.app.feature.library.domain.ListeningRank
 import com.xymusic.app.feature.library.domain.ListeningReport
 import com.xymusic.app.feature.library.domain.ListeningSummary
 import com.xymusic.app.feature.library.domain.MemoryTrack
@@ -126,6 +128,8 @@ class MemoriesComposeTest {
                     onDate = {},
                     onPlay = { selected, _ -> played = selected },
                     onWrite = {},
+                    onArtistClick = { error("Unexpected artist selection") },
+                    onAlbumClick = { error("Unexpected album selection") },
                 )
             }
         }
@@ -136,6 +140,79 @@ class MemoriesComposeTest {
         rule.onNodeWithText("最近播放 ${localMemoryTime(at)}").assertIsDisplayed()
         rule.onNodeWithText("3 次 · 共 8 分 40 秒").assertIsDisplayed().performClick()
         assertThat(played).isEqualTo(track)
+    }
+
+    @Test
+    fun rankingsOpenTheChosenIdentityAndKeepTheActivePeriodAndBoard() {
+        val artists = listOf(
+            ListeningRank("one", "同名", null, 7),
+            ListeningRank("two", "同名", null, 5),
+        )
+        val album = ListeningRank("album", "冬日", null, 4)
+        val month = ListeningSummary(12, 2, 12_000, emptyList(), artists, listOf(album))
+        val year = month.copy(albums = listOf(album.copy(plays = 28)))
+        val report = ListeningReport(year, year, month, emptyList(), emptyList(), emptyList())
+        val visits = mutableListOf<String>()
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            XyMusicTheme {
+                ListeningCalendar(
+                    state = MemoriesState(date = LocalDate.of(2024, 2, 29), report = report),
+                    onDate = { error("Unexpected date change") },
+                    onPlay = { _, _ -> error("Rank opened playback") },
+                    onWrite = { error("Rank opened journal") },
+                    onArtistClick = { visits.add("artist:$it") },
+                    onAlbumClick = { visits.add("album:$it") },
+                )
+            }
+        }
+        rule.onNodeWithText("常听歌曲").assertIsSelected()
+        rule.onNodeWithText("常听歌手").performClick()
+        rule.onNodeWithText("5 次").assertIsDisplayed().performClick()
+        rule.onNodeWithText("7 次").performClick()
+        rule.onNodeWithText("常听专辑").performClick()
+        rule.onNodeWithText("4 次").assertIsDisplayed()
+        rule.onNodeWithText("2024 年").performClick()
+        rule.onNodeWithText("28 次").assertIsDisplayed()
+        rule.onNodeWithText("冬日").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("常听专辑").assertIsSelected()
+        rule.onNodeWithText("28 次").assertIsDisplayed()
+        assertThat(visits).containsExactly("artist:two", "artist:one", "album:album").inOrder()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-port")
+    fun compactScreenKeepsTheScrolledRankVisibleAfterReturning() {
+        val albums = List(10) { index ->
+            ListeningRank("album-$index", "专辑 $index · 一段很长的专辑名和副标题", null, 10L - index)
+        }
+        val summary = ListeningSummary(55, 10, 180_000, emptyList(), emptyList(), albums)
+        val report = ListeningReport(summary, summary, summary, emptyList(), emptyList(), emptyList())
+        var opened = ""
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            XyMusicTheme {
+                ListeningCalendar(
+                    state = MemoriesState(date = LocalDate.of(2024, 2, 29), report = report),
+                    onDate = { error("Unexpected date change") },
+                    onPlay = { _, _ -> error("Unexpected playback") },
+                    onWrite = { error("Unexpected journal") },
+                    onArtistClick = { error("Unexpected artist") },
+                    onAlbumClick = { opened = it },
+                )
+            }
+        }
+        rule.onNodeWithText("常听专辑").performClick()
+        val title = albums.last().name
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
+        val row = rule.onNodeWithText(title)
+        row.assertIsDisplayed().performClick()
+        assertThat(opened).isEqualTo("album-9")
+        val top = row.fetchSemanticsNode().boundsInRoot.top
+        restoration.emulateSavedInstanceStateRestore()
+        row.assertIsDisplayed()
+        assertThat(row.fetchSemanticsNode().boundsInRoot.top).isEqualTo(top)
     }
 
     @Test

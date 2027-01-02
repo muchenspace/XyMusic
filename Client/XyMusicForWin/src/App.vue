@@ -88,6 +88,7 @@ const {
   openPlaylist,
   goBack,
   goForward,
+  restoreScroll,
 } = useNavigationActions(shell);
 
 const {
@@ -416,6 +417,9 @@ function playCurrentCollectionTrack(index: number): void {
               v-else-if="currentLibraryView === 'journal' || currentLibraryView === 'memories'"
               :key="`${journalOwner}-${currentLibraryView}`"
               :view="currentLibraryView"
+              @open-artist="openArtist"
+              @open-album="openAlbum"
+              @ready="restoreScroll(currentEntry)"
             />
             <SettingsView
               v-else-if="currentLibraryView === 'settings'"

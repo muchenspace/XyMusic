@@ -3,11 +3,11 @@ package libraryadapter
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"xymusic/server/internal/modules/library"
+	"xymusic/server/internal/shared/mediadto"
 )
 
 const noteColumns = `id, coalesce(track_id::text,''), track_title, position_ms, body, version, created_at, updated_at`
@@ -97,26 +97,28 @@ const rankingsSQL = memorySessionsSQL + `, periods AS (
   WHERE h.user_id=$1 AND h.play_count>coalesce(t.skipped,0)
   UNION ALL SELECT period,track_id,plays,played FROM totals WHERE period<>0
 ), ranked AS (
-  SELECT period,kind,name,plays,ms, row_number() OVER(PARTITION BY period,kind ORDER BY plays DESC,ms DESC,name) AS rank
+  SELECT period,kind,id,plays,ms,
+    row_number() OVER(PARTITION BY period,kind ORDER BY plays DESC,ms DESC,label,id) AS rank
   FROM (
-    SELECT period,'track' AS kind,track_id::text AS name,plays,
+    SELECT period,'track' AS kind,track_id AS id,NULL::text AS label,plays,
       coalesce((SELECT round(sum(extract(epoch FROM upper(x)-lower(x)))*1000)::bigint FROM unnest(played) x),0) AS ms
     FROM songs
     UNION ALL
-    SELECT s.period,'artist',a.name,sum(s.plays)::bigint,0
+    SELECT s.period,'artist',a.id,a.name,sum(s.plays)::bigint,0
     FROM songs s JOIN (SELECT DISTINCT track_id,artist_id FROM track_artists WHERE role IN ('PRIMARY','FEATURED')) ta ON ta.track_id=s.track_id
     JOIN artists a ON a.id=ta.artist_id GROUP BY s.period,a.id
     UNION ALL
-    SELECT s.period,'album',a.title,sum(s.plays)::bigint,0 FROM songs s
+    SELECT s.period,'album',a.id,a.title,sum(s.plays)::bigint,0 FROM songs s
     JOIN tracks t ON t.id=s.track_id JOIN albums a ON a.id=t.album_id GROUP BY s.period,a.id
   ) entries
+), results AS (
+  SELECT period,kind,id::text,plays,ms,0 AS track_count,rank FROM ranked WHERE rank<=10
+  UNION ALL
+  SELECT period,'total','',plays::bigint,
+    coalesce((SELECT round(sum(extract(epoch FROM upper(x)-lower(x)))*1000)::bigint FROM unnest(all_ranges) x),0),n,0
+  FROM (SELECT period,count(*) AS n,sum(plays) AS plays,range_agg(played) AS all_ranges FROM songs GROUP BY period) summary
 )
-SELECT period,kind,name,plays,ms,rank FROM ranked WHERE rank<=10
-UNION ALL
-SELECT period,'total',n::text,plays::bigint,
-  coalesce((SELECT round(sum(extract(epoch FROM upper(x)-lower(x)))*1000)::bigint FROM unnest(all_ranges) x),0),0
-FROM (SELECT period, count(*) AS n,sum(plays) AS plays,range_agg(played) AS all_ranges FROM songs GROUP BY period) summary
-ORDER BY 1,2,6`
+SELECT period,kind,id,plays,ms,track_count FROM results ORDER BY period,kind,rank`
 
 const listeningDaysSQL = memorySessionsSQL + `, pieces AS (
   SELECT (started_at AT TIME ZONE $5)::date AS day,1 AS plays,NULL::tstzrange AS piece
@@ -140,7 +142,9 @@ const timelineSQL = memorySessionsSQL + `, songs AS (
     OR to_char(started_at AT TIME ZONE $5,'MM-DD')=$6)
   GROUP BY track_id,started_at < $3
 ), ranked AS (
-  SELECT *,row_number() OVER (PARTITION BY prior ORDER BY latest DESC,track_id) AS ord FROM songs
+  SELECT *,row_number() OVER (
+    PARTITION BY prior ORDER BY CASE WHEN NOT prior THEN plays END DESC,latest DESC,track_id
+  ) AS ord FROM songs
 )
 SELECT track_id,latest,plays,listened_ms,prior FROM ranked
 WHERE ord<=CASE WHEN prior THEN 20 ELSE 100 END ORDER BY prior,ord`
@@ -148,36 +152,28 @@ WHERE ord<=CASE WHEN prior THEN 20 ELSE 100 END ORDER BY prior,ord`
 func (r *Repository) Memories(ctx context.Context, w library.MemoryWindow) (library.ListeningReport, error) {
 	out := library.ListeningReport{Days: []library.ListeningDay{}}
 	summaries := []*library.ListeningSummary{&out.AllTime, &out.Year, &out.Month}
-	for _, s := range summaries {
-		s.Artists = []library.Ranking{}
-		s.Albums = []library.Ranking{}
-	}
 	batch := &pgx.Batch{}
 	const minimum = library.MinimumMemoryListenedMS
 	batch.Queue(rankingsSQL, w.UserID, minimum, w.Year, w.Year.AddDate(1, 0, 0), w.Month, w.Month.AddDate(0, 1, 0)).Query(func(rows pgx.Rows) error {
 		for rows.Next() {
-			var period, rank int
-			var kind, name string
+			var period, trackCount int
+			var kind, id string
 			var plays, ms int64
-			if err := rows.Scan(&period, &kind, &name, &plays, &ms, &rank); err != nil {
+			if err := rows.Scan(&period, &kind, &id, &plays, &ms, &trackCount); err != nil {
 				return err
 			}
 			s := summaries[period]
 			switch kind {
 			case "artist":
-				s.Artists = append(s.Artists, library.Ranking{Name: name, Plays: plays})
+				s.Artists = append(s.Artists, library.Ranking[mediadto.ArtistSummaryDTO]{ID: id, Plays: plays})
 			case "album":
-				s.Albums = append(s.Albums, library.Ranking{Name: name, Plays: plays})
+				s.Albums = append(s.Albums, library.Ranking[mediadto.AlbumSummaryDTO]{ID: id, Plays: plays})
 			case "track":
-				s.Tracks = append(s.Tracks, library.MemoryTrack{TrackID: name, Plays: plays, ListenedMS: ms})
+				s.Tracks = append(s.Tracks, library.MemoryTrack{TrackID: id, Plays: plays, ListenedMS: ms})
 			case "total":
 				s.Plays = plays
 				s.ListenedMS = ms
-				count, err := strconv.Atoi(name)
-				if err != nil {
-					return err
-				}
-				s.TrackCount = count
+				s.TrackCount = trackCount
 			}
 		}
 		return rows.Err()

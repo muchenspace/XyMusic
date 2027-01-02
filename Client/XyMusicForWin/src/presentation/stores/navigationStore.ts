@@ -3,8 +3,14 @@ import { defineStore } from "pinia";
 import type { Album, Artist, Playlist } from "../../domain/music";
 import type { LibraryView } from "../../application/navigation";
 
+export interface MemorySelection {
+  date: string;
+  period: "month" | "year" | "allTime";
+  ranking: "tracks" | "artists" | "albums";
+}
+
 export type NavigationEntry =
-  | { id: number; kind: "library"; view: LibraryView; scrollTop: number }
+  | { id: number; kind: "library"; view: LibraryView; scrollTop: number; memories?: MemorySelection }
   | { id: number; kind: "search"; query: string; scrollTop: number }
   | { id: number; kind: "album"; album: Album; sourceView: LibraryView; scrollTop: number }
   | { id: number; kind: "artist"; artist: Artist; sourceView: LibraryView; scrollTop: number }

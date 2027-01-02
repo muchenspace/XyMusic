@@ -720,7 +720,7 @@ func (state *assembly) wireLibrary() error {
 		Clock:       clock.System{},
 		Repository:  libraryadapter.NewRepository(state.db.Pool),
 		Cursors:     pagination.NewCursorCodec(state.resolved.Security.CursorSigningSecret),
-		Tracks:      state.catalogService,
+		Catalog:     state.catalogService,
 		Idempotency: libraryadapter.NewPersistentIdempotency(state.idempotencyService),
 	})
 	if err != nil {

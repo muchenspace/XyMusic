@@ -22,10 +22,12 @@ type Store interface {
 	ConfirmPlayback(context.Context, PlaybackDevice, ConfirmPlaybackInput) (bool, error)
 }
 
-// TrackPresenter is the narrow catalog projection required by the library.
-// It returns only playable/published tracks and preserves the requested ID order.
-type TrackPresenter interface {
+// CatalogPresenter resolves the visible media referenced by library records.
+// Tracks preserve playback order. Rankings supply their own order per period.
+type CatalogPresenter interface {
 	TrackSummaries(context.Context, string, []string) ([]mediadto.TrackSummaryDTO, error)
+	ArtistSummaries(context.Context, []string) (map[string]mediadto.ArtistSummaryDTO, error)
+	AlbumSummaries(context.Context, []string) (map[string]mediadto.AlbumSummaryDTO, error)
 }
 
 type IdempotencyInput struct {

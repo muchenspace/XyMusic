@@ -186,6 +186,8 @@ private fun NavGraphBuilder.addSecondaryRoutes(navController: NavHostController,
                 MemoriesScreen(
                     journal = destination == MainSecondaryDestination.Journal,
                     onBack = navController::navigateUp,
+                    onArtistClick = { navController.navigate(CatalogDestination.ArtistDetail.createRoute(it)) },
+                    onAlbumClick = { navController.navigate(CatalogDestination.AlbumDetail.createRoute(it)) },
                 )
             }
         }

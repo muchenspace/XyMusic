@@ -149,8 +149,15 @@ func (r *Repository) ListArtists(ctx context.Context, input catalog.ListArtistsQ
 	return r.queryArtists(ctx, artistSelectSQL+where+" ORDER BY "+order+fmt.Sprintf(" LIMIT $%d", limitPosition), arguments...)
 }
 
+func (r *Repository) FindArtists(ctx context.Context, artistIDs []string) ([]catalog.ArtistRecord, error) {
+	if len(artistIDs) == 0 {
+		return []catalog.ArtistRecord{}, nil
+	}
+	return r.queryArtists(ctx, artistSelectSQL+" WHERE ar.id = ANY($1::uuid[]) AND "+visibleArtistSQL, artistIDs)
+}
+
 func (r *Repository) FindArtist(ctx context.Context, artistID string) (catalog.ArtistRecord, error) {
-	rows, err := r.queryArtists(ctx, artistSelectSQL+" WHERE ar.id = $1 AND "+visibleArtistSQL+" LIMIT 1", artistID)
+	rows, err := r.FindArtists(ctx, []string{artistID})
 	if err != nil {
 		return catalog.ArtistRecord{}, err
 	}
@@ -197,8 +204,15 @@ func (r *Repository) RandomAlbums(
 	return r.queryAlbums(ctx, statement, limit)
 }
 
+func (r *Repository) FindAlbums(ctx context.Context, albumIDs []string) ([]catalog.AlbumRecord, error) {
+	if len(albumIDs) == 0 {
+		return []catalog.AlbumRecord{}, nil
+	}
+	return r.queryAlbums(ctx, albumSelectSQL+" WHERE al.id = ANY($1::uuid[]) AND "+visibleAlbumSQL, albumIDs)
+}
+
 func (r *Repository) FindAlbum(ctx context.Context, albumID string) (catalog.AlbumRecord, error) {
-	rows, err := r.queryAlbums(ctx, albumSelectSQL+" WHERE al.id = $1 AND "+visibleAlbumSQL+" LIMIT 1", albumID)
+	rows, err := r.FindAlbums(ctx, []string{albumID})
 	if err != nil {
 		return catalog.AlbumRecord{}, err
 	}

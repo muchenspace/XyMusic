@@ -187,7 +187,7 @@ func testMemorySongLimits(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 			t.Fatal(err)
 		}
 	}
-	play(otherTrack, day.Add(time.Second), 1000)
+	play(otherTrack, day.Add(time.Hour), 1000)
 	for i := 2; i <= 102; i++ {
 		play(track, day.Add(time.Duration(i)*time.Second), 1000)
 	}
@@ -211,5 +211,72 @@ func testMemorySongLimits(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	if report.Month.Plays != 102 || report.Year.Plays != 102 || report.AllTime.Plays != 109 ||
 		report.AllTime.Tracks[1].Plays != 8 || len(report.Days) != 1 || report.Days[0].Plays != 102 {
 		t.Fatalf("lifetime count or daily count changed incorrectly: %#v", report)
+	}
+
+	prior := day.AddDate(-1, 0, 0)
+	play(track, prior, 1000)
+	play(track, prior.Add(time.Minute), 1000)
+	play(otherTrack, prior.Add(time.Hour), 1000)
+	testRankedDay(t, ctx, pool, repo, user, track, otherTrack, day)
+}
+
+func testRankedDay(t *testing.T, ctx context.Context, pool *pgxpool.Pool, repo *Repository, user, frequent, recent string, day time.Time) {
+	t.Helper()
+	artist, namesake, album := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if _, err := pool.Exec(ctx, `INSERT INTO artists(id,name,normalized_name)
+		VALUES ($1,'Echo','echo'),($2,'Echo','echo')`, artist, namesake); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, "DELETE FROM artists WHERE id IN ($1,$2)", artist, namesake)
+	if _, err := pool.Exec(ctx, `INSERT INTO track_artists(track_id,artist_id,role,sort_order)
+		VALUES ($1,$2,'PRIMARY',0), ($1,$2,'FEATURED',0), ($3,$4,'PRIMARY',0)`, frequent, artist, recent, namesake); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, "DELETE FROM track_artists WHERE artist_id IN ($1,$2)", artist, namesake)
+	if _, err := pool.Exec(ctx, "INSERT INTO albums(id,title,normalized_title) VALUES ($1,'Memory','memory')", album); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, "DELETE FROM albums WHERE id=$1", album)
+	if _, err := pool.Exec(ctx, "UPDATE tracks SET album_id=$1 WHERE id IN ($2,$3)", album, frequent, recent); err != nil {
+		t.Fatal(err)
+	}
+
+	// All of these one-off listens are newer than the most played song.
+	ids := make([]string, 101)
+	for i := range ids {
+		ids[i] = uuid.NewString()
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tracks(id,title,normalized_title,status,published_at)
+		SELECT id,'Once','once','READY',now() FROM unnest($1::uuid[]) id`, ids); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, "DELETE FROM tracks WHERE id=ANY($1::uuid[])", ids)
+	if _, err := pool.Exec(ctx, `INSERT INTO listening_sessions(user_id,track_id,session_id,started_at,last_event_at,listened_ms)
+		SELECT $1,id,gen_random_uuid(),at,at + interval '1 second',1000
+		FROM (SELECT id,$3::timestamptz + n * interval '1 second' AS at
+		    FROM unnest($2::uuid[]) WITH ORDINALITY AS s(id,n)) starts`, user, ids, day.Add(5*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	report, err := repo.Memories(ctx, library.MemoryWindow{UserID: user, Zone: day.Location().String(), Day: day, Month: day, Year: day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := report.Timeline
+	if len(rows) != 100 || rows[0].TrackID != frequent || rows[0].Plays != 101 {
+		t.Fatalf("most played song lost before limit: %+v", rows)
+	}
+	for i, row := range rows[1:] {
+		if row.TrackID != ids[len(ids)-1-i] || row.Plays != 1 {
+			t.Fatalf("equal play counts must use the latest start first: row %d = %+v", i+1, row)
+		}
+	}
+	past := report.OnThisDay
+	if len(past) != 2 || past[0].TrackID != recent || past[1].TrackID != frequent || past[1].Plays != 2 {
+		t.Fatalf("prior years lost chronological order: %+v", past)
+	}
+	artists, albums := report.Month.Artists, report.Month.Albums
+	if len(artists) != 2 || artists[0].ID != artist || artists[0].Plays != 101 || artists[1].ID != namesake ||
+		len(albums) != 1 || albums[0].ID != album || albums[0].Plays != 102 {
+		t.Fatalf("ranking identities or counts lost: artists=%+v albums=%+v", artists, albums)
 	}
 }

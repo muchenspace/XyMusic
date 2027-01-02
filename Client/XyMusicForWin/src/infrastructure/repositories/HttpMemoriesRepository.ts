@@ -1,38 +1,63 @@
 import type { CancellationSignal } from "../../application/ports/Cancellation";
 import type { MemoriesRepository } from "../../application/ports/MemoriesRepository";
-import type { ListeningReport, ListeningSummary, MemoryTrack, Note, NoteWrite } from "../../domain/memories";
-import type { Track } from "../../domain/music";
+import type { ListeningReport, ListeningSummary, MemoryTrack, Note, NoteWrite, Ranking } from "../../domain/memories";
 import type { ApiClient } from "../http/ApiClient";
-import type { TrackDto } from "../http/musicDtos";
-import { mapTrack } from "../http/musicMappers";
+import { ApiError } from "../http/ApiError";
+import type { AlbumDto, ArtistDto, TrackDto } from "../http/musicDtos";
+import { mapAlbum, mapArtist, mapTrack } from "../http/musicMappers";
 
 type TrackRow = Omit<MemoryTrack, "track"> & { track: TrackDto };
-type Summary = Omit<ListeningSummary, "tracks"> & { tracks: TrackRow[] };
+type Summary = Omit<ListeningSummary, "tracks" | "artists" | "albums"> & {
+  tracks: TrackRow[];
+  artists: Ranking<ArtistDto>[];
+  albums: Ranking<AlbumDto>[];
+};
 type Report = Pick<ListeningReport, "days"> & {
   month: Summary; year: Summary; allTime: Summary; timeline: TrackRow[]; onThisDay: TrackRow[];
 };
 type NoteRow = Omit<Note, "track"> & { track: TrackDto | null };
 
-// Keep song objects shared within a single response, never across users or requests.
-function trackMapper() {
-  const tracks = new Map<string, Track>();
-  return (dto: TrackDto): Track => {
-    const cached = tracks.get(dto.id);
+// Only the media object is shared. Each period keeps its own play count.
+function responseMapper<D extends { id: string }, M extends { id: string }>(map: (dto: D) => M) {
+  const items = new Map<string, M>();
+  return (dto: D): M => {
+    if (!dto || typeof dto.id !== "string" || !dto.id.trim()) {
+      throw new ApiError("音乐回忆中的媒体标识无效", 0, "INVALID_RESPONSE");
+    }
+    const cached = items.get(dto.id);
     if (cached) return cached;
-    const track = mapTrack(dto);
-    tracks.set(dto.id, track);
-    return track;
+    const item = map(dto);
+    items.set(dto.id, item);
+    return item;
   };
 }
 
+function mapRankings<D, M extends { id: string }>(rows: Ranking<D>[], resolve: (dto: D) => M): Ranking<M>[] {
+  const seen = new Set<string>();
+  return rows.map(({ item, plays }) => {
+    if (!Number.isSafeInteger(plays) || plays < 0) throw new ApiError("常听榜播放次数无效", 0, "INVALID_RESPONSE");
+    const media = resolve(item);
+    if (seen.has(media.id)) throw new ApiError("常听榜出现重复条目", 0, "INVALID_RESPONSE");
+    seen.add(media.id);
+    return { item: media, plays };
+  });
+}
+
 export class HttpMemoriesRepository implements MemoriesRepository {
-  constructor(private readonly api: ApiClient) {}
+  constructor(private readonly api: Pick<ApiClient, "request">) {}
 
   async report(date: string, zone: string, signal: CancellationSignal): Promise<ListeningReport> {
     const result = await this.api.request<Report>(`api/v1/library/memories?${new URLSearchParams({ date, zone })}`, { signal });
-    const resolve = trackMapper();
-    const mapRow = (row: TrackRow): MemoryTrack => ({ ...row, track: resolve(row.track) });
-    const mapSummary = (data: Summary): ListeningSummary => ({ ...data, tracks: data.tracks.map(mapRow) });
+    const track = responseMapper(mapTrack);
+    const artist = responseMapper(mapArtist);
+    const album = responseMapper(mapAlbum);
+    const mapRow = (row: TrackRow): MemoryTrack => ({ ...row, track: track(row.track) });
+    const mapSummary = (data: Summary): ListeningSummary => ({
+      ...data,
+      tracks: data.tracks.map(mapRow),
+      artists: mapRankings(data.artists, artist),
+      albums: mapRankings(data.albums, album),
+    });
     return {
       days: result.days, allTime: mapSummary(result.allTime), month: mapSummary(result.month), year: mapSummary(result.year),
       timeline: result.timeline.map(mapRow), onThisDay: result.onThisDay.map(mapRow),
@@ -43,7 +68,7 @@ export class HttpMemoriesRepository implements MemoriesRepository {
     if (query) params.set("q", query);
     if (cursor) params.set("cursor", cursor);
     const result = await this.api.request<{ items: NoteRow[]; nextCursor: string | null }>(`api/v1/library/journal?${params}`, { signal });
-    const resolve = trackMapper();
+    const resolve = responseMapper(mapTrack);
     return {
       items: result.items.map(row => ({ ...row, track: row.track ? resolve(row.track) : null })),
       nextCursor: result.nextCursor,

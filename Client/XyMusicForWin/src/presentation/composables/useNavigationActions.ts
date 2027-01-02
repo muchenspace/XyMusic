@@ -122,5 +122,5 @@ export function useNavigationActions(shell: Ref<ScrollContainer | null>) {
   onMounted(() => window.addEventListener("keydown", handleNavigationShortcut));
   onUnmounted(() => window.removeEventListener("keydown", handleNavigationShortcut));
 
-  return { currentEntry, detailOpen, currentLibraryView, activeTrackViewCopy, updateSearch, navigate, openAlbum, openArtist, openPlaylist, goBack, goForward };
+  return { currentEntry, detailOpen, currentLibraryView, activeTrackViewCopy, updateSearch, navigate, openAlbum, openArtist, openPlaylist, goBack, goForward, restoreScroll };
 }
